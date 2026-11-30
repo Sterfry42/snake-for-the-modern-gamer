@@ -77,8 +77,9 @@ export class AuthoritativeVehicles {
       this.blocker(room.id, car.id),
     );
     if (!pose) return { ok: false, reason: 'The car is blocked in.' };
-    if (!this.game.takeCar(room.id, car.id))
+    if (!this.game.takeCar(room.id, car.id)) {
       return { ok: false, reason: 'That car is unavailable.' };
+    }
     this.game.setFlag('vehicle.active', pose);
     this.game.setFlag('vehicle.driving', true);
     this.drivers.delete(this.game.getLocalPlayerId());
@@ -100,6 +101,7 @@ export class AuthoritativeVehicles {
     if (!pose) return { ok: false, reason: 'No room to exit.' };
     const x = Math.floor(pose.x);
     const y = Math.floor(pose.y);
+    const layout = this.game.getRoom(pose.roomId).layout;
     const exit = [
       { x: x - 1, y },
       { x: x - 1, y: y - 1 },
@@ -107,7 +109,7 @@ export class AuthoritativeVehicles {
       { x: x - 2, y },
       { x, y: y - 1 },
       { x, y: y + 2 },
-    ].find((cell) => !blocked(cell) && this.game.getRoom(pose.roomId).layout[cell.y]?.[cell.x] !== '~');
+    ].find((cell) => !blocked(cell) && layout[cell.y]?.[cell.x] !== '~');
     if (!exit) return { ok: false, reason: 'No room to exit.' };
     this.game.parkCar(pose.roomId, pose);
     this.game.placeSnakeBodyAtLocal(pose.roomId, exit, this.direction(pose));
@@ -119,7 +121,13 @@ export class AuthoritativeVehicles {
 
   step(deltaMs: number, held: boolean): void {
     const car = this.active;
-    if (!car || held) return;
+    if (!car) return;
+    if (held) {
+      const cells = getCarCollisionCells(car);
+      this.applyContactImpact(car, { ...car, speed: 0 }, cells);
+      if (car.health <= 0) this.destroy(car);
+      return;
+    }
     advanceCarPhysics(deltaMs, (elapsed) => {
       const current = this.active;
       if (!current) return false;
@@ -138,11 +146,7 @@ export class AuthoritativeVehicles {
       const collisionCells = getCarCollisionCells(resolved.car);
       const blocked = this.blocker(resolved.car.roomId, current.id);
       if (collisionCells.some(blocked)) {
-        if (shouldDamageCarWallImpact(Math.abs(next.speed), now, runtime.lastWallImpact)) {
-          current.health -= 1;
-          runtime.lastWallImpact = now;
-          this.game.damageVehiclesAt(resolved.car.roomId, collisionCells, 1, current.id);
-        }
+        this.applyContactImpact(current, resolved.car, collisionCells);
         const slideX = { ...current, x: next.x, angle: next.angle, speed: next.speed * 0.42 };
         const slideY = { ...current, y: next.y, angle: next.angle, speed: next.speed * 0.42 };
         const slideBlocked = this.blocker(current.roomId, current.id);
@@ -171,14 +175,32 @@ export class AuthoritativeVehicles {
           current.health = 0;
       }
       if (current.health <= 0) {
-        this.game.explodeCar(current.roomId, { x: current.x + 1, y: current.y + 1.5 });
-        this.game.setFlag('vehicle.active', undefined);
-        this.game.setFlag('vehicle.driving', undefined);
-        this.drivers.delete(this.game.getLocalPlayerId());
+        this.destroy(current);
         return false;
       }
       return true;
     });
+  }
+
+  private applyContactImpact(
+    car: DrivingCarState,
+    attempted: DrivingCarState,
+    cells: readonly Vector2Like[],
+  ): void {
+    const runtime = this.driver;
+    const now = Number(this.game.getFlag<number>('timeMs') ?? 0);
+    const speed = this.game.getVehicleContactImpactSpeed(attempted, cells);
+    if (!shouldDamageCarWallImpact(speed, now, runtime.lastWallImpact)) return;
+    car.health -= 1;
+    runtime.lastWallImpact = now;
+    this.game.damageVehiclesAt(attempted.roomId, cells, 1, car.id);
+  }
+
+  private destroy(car: DrivingCarState): void {
+    this.game.explodeCar(car.roomId, { x: car.x + 1, y: car.y + 1.5 });
+    this.game.setFlag('vehicle.active', undefined);
+    this.game.setFlag('vehicle.driving', undefined);
+    this.drivers.delete(this.game.getLocalPlayerId());
   }
 
   private blocker(roomId: string, carId: string): (cell: Vector2Like) => boolean {

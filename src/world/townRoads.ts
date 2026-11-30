@@ -7,9 +7,10 @@ import {
   CAR_WIDTH_TILES,
   type ParkedCar,
 } from '../vehicles/car.js';
-import { hashString } from './generation/worldHash.js';
+import { hashString, positiveMod } from './generation/worldHash.js';
 
 export const TOWN_ROAD_WIDTH = 5;
+export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
 
 /** Coordinates are tile-space centers, with shared room borders at 0 or grid size. */
 export interface RoadTrafficSaveData {
@@ -97,7 +98,8 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
   const phase = (hashString(road.id) % 10000) / 10000 * cycle;
   const traffic: ParkedCar[] = [];
   for (let index = 0; index < 2; index += 1) {
-    const progress = (((timeMs * 0.0035 + phase + index * span) % cycle) + cycle) % cycle;
+    const travel = (timeMs / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
+    const progress = positiveMod(travel + phase + index * span, cycle);
     const forward = progress < span;
     const globalDistance = gateClearance + (forward ? progress : cycle - progress);
     const localDistance = globalDistance - road.offset;

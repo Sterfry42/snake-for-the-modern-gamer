@@ -291,8 +291,14 @@ import {
   detachedCar,
   GARAGE_CAR_PRICE_SCORE,
   type ParkedCar,
+  type DrivingCarState,
 } from '../vehicles/car.js';
-import { findNearestValidCarPose, getCarCollisionCells } from '../vehicles/carPhysics.js';
+import {
+  carForwardVector,
+  findNearestValidCarPose,
+  getCarCollisionCells,
+} from '../vehicles/carPhysics.js';
+import { TOWN_ROAD_TRAFFIC_SPEED } from '../world/townRoads.js';
 import { i18n } from '../i18n/i18nManager.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -16255,6 +16261,30 @@ export class SnakeGame implements QuestRuntime {
   private isVehicleTerrainBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
     const tile = room.layout[cell.y]?.[cell.x];
     return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
+  }
+
+  /** Contact speed includes an incoming car even when the player is standing still. */
+  getVehicleContactImpactSpeed(car: DrivingCarState, cells: readonly Vector2Like[]): number {
+    const room = this.world.getRoom(car.roomId);
+    let speed = cells.some((cell) => this.isVehicleTerrainBlocked(room, cell))
+      ? Math.abs(car.speed)
+      : 0;
+    const hits = new Set(cells.map(vectorKey));
+    const forward = carForwardVector(car.angle);
+    for (const target of this.getCars(car.roomId)) {
+      if (target.id === car.id) continue;
+      if (!getCarCollisionCells(target).some((cell) => hits.has(vectorKey(cell)))) continue;
+      const direction = carForwardVector(target.angle);
+      const targetSpeed = target.roadTraffic ? TOWN_ROAD_TRAFFIC_SPEED : 0;
+      speed = Math.max(
+        speed,
+        Math.hypot(
+          forward.x * car.speed - direction.x * targetSpeed,
+          forward.y * car.speed - direction.y * targetSpeed,
+        ),
+      );
+    }
+    return speed;
   }
 
   /** A struck traffic car becomes a normal damaged car, or explodes at zero health. */

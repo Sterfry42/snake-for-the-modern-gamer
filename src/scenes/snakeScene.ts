@@ -16165,8 +16165,11 @@ export default class SnakeScene extends Phaser.Scene {
       y: car.y + forward.y * car.speed * dt,
     };
     const resolved = resolveCarRoomPosition(car, next, this.grid);
-    const impactSpeed = Math.abs(car.speed);
     if (this.carHitsBlockingTile(resolved.car)) {
+      const impactSpeed = this.snakeGame.getVehicleContactImpactSpeed(
+        resolved.car,
+        this.carOccupiedCells(resolved.car),
+      );
       const shouldDamage = shouldDamageCarWallImpact(
         impactSpeed,
         this.time.now,

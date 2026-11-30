@@ -263,6 +263,13 @@ describe('shared road vehicles', () => {
     const save = game.getSaveData().roadTraffic;
     expect(save?.retiredIds).toContain(car.id);
     expect(save?.parked).toEqual([{ roomId: room.id, car: parked }]);
+    const restored = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    restored.reset();
+    expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
+    expect(restored.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
+    restored.getRoom(next.id).townRoad = next.townRoad;
+    restored.setFlag('timeMs', time + 10000);
+    expect(restored.getCars(next.id).some((entry) => entry.id === car.id)).toBe(false);
   });
 
   it('uses real car footprints and preserves damage when traffic is disabled', () => {
@@ -292,6 +299,22 @@ describe('shared road vehicles', () => {
     expect(game.getPlayerHealth().current).toBe(2);
     game.hazardClockStep();
     expect(game.getPlayerHealth().current).toBe(2);
+  });
+
+  it('counts the speed of traffic striking a stationary player car', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car } = setupRoad(game);
+    const parked = { ...car, id: 'stationary-driver', roomId: room.id, speed: 0 };
+    game.setFlag('vehicle.active', parked);
+    game.setFlag('vehicle.driving', true);
+    const vehicles = new AuthoritativeVehicles(game);
+    vehicles.step(100, true);
+    expect(game.getFlag('vehicle.active')).toMatchObject({ health: car.health - 1 });
+    expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
+    expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toMatchObject({
+      health: car.health - 1,
+    });
   });
 
   it('takes blocked traffic out of service instead of driving through a new wall', () => {
