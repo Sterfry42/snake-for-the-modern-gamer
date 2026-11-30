@@ -242,6 +242,7 @@ import {
 } from '../world/generation/worldGenerationIdentity.js';
 import {
   applyTownCrime,
+  clampWanted,
   cloneTown,
   discoverThievesGuild,
   isBlockingTownTile,
@@ -299,6 +300,13 @@ import {
   getCarCollisionCells,
 } from '../vehicles/carPhysics.js';
 import { TOWN_ROAD_TRAFFIC_SPEED } from '../world/townRoads.js';
+import {
+  formatWantedStars,
+  getLawTier,
+  resolveRegionalLawResponse,
+  type RegionalLawResponse,
+  type RegionalPursuit,
+} from '../world/regionalLaw.js';
 import { i18n } from '../i18n/i18nManager.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -4834,6 +4842,7 @@ export class SnakeGame implements QuestRuntime {
     this.applyTownRuntimeToRoom(room);
     this.stampQuestActorsIntoRoom(room);
     this.ensureActorsFromRoomContent(room);
+    this.tickRegionalLawPursuit(room);
     this.actorsTransitionedFromLoadedRoomThisTick.clear();
     this.expireInterruptedActorSleep(Number(this.getFlag<number>('timeMs') ?? 0));
     this.actors.tick({
@@ -4861,7 +4870,9 @@ export class SnakeGame implements QuestRuntime {
     });
     const activeRooms = new Set([room.id]);
     for (const player of this.getPlayers()) {
-      if (!isPlayerInWorld(player) || activeRooms.has(player.snake.currentRoomId)) continue;
+      if (!isPlayerInWorld(player) || player.id === this.localPlayerId) continue;
+      this.runForPlayer(player.id, () => this.tickRegionalLawPursuit(this.getCurrentRoom()));
+      if (activeRooms.has(player.snake.currentRoomId)) continue;
       activeRooms.add(player.snake.currentRoomId);
       this.runForPlayer(player.id, () => {
         const occupiedRoom = this.getCurrentRoom();
@@ -6425,6 +6436,7 @@ export class SnakeGame implements QuestRuntime {
     this.ensureActorsFromRoomContent(transitionedRoom, true);
     this.actorMaterializationDirtyRooms.add(transitionedRoom.id);
     this.materializeActorsForRoom(transitionedRoom);
+    this.updateRegionalLawOnEntry(transitionedRoom, previousRoomId, localPosition);
     this.applyModernRunEvent({ kind: 'room', roomId: newRoomId });
     this.emitRoomReadyDebug(newRoomId, 'room-entry-population');
   }
@@ -6748,6 +6760,7 @@ export class SnakeGame implements QuestRuntime {
     this.saveTownRuntimeState(room.town);
     this.world.updateTown(room.town);
     this.clearTownDispositionHostilityIfResolved(room.town);
+    this.tickRegionalLawPursuit(room);
     return room.town;
   }
 
@@ -6761,7 +6774,7 @@ export class SnakeGame implements QuestRuntime {
     message: string;
   } {
     const room = this.world.getRoom(this.snake.currentRoomId);
-    const town = room.town;
+    const town = room.town ? this.applyTownRuntimeState(room.town) : undefined;
     if (!town) {
       return { ok: false, message: 'There is no town law to break here.' };
     }
@@ -6794,21 +6807,246 @@ export class SnakeGame implements QuestRuntime {
         suspicion: next.suspicion,
       },
     });
-    if (this.isTownInOpenHostility(next)) {
-      this.activateTownHostility(
-        room,
-        next,
-        'The town alarm goes up. Guards are done asking questions.',
-        'town-crime-open-hostility',
-      );
+    if (witnessed && next.wantedLevel > 0) {
+      this.dispatchRegionalLaw(room, next.id, {
+        originTownId: next.id,
+        wantedLevel: next.wantedLevel,
+        responseLevel: next.wantedLevel,
+        hops: 0,
+      });
     }
     return {
       ok: true,
       town: next,
       message: witnessed
-        ? `Wanted level is now ${next.wantedLevel}. The notice board will hear about this.`
+        ? `${formatWantedStars(next.wantedLevel)} ${getLawTier(next.wantedLevel).label}. The notice board will hear about this.`
         : 'No one saw it clearly, which is not the same as innocence.',
     };
+  }
+
+  private getRegionalPursuit(): RegionalPursuit | undefined {
+    return this.getFlag<RegionalPursuit>('law.pursuit');
+  }
+
+  private getLawRecord(townId: string) {
+    const saved = this.getFlag<TownRuntimeState>(`town.runtime.${townId}`);
+    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
+    return clampWanted((saved?.wantedLevel ?? 0) + (pending?.[townId]?.length ?? 0));
+  }
+
+  private getLawResponseForTown(townId: string): RegionalLawResponse | undefined {
+    const records = new Map(
+      this.createTownRuntimeStore()
+        .list()
+        .map((state) => [state.townId, state.wantedLevel] as const),
+    );
+    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports') ?? {};
+    for (const id of Object.keys(pending)) records.set(id, this.getLawRecord(id));
+    const roads = new Map<string, readonly [string, string]>();
+    for (const room of this.world.snapshot().values()) {
+      if (room.townRoad) roads.set(room.townRoad.id, room.townRoad.townIds);
+    }
+    return resolveRegionalLawResponse(townId, records, roads.values());
+  }
+
+  private releaseLawOfficer(actorId: string): void {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.flags.regionalLawPlayerId !== this.localPlayerId) return;
+    this.actors.registry.update(actorId, (current) => ({
+      ...current,
+      flags: {
+        ...current.flags,
+        regionalLawPlayerId: undefined,
+        regionalLawResponseLevel: undefined,
+      },
+    }));
+    if (actor.goal?.reason === 'regional-law') {
+      if (actor.goalStack?.length) this.actors.resumeGoal(actor.id, 'law-search-ended');
+      else if (actor.scheduleGoal) this.actors.requestGoal(actor.id, actor.scheduleGoal, {
+        replaceLowerPriority: true,
+      });
+      else this.actors.requestGoal(actor.id, { kind: 'idle', priority: 0 }, {
+        replaceLowerPriority: true,
+      });
+    }
+  }
+
+  private clearRegionalPursuit(pursuit: RegionalPursuit): void {
+    for (const id of pursuit.officerIds) this.releaseLawOfficer(id);
+    this.setFlag('law.pursuit', undefined);
+  }
+
+  private directLawOfficer(actor: Actor, pursuit: RegionalPursuit): void {
+    const assigned = actor.flags.regionalLawPlayerId === this.localPlayerId;
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current,
+      flags: {
+        ...current.flags,
+        regionalLawPlayerId: this.localPlayerId,
+        regionalLawResponseLevel: pursuit.responseLevel,
+      },
+    }));
+    this.actors.requestGoal(
+      actor.id,
+      {
+        kind: 'seekPlayer',
+        priority: 60,
+        roomId: pursuit.lastKnownRoomId,
+        targetPosition: pursuit.lastKnownPosition,
+        reason: 'regional-law',
+      },
+      { interrupt: !assigned, replaceLowerPriority: true },
+    );
+  }
+
+  private lawOfficerAvailable(actor: Actor): boolean {
+    return (
+      isTownGuardRole(actor.role) &&
+      actor.health?.state !== 'dead' &&
+      actor.health?.state !== 'downed' &&
+      actor.hostility !== 'dead' &&
+      actor.hostility !== 'hostile' &&
+      actor.flags.dead !== true &&
+      actor.flags.eaten !== true &&
+      (!actor.flags.regionalLawPlayerId || actor.flags.regionalLawPlayerId === this.localPlayerId) &&
+      (actor.goal?.reason === 'regional-law' || actor.goal?.kind !== 'attackActor')
+    );
+  }
+
+  private dispatchRegionalLaw(
+    room: RoomSnapshot,
+    dispatchTownId: string,
+    response: RegionalLawResponse,
+  ): void {
+    const old = this.getRegionalPursuit();
+    const tier = getLawTier(response.responseLevel);
+    const head = this.snake.bodySegments[0];
+    if (!head) return;
+    const position = this.worldToLocalInRoom(room.id, head);
+    const candidates = new Map<string, Actor>();
+    if (old?.originTownId === response.originTownId) {
+      for (const id of old.officerIds) {
+        const actor = this.actors.getActor(id);
+        if (actor && this.lawOfficerAvailable(actor)) candidates.set(id, actor);
+      }
+    }
+    for (const actor of this.actors.getActorsForTown(dispatchTownId)) {
+      if (this.lawOfficerAvailable(actor)) candidates.set(actor.id, actor);
+    }
+    const officers = [...candidates.values()]
+      .sort((a, b) => {
+        const distance = (actor: Actor) =>
+          actor.presence?.roomId === room.id
+            ? manhattanDistance(actor.presence.position, position)
+            : 1000;
+        return distance(a) - distance(b) || a.id.localeCompare(b.id);
+      })
+      .slice(0, tier.officers);
+    const pursuit: RegionalPursuit = {
+      ...response,
+      officerIds: officers.map((actor) => actor.id),
+      lastKnownRoomId: room.id,
+      lastKnownPosition: position,
+      lastSeenAtMs: Number(this.getFlag<number>('timeMs') ?? 0),
+    };
+    for (const id of old?.officerIds ?? []) {
+      if (!pursuit.officerIds.includes(id)) this.releaseLawOfficer(id);
+    }
+    for (const actor of officers) this.directLawOfficer(actor, pursuit);
+    this.setFlag('law.pursuit', pursuit);
+    if (!old || old.wantedLevel !== response.wantedLevel || old.hops !== response.hops) {
+      const label = response.hops
+        ? `Radio alert: ${formatWantedStars(response.wantedLevel)} ${tier.label}`
+        : `${formatWantedStars(response.wantedLevel)} ${tier.label}`;
+      this.setFlag('ui.questInteraction', { message: label });
+    }
+  }
+
+  private updateRegionalLawOnEntry(
+    room: RoomSnapshot,
+    previousRoomId: string,
+    arrival: Vector2Like,
+  ): void {
+    if (room.town) {
+      const response = this.getLawResponseForTown(room.town.id);
+      if (response) {
+        this.dispatchRegionalLaw(room, room.town.id, response);
+        return;
+      }
+    }
+    const pursuit = this.getRegionalPursuit();
+    if (!pursuit || pursuit.lastKnownRoomId !== previousRoomId) return;
+    const previous = this.world.peekCachedRoom(previousRoomId);
+    const exit =
+      previous?.portals.find((portal) => portal.destRoomId === room.id) ??
+      (previous?.layer?.parentRoomId === room.id ? previous.layer.exit : undefined) ??
+      (this.isCoordinateRoomId(previousRoomId) && this.isCoordinateRoomId(room.id)
+        ? this.edgeTargetForNeighbor(previousRoomId, room.id, arrival)
+        : undefined);
+    const seenLeaving = exit && pursuit.officerIds.some((id) => {
+      const officer = this.actors.getActor(id);
+      return officer?.presence?.roomId === previousRoomId &&
+        manhattanDistance(officer.presence.position, exit) <= getLawTier(pursuit.responseLevel).sightRadius;
+    });
+    if (!seenLeaving) return;
+    const next: RegionalPursuit = {
+      ...pursuit,
+      lastKnownRoomId: room.id,
+      lastKnownPosition: arrival,
+      lastSeenAtMs: Number(this.getFlag<number>('timeMs') ?? 0),
+    };
+    this.setFlag('law.pursuit', next);
+    for (const id of next.officerIds) {
+      const officer = this.actors.getActor(id);
+      if (officer && this.lawOfficerAvailable(officer)) this.directLawOfficer(officer, next);
+    }
+  }
+
+  private tickRegionalLawPursuit(room: RoomSnapshot): void {
+    const pursuit = this.getRegionalPursuit();
+    if (!pursuit) return;
+    const level = this.getLawRecord(pursuit.originTownId);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    if (level === 0 || pursuit.hops > getLawTier(level).radioHops) {
+      this.clearRegionalPursuit(pursuit);
+      return;
+    }
+    const responseLevel = clampWanted(level - pursuit.hops);
+    const tier = getLawTier(responseLevel);
+    const officers = pursuit.officerIds.flatMap((id) => {
+      const officer = this.actors.getActor(id);
+      return officer && this.lawOfficerAvailable(officer) ? [officer] : [];
+    }).slice(0, tier.officers);
+    const head = this.snake.bodySegments[0];
+    const position = head ? this.worldToLocalInRoom(room.id, head) : undefined;
+    const seen = position && officers.some((officer) =>
+      officer.presence?.roomId === room.id &&
+      manhattanDistance(officer.presence.position, position) <= tier.sightRadius,
+    );
+    if (!seen && (now - pursuit.lastSeenAtMs >= tier.searchMs || now < pursuit.lastSeenAtMs)) {
+      this.clearRegionalPursuit(pursuit);
+      return;
+    }
+    const next: RegionalPursuit = {
+      ...pursuit,
+      wantedLevel: level,
+      responseLevel,
+      officerIds: officers.map((actor) => actor.id),
+      lastKnownRoomId: seen ? room.id : pursuit.lastKnownRoomId,
+      lastKnownPosition: seen && position ? position : pursuit.lastKnownPosition,
+      lastSeenAtMs: seen ? now : pursuit.lastSeenAtMs,
+    };
+    const changed =
+      level !== pursuit.wantedLevel ||
+      next.lastKnownRoomId !== pursuit.lastKnownRoomId ||
+      next.officerIds.length !== pursuit.officerIds.length ||
+      (seen && now - pursuit.lastSeenAtMs >= 1_000);
+    if (!changed) return;
+    for (const id of pursuit.officerIds) {
+      if (!next.officerIds.includes(id)) this.releaseLawOfficer(id);
+    }
+    for (const officer of officers) this.directLawOfficer(officer, next);
+    this.setFlag('law.pursuit', next);
   }
 
   private maybeMarkTownHostility(room: RoomSnapshot): void {
@@ -6816,7 +7054,7 @@ export class SnakeGame implements QuestRuntime {
     if (!town) {
       return;
     }
-    if (this.isTownInOpenHostility(town)) {
+    if (town.wantedLevel === 0 && this.isTownInOpenHostility(town)) {
       this.activateTownHostility(
         room,
         town,
@@ -12209,6 +12447,19 @@ export class SnakeGame implements QuestRuntime {
       const state = this.relationshipController.getState(body.relationshipId);
       const isHostile = state?.stage === 'hostile' || state?.stage === 'murderous';
       const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+      const lawPlayerId = actor?.flags.regionalLawPlayerId;
+      const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
+      const lawHead =
+        lawPlayer && isPlayerInWorld(lawPlayer) && lawPlayer.snake.currentRoomId === room.id
+          ? lawPlayer.snake.bodySegments[0]
+          : undefined;
+      const lawHeadLocal = lawHead ? this.worldToLocalInRoom(room.id, lawHead) : undefined;
+      const lawLevel = clampWanted(Number(actor?.flags.regionalLawResponseLevel ?? 0));
+      const trackedHead = lawPlayerId
+        ? lawHeadLocal && manhattanDistance(body.position, lawHeadLocal) <= getLawTier(lawLevel).sightRadius
+          ? lawHeadLocal
+          : undefined
+        : playerHeadLocal;
       const actorConversation = actor ? this.getActorConversationRuntime(actor) : undefined;
       if (actor && actorConversation?.endsAtMs) {
         if (!this.canActorCasuallySocialize(actor)) {
@@ -12255,7 +12506,7 @@ export class SnakeGame implements QuestRuntime {
       });
       const travelTarget =
         actor && decision.kind !== 'fleeThreat'
-          ? this.getActorLoadedTravelTarget(actor, room, playerHeadLocal)
+          ? this.getActorLoadedTravelTarget(actor, room, trackedHead)
           : undefined;
       if (
         actor?.goal?.kind === 'attackActor' &&
@@ -12269,12 +12520,20 @@ export class SnakeGame implements QuestRuntime {
       if (
         actor &&
         actor.goal?.kind === 'seekPlayer' &&
-        playerHeadLocal &&
-        manhattanDistance(body.position, playerHeadLocal) <= 1
+        trackedHead &&
+        manhattanDistance(body.position, trackedHead) <= 1
       ) {
+        if (lawPlayer && lawLevel >= 3 && this.isActorSwordReady(actor)) {
+          this.runForPlayer(lawPlayer.id, () => this.resolveActorSwordAttackAgainstPlayer(actor.id));
+          continue;
+        }
         this.actors.registry.update(actor.id, (current) => ({
           ...current,
-          speech: this.createActorSpeech('There you are.', 'reactive', 'player'),
+          speech: this.createActorSpeech(
+            lawPlayerId ? 'Hold it! We need to talk about that wanted poster.' : 'There you are.',
+            'reactive',
+            'player',
+          ),
         }));
         this.actors.setActivity(
           actor.id,
@@ -13688,7 +13947,7 @@ export class SnakeGame implements QuestRuntime {
     if (actor.goal?.kind === 'attackActor' && actor.goal.targetActorId) {
       return this.actors.getActor(actor.goal.targetActorId)?.presence?.position;
     }
-    if (actor.goal?.kind === 'seekPlayer' && playerHeadLocal) {
+    if (actor.goal?.kind === 'seekPlayer' && actor.goal.roomId === room.id && playerHeadLocal) {
       return this.reachableActorPlayerApproachTile(room, actor, playerHeadLocal);
     }
     if (actor.goal?.targetPosition && actor.goal.roomId === room.id) {
@@ -13976,7 +14235,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canActorCasuallySocialize(actor: Actor): boolean {
-    if (!actorCanSpeakNow(actor)) {
+    if (!actorCanSpeakNow(actor) || actor.flags.regionalLawPlayerId) {
       return false;
     }
     if (
@@ -16526,12 +16785,25 @@ export class SnakeGame implements QuestRuntime {
       });
       this.saveTownRuntimeState(next);
       this.world.updateTown(next);
+      this.dispatchRegionalLaw(room, townId, {
+        originTownId: townId,
+        wantedLevel: next.wantedLevel,
+        responseLevel: next.wantedLevel,
+        hops: 0,
+      });
       return;
     }
     const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports') ?? {};
     this.setFlag('custom.roadCrimeReports', {
       ...pending,
       [townId]: [...new Set([...(pending[townId] ?? []), driver.id])],
+    });
+    const level = this.getLawRecord(townId);
+    this.dispatchRegionalLaw(room, townId, {
+      originTownId: townId,
+      wantedLevel: level,
+      responseLevel: level,
+      hops: 0,
     });
   }
 

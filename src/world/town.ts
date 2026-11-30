@@ -21,7 +21,7 @@ import {
 } from './townRoles.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
 
-export type WantedLevel = 0 | 1 | 2 | 3 | 4 | 5;
+export type WantedLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
 export type TownMood =
   | 'normal'
@@ -620,7 +620,7 @@ function rollInt(rng: RandomGenerator, min: number, max: number): number {
 }
 
 export function clampWanted(value: number): WantedLevel {
-  return clamp(Math.floor(value), 0, 5) as WantedLevel;
+  return clamp(Number.isFinite(value) ? Math.floor(value) : 0, 0, 6) as WantedLevel;
 }
 
 export function getTownRoom(town: TownStructure, roomId: string): TownRoomNode | undefined {
@@ -1281,7 +1281,7 @@ export function cloneTownForRoom(
 }
 
 export function applyTownCrime(town: TownStructure, crime: TownCrime): TownStructure {
-  const wantedDelta = getWantedDelta(crime);
+  const wantedDelta = getWantedDelta(crime, town.wantedLevel);
   const reputationDelta = getReputationDelta(crime);
   const next = cloneTown(town);
   next.wantedLevel = clampWanted(next.wantedLevel + wantedDelta);
@@ -1573,8 +1573,9 @@ function createGuildJobs(townId: string, rooms: TownRoomNode[]): ThievesGuildJob
   ];
 }
 
-function getWantedDelta(crime: TownCrime): number {
-  if (!crime.witnessed && crime.kind === 'theft') return 0;
+function getWantedDelta(crime: TownCrime, current: WantedLevel): number {
+  if (!crime.witnessed) return 0;
+  if (current === 0 && crime.kind !== 'murder' && crime.kind !== 'romanticPublicMurder') return 1;
   switch (crime.kind) {
     case 'contraband':
     case 'theft':

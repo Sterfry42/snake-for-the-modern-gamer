@@ -1460,6 +1460,7 @@ export default class SnakeScene extends Phaser.Scene {
   private temperatureHud!: Phaser.GameObjects.Text;
   private radiationHud!: Phaser.GameObjects.Text;
   private villageHud!: Phaser.GameObjects.Text;
+  private wantedHud!: Phaser.GameObjects.Text;
   private biomeHud!: Phaser.GameObjects.Text;
   private performanceHud: Phaser.GameObjects.Text | null = null;
   private questGiverSprite!: Phaser.GameObjects.Sprite;
@@ -1975,6 +1976,16 @@ export default class SnakeScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0)
       .setDepth(34)
+      .setVisible(false);
+    this.wantedHud = this.add
+      .text(10, 80, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#ffd166',
+        stroke: '#21140d',
+        strokeThickness: 2,
+      })
+      .setDepth(32)
       .setVisible(false);
     this.villageHud = this.add
       .text((this.grid.cols * this.grid.cell) / 2, 18, '', {
@@ -11652,6 +11663,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.temperatureHud?.setVisible(false);
       this.radiationHud?.setVisible(false);
       this.villageHud?.setVisible(false);
+      this.wantedHud?.setVisible(false);
       this.biomeHud?.setVisible(false);
       this.minimapRenderer?.setVisible(false);
       this.drowningOverlay?.setVisible(false);
@@ -13829,6 +13841,13 @@ export default class SnakeScene extends Phaser.Scene {
     this.livesHud.setText(`Lives: ${lifeCharges + 1}`);
     this.livesHud.setVisible(!this.isInHouse() && !this.snakeGame.isRaccoonMode());
     this.updateManeuverHud();
+    const pursuit = this.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
+    const wanted = pursuit?.wantedLevel ?? room.town?.wantedLevel ?? 0;
+    this.wantedHud
+      .setPosition(10, this.maneuverHud.visible ? this.maneuverHud.getBounds().bottom + 4 : this.livesHud.getBounds().bottom + 4)
+      .setText(`${'★'.repeat(wanted)}${'☆'.repeat(Math.max(0, 6 - wanted))}${pursuit && pursuit.lastKnownRoomId !== room.id ? ' SEARCHING' : ''}`)
+      .setColor(wanted >= 3 ? '#ff6b6b' : '#ffd166')
+      .setVisible(wanted > 0 && !this.isInHouse());
     const screenBottom = this.grid.rows * this.grid.cell;
     const bottomY = screenBottom - 22;
     this.temperatureHud.setPosition(8, bottomY);
