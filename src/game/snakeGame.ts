@@ -852,6 +852,12 @@ export interface InnServiceView {
 export type ActorInteractionDispatchResult =
   | {
       ok: true;
+      action: 'road-first-aid' | 'road-restitution';
+      actorId: string;
+      message: string;
+    }
+  | {
+      ok: true;
       action: 'tavern-rest';
       actorId: string;
       rest: InnRestResult;
@@ -9416,7 +9422,8 @@ export class SnakeGame implements QuestRuntime {
     const relationship = relationshipId
       ? this.relationshipController.getState(relationshipId)
       : undefined;
-    const driverConversation = roadDriverConversation(currentActor, bucket, this.getLocalPlayerId());
+    const playerId = this.getLocalPlayerId();
+    const driverConversation = roadDriverConversation(currentActor, bucket, playerId);
     const selected = selectActorConversation({
       actor: currentActor,
       bucket,
@@ -16440,11 +16447,12 @@ export class SnakeGame implements QuestRuntime {
     actor: Actor,
     action: 'road-first-aid' | 'road-restitution',
   ): ActorInteractionDispatchResult {
-    const unavailable = {
+    const unavailable: ActorInteractionDispatchResult = {
       ok: false,
       action,
       actorId: actor.id,
       message: 'That assistance is not available.',
+      reason: 'unsupported-action',
     };
     if (
       actor.flags.source !== 'road-driver' ||
@@ -16464,9 +16472,10 @@ export class SnakeGame implements QuestRuntime {
     }
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
-      health: medical && current.health
-        ? { ...current.health, current: current.health.max, state: 'healthy' }
-        : current.health,
+      health:
+        medical && current.health
+          ? { ...current.health, current: current.health.max, state: 'healthy' }
+          : current.health,
       hostility: current.hostility === 'afraid' ? 'neutral' : current.hostility,
       flags: {
         ...current.flags,

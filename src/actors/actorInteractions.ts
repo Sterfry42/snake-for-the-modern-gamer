@@ -431,7 +431,9 @@ function menu(actor: Actor, options: ActorInteractionOption[]): ActorInteraction
 }
 
 function subtitleFor(actor: Actor): string {
-  const parts = [actor.flags.source === 'road-driver' ? (actor.epithet ?? 'Driver') : roleLabel(actor.role)];
+  const label =
+    actor.flags.source === 'road-driver' ? (actor.epithet ?? 'Driver') : roleLabel(actor.role);
+  const parts = [label];
   if (actor.townId) parts.push(actor.townId);
   if (actor.factionId) parts.push(String(actor.factionId));
   return parts.join(' / ');

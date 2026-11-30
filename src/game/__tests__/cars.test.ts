@@ -274,7 +274,8 @@ describe('shared road vehicles', () => {
     expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
     expect(restored.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
     const restoredDriver = restored.getActorSystem().getActor(roadDriverId(car.id));
-    expect(restoredDriver?.memory.some((memory) => memory.type === 'vehicle-carjacked')).toBe(true);
+    const remembersTheft = restoredDriver?.memory.some((memory) => memory.type === 'vehicle-carjacked');
+    expect(remembersTheft).toBe(true);
     restored.getRoom(next.id).townRoad = next.townRoad;
     restored.setFlag('timeMs', time + 10000);
     expect(restored.getCars(next.id).some((entry) => entry.id === car.id)).toBe(false);
@@ -345,7 +346,8 @@ describe('shared road vehicles', () => {
     expect(game.getActorSystem().getActor(driverId)?.health?.state).toBe('healthy');
     expect((await game.chooseActorInteraction(driverId, 'road-first-aid')).ok).toBe(false);
     const recovered = game.getActorSystem().getActor(driverId)!;
-    expect(recovered.memory.some((memory) => memory.type === 'vehicle-driver-assisted')).toBe(true);
+    const remembersAid = recovered.memory.some((memory) => memory.type === 'vehicle-driver-assisted');
+    expect(remembersAid).toBe(true);
 
     const second = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     second.reset();
@@ -358,7 +360,8 @@ describe('shared road vehicles', () => {
     expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(true);
     expect(second.getScore()).toBe(50);
     expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(false);
-    expect(second.getFlag<Record<string, string[]>>('custom.roadCrimeReports')?.[owner.townId!]).toContain(ownerId);
+    const pendingReports = second.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
+    expect(pendingReports?.[owner.townId!]).toContain(ownerId);
   });
 
   it('damages a walking snake through the shared hazard clock', () => {
