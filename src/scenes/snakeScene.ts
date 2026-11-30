@@ -1,3 +1,4 @@
+import { formatWantedStars } from '../world/regionalLaw.js';
 import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
@@ -13842,10 +13843,24 @@ export default class SnakeScene extends Phaser.Scene {
     this.livesHud.setVisible(!this.isInHouse() && !this.snakeGame.isRaccoonMode());
     this.updateManeuverHud();
     const pursuit = this.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
-    const wanted = pursuit?.wantedLevel ?? room.town?.wantedLevel ?? 0;
+    const record = room.town
+      ? this.getFlag<import('../world/townRuntime.js').TownRuntimeState>(
+          `town.runtime.${room.town.id}`,
+        )
+      : undefined;
+    const wanted = pursuit?.wantedLevel ?? record?.wantedLevel ?? 0;
+    const searching =
+      pursuit &&
+      (pursuit.lastKnownRoomId !== room.id ||
+        Number(this.getFlag<number>('timeMs') ?? 0) - pursuit.lastSeenAtMs > 1500);
     this.wantedHud
-      .setPosition(10, this.maneuverHud.visible ? this.maneuverHud.getBounds().bottom + 4 : this.livesHud.getBounds().bottom + 4)
-      .setText(`${'★'.repeat(wanted)}${'☆'.repeat(Math.max(0, 6 - wanted))}${pursuit && pursuit.lastKnownRoomId !== room.id ? ' SEARCHING' : ''}`)
+      .setPosition(
+        10,
+        this.maneuverHud.visible
+          ? this.maneuverHud.getBounds().bottom + 4
+          : this.livesHud.getBounds().bottom + 4,
+      )
+      .setText(`${formatWantedStars(wanted)}${searching ? ' SEARCHING' : ''}`)
       .setColor(wanted >= 3 ? '#ff6b6b' : '#ffd166')
       .setVisible(wanted > 0 && !this.isInHouse());
     const screenBottom = this.grid.rows * this.grid.cell;

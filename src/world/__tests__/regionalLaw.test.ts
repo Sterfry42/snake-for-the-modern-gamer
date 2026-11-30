@@ -38,6 +38,8 @@ describe('six-star regional law', () => {
     expect(clampWanted(99)).toBe(6);
     expect(formatWantedStars(6)).toBe('★★★★★★');
     expect(formatWantedStars(1)).toBe('★☆☆☆☆☆');
+    expect(formatWantedStars(100)).toBe('★★★★★★');
+    expect(formatWantedStars(-10)).toBe('☆☆☆☆☆☆');
   });
 
   it('keeps an unwitnessed crime as suspicion rather than confirmed wanted stars', () => {

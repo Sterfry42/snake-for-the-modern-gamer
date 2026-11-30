@@ -23,8 +23,9 @@ export function getLawTier(level: WantedLevel): LawTier {
   return LAW_TIERS[level];
 }
 
-export function formatWantedStars(level: WantedLevel): string {
-  return '★'.repeat(level) + '☆'.repeat(6 - level);
+export function formatWantedStars(level: number): string {
+  const wanted = clampWanted(level);
+  return '★'.repeat(wanted) + '☆'.repeat(6 - wanted);
 }
 
 export interface RegionalLawResponse {
