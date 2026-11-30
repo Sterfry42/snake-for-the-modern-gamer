@@ -9,9 +9,16 @@ export const TOWN_ROAD_WIDTH = 5;
 export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
 export const POLICE_PURSUIT_SPEED = TOWN_ROAD_TRAFFIC_SPEED * 1.5;
 
+export interface RoadPoliceStop {
+  roomId: string;
+  routeTimeMs: number;
+  returnPosition: Vector2Like;
+}
+
 export interface RoadTrafficSaveData {
   retiredIds: string[];
   delaysMs?: Record<string, number>;
+  policeStops?: Record<string, RoadPoliceStop>;
   parked: Array<{ roomId: string; car: ParkedCar }>;
 }
 

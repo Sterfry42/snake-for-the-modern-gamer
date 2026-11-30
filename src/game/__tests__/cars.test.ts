@@ -276,7 +276,9 @@ describe('shared road vehicles', () => {
       kind: 'police',
     });
     expect(game.getSaveData().roadTraffic?.parked).toEqual(
-      expect.arrayContaining([expect.objectContaining({ car: expect.objectContaining({ kind: 'police' }) })]),
+      expect.arrayContaining([
+        expect.objectContaining({ car: expect.objectContaining({ kind: 'police' }) }),
+      ]),
     );
   });
 

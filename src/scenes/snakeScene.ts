@@ -8480,6 +8480,7 @@ export default class SnakeScene extends Phaser.Scene {
       angle: candidate.angle,
       health: candidate.health,
       speed: candidate.speed,
+      ...(candidate.kind === 'police' ? { kind: 'police' } : {}),
     };
     this.resetCarControls();
     this.setFlag('vehicle.driving', true);
@@ -16674,7 +16675,8 @@ export default class SnakeScene extends Phaser.Scene {
         ? 1 + (160 - (this.time.now - this.carLastWallImpactAtMs)) / 640
         : 1;
     const police = car.kind === 'police';
-    const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const bodyColor =
+      car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : occupied ? 0x2f7fb4 : 0x2f6f9e;
     const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
     g.save();
     g.translateCanvas(center.x, center.y);
