@@ -15,6 +15,8 @@ export interface ParkedCar {
   health: number;
   /** Present only while an autonomous vehicle follows its regional route. */
   roadTraffic?: true;
+  /** Occupant identity is present only for NPC-controlled traffic. */
+  driverActorId?: string;
 }
 
 export interface GarageMechanic {

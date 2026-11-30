@@ -17,6 +17,7 @@ export interface RoadTrafficSaveData {
 export interface TownRoadSegment {
   id: string;
   townIds: readonly [string, string];
+  gateRoomIds?: readonly [string, string];
   points: readonly Vector2Like[];
   offset: number;
   totalLength: number;
@@ -114,6 +115,7 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
       angle: Math.atan2(dx, -dy),
       health: CAR_MAX_HEARTS,
       roadTraffic: true,
+      driverActorId: `actor:road-driver:${road.id}:traffic:${index}`,
     });
   }
   return traffic;

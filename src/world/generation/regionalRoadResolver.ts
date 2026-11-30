@@ -58,6 +58,7 @@ function sideToward(from: string, to: string): EdgeSide {
 
 interface GateEndpoint {
   townId: string;
+  gateRoomId: string;
   roomId: string;
   side: EdgeSide;
 }
@@ -192,7 +193,7 @@ export class RegionalRoadResolver {
       ) {
         return [];
       }
-      return [{ townId: town.id, roomId, side }];
+      return [{ townId: town.id, gateRoomId: gate.roomId, roomId, side }];
     });
   }
 
@@ -278,6 +279,7 @@ export class RegionalRoadResolver {
       segments.set(roomId, {
         id,
         townIds: [pair.a.townId, pair.b.townId],
+        gateRoomIds: [pair.a.gateRoomId, pair.b.gateRoomId],
         points,
         offset,
         totalLength: 0,

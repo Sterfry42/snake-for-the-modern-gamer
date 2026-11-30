@@ -400,6 +400,7 @@ import type {
 } from '../actors/voice/voiceTypes.js';
 import { selectActorVoiceLine } from '../actors/actorVoice.js';
 import { actorCanSpeakNow } from '../actors/actorSpeech.js';
+import { createRoadDriver, roadDriverId } from '../actors/roadDriver.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
 import {
   ActorOccupancyResolver,
@@ -11929,6 +11930,20 @@ export class SnakeGame implements QuestRuntime {
         stationary: false,
       });
     }
+    for (const actor of this.actors.getActorsInRoom(room.id)) {
+      if (
+        actor.flags.source !== 'road-driver' ||
+        !this.shouldMaterializeActorInRoom(actor, room.id) ||
+        !actor.presence
+      ) {
+        continue;
+      }
+      addCandidate({
+        profile: this.createActorBodyProfile(actor, room.id),
+        position: actor.presence.position,
+        stationary: false,
+      });
+    }
     return candidates;
   }
 
@@ -11957,7 +11972,8 @@ export class SnakeGame implements QuestRuntime {
       actor.hostility !== 'dead' &&
       actor.flags.dead !== true &&
       actor.flags.eaten !== true &&
-      actor.flags.questCrystalBound !== true,
+      actor.flags.questCrystalBound !== true &&
+      actor.flags.roadDriverState !== 'driving',
     );
   }
 
@@ -14424,6 +14440,25 @@ export class SnakeGame implements QuestRuntime {
     if (!room.town) {
       return;
     }
+    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
+    const reports = pending?.[room.town.id] ?? [];
+    if (reports.length > 0) {
+      let town = this.applyTownRuntimeState(room.town);
+      for (let index = 0; index < reports.length; index++) {
+        town = applyTownCrime(town, {
+          kind: 'theft',
+          witnessed: true,
+          severity: 1,
+          roomId: room.id,
+        });
+      }
+      this.saveTownRuntimeState(town);
+      this.world.updateTown(town);
+      room.town = town;
+      const remaining = { ...pending };
+      delete remaining[town.id];
+      this.setFlag('custom.roadCrimeReports', remaining);
+    }
     const cached = this.appliedTownRuntime.get(room);
     const signature = this.townRuntimeSignature(room.town);
     if (!cached || cached.town !== room.town || cached.signature !== signature)
@@ -16212,20 +16247,170 @@ export class SnakeGame implements QuestRuntime {
   takeCar(roomId: string, carId: string): boolean {
     const car = this.getCars(roomId).find((entry) => entry.id === carId);
     if (!car) return false;
+    const room = this.world.getRoom(roomId);
+    const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
     this.removeCar(roomId, carId);
-    if (car.roadTraffic && roomId === this.snake.currentRoomId) {
-      const town = this.getCurrentRoom().town;
-      if (town) {
-        const cx = car.x + CAR_WIDTH_TILES / 2;
-        const cy = car.y + CAR_HEIGHT_TILES / 2;
-        const witnessed = (town.residentPresences ?? []).some(
-          (presence) =>
-            presence.roomId === roomId && Math.hypot(presence.x - cx, presence.y - cy) <= 6,
-        );
-        this.applyCurrentTownCrime('theft', witnessed);
-      }
+    if (driver) {
+      this.releaseRoadDriver(room, car, driver, 'carjacked', 0);
+      if (roomId === this.snake.currentRoomId) this.reportRoadCarjacking(room, driver);
     }
     return true;
+  }
+
+  /** Mounted actors follow their vehicles without spawning duplicate pedestrians. */
+  private ensureRoadDriver(room: RoomSnapshot, car: ParkedCar): Actor | undefined {
+    if (!room.townRoad || !car.roadTraffic) return undefined;
+    const id = roadDriverId(car.id);
+    let actor = this.actors.getActor(id);
+    if (!actor) {
+      actor = this.actors.registry.upsert(
+        createRoadDriver(car, room.townRoad, this.getRoomsVisitedCount()),
+      );
+    }
+    if (actor.flags.roadDriverState !== 'driving' || actor.health?.state === 'dead') {
+      return undefined;
+    }
+    const position = {
+      x: Math.max(0, Math.min(this.config.grid.cols - 1, Math.floor(car.x + CAR_WIDTH_TILES / 2))),
+      y: Math.max(0, Math.min(this.config.grid.rows - 1, Math.floor(car.y + CAR_HEIGHT_TILES / 2))),
+    };
+    return this.actors.setPresence(
+      id,
+      createActorPresence({ roomId: room.id, position, materialized: false, stationary: true }),
+      'road-driver-travel',
+    );
+  }
+
+  private releaseRoadDriver(
+    room: RoomSnapshot,
+    car: ParkedCar,
+    driver: Actor,
+    reason: 'carjacked' | 'crashed',
+    injury: number,
+  ): void {
+    const current = Math.max(0, (driver.health?.current ?? 3) - injury);
+    const max = driver.health?.max ?? 3;
+    const center = {
+      x: Math.floor(car.x + CAR_WIDTH_TILES / 2),
+      y: Math.floor(car.y + CAR_HEIGHT_TILES / 2),
+    };
+    const blocked = new Set(getCarCollisionCells(car).map(vectorKey));
+    for (const cell of this.getVehicleObstacleCells(room.id)) blocked.add(cell);
+    for (const player of this.getPlayers()) {
+      if (player.snake.currentRoomId !== room.id || !isPlayerInWorld(player)) continue;
+      for (const cell of player.snake.bodySegments) {
+        blocked.add(vectorKey(this.worldToLocalInRoom(room.id, cell)));
+      }
+    }
+    const candidates: Vector2Like[] = [];
+    const left = Math.max(1, center.x - 5);
+    const right = Math.min(this.config.grid.cols - 2, center.x + 5);
+    const top = Math.max(1, center.y - 5);
+    const bottom = Math.min(this.config.grid.rows - 2, center.y + 5);
+    for (let y = top; y <= bottom; y++) {
+      for (let x = left; x <= right; x++) {
+        const position = { x, y };
+        if (!blocked.has(vectorKey(position)) && this.isWalkableUnoccupiedActorTile(room, position)) {
+          candidates.push(position);
+        }
+      }
+    }
+    candidates.sort((a, b) => manhattanDistance(a, center) - manhattanDistance(b, center));
+    const position = candidates[0] ?? this.resolveActorMaterializationPosition(room, center);
+    const brave = driver.personality.includes('brave');
+    const destination = driver.homeRoomId;
+    const line =
+      reason === 'carjacked'
+        ? brave
+          ? 'HEY! That is my car! You will hear from the guards!'
+          : 'Take it! Just leave me alone!'
+        : current <= 1
+          ? 'I need help...'
+          : 'My car! What a disaster.';
+    this.actors.registry.update(driver.id, (actor) => ({
+      ...actor,
+      flags: {
+        ...actor.flags,
+        roadDriverState: reason === 'carjacked' ? 'stranded' : 'crashed',
+        roadIncidentPlayerId: reason === 'carjacked' ? this.getLocalPlayerId() : undefined,
+      },
+      health: { current, max, state: current === 0 ? 'dead' : current < max ? 'wounded' : 'healthy' },
+      hostility: current === 0 ? 'dead' : reason === 'carjacked' && brave ? 'suspicious' : 'afraid',
+      mood: {
+        ...actor.mood,
+        fear: Math.min(100, actor.mood.fear + (brave ? 30 : 65)),
+        anger: Math.min(100, actor.mood.anger + (reason === 'carjacked' ? 55 : 15)),
+        trust: Math.max(-100, actor.mood.trust - (reason === 'carjacked' ? 50 : 0)),
+        stress: Math.min(100, actor.mood.stress + 55),
+      },
+      goal:
+        current > 0 && destination
+          ? { kind: 'goHome', roomId: destination, priority: 90, reason: 'road-incident' }
+          : { kind: 'wander', priority: 5, reason: 'road-incident' },
+      activity: { kind: current === 0 ? 'dead' : 'fleeing', source: 'system' },
+      speech: current > 0 ? this.createActorSpeech(line, 'reactive', 'player') : undefined,
+    }));
+    this.actors.setPresence(
+      driver.id,
+      createActorPresence({
+        roomId: room.id,
+        position,
+        anchor: position,
+        wanderRadius: 4,
+        materialized: false,
+      }),
+      'road-driver-ejected',
+    );
+    this.actors.registry.promote(driver.id, 'witnessedMajorEvent');
+    this.actorMaterializationDirtyRooms.add(room.id);
+    if (current > 0 && candidates.length > 0) this.materializeActorsForRoom(room);
+    this.emitWorldEvent({
+      type: reason === 'carjacked' ? 'vehicle-carjacked' : 'vehicle-crashed',
+      roomId: room.id,
+      targetActorIds: [driver.id],
+      severity: reason === 'carjacked' ? 48 : 35 + injury * 12,
+      loudness: reason === 'carjacked' ? 25 : 40,
+      tags: ['vehicle', reason, ...(reason === 'carjacked' ? ['crime', 'theft', 'witnessed'] : [])],
+      summary:
+        reason === 'carjacked'
+          ? `${driver.displayName} was forced out of their car.`
+          : `${driver.displayName} was involved in a road crash.`,
+      data: {
+        carId: car.id,
+        driverId: driver.id,
+        townId: driver.townId,
+        injury,
+        playerId: reason === 'carjacked' ? this.getLocalPlayerId() : undefined,
+      },
+      createdAtRoomNumber: this.getRoomsVisitedCount(),
+    });
+  }
+
+  /** The owner witnesses the theft, even out of town. Queue reports for unvisited towns. */
+  private reportRoadCarjacking(room: RoomSnapshot, driver: Actor): void {
+    const townId = room.town?.id ?? driver.townId;
+    if (!townId) return;
+    if (room.town?.id === townId) {
+      this.applyCurrentTownCrime('theft', true);
+      return;
+    }
+    const town = this.findTownById(townId);
+    if (town) {
+      const next = applyTownCrime(town, {
+        kind: 'theft',
+        witnessed: true,
+        severity: 1,
+        roomId: room.id,
+      });
+      this.saveTownRuntimeState(next);
+      this.world.updateTown(next);
+      return;
+    }
+    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports') ?? {};
+    this.setFlag('custom.roadCrimeReports', {
+      ...pending,
+      [townId]: [...new Set([...(pending[townId] ?? []), driver.id])],
+    });
   }
 
   removeCar(roomId: string, carId: string): void {
@@ -16306,9 +16491,14 @@ export class SnakeGame implements QuestRuntime {
 
   private damageVehicle(roomId: string, car: ParkedCar, amount: number): void {
     const room = this.world.getRoom(roomId);
+    const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
     if (car.roadTraffic) this.world.retireRoadTraffic(car.id);
     this.removeCar(roomId, car.id);
     const damaged = { ...detachedCar(car), health: Math.max(0, car.health - amount) };
+    if (driver) {
+      const injury = damaged.health <= 0 ? 3 : Math.min(2, Math.ceil(amount));
+      this.releaseRoadDriver(room, car, driver, 'crashed', injury);
+    }
     if (damaged.health > 0) {
       if (!car.roadTraffic) {
         this.parkCar(roomId, damaged);
@@ -16344,6 +16534,7 @@ export class SnakeGame implements QuestRuntime {
       const room = this.world.peekCachedRoom(roomId);
       if (!room?.townRoad) continue;
       for (const car of this.world.getRoadTrafficCars(room, nowMs)) {
+        this.ensureRoadDriver(room, car);
         // Part of a hull can cross a room seam; only test terrain inside this room.
         const cells = getCarCollisionCells(car).filter(
           (cell) => room.layout[cell.y]?.[cell.x] !== undefined,

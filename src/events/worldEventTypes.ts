@@ -28,6 +28,8 @@ export type WorldEventType =
   | 'quest-story-action'
   | 'pickpocket'
   | 'town-crime'
+  | 'vehicle-carjacked'
+  | 'vehicle-crashed'
   | 'relationship-choice'
   | 'player-low-health'
   | 'player-death'
