@@ -7,7 +7,7 @@ import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from '../../vehicles/car.js';
 import { getTownRoadTraffic, type TownRoadSegment } from '../../world/townRoads.js';
 import { roadDriverId } from '../../actors/roadDriver.js';
 import { AuthoritativeVehicles } from '../../session/AuthoritativeVehicles.js';
-import { getCarCollisionCells } from '../../vehicles/carPhysics.js';
+import { carForwardVector, getCarCollisionCells } from '../../vehicles/carPhysics.js';
 import { SnakeGame } from '../snakeGame.js';
 
 interface ApplePlacementAccess {
@@ -238,26 +238,107 @@ function setupRoad(game: SnakeGame) {
   throw new Error('Expected scheduled road traffic');
 }
 
+function setupPoliceRoad(game: SnakeGame) {
+  const { room, next } = setupRoad(game);
+  const road = { ...room.townRoad!, gateRoomIds: ['0,0,0', '1,0,0'] as const };
+  room.townRoad = road;
+  next.townRoad = { ...road, offset: 32 };
+  for (let time = 0; time < 40000; time += 100) {
+    const cruiser = getTownRoadTraffic(road, time).find(
+      (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
+    );
+    if (cruiser) {
+      game.setFlag('timeMs', time);
+      return { room, cruiser, time };
+    }
+  }
+  throw new Error('Police cruiser never entered the room');
+}
+
 describe('shared road vehicles', () => {
+  it('recognizes a regional warrant, accelerates, deploys and returns to its original cruiser', async () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, cruiser, time } = setupPoliceRoad(game);
+    const officerId = roadDriverId(cruiser.id);
+    game.placeSnakeBodyAtLocal(room.id, { x: 3, y: 3 }, { x: 1, y: 0 });
+    game.advanceRoadTraffic(time - 100, time);
+    const officer = game.getActorSystem().getActor(officerId);
+    expect(officer?.presence?.materialized).toBe(false);
+    const idleCruiser = game.getCars(room.id).find((car) => car.id === cruiser.id);
+    expect(idleCruiser?.policeSiren).toBeUndefined();
+    if (!officer?.townId) throw new Error('Patrol officer requires a jurisdiction');
+    game.setFlag('custom.roadCrimeReports', {
+      [officer.townId]: ['crime-1', 'crime-2', 'crime-3'],
+    });
+
+    const center = {
+      x: Math.floor(cruiser.x + CAR_WIDTH_TILES / 2),
+      y: Math.floor(cruiser.y + CAR_HEIGHT_TILES / 2),
+    };
+    const forward = carForwardVector(cruiser.angle);
+    game.placeSnakeBodyAtLocal(
+      room.id,
+      { x: center.x + Math.round(forward.x * 6), y: center.y },
+      { x: 1, y: 0 },
+    );
+    game.setFlag('vehicle.driving', true);
+    game.advanceRoadTraffic(time - 100, time);
+    expect(game.getCars(room.id).find((car) => car.id === cruiser.id)).toMatchObject({
+      policeSiren: true,
+      roadTrafficSpeed: 5.25,
+    });
+    game.setFlag('timeMs', time + 100);
+    game.advanceRoadTraffic(time, time + 100);
+    const chasing = game.getCars(room.id).find((car) => car.id === cruiser.id)!;
+    expect(Math.abs(chasing.x - cruiser.x)).toBeCloseTo(0.525);
+
+    game.setFlag('vehicle.driving', undefined);
+    game.placeSnakeBodyAtLocal(
+      room.id,
+      { x: Math.floor(chasing.x + CAR_WIDTH_TILES / 2), y: center.y + (center.y < 11 ? -3 : 3) },
+      { x: 1, y: 0 },
+    );
+    game.setFlag('timeMs', time + 200);
+    game.advanceRoadTraffic(time + 100, time + 200);
+    const parked = game.getCars(room.id).find((car) => car.id === cruiser.id);
+    expect(parked).toMatchObject({ kind: 'police' });
+    expect(parked?.roadTraffic).toBeUndefined();
+    expect(game.getActorSystem().getActor(officerId)?.flags.roadDriverState).toBe('deployed');
+    expect(game.getFlag('law.pursuit')).toMatchObject({
+      wantedLevel: 3,
+      officerIds: expect.arrayContaining([officerId]),
+    });
+    const save = game.getSaveData();
+    const stop = save.roadTraffic?.policeStops?.[cruiser.id];
+    expect(stop).toBeDefined();
+    expect(save.flags?.['law.pursuit']).toBeDefined();
+    if (!stop || !parked) throw new Error('The stopped police car must persist');
+
+    game.setFlag('custom.roadCrimeReports', undefined);
+    game.placeSnakeBodyAtLocal(room.id, { x: 3, y: 3 }, { x: 1, y: 0 });
+    await game.actorClockStep(100);
+    const returned = game.getActorSystem().getActor(officerId);
+    if (!returned?.presence) throw new Error('Officer must remain present');
+    game.getActorSystem().setPresence(
+      officerId,
+      { ...returned.presence, roomId: room.id, position: stop.returnPosition },
+      'test-return-to-cruiser',
+    );
+    game.setFlag('timeMs', time + 300);
+    game.advanceRoadTraffic(time + 200, time + 300);
+    const resumed = game.getCars(room.id).find((car) => car.id === cruiser.id);
+    expect(resumed).toMatchObject({ roadTraffic: true, kind: 'police' });
+    expect(resumed?.x).toBeCloseTo(parked.x);
+    expect(resumed?.y).toBeCloseTo(parked.y);
+    expect(game.getActorSystem().getActor(officerId)?.presence?.materialized).toBe(false);
+    expect(game.getSaveData().roadTraffic?.policeStops?.[cruiser.id]).toBeUndefined();
+  });
+
   it('uses an armed persistent officer and preserves the stolen cruiser livery', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();
-    const { room, next } = setupRoad(game);
-    const road = { ...room.townRoad!, gateRoomIds: ['0,0,0', '1,0,0'] as const };
-    room.townRoad = road;
-    next.townRoad = { ...road, offset: 32 };
-    let time = 0;
-    let cruiser = getTownRoadTraffic(road, time).find(
-      (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
-    );
-    while (!cruiser && time < 40000) {
-      time += 100;
-      cruiser = getTownRoadTraffic(road, time).find(
-        (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
-      );
-    }
-    expect(cruiser).toBeDefined();
-    if (!cruiser) throw new Error('Police cruiser never entered the room');
+    const { room, cruiser, time } = setupPoliceRoad(game);
     game.setFlag('timeMs', time);
     game.placeSnakeBodyAtLocal(
       room.id,

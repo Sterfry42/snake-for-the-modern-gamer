@@ -4031,7 +4031,11 @@ export class SnakeGame implements QuestRuntime {
     });
     if (!result.killed) return null;
     if (
-      this.tryFortitudePhoenix({ status: 'dead', reason: 'vehicle' }, options.roomsChanged, roomId)
+      this.tryFortitudePhoenix(
+        { status: 'dead', reason: 'vehicle' },
+        options.roomsChanged,
+        roomId,
+      )
     ) {
       return this.createAliveStepResult(options);
     }
@@ -12547,9 +12551,11 @@ export class SnakeGame implements QuestRuntime {
           : undefined;
       const lawHeadLocal = lawHead ? this.worldToLocalInRoom(room.id, lawHead) : undefined;
       const lawLevel = clampWanted(Number(actor?.flags.regionalLawResponseLevel ?? 0));
+      const canTrackLawPlayer =
+        lawHeadLocal &&
+        this.canLawSee(room, body.position, lawHeadLocal, getLawTier(lawLevel).sightRadius);
       const trackedHead = lawPlayerId
-        ? lawHeadLocal &&
-          this.canLawSee(room, body.position, lawHeadLocal, getLawTier(lawLevel).sightRadius)
+        ? canTrackLawPlayer
           ? lawHeadLocal
           : undefined
         : playerHeadLocal;
@@ -16665,18 +16671,18 @@ export class SnakeGame implements QuestRuntime {
     if (!car) return false;
     const room = this.world.getRoom(roomId);
     const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
+    const stoppedOfficer =
+      car.kind === 'police' && !car.roadTraffic
+        ? this.actors.getActor(roadDriverId(car.id))
+        : undefined;
     this.removeCar(roomId, carId);
     if (driver) {
       this.releaseRoadDriver(room, car, driver, 'carjacked', 0);
       if (roomId === this.snake.currentRoomId) this.reportRoadCarjacking(room, driver);
-    } else if (car.kind === 'police') {
-      const officer = this.actors.getActor(roadDriverId(car.id));
+    } else if (stoppedOfficer?.flags.roadDriverState === 'deployed') {
+      const officer = stoppedOfficer;
       const head = this.snake.bodySegments[0];
-      if (officer?.flags.roadDriverState === 'deployed' && officer.health?.state !== 'dead') {
-        this.actors.registry.update(officer.id, (actor) => ({
-          ...actor,
-          flags: { ...actor.flags, roadDriverState: 'stranded' },
-        }));
+      if (officer.health?.state !== 'dead') {
         if (
           head &&
           officer.presence?.roomId === roomId &&
@@ -16991,6 +16997,20 @@ export class SnakeGame implements QuestRuntime {
       room.cars = room.cars.filter((car) => car.id !== carId);
     }
     this.world.noteCarRemoved(carId);
+    const officer = this.actors.getActor(roadDriverId(carId));
+    if (officer?.flags.roadDriverState === 'deployed') {
+      this.actors.registry.update(officer.id, (actor) => ({
+        ...actor,
+        flags: { ...actor.flags, roadDriverState: 'stranded' },
+      }));
+      if (officer.goal?.reason === 'patrol-return-to-car') {
+        this.actors.requestGoal(
+          officer.id,
+          { kind: 'goHome', priority: 10, roomId: officer.homeRoomId, reason: 'patrol-return' },
+          { replaceLowerPriority: true },
+        );
+      }
+    }
   }
 
   parkCar(roomId: string, car: ParkedCar): void {
@@ -17212,6 +17232,17 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
+  private playerVehicleOverlaps(
+    player: PlayerRuntime,
+    roomId: string,
+    hull: ReadonlySet<string>,
+  ): boolean {
+    const car = player.snake.flags['vehicle.active'] as DrivingCarState | undefined;
+    return Boolean(
+      car?.roomId === roomId && getCarCollisionCells(car).some((cell) => hull.has(vectorKey(cell))),
+    );
+  }
+
   /** Returning officers use the ordinary Actor travel goal, even outside loaded player rooms. */
   private advancePoliceReboarding(nowMs: number, players: readonly PlayerRuntime[]): void {
     for (const [carId, stop] of this.world.getRoadPoliceStops()) {
@@ -17221,7 +17252,8 @@ export class SnakeGame implements QuestRuntime {
         officer.flags.roadDriverState !== 'deployed' ||
         officer.health?.state === 'dead' ||
         officer.health?.state === 'downed' ||
-        officer.flags.regionalLawPlayerId
+        officer.flags.regionalLawPlayerId ||
+        officer.goal?.kind === 'attackActor'
       ) {
         continue;
       }
@@ -17260,11 +17292,13 @@ export class SnakeGame implements QuestRuntime {
             actor.presence?.materialized &&
             hull.has(vectorKey(actor.presence.position)),
         ) ||
-        players.some((player) =>
-          player.snake.currentRoomId === room.id &&
-          player.snake.bodySegments.some((cell) =>
-            hull.has(vectorKey(this.worldToLocalInRoom(room.id, cell))),
-          ),
+        players.some(
+          (player) =>
+            player.snake.currentRoomId === room.id &&
+            (player.snake.bodySegments.some((cell) =>
+              hull.has(vectorKey(this.worldToLocalInRoom(room.id, cell))),
+            ) ||
+              this.playerVehicleOverlaps(player, room.id, hull)),
         );
       if (blocked || !this.world.resumeRoadPolice(carId, nowMs)) continue;
       this.removeNpcBody(officer.id);
@@ -23923,6 +23957,8 @@ export class SnakeGame implements QuestRuntime {
       'boss.freakTurkeyDefeatCount',
       'vehicle.active',
       'vehicle.driving',
+      'timeMs',
+      'law.pursuit',
       'factions.alignment',
       'rumors.save',
       'factions.v2.save',
@@ -24134,7 +24170,6 @@ export class SnakeGame implements QuestRuntime {
     });
     try {
       const data = this.getSaveData();
-      this.setFlag('timeMs', Date.now());
       const serialized = JSON.stringify(data);
       setSavedGameData(serialized);
       getDebugBus()?.emit({
@@ -24442,6 +24477,17 @@ export class SnakeGame implements QuestRuntime {
           events: [],
         },
       });
+      // Old local saves persisted Actor assignments but not the pursuit flag.
+      // Return orphaned local officers to duty instead of leaving them permanently assigned.
+      const pursuit = this.getRegionalPursuit();
+      for (const actor of this.actors.registry.getAll()) {
+        if (
+          actor.flags.regionalLawPlayerId === this.localPlayerId &&
+          !pursuit?.officerIds.includes(actor.id)
+        ) {
+          this.releaseLawOfficer(actor.id);
+        }
+      }
       this.rumors.load(this.getFlag<RumorSaveData>('rumors.save'));
       this.factionEvents.load(this.getFlag<FactionSaveData>('factions.v2.save'));
       this.resolveDueMayoralElections(this.getAtmosphereState());

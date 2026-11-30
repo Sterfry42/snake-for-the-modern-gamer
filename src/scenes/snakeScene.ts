@@ -13844,10 +13844,9 @@ export default class SnakeScene extends Phaser.Scene {
     this.livesHud.setVisible(!this.isInHouse() && !this.snakeGame.isRaccoonMode());
     this.updateManeuverHud();
     const pursuit = this.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
-    const record = room.town
-      ? this.getFlag<import('../world/townRuntime.js').TownRuntimeState>(
-          `town.runtime.${room.town.id}`,
-        )
+    const recordKey = room.town ? `town.runtime.${room.town.id}` : undefined;
+    const record = recordKey
+      ? this.getFlag<import('../world/townRuntime.js').TownRuntimeState>(recordKey)
       : undefined;
     const wanted = pursuit?.wantedLevel ?? record?.wantedLevel ?? 0;
     const searching =
@@ -16675,8 +16674,8 @@ export default class SnakeScene extends Phaser.Scene {
         ? 1 + (160 - (this.time.now - this.carLastWallImpactAtMs)) / 640
         : 1;
     const police = car.kind === 'police';
-    const bodyColor =
-      car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const normalBodyColor = occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : normalBodyColor;
     const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
     g.save();
     g.translateCanvas(center.x, center.y);
@@ -16798,15 +16797,15 @@ export default class SnakeScene extends Phaser.Scene {
       const driver = car.driverActorId
         ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
         : undefined;
-      const label = car.kind === 'police'
-        ? car.roadTraffic
-          ? 'Steal police cruiser'
-          : 'Enter police cruiser'
-        : car.roadTraffic
-          ? driver
-            ? `Steal ${driver.displayName}'s car`
-            : 'Steal occupied car'
-          : 'Drive car';
+      const civilianLabel = driver ? `Steal ${driver.displayName}'s car` : 'Steal occupied car';
+      const label =
+        car.kind === 'police'
+          ? car.roadTraffic
+            ? 'Steal police cruiser'
+            : 'Enter police cruiser'
+          : car.roadTraffic
+            ? civilianLabel
+            : 'Drive car';
       return { text: `${label} (${interact})` };
     }
     const garage = room.garage;
