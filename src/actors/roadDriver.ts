@@ -1,8 +1,9 @@
 import { HUMAN_RESIDENT_NAMES } from '../npcs/npcNames.js';
 import type { ParkedCar } from '../vehicles/car.js';
 import type { TownRoadSegment } from '../world/townRoads.js';
+import type { TownCrimeKind } from '../world/town.js';
 import { hashString } from '../world/generation/worldHash.js';
-import { createBaseActor } from './actorFactory.js';
+import { createActorFromTownResident, createBaseActor } from './actorFactory.js';
 import type { Actor, ActorPersonalityTag } from './actorTypes.js';
 import type { ActorConversationBucket, ActorConversationResult } from './voice/voiceTypes.js';
 
@@ -16,9 +17,42 @@ export function roadDriverName(carId: string): string {
   return HUMAN_RESIDENT_NAMES[hashString(carId) % HUMAN_RESIDENT_NAMES.length]!;
 }
 
+/** Pending reports retain the driver ID; its stable car identity encodes the offense. */
+export function roadTheftCrime(driverId: string): TownCrimeKind {
+  return driverId.endsWith(':police:0') ? 'policeVehicleTheft' : 'theft';
+}
+
 export function createRoadDriver(car: ParkedCar, road: TownRoadSegment, roomNumber: number): Actor {
   const hash = hashString(car.id);
   const home = hash % 2;
+  if (car.kind === 'police') {
+    const officer = createActorFromTownResident({
+      actorId: roadDriverId(car.id),
+      residentId: roadDriverId(car.id),
+      name: `Officer ${roadDriverName(car.id)}`,
+      role: 'guard',
+      townId: road.townIds[home],
+      factionId: 'hearthbound-remnant',
+      homeRoomId: road.gateRoomIds?.[home],
+      workRoomId: road.gateRoomIds?.[home],
+      createdAtRoomNumber: roomNumber,
+    });
+    return {
+      ...officer,
+      epithet: 'Road Patrol',
+      flags: {
+        ...officer.flags,
+        source: 'road-driver',
+        roadVehicleId: car.id,
+        roadRouteId: road.id,
+        roadDriverState: 'driving',
+        roadTownIds: [...road.townIds],
+        roadPolice: true,
+      },
+      goal: { kind: 'idle', priority: 1, reason: 'vehicle-controlled-travel' },
+      activity: { kind: 'idle', source: 'system', label: 'Regional police patrol' },
+    };
+  }
   const personality: ActorPersonalityTag[] =
     hash % 3 === 0
       ? ['brave', 'practical']
@@ -64,7 +98,7 @@ export function roadDriverConversation(
 ): ActorConversationResult | undefined {
   if (actor.flags.source !== 'road-driver' || bucket === 'ask-personal') return undefined;
   const state = actor.flags.roadDriverState;
-  if (state === 'driving') return undefined;
+  if (state === 'driving' || state === 'deployed') return undefined;
   const offender = actor.flags.roadIncidentPlayerId === playerId;
   const compensated = actor.flags.roadDriverCompensated === true;
   const injured = (actor.health?.current ?? 3) < (actor.health?.max ?? 3);

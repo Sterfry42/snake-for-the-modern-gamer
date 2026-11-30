@@ -6,7 +6,12 @@ import type { RandomGenerator } from '../core/rng.js';
 import { RoomGenerator } from './roomGenerator.js';
 import { RoomSnapshotCache } from './roomSnapshotCache.js';
 import type { PortalConfig, RoomSnapshot } from './types.js';
-import { getTownRoadTraffic, type RoadTrafficSaveData } from './townRoads.js';
+import {
+  getTownRoadTraffic,
+  POLICE_PURSUIT_SPEED,
+  TOWN_ROAD_TRAFFIC_SPEED,
+  type RoadTrafficSaveData,
+} from './townRoads.js';
 import { detachedCar, type ParkedCar } from '../vehicles/car.js';
 import {
   cloneTownForRoom,
@@ -95,6 +100,7 @@ export class WorldService {
   private readonly roadTrafficParking = new Map<string, string>();
   private readonly roadTrafficDelays = new Map<string, number>();
   private readonly yieldingRoadTraffic = new Set<string>();
+  private readonly pursuingRoadPolice = new Set<string>();
   private readonly generator: RoomGenerator;
   private readonly rng: RandomGenerator;
   private readonly worldGenerationIdentity: WorldGenerationIdentity;
@@ -131,11 +137,35 @@ export class WorldService {
   }
 
   /** Road car identities are shared across all rooms and players. */
-  getRoadTrafficCars(room: RoomSnapshot, timeMs: number): ParkedCar[] {
+  getRoadTrafficCars(room: RoomSnapshot, timeMs: number, lookAheadMs = 0): ParkedCar[] {
     if (!room.townRoad) return [];
-    return getTownRoadTraffic(room.townRoad, timeMs, (id) => this.roadTrafficDelays.get(id) ?? 0)
+    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
+    return getTownRoadTraffic(
+      room.townRoad,
+      timeMs + lookAheadMs,
+      (id) =>
+        (this.roadTrafficDelays.get(id) ?? 0) -
+        (this.pursuingRoadPolice.has(id) ? lookAheadMs * boost : 0),
+    )
       .filter((car) => !this.retiredRoadTraffic.has(car.id))
-      .map((car) => (this.yieldingRoadTraffic.has(car.id) ? { ...car, roadTrafficSpeed: 0 } : car));
+      .map((car) => {
+        const pursuing = this.pursuingRoadPolice.has(car.id);
+        const speed = this.yieldingRoadTraffic.has(car.id)
+          ? 0
+          : pursuing
+            ? POLICE_PURSUIT_SPEED
+            : car.roadTrafficSpeed;
+        return {
+          ...car,
+          roadTrafficSpeed: speed,
+          ...(pursuing ? { policeSiren: true as const } : {}),
+        };
+      });
+  }
+
+  setRoadPolicePursuing(carId: string, pursuing: boolean): void {
+    if (pursuing && !this.retiredRoadTraffic.has(carId)) this.pursuingRoadPolice.add(carId);
+    else this.pursuingRoadPolice.delete(carId);
   }
 
   /** Pause a route's clock rather than jumping to the scheduled position on restart. */
@@ -143,6 +173,12 @@ export class WorldService {
     if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
     for (const id of this.yieldingRoadTraffic) {
       this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) + elapsedMs);
+    }
+    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
+    for (const id of this.pursuingRoadPolice) {
+      if (!this.yieldingRoadTraffic.has(id)) {
+        this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) - elapsedMs * boost);
+      }
     }
   }
 
@@ -155,11 +191,15 @@ export class WorldService {
     for (const id of this.yieldingRoadTraffic) {
       if (!observed.has(id)) this.yieldingRoadTraffic.delete(id);
     }
+    for (const id of this.pursuingRoadPolice) {
+      if (!observed.has(id)) this.pursuingRoadPolice.delete(id);
+    }
   }
 
   retireRoadTraffic(carId: string): void {
     this.roadTrafficDelays.delete(carId);
     this.yieldingRoadTraffic.delete(carId);
+    this.pursuingRoadPolice.delete(carId);
     this.retiredRoadTraffic.add(carId);
     this.roadTrafficParking.delete(carId);
   }
@@ -190,9 +230,10 @@ export class WorldService {
     this.roadTrafficParking.clear();
     this.roadTrafficDelays.clear();
     this.yieldingRoadTraffic.clear();
+    this.pursuingRoadPolice.clear();
     for (const id of data?.retiredIds ?? []) this.retiredRoadTraffic.add(id);
     for (const [id, delay] of Object.entries(data?.delaysMs ?? {})) {
-      if (Number.isFinite(delay) && delay > 0 && !this.retiredRoadTraffic.has(id)) {
+      if (Number.isFinite(delay) && delay !== 0 && !this.retiredRoadTraffic.has(id)) {
         this.roadTrafficDelays.set(id, delay);
       }
     }
@@ -491,6 +532,7 @@ export class WorldService {
     this.roadTrafficParking.clear();
     this.roadTrafficDelays.clear();
     this.yieldingRoadTraffic.clear();
+    this.pursuingRoadPolice.clear();
     this.townRoomIdsByTownId.clear();
     this.incomingPortalsByDestRoomId.clear();
     this.bulletTrainResolver.clear();

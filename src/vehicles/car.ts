@@ -13,6 +13,9 @@ export interface ParkedCar {
   y: number;
   angle: number;
   health: number;
+  kind?: 'police';
+  /** Active emergency lighting belongs to the autonomous patrol, not its paint. */
+  policeSiren?: true;
   /** Present only while an autonomous vehicle follows its regional route. */
   roadTraffic?: true;
   /** Occupant identity is present only for NPC-controlled traffic. */
@@ -53,5 +56,12 @@ export function createParkedCar(id: string, position: Vector2Like, angle = 0): P
 
 /** A car leaving the autonomous fleet uses the normal parked/driver state. */
 export function detachedCar(car: ParkedCar): ParkedCar {
-  return { id: car.id, x: car.x, y: car.y, angle: car.angle, health: car.health };
+  return {
+    id: car.id,
+    x: car.x,
+    y: car.y,
+    angle: car.angle,
+    health: car.health,
+    ...(car.kind ? { kind: car.kind } : {}),
+  };
 }

@@ -58,6 +58,36 @@ describe('regional town roads', () => {
     expect(first.resolve('40,40,1')).toBeUndefined();
   });
 
+  it('schedules a separate stable police cruiser without replacing civilian traffic', () => {
+    const road: TownRoadSegment = {
+      id: 'police-road',
+      townIds: ['a', 'b'],
+      gateRoomIds: ['0,0,0', '2,0,0'],
+      points: [
+        { x: 0, y: 10.5 },
+        { x: 64, y: 10.5 },
+      ],
+      offset: 0,
+      totalLength: 64,
+    };
+    const fleet = getTownRoadTraffic(road, 1200);
+    expect(fleet).toHaveLength(3);
+    expect(fleet.filter((car) => car.kind === 'police')).toMatchObject([
+      { id: 'police-road:police:0', driverActorId: 'actor:road-driver:police-road:police:0' },
+    ]);
+    for (let time = 0; time < 35000; time += 100) {
+      const cars = getTownRoadTraffic(road, time);
+      const occupied = new Set<string>();
+      for (const car of cars) {
+        for (const cell of getCarCollisionCells(car)) {
+          const key = `${cell.x},${cell.y}`;
+          expect(occupied.has(key)).toBe(false);
+          occupied.add(key);
+        }
+      }
+    }
+  });
+
   it('reserves a five-tile corridor and derives repeatable traffic', () => {
     const road: TownRoadSegment = {
       id: 'test-road',

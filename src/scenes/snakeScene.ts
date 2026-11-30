@@ -16673,8 +16673,9 @@ export default class SnakeScene extends Phaser.Scene {
       occupied && this.time.now - this.carLastWallImpactAtMs < 160
         ? 1 + (160 - (this.time.now - this.carLastWallImpactAtMs)) / 640
         : 1;
-    const bodyColor = car.health <= 2 ? 0xa93a3a : occupied ? 0x2f7fb4 : 0x2f6f9e;
-    const hoodColor = car.health <= 2 ? 0x7f2525 : 0x235878;
+    const police = car.kind === 'police';
+    const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
     g.save();
     g.translateCanvas(center.x, center.y);
     g.rotateCanvas(car.angle);
@@ -16710,8 +16711,24 @@ export default class SnakeScene extends Phaser.Scene {
         new Phaser.Geom.Line(width * 0.27, -height * 0.58, width * 0.4, -height * 0.75),
       );
     }
-    g.fillStyle(0xf7d15c, 0.9);
-    g.fillRect(-width * 0.04, -height * 0.42, width * 0.08, height * 0.84);
+    if (police) {
+      g.fillStyle(0x15273c, 1);
+      g.fillRect(-width * 0.47, height * 0.12, width * 0.94, height * 0.16);
+      const phase = Math.floor(this.time.now / 150) % 2;
+      const red = car.policeSiren && phase === 0;
+      const blue = car.policeSiren && phase === 1;
+      g.fillStyle(0xff3b48, red ? 1 : 0.45);
+      g.fillRoundedRect(-width * 0.36, -height * 0.19, width * 0.34, height * 0.09, 2);
+      g.fillStyle(0x448fff, blue ? 1 : 0.45);
+      g.fillRoundedRect(width * 0.02, -height * 0.19, width * 0.34, height * 0.09, 2);
+      if (car.policeSiren) {
+        g.fillStyle(red ? 0xff3b48 : 0x448fff, 0.2);
+        g.fillCircle(0, -height * 0.12, width * 0.85);
+      }
+    } else {
+      g.fillStyle(0xf7d15c, 0.9);
+      g.fillRect(-width * 0.04, -height * 0.42, width * 0.08, height * 0.84);
+    }
     g.fillStyle(0x10141c, 1);
     g.fillRoundedRect(-width * 0.5, -height * 0.56, width * 0.28, height * 0.12, 3);
     g.fillRoundedRect(-width * 0.5, height * 0.44, width * 0.28, height * 0.12, 3);
@@ -16779,11 +16796,15 @@ export default class SnakeScene extends Phaser.Scene {
       const driver = car.driverActorId
         ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
         : undefined;
-      const label = car.roadTraffic
-        ? driver
-          ? `Steal ${driver.displayName}'s car`
-          : 'Steal occupied car'
-        : 'Drive car';
+      const label = car.kind === 'police'
+        ? car.roadTraffic
+          ? 'Steal police cruiser'
+          : 'Enter police cruiser'
+        : car.roadTraffic
+          ? driver
+            ? `Steal ${driver.displayName}'s car`
+            : 'Steal occupied car'
+          : 'Drive car';
       return { text: `${label} (${interact})` };
     }
     const garage = room.garage;

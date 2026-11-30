@@ -239,6 +239,47 @@ function setupRoad(game: SnakeGame) {
 }
 
 describe('shared road vehicles', () => {
+  it('uses an armed persistent officer and preserves the stolen cruiser livery', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, next } = setupRoad(game);
+    const road = { ...room.townRoad!, gateRoomIds: ['0,0,0', '1,0,0'] as const };
+    room.townRoad = road;
+    next.townRoad = { ...road, offset: 32 };
+    let time = 0;
+    let cruiser = getTownRoadTraffic(road, time).find(
+      (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
+    );
+    while (!cruiser && time < 40000) {
+      time += 100;
+      cruiser = getTownRoadTraffic(road, time).find(
+        (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
+      );
+    }
+    expect(cruiser).toBeDefined();
+    if (!cruiser) throw new Error('Police cruiser never entered the room');
+    game.setFlag('timeMs', time);
+    game.placeSnakeBodyAtLocal(
+      room.id,
+      { x: Math.floor(cruiser.x), y: Math.floor(cruiser.y) },
+      { x: 1, y: 0 },
+    );
+    const vehicles = new AuthoritativeVehicles(game);
+    expect(vehicles.enter(cruiser.id)).toMatchObject({ ok: true });
+    const officer = game.getActorSystem().getActor(roadDriverId(cruiser.id));
+    expect(officer).toMatchObject({ role: 'guard', combat: { armed: true, melee: true } });
+    expect(officer?.flags.roadDriverState).toBe('stranded');
+    expect(game.getFlag('law.pursuit')).toMatchObject({ wantedLevel: 2 });
+    expect(game.getFlag('vehicle.active')).toMatchObject({ kind: 'police' });
+    expect(vehicles.exit()).toMatchObject({ ok: true });
+    expect(game.getCars(room.id).find((car) => car.id === cruiser?.id)).toMatchObject({
+      kind: 'police',
+    });
+    expect(game.getSaveData().roadTraffic?.parked).toEqual(
+      expect.arrayContaining([expect.objectContaining({ car: expect.objectContaining({ kind: 'police' }) })]),
+    );
+  });
+
   it('keeps the driver mounted without a duplicate pedestrian', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();

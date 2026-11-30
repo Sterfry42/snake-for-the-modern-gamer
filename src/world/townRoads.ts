@@ -7,6 +7,7 @@ import { hashString, positiveMod } from './generation/worldHash.js';
 
 export const TOWN_ROAD_WIDTH = 5;
 export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
+export const POLICE_PURSUIT_SPEED = TOWN_ROAD_TRAFFIC_SPEED * 1.5;
 
 export interface RoadTrafficSaveData {
   retiredIds: string[];
@@ -101,10 +102,14 @@ export function getTownRoadTraffic(
   const phaseFraction = phaseBucket / 10000;
   const phase = phaseFraction * cycle;
   const traffic: ParkedCar[] = [];
-  for (let index = 0; index < 2; index += 1) {
-    const id = `${road.id}:traffic:${index}`;
+  // A municipal patrol shares the existing route clock, but keeps its own identity.
+  // Short or legacy routes without actual gates cannot safely fit a third vehicle.
+  const fleetSize = road.gateRoomIds && span >= 24 ? 3 : 2;
+  for (let index = 0; index < fleetSize; index += 1) {
+    const police = index === 2;
+    const id = police ? `${road.id}:police:0` : `${road.id}:traffic:${index}`;
     const travel = ((timeMs - delayForCar(id)) / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
-    const progress = positiveMod(travel + phase + index * span, cycle);
+    const progress = positiveMod(travel + phase + (police ? span / 2 : index * span), cycle);
     const forward = progress < span;
     const globalDistance = gateClearance + (forward ? progress : cycle - progress);
     const localDistance = globalDistance - road.offset;
@@ -120,6 +125,7 @@ export function getTownRoadTraffic(
       y: point.y + dx * lane - CAR_HEIGHT_TILES / 2,
       angle: Math.atan2(dx, -dy),
       health: CAR_MAX_HEARTS,
+      ...(police ? { kind: 'police' as const } : {}),
       roadTraffic: true,
       driverActorId: `actor:road-driver:${id}`,
       roadTrafficSpeed: TOWN_ROAD_TRAFFIC_SPEED,

@@ -103,6 +103,7 @@ export type TownRoomTag =
 export type TownCrimeKind =
   | 'contraband'
   | 'theft'
+  | 'policeVehicleTheft'
   | 'assault'
   | 'murder'
   | 'shopRobbery'
@@ -1575,6 +1576,7 @@ function createGuildJobs(townId: string, rooms: TownRoomNode[]): ThievesGuildJob
 
 function getWantedDelta(crime: TownCrime, current: WantedLevel): number {
   if (!crime.witnessed) return 0;
+  if (crime.kind === 'policeVehicleTheft') return 2;
   if (current === 0 && crime.kind !== 'murder' && crime.kind !== 'romanticPublicMurder') return 1;
   switch (crime.kind) {
     case 'contraband':
@@ -1603,6 +1605,8 @@ function getReputationDelta(crime: TownCrime): number {
       return crime.witnessed ? -8 : 0;
     case 'theft':
       return crime.witnessed ? -2 : 0;
+    case 'policeVehicleTheft':
+      return crime.witnessed ? -15 : 0;
     case 'breakIn':
     case 'fakePermit':
       return -5;
