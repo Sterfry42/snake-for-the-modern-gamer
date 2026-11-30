@@ -1709,7 +1709,8 @@ export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
   getPaletteKey(): string {
     return 'default';
   },
-  draw(context, _variant, size): void {
+  draw(context, variant, size): void {
+    void variant;
     const pixel = size / 24;
     const rows = [
       '........................',

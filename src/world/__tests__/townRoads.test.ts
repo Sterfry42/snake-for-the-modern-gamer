@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { defaultGameConfig } from '../../config/gameConfig.js';
+import { getBiomeDefinition } from '../biomes.js';
+import {
+  getTownRoadTraffic,
+  roadPathLength,
+  townRoadCells,
+  type TownRoadSegment,
+} from '../townRoads.js';
+import { RegionalRoadResolver } from '../generation/regionalRoadResolver.js';
+import { MultiRoomStructureResolver } from '../generation/townStructureResolver.js';
+import { TransitionContractResolver } from '../generation/transitionContracts.js';
+import { SeededBiomeMap } from '../generation/biomeMap.js';
+import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
+
+describe('regional town roads', () => {
+  it('plans deterministic gate-to-gate links across room boundaries', () => {
+    const grid = defaultGameConfig.grid;
+    const identity = createWorldGenerationIdentity('town-road-test');
+    const original = new SeededBiomeMap(identity);
+    const biomeMap = {
+      getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),
+      createPalette: (roomId: string) => original.createPalette(roomId),
+    };
+    const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
+    const transitions = new TransitionContractResolver(identity, biomeMap, grid);
+    const first = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
+    const second = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
+    const found: Array<{ roomId: string; road: TownRoadSegment }> = [];
+    for (let y = 40; y < 60; y += 1) {
+      for (let x = 40; x < 100; x += 1) {
+        const roomId = `${x},${y},0`;
+        const road = first.resolve(roomId);
+        if (road) found.push({ roomId, road });
+      }
+    }
+    expect(found.length).toBeGreaterThan(1);
+    for (const { roomId, road } of found.reverse()) {
+      expect(second.resolve(roomId)).toEqual(road);
+      expect(road.townIds[0]).not.toBe(road.townIds[1]);
+      expect(townRoadCells(road, grid).size).toBeGreaterThan(0);
+      expect(road.offset + roadPathLength(road.points)).toBeLessThanOrEqual(road.totalLength);
+    }
+    const group = found.filter(({ road }) => road.id === found[0].road.id);
+    group.sort((a, b) => a.road.offset - b.road.offset);
+    for (let i = 1; i < group.length; i += 1) {
+      const a = group[i - 1];
+      const b = group[i];
+      const [ax, ay] = a.roomId.split(',').map(Number);
+      const [bx, by] = b.roomId.split(',').map(Number);
+      const last = a.road.points[a.road.points.length - 1];
+      const firstPoint = b.road.points[0];
+      expect(ax * grid.cols + last.x).toBe(bx * grid.cols + firstPoint.x);
+      expect(ay * grid.rows + last.y).toBe(by * grid.rows + firstPoint.y);
+      expect(a.road.offset + roadPathLength(a.road.points)).toBe(b.road.offset);
+    }
+    expect(first.resolve('40,40,1')).toBeUndefined();
+  });
+
+  it('reserves a five-tile corridor and derives repeatable traffic', () => {
+    const road: TownRoadSegment = {
+      id: 'test-road',
+      townIds: ['a', 'b'],
+      points: [
+        { x: 0, y: 10.5 },
+        { x: 32, y: 10.5 },
+      ],
+      offset: 0,
+      totalLength: 32,
+    };
+    const cells = townRoadCells(road, defaultGameConfig.grid);
+    expect(cells.size).toBe(32 * 5);
+    expect(cells.has('0,10')).toBe(true);
+    expect(cells.has('31,10')).toBe(true);
+    expect(cells.has('16,7')).toBe(false);
+    const first = getTownRoadTraffic(road, 1200);
+    expect(first.length).toBe(2);
+    expect(getTownRoadTraffic(road, 1200)).toEqual(first);
+    expect(getTownRoadTraffic(road, 1400)).not.toEqual(first);
+  });
+});

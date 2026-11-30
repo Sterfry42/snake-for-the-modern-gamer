@@ -1,3 +1,4 @@
+import { getTownRoadTraffic } from '../world/townRoads.js';
 import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
@@ -13691,7 +13692,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
     this.drawStructurePlacementPreview(!binocularsView && !firstPersonRendered);
     if (!binocularsView && !firstPersonRendered) {
-      this.drawCars(room.id);
+      this.drawCars(room.id, snapshot.tick);
     }
     this.juice.setBombFuseActive(visibleBombs.length > 0);
     this.updateDrowningVisuals(drowningDanger);
@@ -16597,8 +16598,14 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
-  private drawCars(roomId: string): void {
+  private drawCars(roomId: string, timeMs: number): void {
     this.drawCarTireTracks(roomId);
+    const road = this.snakeGame.getCurrentRoom().townRoad;
+    if (road) {
+      for (const car of getTownRoadTraffic(road, timeMs)) {
+        this.drawCar(car, false);
+      }
+    }
     for (const car of this.snakeGame.getCars(roomId)) {
       this.drawCar(car, false);
     }

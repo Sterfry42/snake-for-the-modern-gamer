@@ -23,6 +23,8 @@ import {
 } from './generation/worldGenerationIdentity.js';
 import { TransitionContractResolver } from './generation/transitionContracts.js';
 import { cellsForEdgeRunup, mergeProtectedCells } from './generation/edgeAccess.js';
+import { RegionalRoadResolver } from './generation/regionalRoadResolver.js';
+import { townRoadCells } from './townRoads.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
   private readonly pipeline: RoomGenerationPipeline;
@@ -38,6 +40,7 @@ export class RoomGenerator implements RoomGenerationOperations {
   private readonly mosaicCoastOperations: MosaicCoastOperations;
   private readonly safetyOperations: SafetyOperations;
   private readonly transitionResolver: TransitionContractResolver;
+  private readonly roadResolver: RegionalRoadResolver;
 
   constructor(
     grid: GridConfig,
@@ -59,6 +62,13 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.worldGenerationIdentity,
       this.biomeMap,
       this.grid,
+    );
+    this.roadResolver = new RegionalRoadResolver(
+      this.worldGenerationIdentity,
+      this.grid,
+      this.biomeMap,
+      this.structureResolver,
+      this.transitionResolver,
     );
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
@@ -149,6 +159,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       wallColor: context.palette.wallColor,
       wallOutlineColor: context.palette.wallOutlineColor,
       vegetation: vegetation.length > 0 ? vegetation : undefined,
+      townRoad: context.townRoad,
     };
   }
 
@@ -169,6 +180,13 @@ export class RoomGenerator implements RoomGenerationOperations {
     context.townAdjacency = context.townMembership
       ? null
       : this.structureResolver.getTownAdjacency(context.roomId);
+    context.townRoad = this.roadResolver.resolve(context.roomId);
+    if (context.townRoad) {
+      context.protectedCells = mergeProtectedCells(
+        context.protectedCells,
+        townRoadCells(context.townRoad, context.grid),
+      );
+    }
   }
 
   applyBiomeBaseTerrain(context: RoomGenerationContext): void {
@@ -193,6 +211,10 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   applyRoomArchetype(context: RoomGenerationContext): void {
+    if (context.townRoad) {
+      context.archetype = { id: 'classic' };
+      return;
+    }
     if (context.isMosaicCoast) {
       return;
     }
@@ -215,7 +237,9 @@ export class RoomGenerator implements RoomGenerationOperations {
         context.layout,
         context.grid,
         context.roomId,
-        context.spawnGuard?.protected,
+        context.townRoad
+          ? mergeProtectedCells(context.spawnGuard?.protected, context.protectedCells)
+          : context.spawnGuard?.protected,
       );
     }
   }
@@ -263,6 +287,23 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   validateRoomSafety(context: RoomGenerationContext): void {
     this.safetyOperations.validate(context);
+    if (context.townRoad) {
+      const sides = context.townPerimeter?.sidesFacingTown ?? [];
+      for (const key of townRoadCells(context.townRoad, context.grid)) {
+        const [x, y] = key.split(',').map(Number);
+        // Town gates retain their existing state and collision authority.
+        if (
+          (sides.includes('north') && y < 2) ||
+          (sides.includes('south') && y >= context.grid.rows - 2) ||
+          (sides.includes('west') && x < 2) ||
+          (sides.includes('east') && x >= context.grid.cols - 2)
+        ) {
+          continue;
+        }
+        const tile = context.layout[y]?.[x];
+        if (tile === '#' || tile === '~') context.canvas.set(x, y, '.');
+      }
+    }
     if (context.isMosaicCoast) {
       this.mosaicCoastOperations.refreshExposureFromLayout(context);
     }

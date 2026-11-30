@@ -570,6 +570,8 @@ A useful mental model is that an NPC's **identity/state** and its **presentation
 
 - **Ambient Trees `[World / Vegetation]`:** `placeAmbientTrees()` adds sparse single-wall-tile trunks with exposed bases and a small overhead canopy in selected open surface biomes. The ordinary layout tile remains collision authority; `SnakeRenderer` fades the canopy near the player and suppresses it if the trunk is removed. Do not reuse dense forest wall tiles for this feature.
 
+- **Regional Town Roads `[World / Infrastructure]`:** `RegionalRoadResolver` plans sparse gate-to-gate links inside seeded 2x2 town-region blocks, reserves cross-room corridors, and exposes `TownRoadSegment` through room snapshots. `townRoadCells()` defines the protected/rendered footprint; `getTownRoadTraffic()` derives non-interactive ambient cars from the shared simulation clock. Use these road segments for future trade and actor-owned traffic rather than generating independent road fragments.
+
 ## Vehicles & Movement
 
 - **Car Data / Constants `[Vehicle]`:** Defines car state, parked/driving modes, price, hearts, impact/collision damage, and dimensions. **Usage Notes:** Reuse these shared constants/types for car UI, garages, damage, and physics. **Link:** [`src/vehicles/car.ts`](https://github.com/Sterfry42/snake-for-the-modern-gamer/blob/main/src/vehicles/car.ts).

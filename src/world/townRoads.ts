@@ -1,0 +1,114 @@
+import type { GridConfig } from '../config/gameConfig.js';
+import type { Vector2Like } from '../core/math.js';
+import { vectorKey } from '../core/math.js';
+import {
+  CAR_HEIGHT_TILES,
+  CAR_MAX_HEARTS,
+  CAR_WIDTH_TILES,
+  type ParkedCar,
+} from '../vehicles/car.js';
+import { hashString } from './generation/worldHash.js';
+
+export const TOWN_ROAD_WIDTH = 5;
+
+/** Coordinates are tile-space centers, with shared room borders at 0 or grid size. */
+export interface TownRoadSegment {
+  id: string;
+  townIds: readonly [string, string];
+  points: readonly Vector2Like[];
+  offset: number;
+  totalLength: number;
+}
+
+export function roadPathLength(points: readonly Vector2Like[]): number {
+  let length = 0;
+  for (let i = 1; i < points.length; i += 1) {
+    length += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+  }
+  return length;
+}
+
+/** Each straight piece has a constant five-tile clearance, including corners. */
+export function townRoadCells(
+  road: TownRoadSegment,
+  grid: Pick<GridConfig, 'cols' | 'rows'>,
+  width = TOWN_ROAD_WIDTH,
+): ReadonlySet<string> {
+  const cells = new Set<string>();
+  const half = width / 2;
+  for (let i = 1; i < road.points.length; i += 1) {
+    const a = road.points[i - 1];
+    const b = road.points[i];
+    const left = Math.max(0, Math.ceil(Math.min(a.x, b.x) - half - 0.5));
+    const right = Math.min(grid.cols - 1, Math.floor(Math.max(a.x, b.x) + half - 0.5));
+    const top = Math.max(0, Math.ceil(Math.min(a.y, b.y) - half - 0.5));
+    const bottom = Math.min(grid.rows - 1, Math.floor(Math.max(a.y, b.y) + half - 0.5));
+    for (let y = top; y <= bottom; y += 1) {
+      for (let x = left; x <= right; x += 1) {
+        if (
+          x + 0.5 > Math.min(a.x, b.x) - half &&
+          x + 0.5 < Math.max(a.x, b.x) + half &&
+          y + 0.5 > Math.min(a.y, b.y) - half &&
+          y + 0.5 < Math.max(a.y, b.y) + half
+        ) {
+          cells.add(vectorKey({ x, y }));
+        }
+      }
+    }
+  }
+  return cells;
+}
+
+function sampleRoad(points: readonly Vector2Like[], distance: number) {
+  for (let i = 1; i < points.length; i += 1) {
+    const a = points[i - 1];
+    const b = points[i];
+    const length = Math.hypot(b.x - a.x, b.y - a.y);
+    if (length === 0) continue;
+    if (distance <= length) {
+      const t = Math.max(0, distance) / length;
+      return {
+        x: a.x + (b.x - a.x) * t,
+        y: a.y + (b.y - a.y) * t,
+        dx: (b.x - a.x) / length,
+        dy: (b.y - a.y) / length,
+      };
+    }
+    distance -= length;
+  }
+  return undefined;
+}
+
+/**
+ * Ambient traffic is a deterministic presentation of the shared simulation clock.
+ * It is not parked inventory, cannot be entered, and has no gameplay collision.
+ */
+export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): ParkedCar[] {
+  const length = roadPathLength(road.points);
+  const gateClearance = 4;
+  const span = road.totalLength - gateClearance * 2;
+  if (span <= 0 || length <= 0 || !Number.isFinite(timeMs)) return [];
+  const cycle = span * 2;
+  const phase = (hashString(road.id) % 10000) / 10000 * cycle;
+  const traffic: ParkedCar[] = [];
+  for (let index = 0; index < 2; index += 1) {
+    const progress = ((timeMs * 0.0035 + phase + index * span) % cycle + cycle) % cycle;
+    const forward = progress < span;
+    const globalDistance = gateClearance + (forward ? progress : cycle - progress);
+    const localDistance = globalDistance - road.offset;
+    if (localDistance < 0 || localDistance >= length) continue;
+    const point = sampleRoad(road.points, localDistance);
+    if (!point) continue;
+    const dx = forward ? point.dx : -point.dx;
+    const dy = forward ? point.dy : -point.dy;
+    const lane = 1.1;
+    traffic.push({
+      id: `${road.id}:traffic:${index}`,
+      x: point.x - dy * lane - CAR_WIDTH_TILES / 2,
+      y: point.y + dx * lane - CAR_HEIGHT_TILES / 2,
+      angle: Math.atan2(dx, -dy),
+      health: CAR_MAX_HEARTS,
+    });
+  }
+  return traffic;
+}

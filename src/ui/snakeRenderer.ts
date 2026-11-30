@@ -1,3 +1,4 @@
+import { townRoadCells } from '../world/townRoads.js';
 import type { ComputerLocation } from '../computers/computerWorld.js';
 import Phaser from 'phaser';
 import { MasonryExpiry, type MasonryBlock } from './masonryExpiry.js';
@@ -1044,6 +1045,13 @@ export class SnakeRenderer {
       '|' +
       room.layout.join('|') +
       '|' +
+      (room.townRoad?.id ?? '') +
+      '|' +
+      (room.vegetation
+        ?.filter((v) => v.ambientTree)
+        .map((v) => `${v.x},${v.y}`)
+        .join(';') ?? '') +
+      '|' +
       JSON.stringify(room.portals) +
       '|' +
       (room.town ? '1' : '0') +
@@ -1157,13 +1165,31 @@ export class SnakeRenderer {
       paletteConfig.ladder.outlineDarkenFactor,
     );
     const biome = getBiomeDefinition(room.biomeId);
+    const roadCells = room.townRoad ? townRoadCells(room.townRoad, this.grid) : undefined;
+    const roadCenter = room.townRoad ? townRoadCells(room.townRoad, this.grid, 1) : undefined;
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
         const tile = room.layout[y][x];
         const rectX = x * this.grid.cell;
         const rectY = y * this.grid.cell;
         this.renderDiagnostics.staticTileCount += 1;
-        if (tile === 'H') {
+        if (tile === '.' && roadCells?.has(`${x},${y}`)) {
+          const color = (x + y) % 3 === 0 ? 0x68675f : 0x62625b;
+          const cell = this.grid.cell;
+          this.graphics.fillStyle(color, 1).fillRect(rectX, rectY, cell, cell);
+          if ((x + y) % 2 === 0 && roadCenter?.has(`${x},${y}`)) {
+            const horizontal =
+              roadCenter.has(`${x - 1},${y}`) || roadCenter.has(`${x + 1},${y}`);
+            this.graphics
+              .fillStyle(0xc0b991, 0.8)
+              .fillRect(
+                rectX + cell * (horizontal ? 0.12 : 0.46),
+                rectY + cell * (horizontal ? 0.46 : 0.12),
+                cell * (horizontal ? 0.76 : 0.08),
+                cell * (horizontal ? 0.08 : 0.76),
+              );
+          }
+        } else if (tile === 'H') {
           const portal = room.portals.find((entry) => entry.x === x && entry.y === y);
           const [, , currentZ = '0'] = room.id.split(',');
           const [, , destZ = currentZ] = portal?.destRoomId.split(',') ?? [];

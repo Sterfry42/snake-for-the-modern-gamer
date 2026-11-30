@@ -4,6 +4,7 @@
 import type { Rect, Vector2Like } from '../core/math.js';
 import type { BiomeId } from './biomes.js';
 import type { TownStructure } from './town.js';
+import type { TownRoadSegment } from './townRoads.js';
 import type {
   CaveBoundaryMode,
   CaveEntrance,
@@ -278,6 +279,7 @@ export interface RoomSnapshot {
   minecraftBlocks?: Record<string, string>;
   minecraftCropData?: Map<string, { stage: number; growthTicks: number }>;
   vegetation?: VegetationInstance[];
+  townRoad?: TownRoadSegment;
   biomeId: BiomeId;
   biomeTitle: string;
   backgroundColor: number;
