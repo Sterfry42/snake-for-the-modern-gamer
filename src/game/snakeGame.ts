@@ -12714,6 +12714,7 @@ export class SnakeGame implements QuestRuntime {
       const goalRoomId = actor.goal?.roomId;
       if (
         !goalRoomId ||
+        actor.flags.roadDriverState === 'driving' ||
         actor.currentRoomId === loadedRoomId ||
         (actor.currentRoomId && occupiedRooms.has(actor.currentRoomId)) ||
         this.actorsTransitionedFromLoadedRoomThisTick.has(actor.id) ||
@@ -16315,9 +16316,11 @@ export class SnakeGame implements QuestRuntime {
     if (actor.flags.roadDriverState !== 'driving' || actor.health?.state === 'dead') {
       return undefined;
     }
+    const centerX = Math.floor(car.x + CAR_WIDTH_TILES / 2);
+    const centerY = Math.floor(car.y + CAR_HEIGHT_TILES / 2);
     const position = {
-      x: Math.max(0, Math.min(this.config.grid.cols - 1, Math.floor(car.x + CAR_WIDTH_TILES / 2))),
-      y: Math.max(0, Math.min(this.config.grid.rows - 1, Math.floor(car.y + CAR_HEIGHT_TILES / 2))),
+      x: Math.max(0, Math.min(this.config.grid.cols - 1, centerX)),
+      y: Math.max(0, Math.min(this.config.grid.rows - 1, centerY)),
     };
     if (actor.flags.roadDestinationTownId !== car.roadDestinationTownId) {
       this.actors.registry.update(id, (entry) => ({
@@ -16370,6 +16373,8 @@ export class SnakeGame implements QuestRuntime {
     candidates.sort((a, b) => manhattanDistance(a, center) - manhattanDistance(b, center));
     const position = candidates[0] ?? this.resolveActorMaterializationPosition(room, center);
     const brave = driver.personality.includes('brave');
+    const angry = reason === 'carjacked' && brave;
+    const incidentTags = reason === 'carjacked' ? ['crime', 'theft', 'witnessed'] : [];
     const destination = driver.homeRoomId;
     const line =
       reason === 'carjacked'
@@ -16384,6 +16389,7 @@ export class SnakeGame implements QuestRuntime {
       flags: {
         ...actor.flags,
         roadDriverState: reason === 'carjacked' ? 'stranded' : 'crashed',
+        roadDriverYielding: false,
         roadIncidentPlayerId: reason === 'carjacked' ? this.getLocalPlayerId() : undefined,
       },
       health: {
@@ -16391,7 +16397,7 @@ export class SnakeGame implements QuestRuntime {
         max,
         state: current === 0 ? 'dead' : current < max ? 'wounded' : 'healthy',
       },
-      hostility: current === 0 ? 'dead' : reason === 'carjacked' && brave ? 'suspicious' : 'afraid',
+      hostility: current === 0 ? 'dead' : angry ? 'suspicious' : 'afraid',
       mood: {
         ...actor.mood,
         fear: Math.min(100, actor.mood.fear + (brave ? 30 : 65)),
@@ -16426,7 +16432,7 @@ export class SnakeGame implements QuestRuntime {
       targetActorIds: [driver.id],
       severity: reason === 'carjacked' ? 48 : 35 + injury * 12,
       loudness: reason === 'carjacked' ? 25 : 40,
-      tags: ['vehicle', reason, ...(reason === 'carjacked' ? ['crime', 'theft', 'witnessed'] : [])],
+      tags: ['vehicle', reason, ...incidentTags],
       summary:
         reason === 'carjacked'
           ? `${driver.displayName} was forced out of their car.`
@@ -16454,13 +16460,9 @@ export class SnakeGame implements QuestRuntime {
       message: 'That assistance is not available.',
       reason: 'unsupported-action',
     };
-    if (
-      actor.flags.source !== 'road-driver' ||
-      !this.canInteractWithActor(actor.id) ||
-      !this.getActorInteractionMenu(actor.id)?.options.some(
-        (option) => option.id === action && option.enabled,
-      )
-    ) {
+    const options = this.getActorInteractionMenu(actor.id)?.options ?? [];
+    const offered = options.some((option) => option.id === action && option.enabled);
+    if (actor.flags.source !== 'road-driver' || !this.canInteractWithActor(actor.id) || !offered) {
       return unavailable;
     }
     const medical = action === 'road-first-aid';
@@ -16717,9 +16719,7 @@ export class SnakeGame implements QuestRuntime {
           this.actors.registry.update(driver.id, (actor) => ({
             ...actor,
             flags: { ...actor.flags, roadDriverYielding: yielding },
-            speech: yielding
-              ? this.createActorSpeech('Honk! Clear the road!', 'reactive')
-              : undefined,
+            speech: yielding ? this.createActorSpeech('Honk! Clear the road!', 'reactive') : undefined,
           }));
           this.actors.setActivity(
             driver.id,

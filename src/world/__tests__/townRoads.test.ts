@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
+import { getCarCollisionCells } from '../../vehicles/carPhysics.js';
 import { getBiomeDefinition } from '../biomes.js';
 import {
   getTownRoadTraffic,
@@ -77,5 +78,12 @@ describe('regional town roads', () => {
     expect(first.length).toBe(2);
     expect(getTownRoadTraffic(road, 1200)).toEqual(first);
     expect(getTownRoadTraffic(road, 1400)).not.toEqual(first);
+    for (let time = 0; time < 14000; time += 100) {
+      const [a, b] = getTownRoadTraffic(road, time);
+      const occupied = new Set(getCarCollisionCells(a).map((cell) => `${cell.x},${cell.y}`));
+      expect(getCarCollisionCells(b).some((cell) => occupied.has(`${cell.x},${cell.y}`))).toBe(
+        false,
+      );
+    }
   });
 });

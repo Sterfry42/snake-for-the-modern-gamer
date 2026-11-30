@@ -113,7 +113,7 @@ export function getTownRoadTraffic(
     if (!point) continue;
     const dx = forward ? point.dx : -point.dx;
     const dy = forward ? point.dy : -point.dy;
-    const lane = 1.1;
+    const lane = 1.5;
     traffic.push({
       id,
       x: point.x - dy * lane - CAR_WIDTH_TILES / 2,

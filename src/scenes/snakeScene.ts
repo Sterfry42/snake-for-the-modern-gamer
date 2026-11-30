@@ -220,6 +220,7 @@ import {
   CAR_MAX_HEARTS,
   CAR_WIDTH_TILES,
   GARAGE_CAR_PRICE_SCORE,
+  detachedCar,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -16042,8 +16043,9 @@ export default class SnakeScene extends Phaser.Scene {
     }
     if (!this.snakeGame.takeCar(room.id, car.id)) return false;
     this.drivingCar = {
-      ...repaired,
-      roadTraffic: undefined,
+      ...detachedCar(repaired),
+      roomId: repaired.roomId,
+      speed: repaired.speed,
     };
     this.syncVehicleDriverAnchor(this.drivingCar);
     this.resetCarControls();

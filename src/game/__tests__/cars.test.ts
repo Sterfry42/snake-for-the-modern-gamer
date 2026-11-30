@@ -239,6 +239,19 @@ function setupRoad(game: SnakeGame) {
 }
 
 describe('shared road vehicles', () => {
+  it('keeps the driver mounted without a duplicate pedestrian', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car, time } = setupRoad(game);
+    game.placeSnakeBodyAtLocal(room.id, { x: 10, y: 3 }, { x: 1, y: 0 });
+    game.advanceRoadTraffic(time - 100, time);
+    const driver = game.getActorSystem().getActor(roadDriverId(car.id));
+    expect(driver?.flags.roadDriverState).toBe('driving');
+    expect(driver?.presence?.materialized).toBe(false);
+    const profiles = game.getPresentRelationshipProfilesForRoom(room.id);
+    expect(profiles.some((profile) => profile.actorId === driver?.id)).toBe(false);
+  });
+
   it('transfers a moving car to ordinary driving and parking without duplicating it on the road', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();
@@ -274,7 +287,8 @@ describe('shared road vehicles', () => {
     expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
     expect(restored.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
     const restoredDriver = restored.getActorSystem().getActor(roadDriverId(car.id));
-    const remembersTheft = restoredDriver?.memory.some((memory) => memory.type === 'vehicle-carjacked');
+    const memories = restoredDriver?.memory ?? [];
+    const remembersTheft = memories.some((memory) => memory.type === 'vehicle-carjacked');
     expect(remembersTheft).toBe(true);
     restored.getRoom(next.id).townRoad = next.townRoad;
     restored.setFlag('timeMs', time + 10000);
@@ -304,13 +318,11 @@ describe('shared road vehicles', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car, time } = setupRoad(game);
-    const ahead = getTownRoadTraffic(room.townRoad!, time + 700).find(
-      (entry) => entry.id === car.id,
-    )!;
+    const futureCars = getTownRoadTraffic(room.townRoad!, time + 700);
+    const ahead = futureCars.find((entry) => entry.id === car.id)!;
     const occupied = new Set(getCarCollisionCells(car).map((cell) => `${cell.x},${cell.y}`));
-    const pedestrian = getCarCollisionCells(ahead).find(
-      (cell) => !occupied.has(`${cell.x},${cell.y}`),
-    )!;
+    const futureCells = getCarCollisionCells(ahead);
+    const pedestrian = futureCells.find((cell) => !occupied.has(`${cell.x},${cell.y}`))!;
     expect(pedestrian).toBeDefined();
     game.placeSnakeBodyAtLocal(room.id, pedestrian, { x: 1, y: 0 });
     game.advanceRoadTraffic(time - 100, time);
@@ -346,7 +358,8 @@ describe('shared road vehicles', () => {
     expect(game.getActorSystem().getActor(driverId)?.health?.state).toBe('healthy');
     expect((await game.chooseActorInteraction(driverId, 'road-first-aid')).ok).toBe(false);
     const recovered = game.getActorSystem().getActor(driverId)!;
-    const remembersAid = recovered.memory.some((memory) => memory.type === 'vehicle-driver-assisted');
+    const memories = recovered.memory;
+    const remembersAid = memories.some((memory) => memory.type === 'vehicle-driver-assisted');
     expect(remembersAid).toBe(true);
 
     const second = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
