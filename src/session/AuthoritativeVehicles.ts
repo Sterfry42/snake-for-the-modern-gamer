@@ -70,7 +70,9 @@ export class AuthoritativeVehicles {
       x: head.x - (coordinate?.x ?? 0) * this.game.config.grid.cols,
       y: head.y - (coordinate?.y ?? 0) * this.game.config.grid.rows,
     };
-    if (distanceToCarHull(local, car) > 1.35) return { ok: false, reason: 'Move closer to the car.' };
+    if (distanceToCarHull(local, car) > 1.35) {
+      return { ok: false, reason: 'Move closer to the car.' };
+    }
     const pose = findNearestValidCarPose(
       { ...detachedCar(car), roomId: room.id, speed: 0 },
       this.game.config.grid,
@@ -150,9 +152,13 @@ export class AuthoritativeVehicles {
         const slideX = { ...current, x: next.x, angle: next.angle, speed: next.speed * 0.42 };
         const slideY = { ...current, y: next.y, angle: next.angle, speed: next.speed * 0.42 };
         const slideBlocked = this.blocker(current.roomId, current.id);
-        if (!getCarCollisionCells(slideX).some(slideBlocked)) Object.assign(current, slideX);
-        else if (!getCarCollisionCells(slideY).some(slideBlocked)) Object.assign(current, slideY);
-        else current.speed = 0;
+        if (!getCarCollisionCells(slideX).some(slideBlocked)) {
+          Object.assign(current, slideX);
+        } else if (!getCarCollisionCells(slideY).some(slideBlocked)) {
+          Object.assign(current, slideY);
+        } else {
+          current.speed = 0;
+        }
       } else {
         if (resolved.transitioned)
           this.game.handlePlayerRoomTransition(current.roomId, resolved.car.roomId, {

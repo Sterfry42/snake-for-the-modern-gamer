@@ -1,23 +1,19 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import { vectorKey } from '../core/math.js';
-import {
-  CAR_HEIGHT_TILES,
-  CAR_MAX_HEARTS,
-  CAR_WIDTH_TILES,
-  type ParkedCar,
-} from '../vehicles/car.js';
+import { CAR_HEIGHT_TILES, CAR_MAX_HEARTS, CAR_WIDTH_TILES } from '../vehicles/car.js';
+import type { ParkedCar } from '../vehicles/car.js';
 import { hashString, positiveMod } from './generation/worldHash.js';
 
 export const TOWN_ROAD_WIDTH = 5;
 export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
 
-/** Coordinates are tile-space centers, with shared room borders at 0 or grid size. */
 export interface RoadTrafficSaveData {
   retiredIds: string[];
   parked: Array<{ roomId: string; car: ParkedCar }>;
 }
 
+/** Coordinates are tile-space centers, with shared room borders at 0 or grid size. */
 export interface TownRoadSegment {
   id: string;
   townIds: readonly [string, string];
@@ -95,7 +91,9 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
   const span = road.totalLength - gateClearance * 2;
   if (span <= 0 || length <= 0 || !Number.isFinite(timeMs)) return [];
   const cycle = span * 2;
-  const phase = (hashString(road.id) % 10000) / 10000 * cycle;
+  const phaseBucket = hashString(road.id) % 10000;
+  const phaseFraction = phaseBucket / 10000;
+  const phase = phaseFraction * cycle;
   const traffic: ParkedCar[] = [];
   for (let index = 0; index < 2; index += 1) {
     const travel = (timeMs / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
