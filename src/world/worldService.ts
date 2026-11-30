@@ -6,6 +6,8 @@ import type { RandomGenerator } from '../core/rng.js';
 import { RoomGenerator } from './roomGenerator.js';
 import { RoomSnapshotCache } from './roomSnapshotCache.js';
 import type { PortalConfig, RoomSnapshot } from './types.js';
+import { getTownRoadTraffic, type RoadTrafficSaveData } from './townRoads.js';
+import { detachedCar, type ParkedCar } from '../vehicles/car.js';
 import {
   cloneTownForRoom,
   type TownBuilding,
@@ -89,6 +91,8 @@ export class WorldService {
     for (const room of rooms) this.rooms.set(room.id, room);
   }
   private readonly rooms = new RoomSnapshotCache();
+  private readonly retiredRoadTraffic = new Set<string>();
+  private readonly roadTrafficParking = new Map<string, string>();
   private readonly generator: RoomGenerator;
   private readonly rng: RandomGenerator;
   private readonly worldGenerationIdentity: WorldGenerationIdentity;
@@ -122,6 +126,51 @@ export class WorldService {
       this.worldGenerationIdentity,
       grid,
     );
+  }
+
+  /** Road car identities are shared across all rooms and players. */
+  getRoadTrafficCars(room: RoomSnapshot, timeMs: number): ParkedCar[] {
+    if (!room.townRoad) return [];
+    return getTownRoadTraffic(room.townRoad, timeMs).filter(
+      (car) => !this.retiredRoadTraffic.has(car.id),
+    );
+  }
+
+  retireRoadTraffic(carId: string): void {
+    this.retiredRoadTraffic.add(carId);
+    this.roadTrafficParking.delete(carId);
+  }
+
+  noteCarRemoved(carId: string): void {
+    this.roadTrafficParking.delete(carId);
+  }
+
+  noteCarParked(roomId: string, carId: string): void {
+    if (this.retiredRoadTraffic.has(carId)) this.roadTrafficParking.set(carId, roomId);
+  }
+
+  getRoadTrafficSaveData(): RoadTrafficSaveData {
+    const parked: RoadTrafficSaveData['parked'] = [];
+    for (const [carId, roomId] of this.roadTrafficParking) {
+      const car = this.rooms.peek(roomId)?.cars?.find((entry) => entry.id === carId);
+      if (car) parked.push({ roomId, car: detachedCar(car) });
+    }
+    return { retiredIds: [...this.retiredRoadTraffic].sort(), parked };
+  }
+
+  restoreRoadTraffic(data?: RoadTrafficSaveData): void {
+    this.retiredRoadTraffic.clear();
+    this.roadTrafficParking.clear();
+    for (const id of data?.retiredIds ?? []) this.retiredRoadTraffic.add(id);
+    for (const { roomId, car } of data?.parked ?? []) {
+      if (!this.retiredRoadTraffic.has(car.id) || car.health <= 0) continue;
+      const room = this.getRoom(roomId);
+      room.cars = [
+        ...(room.cars ?? []).filter((entry) => entry.id !== car.id),
+        detachedCar(car),
+      ];
+      this.noteCarParked(roomId, car.id);
+    }
   }
 
   getWorldGenerationIdentity(): WorldGenerationIdentity {
@@ -407,6 +456,8 @@ export class WorldService {
     this.replicationEpoch = ++WorldService.nextReplicationId;
     this.townsById.clear();
     this.rooms.clear();
+    this.retiredRoadTraffic.clear();
+    this.roadTrafficParking.clear();
     this.townRoomIdsByTownId.clear();
     this.incomingPortalsByDestRoomId.clear();
     this.bulletTrainResolver.clear();

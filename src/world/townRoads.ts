@@ -12,6 +12,11 @@ import { hashString } from './generation/worldHash.js';
 export const TOWN_ROAD_WIDTH = 5;
 
 /** Coordinates are tile-space centers, with shared room borders at 0 or grid size. */
+export interface RoadTrafficSaveData {
+  retiredIds: string[];
+  parked: Array<{ roomId: string; car: ParkedCar }>;
+}
+
 export interface TownRoadSegment {
   id: string;
   townIds: readonly [string, string];
@@ -80,8 +85,8 @@ function sampleRoad(points: readonly Vector2Like[], distance: number) {
 }
 
 /**
- * Ambient traffic is a deterministic presentation of the shared simulation clock.
- * It is not parked inventory, cannot be entered, and has no gameplay collision.
+ * Scheduled poses of the shared road fleet. WorldService filters retired IDs;
+ * taking or damaging a car transfers it to the ordinary vehicle lifecycle.
  */
 export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): ParkedCar[] {
   const length = roadPathLength(road.points);
@@ -108,6 +113,7 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
       y: point.y + dx * lane - CAR_HEIGHT_TILES / 2,
       angle: Math.atan2(dx, -dy),
       health: CAR_MAX_HEARTS,
+      roadTraffic: true,
     });
   }
   return traffic;

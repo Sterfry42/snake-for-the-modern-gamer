@@ -1,5 +1,5 @@
 import type { SnakeGame } from '../game/snakeGame.js';
-import type { Vector2Like } from '../core/math.js';
+import { vectorKey, type Vector2Like } from '../core/math.js';
 import { isBlockingTownTile } from '../world/town.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import {
@@ -13,7 +13,7 @@ import {
   type CarControlInput,
   type CarControlState,
 } from '../vehicles/carPhysics.js';
-import type { DrivingCarState } from '../vehicles/car.js';
+import { detachedCar, type DrivingCarState } from '../vehicles/car.js';
 import type { CommandResult } from './ClientCommand.js';
 
 interface DriverRuntime {
@@ -75,12 +75,12 @@ export class AuthoritativeVehicles {
     );
     if (distance > 1.35) return { ok: false, reason: 'Move closer to the car.' };
     const pose = findNearestValidCarPose(
-      { ...car, roomId: room.id, speed: 0 },
+      { ...detachedCar(car), roomId: room.id, speed: 0 },
       this.game.config.grid,
-      (cell) => this.blocked(room.id, cell),
+      this.blocker(room.id, car.id),
     );
     if (!pose) return { ok: false, reason: 'The car is blocked in.' };
-    this.game.removeCar(room.id, car.id);
+    if (!this.game.takeCar(room.id, car.id)) return { ok: false, reason: 'That car is unavailable.' };
     this.game.setFlag('vehicle.active', pose);
     this.game.setFlag('vehicle.driving', true);
     this.drivers.delete(this.game.getLocalPlayerId());
@@ -97,9 +97,8 @@ export class AuthoritativeVehicles {
   exit(): CommandResult {
     const car = this.active;
     if (!car) return { ok: false, reason: 'You are not driving.' };
-    const pose = findNearestValidCarPose(car, this.game.config.grid, (cell) =>
-      this.blocked(car.roomId, cell),
-    );
+    const blocked = this.blocker(car.roomId, car.id);
+    const pose = findNearestValidCarPose(car, this.game.config.grid, blocked);
     if (!pose) return { ok: false, reason: 'No room to exit.' };
     const x = Math.floor(pose.x);
     const y = Math.floor(pose.y);
@@ -112,7 +111,7 @@ export class AuthoritativeVehicles {
       { x, y: y + 2 },
     ].find(
       (cell) =>
-        !this.blocked(pose.roomId, cell) &&
+        !blocked(cell) &&
         this.game.getRoom(pose.roomId).layout[cell.y]?.[cell.x] !== '~',
     );
     if (!exit) return { ok: false, reason: 'No room to exit.' };
@@ -142,18 +141,19 @@ export class AuthoritativeVehicles {
       };
       const resolved = resolveCarRoomPosition(current, next, this.game.config.grid);
       const now = Number(this.game.getFlag<number>('timeMs') ?? 0);
-      if (
-        getCarCollisionCells(resolved.car).some((cell) => this.blocked(resolved.car.roomId, cell))
-      ) {
+      const collisionCells = getCarCollisionCells(resolved.car);
+      const blocked = this.blocker(resolved.car.roomId, current.id);
+      if (collisionCells.some(blocked)) {
         if (shouldDamageCarWallImpact(Math.abs(next.speed), now, runtime.lastWallImpact)) {
           current.health -= 1;
           runtime.lastWallImpact = now;
+          this.game.damageVehiclesAt(resolved.car.roomId, collisionCells, 1, current.id);
         }
         const slideX = { ...current, x: next.x, angle: next.angle, speed: next.speed * 0.42 };
         const slideY = { ...current, y: next.y, angle: next.angle, speed: next.speed * 0.42 };
-        if (!getCarCollisionCells(slideX).some((cell) => this.blocked(slideX.roomId, cell)))
-          Object.assign(current, slideX);
-        else if (!getCarCollisionCells(slideY).some((cell) => this.blocked(slideY.roomId, cell)))
+        const slideBlocked = this.blocker(current.roomId, current.id);
+        if (!getCarCollisionCells(slideX).some(slideBlocked)) Object.assign(current, slideX);
+        else if (!getCarCollisionCells(slideY).some(slideBlocked))
           Object.assign(current, slideY);
         else current.speed = 0;
       } else {
@@ -188,9 +188,20 @@ export class AuthoritativeVehicles {
     });
   }
 
-  private blocked(roomId: string, cell: Vector2Like): boolean {
-    const tile = this.game.getRoom(roomId).layout[cell.y]?.[cell.x];
-    return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
+  private blocker(roomId: string, carId: string): (cell: Vector2Like) => boolean {
+    const room = this.game.getRoom(roomId);
+    const vehicles = this.game.getVehicleObstacleCells(roomId, carId);
+    return (cell) => {
+      const tile = room.layout[cell.y]?.[cell.x];
+      return (
+        !tile ||
+        tile === '#' ||
+        tile === '%' ||
+        tile === 'N' ||
+        isBlockingTownTile(tile) ||
+        vehicles.has(vectorKey(cell))
+      );
+    };
   }
   private direction(car: DrivingCarState): Vector2Like {
     const forward = carForwardVector(car.angle);

@@ -4,6 +4,8 @@ import { defaultGameConfig } from '../../config/gameConfig.js';
 import type { Vector2Like } from '../../core/math.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
 import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from '../../vehicles/car.js';
+import { getTownRoadTraffic, type TownRoadSegment } from '../../world/townRoads.js';
+import { AuthoritativeVehicles } from '../../session/AuthoritativeVehicles.js';
 import { getCarCollisionCells } from '../../vehicles/carPhysics.js';
 import { SnakeGame } from '../snakeGame.js';
 
@@ -205,5 +207,77 @@ describe('vehicle runtime', () => {
     const save = game.getSaveData();
 
     expect(save.activeVehicle).toEqual(scene.activeVehicle);
+  });
+});
+
+function setupRoad(game: SnakeGame) {
+  const room = game.getCurrentRoom();
+  room.layout = room.layout.map((row) => '.'.repeat(row.length));
+  const road: TownRoadSegment = {
+    id: 'town-road:test-a:test-b',
+    townIds: ['test-a', 'test-b'],
+    points: [
+      { x: 0, y: 10.5 },
+      { x: 32, y: 10.5 },
+    ],
+    offset: 0,
+    totalLength: 64,
+  };
+  room.townRoad = road;
+  const next = game.getRoom('1,0,0');
+  next.layout = next.layout.map((row) => '.'.repeat(row.length));
+  next.townRoad = { ...road, offset: 32 };
+  for (let time = 0; time < 40000; time += 100) {
+    const car = getTownRoadTraffic(road, time).find((entry) => entry.x > 6 && entry.x < 24);
+    if (car) {
+      game.setFlag('timeMs', time);
+      return { room, next, car, time };
+    }
+  }
+  throw new Error('Expected scheduled road traffic');
+}
+
+describe('shared road vehicles', () => {
+  it('transfers a moving car to ordinary driving and parking without duplicating it on the road', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, next, car, time } = setupRoad(game);
+    game.placeSnakeBodyAtLocal(
+      room.id,
+      { x: Math.floor(car.x), y: Math.floor(car.y) },
+      { x: 1, y: 0 },
+    );
+    const vehicles = new AuthoritativeVehicles(game);
+    expect(vehicles.enter(car.id)).toMatchObject({ ok: true });
+    expect(vehicles.enter(car.id)).toMatchObject({ ok: false });
+    expect(game.getCars(room.id).some((entry) => entry.id === car.id)).toBe(false);
+    expect(game.getFlag('vehicle.active')).toMatchObject({ id: car.id, health: car.health });
+    expect(vehicles.exit()).toMatchObject({ ok: true });
+    const parked = game.getCars(room.id).find((entry) => entry.id === car.id);
+    expect(parked).toBeDefined();
+    expect(parked?.roadTraffic).toBeUndefined();
+    for (let elapsed = 0; elapsed < 40000; elapsed += 1000) {
+      game.setFlag('timeMs', time + elapsed);
+      expect(game.getCars(next.id).some((entry) => entry.id === car.id)).toBe(false);
+    }
+    const save = game.getSaveData().roadTraffic;
+    expect(save?.retiredIds).toContain(car.id);
+    expect(save?.parked).toEqual([{ roomId: room.id, car: parked }]);
+  });
+
+  it('uses real car footprints and preserves damage when traffic is disabled', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car, time } = setupRoad(game);
+    const footprint = getCarCollisionCells(car);
+    const occupied = game.getVehicleObstacleCells(room.id);
+    expect(footprint.every((cell) => occupied.has(`${cell.x},${cell.y}`))).toBe(true);
+    expect(game.damageVehiclesAt(room.id, footprint, 2)).toBe(1);
+    const parked = game.getCars(room.id).find((entry) => entry.id === car.id);
+    expect(parked).toMatchObject({ id: car.id, health: car.health - 2 });
+    expect(parked?.roadTraffic).toBeUndefined();
+    game.setFlag('timeMs', time + 5000);
+    expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
+    expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
   });
 });

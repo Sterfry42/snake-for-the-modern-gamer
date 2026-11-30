@@ -288,9 +288,11 @@ import {
   CAR_IMPACT_DAMAGE_HEARTS,
   CAR_WIDTH_TILES,
   createParkedCar,
+  detachedCar,
   GARAGE_CAR_PRICE_SCORE,
   type ParkedCar,
 } from '../vehicles/car.js';
+import { findNearestValidCarPose, getCarCollisionCells } from '../vehicles/carPhysics.js';
 import { i18n } from '../i18n/i18nManager.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -16148,18 +16150,116 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getCars(roomId: string = this.snake.currentRoomId): readonly ParkedCar[] {
-    return this.world.getRoom(roomId).cars ?? [];
+    const replica = this.replicaSnapshot?.clientState;
+    if (replica && roomId === this.snake.currentRoomId) return replica.cars;
+    const room = this.world.getRoom(roomId);
+    const parked = room.cars ?? [];
+    if (replica || !room.townRoad) return parked;
+    return [
+      ...parked,
+      ...this.world.getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0)),
+    ];
+  }
+
+  /** Transfer a real vehicle out of the shared fleet, not just its visible sprite. */
+  takeCar(roomId: string, carId: string): boolean {
+    const car = this.getCars(roomId).find((entry) => entry.id === carId);
+    if (!car) return false;
+    this.removeCar(roomId, carId);
+    if (car.roadTraffic && roomId === this.snake.currentRoomId) {
+      const town = this.getCurrentRoom().town;
+      if (town) {
+        const cx = car.x + CAR_WIDTH_TILES / 2;
+        const cy = car.y + CAR_HEIGHT_TILES / 2;
+        const witnessed = (town.residentPresences ?? []).some(
+          (presence) =>
+            presence.roomId === roomId && Math.hypot(presence.x - cx, presence.y - cy) <= 6,
+        );
+        this.applyCurrentTownCrime('theft', witnessed);
+      }
+    }
+    return true;
   }
 
   removeCar(roomId: string, carId: string): void {
     const room = this.world.getRoom(roomId);
-    room.cars = (room.cars ?? []).filter((car) => car.id !== carId);
+    const moving = this.world
+      .getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0))
+      .some((car) => car.id === carId);
+    if (moving) this.world.retireRoadTraffic(carId);
+    if (room.cars?.some((car) => car.id === carId)) {
+      room.cars = room.cars.filter((car) => car.id !== carId);
+    }
+    this.world.noteCarRemoved(carId);
   }
 
   parkCar(roomId: string, car: ParkedCar): void {
     const room = this.world.getRoom(roomId);
+    if (car.roadTraffic) this.world.retireRoadTraffic(car.id);
     const cars = (room.cars ?? []).filter((entry) => entry.id !== car.id);
-    room.cars = [...cars, { ...car }];
+    room.cars = [...cars, detachedCar(car)];
+    this.world.noteCarParked(roomId, car.id);
+  }
+
+  /** Reuse the rotated collision footprint of ordinary player-driven cars. */
+  getVehicleObstacleCells(roomId: string, excludeId?: string): ReadonlySet<string> {
+    const occupied = new Set<string>();
+    for (const car of this.getCars(roomId)) {
+      if (car.id === excludeId) continue;
+      for (const cell of getCarCollisionCells(car)) occupied.add(vectorKey(cell));
+    }
+    return occupied;
+  }
+
+  private isVehicleTerrainBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
+    const tile = room.layout[cell.y]?.[cell.x];
+    return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
+  }
+
+  /** A struck traffic car becomes a normal damaged car, or explodes at zero health. */
+  damageVehiclesAt(
+    roomId: string,
+    cells: readonly Vector2Like[],
+    amount: number,
+    excludeId?: string,
+  ): number {
+    if (!Number.isFinite(amount) || amount <= 0) return 0;
+    const hits = new Set(cells.map(vectorKey));
+    const targets = this.getCars(roomId).filter(
+      (car) =>
+        car.id !== excludeId &&
+        getCarCollisionCells(car).some((cell) => hits.has(vectorKey(cell))),
+    );
+    for (const car of targets) this.damageVehicle(roomId, car, amount);
+    return targets.length;
+  }
+
+  private damageVehicle(roomId: string, car: ParkedCar, amount: number): void {
+    const room = this.world.getRoom(roomId);
+    if (car.roadTraffic) this.world.retireRoadTraffic(car.id);
+    this.removeCar(roomId, car.id);
+    const damaged = { ...detachedCar(car), health: Math.max(0, car.health - amount) };
+    if (damaged.health > 0) {
+      if (!car.roadTraffic) {
+        this.parkCar(roomId, damaged);
+        return;
+      }
+      const occupied = this.getVehicleObstacleCells(roomId, car.id);
+      const pose = findNearestValidCarPose(
+        { ...damaged, roomId, speed: 0 },
+        this.config.grid,
+        (cell) => this.isVehicleTerrainBlocked(room, cell) || occupied.has(vectorKey(cell)),
+        { maxRadius: 3 },
+      );
+      if (pose) {
+        this.parkCar(roomId, pose);
+        return;
+      }
+    }
+    this.explodeCar(roomId, {
+      x: car.x + CAR_WIDTH_TILES / 2,
+      y: car.y + CAR_HEIGHT_TILES / 2,
+    });
   }
 
   explodeCar(roomId: string, position: Vector2Like, radius = 2): void {
@@ -22839,6 +22939,7 @@ export class SnakeGame implements QuestRuntime {
       equipment: Object.fromEntries(this.inventory.getAllEquipped()),
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
+      roadTraffic: this.world.getRoadTrafficSaveData(),
       atmosphere: this.atmosphere.getState(),
       special: this.specialStats.exportState(),
       levelProgression: this.levelProgression,
@@ -23133,6 +23234,7 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.world.restoreRoadTraffic(data.roadTraffic);
       this.construction.load(data.construction);
       this.farming.load(data.farming, this.config.grid);
       this.atmosphere.hydrate(data.atmosphere);

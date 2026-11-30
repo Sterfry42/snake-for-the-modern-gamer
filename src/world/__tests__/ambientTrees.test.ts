@@ -40,9 +40,7 @@ describe('ambient trees', () => {
     placeAmbientTrees(forest);
     expect(forest.vegetation).toEqual([]);
     const road = makeContext();
-    road.protectedCells = new Set(
-      road.layout.flatMap((row, y) => row.map((_, x) => `${x},${y}`)),
-    );
+    road.protectedCells = new Set(road.layout.flatMap((row, y) => row.map((_, x) => `${x},${y}`)));
     placeAmbientTrees(road);
     expect(road.vegetation).toEqual([]);
   });

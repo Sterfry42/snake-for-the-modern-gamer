@@ -13,6 +13,8 @@ export interface ParkedCar {
   y: number;
   angle: number;
   health: number;
+  /** Present only while an autonomous vehicle follows its regional route. */
+  roadTraffic?: true;
 }
 
 export interface GarageMechanic {
@@ -43,4 +45,9 @@ export function createParkedCar(id: string, position: Vector2Like, angle = 0): P
     angle,
     health: CAR_MAX_HEARTS,
   };
+}
+
+/** A car leaving the autonomous fleet uses the normal parked/driver state. */
+export function detachedCar(car: ParkedCar): ParkedCar {
+  return { id: car.id, x: car.x, y: car.y, angle: car.angle, health: car.health };
 }

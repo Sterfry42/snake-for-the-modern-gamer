@@ -1,4 +1,3 @@
-import { getTownRoadTraffic } from '../world/townRoads.js';
 import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
@@ -12182,7 +12181,10 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const mode = this.getGameMode();
     if (this.shouldAdvanceAtmosphereForMode(mode)) {
+      const before = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
       this.gameSession.advanceEnvironment(Math.max(0, Math.min(deltaMs, 250)));
+      const after = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
+      if (before !== after && this.snakeGame.getCurrentRoom().townRoad) this.isDirty = true;
       this.atmosphereAudioManager.refresh();
     }
     if (mode === 'driving') {
@@ -13692,7 +13694,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
     this.drawStructurePlacementPreview(!binocularsView && !firstPersonRendered);
     if (!binocularsView && !firstPersonRendered) {
-      this.drawCars(room.id, snapshot.tick);
+      this.drawCars(room.id);
     }
     this.juice.setBombFuseActive(visibleBombs.length > 0);
     this.updateDrowningVisuals(drowningDanger);
@@ -16033,9 +16035,10 @@ export default class SnakeScene extends Phaser.Scene {
       });
       return true;
     }
-    this.snakeGame.removeCar(room.id, car.id);
+    if (!this.snakeGame.takeCar(room.id, car.id)) return false;
     this.drivingCar = {
       ...repaired,
+      roadTraffic: undefined,
     };
     this.syncVehicleDriverAnchor(this.drivingCar);
     this.resetCarControls();
@@ -16168,6 +16171,12 @@ export default class SnakeScene extends Phaser.Scene {
       if (shouldDamage) {
         car.health -= CAR_COLLISION_DAMAGE_HEARTS;
         this.carLastWallImpactAtMs = this.time.now;
+        this.snakeGame.damageVehiclesAt(
+          resolved.car.roomId,
+          this.carOccupiedCells(resolved.car),
+          CAR_COLLISION_DAMAGE_HEARTS,
+          car.id,
+        );
       }
       this.applyCarCollisionResponse(car, next, resolved.car);
       const shouldShowFx =
@@ -16378,10 +16387,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private getBlockingCarCells(
-    car: Pick<DrivingCarState, 'roomId' | 'x' | 'y' | 'angle'>,
+    car: Pick<DrivingCarState, 'id' | 'roomId' | 'x' | 'y' | 'angle'>,
   ): Vector2Like[] {
+    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
     return this.carOccupiedCells(car).filter((cell) => {
-      return this.isBlockingCarCell(car.roomId, cell);
+      return this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`);
     });
   }
 
@@ -16392,8 +16402,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private findValidCarRestPose(car: DrivingCarState): DrivingCarState | null {
-    return findNearestValidCarPose(car, this.grid, (cell) =>
-      this.isBlockingCarCell(car.roomId, cell),
+    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
+    return findNearestValidCarPose(
+      car,
+      this.grid,
+      (cell) => this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`),
     );
   }
 
@@ -16598,14 +16611,8 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
-  private drawCars(roomId: string, timeMs: number): void {
+  private drawCars(roomId: string): void {
     this.drawCarTireTracks(roomId);
-    const road = this.snakeGame.getCurrentRoom().townRoad;
-    if (road) {
-      for (const car of getTownRoadTraffic(road, timeMs)) {
-        this.drawCar(car, false);
-      }
-    }
     for (const car of this.snakeGame.getCars(roomId)) {
       this.drawCar(car, false);
     }
@@ -16713,7 +16720,7 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const car = this.getNearbyCar();
     if (car && !this.drivingCar) {
-      return { text: `Drive car (${interact})` };
+      return { text: `${car.roadTraffic ? 'Steal car' : 'Drive car'} (${interact})` };
     }
     const garage = room.garage;
     if (garage && this.distanceFromHeadToLocal(garage.mechanic) <= 1) {
