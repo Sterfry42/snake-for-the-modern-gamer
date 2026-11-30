@@ -998,6 +998,7 @@ export interface StepResult {
     | 'shark'
     | 'predator-collision'
     | 'roaming-snake'
+    | 'vehicle'
     | 'starvation';
   apple: {
     eaten: boolean;
@@ -3948,6 +3949,8 @@ export class SnakeGame implements QuestRuntime {
       appleSnapshot,
       appleStateChanged: false,
     };
+    const trafficDeath = this.checkRoadTrafficHit(options);
+    if (trafficDeath) return trafficDeath;
     const hungerDeath = this.tickRaccoonHungerClock(100, options);
     if (hungerDeath) {
       return hungerDeath;
@@ -3962,6 +3965,43 @@ export class SnakeGame implements QuestRuntime {
       return this.createLightningDeathOrPhoenixResult(options);
     }
     return null;
+  }
+
+  private checkRoadTrafficHit(options: StepResultStateOptions): StepResult | null {
+    if (
+      this.getFlag('vehicle.driving') ||
+      hasCollisionInvulnerability(this.snake.flags) ||
+      !this.isLocalPlayerInWorld()
+    ) {
+      return null;
+    }
+    const head = this.snake.bodySegments[0];
+    const roomId = this.snake.currentRoomId;
+    if (!head) return null;
+    const room = this.world.getRoom(roomId);
+    if (!room.townRoad) return null;
+    const local = this.worldToLocalInRoom(roomId, head);
+    const car = this.world
+      .getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0))
+      .find((entry) =>
+        getCarCollisionCells(entry).some((cell) => cell.x === local.x && cell.y === local.y),
+      );
+    if (!car) return null;
+    const result = this.applyPlayerDamage({
+      amount: 1,
+      source: 'vehicle',
+      hitSource: 'vehicle',
+      invulnTicks: 10,
+      extra: { carId: car.id },
+    });
+    if (!result.killed) return null;
+    if (
+      this.tryFortitudePhoenix({ status: 'dead', reason: 'vehicle' }, options.roomsChanged, roomId)
+    ) {
+      return this.createAliveStepResult(options);
+    }
+    this.markDeathAtCurrentHead('vehicle');
+    return this.createDeathStepResult('vehicle', options);
   }
 
   private tickRaccoonHungerClock(
@@ -5563,6 +5603,7 @@ export class SnakeGame implements QuestRuntime {
       return { category: 'unknown-creature', id: 'unknown-creature' };
     }
     if (deathReason === 'roaming-snake') return { category: 'enemy', id: 'enemy:roaming-snake' };
+    if (deathReason === 'vehicle') return { category: 'hazard', id: 'vehicle:traffic' };
     if (deathReason === 'starvation') return { category: 'hazard', id: 'hunger:starvation' };
     if (deathReason === 'water') return { category: 'hazard', id: 'terrain:water' };
     return { category: 'unknown', id: `death:${deathReason}` };
@@ -16227,8 +16268,7 @@ export class SnakeGame implements QuestRuntime {
     const hits = new Set(cells.map(vectorKey));
     const targets = this.getCars(roomId).filter(
       (car) =>
-        car.id !== excludeId &&
-        getCarCollisionCells(car).some((cell) => hits.has(vectorKey(cell))),
+        car.id !== excludeId && getCarCollisionCells(car).some((cell) => hits.has(vectorKey(cell))),
     );
     for (const car of targets) this.damageVehicle(roomId, car, amount);
     return targets.length;
@@ -16260,6 +16300,39 @@ export class SnakeGame implements QuestRuntime {
       x: car.x + CAR_WIDTH_TILES / 2,
       y: car.y + CAR_HEIGHT_TILES / 2,
     });
+  }
+
+  /** Advance collisions only in occupied road rooms; never generate the map to run traffic. */
+  advanceRoadTraffic(previousTimeMs: number, nowMs: number): void {
+    if (Math.floor(previousTimeMs / 100) === Math.floor(nowMs / 100)) return;
+    const rooms = new Set(
+      this.getPlayers()
+        .filter((player) => isPlayerInWorld(player))
+        .map((player) => player.snake.currentRoomId),
+    );
+    for (const roomId of rooms) {
+      const room = this.world.peekCachedRoom(roomId);
+      if (!room?.townRoad) continue;
+      for (const car of this.world.getRoadTrafficCars(room, nowMs)) {
+        // Part of a hull can cross a room seam; only test terrain inside this room.
+        const cells = getCarCollisionCells(car).filter(
+          (cell) => room.layout[cell.y]?.[cell.x] !== undefined,
+        );
+        const hits = new Set(cells.map(vectorKey));
+        const parked = (room.cars ?? []).filter((entry) =>
+          getCarCollisionCells(entry).some((cell) => hits.has(vectorKey(cell))),
+        );
+        if (
+          parked.length === 0 &&
+          !cells.some((cell) => this.isVehicleTerrainBlocked(room, cell))
+        ) {
+          continue;
+        }
+        for (const target of parked) this.damageVehicle(roomId, target, 1);
+        // A crashed vehicle no longer follows the schedule, even in other rooms.
+        this.damageVehicle(roomId, car, 1);
+      }
+    }
   }
 
   explodeCar(roomId: string, position: Vector2Like, radius = 2): void {

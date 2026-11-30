@@ -5,6 +5,7 @@ import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import {
   advanceCarPhysics,
   carForwardVector,
+  distanceToCarHull,
   findNearestValidCarPose,
   getCarCollisionCells,
   resolveCarRoomPosition,
@@ -69,18 +70,15 @@ export class AuthoritativeVehicles {
       x: head.x - (coordinate?.x ?? 0) * this.game.config.grid.cols,
       y: head.y - (coordinate?.y ?? 0) * this.game.config.grid.rows,
     };
-    const distance = Math.hypot(
-      Math.max(car.x - local.x, 0, local.x - car.x - 2),
-      Math.max(car.y - local.y, 0, local.y - car.y - 3),
-    );
-    if (distance > 1.35) return { ok: false, reason: 'Move closer to the car.' };
+    if (distanceToCarHull(local, car) > 1.35) return { ok: false, reason: 'Move closer to the car.' };
     const pose = findNearestValidCarPose(
       { ...detachedCar(car), roomId: room.id, speed: 0 },
       this.game.config.grid,
       this.blocker(room.id, car.id),
     );
     if (!pose) return { ok: false, reason: 'The car is blocked in.' };
-    if (!this.game.takeCar(room.id, car.id)) return { ok: false, reason: 'That car is unavailable.' };
+    if (!this.game.takeCar(room.id, car.id))
+      return { ok: false, reason: 'That car is unavailable.' };
     this.game.setFlag('vehicle.active', pose);
     this.game.setFlag('vehicle.driving', true);
     this.drivers.delete(this.game.getLocalPlayerId());
@@ -109,11 +107,7 @@ export class AuthoritativeVehicles {
       { x: x - 2, y },
       { x, y: y - 1 },
       { x, y: y + 2 },
-    ].find(
-      (cell) =>
-        !blocked(cell) &&
-        this.game.getRoom(pose.roomId).layout[cell.y]?.[cell.x] !== '~',
-    );
+    ].find((cell) => !blocked(cell) && this.game.getRoom(pose.roomId).layout[cell.y]?.[cell.x] !== '~');
     if (!exit) return { ok: false, reason: 'No room to exit.' };
     this.game.parkCar(pose.roomId, pose);
     this.game.placeSnakeBodyAtLocal(pose.roomId, exit, this.direction(pose));
@@ -153,8 +147,7 @@ export class AuthoritativeVehicles {
         const slideY = { ...current, y: next.y, angle: next.angle, speed: next.speed * 0.42 };
         const slideBlocked = this.blocker(current.roomId, current.id);
         if (!getCarCollisionCells(slideX).some(slideBlocked)) Object.assign(current, slideX);
-        else if (!getCarCollisionCells(slideY).some(slideBlocked))
-          Object.assign(current, slideY);
+        else if (!getCarCollisionCells(slideY).some(slideBlocked)) Object.assign(current, slideY);
         else current.speed = 0;
       } else {
         if (resolved.transitioned)

@@ -236,6 +236,7 @@ import {
   type CarControlState,
   carForwardVector,
   carRightVector,
+  distanceToCarHull,
   findNearestValidCarPose,
   getCarCollisionCells,
   resolveCarRoomPosition,
@@ -765,6 +766,10 @@ const DEATH_REASON_DIALOGUE: Partial<Record<string, readonly string[]>> = {
   shielded: [
     'Even protection has its appetite.',
     'Thou reached for safety and found its hidden blade.',
+  ],
+  vehicle: [
+    'The road was shared, but the wheels were unforgiving.',
+    'Even a serpent must learn to look both ways.',
   ],
   'roaming-snake': [
     'A wild serpent claimed thee without ceremony.',
@@ -16548,9 +16553,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private distanceToCar(position: Vector2Like, car: ParkedCar): number {
-    const nearestX = Phaser.Math.Clamp(position.x, car.x, car.x + CAR_WIDTH_TILES - 1);
-    const nearestY = Phaser.Math.Clamp(position.y, car.y, car.y + CAR_HEIGHT_TILES - 1);
-    return Math.hypot(position.x - nearestX, position.y - nearestY);
+    return distanceToCarHull(position, car);
   }
 
   private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y'>): Vector2Like {

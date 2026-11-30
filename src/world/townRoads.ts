@@ -97,7 +97,7 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
   const phase = (hashString(road.id) % 10000) / 10000 * cycle;
   const traffic: ParkedCar[] = [];
   for (let index = 0; index < 2; index += 1) {
-    const progress = ((timeMs * 0.0035 + phase + index * span) % cycle + cycle) % cycle;
+    const progress = (((timeMs * 0.0035 + phase + index * span) % cycle) + cycle) % cycle;
     const forward = progress < span;
     const globalDistance = gateClearance + (forward ? progress : cycle - progress);
     const localDistance = globalDistance - road.offset;

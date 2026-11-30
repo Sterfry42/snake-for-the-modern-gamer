@@ -222,7 +222,8 @@ export class RegionalRoadResolver {
         if (parent.has(next) || (next !== end && !canUseRoom(next))) continue;
         if (next === end && opposite(side) === pair.b.side) continue;
         const transition = this.transitions.resolve(id, side);
-        if (transition.kind !== 'open' || !transition.passable || transition.openingWidth < 5) continue;
+        if (transition.kind !== 'open' || !transition.passable || transition.openingWidth < 5)
+          continue;
         parent.set(next, id);
         queue.push({ id: next, depth: depth + 1 });
       }
@@ -262,8 +263,14 @@ export class RegionalRoadResolver {
       const bends =
         exit === opposite(entry)
           ? vertical
-            ? [{ x: a.x, y: center.y }, { x: b.x, y: center.y }]
-            : [{ x: center.x, y: a.y }, { x: center.x, y: b.y }]
+            ? [
+                { x: a.x, y: center.y },
+                { x: b.x, y: center.y },
+              ]
+            : [
+                { x: center.x, y: a.y },
+                { x: center.x, y: b.y },
+              ]
           : [vertical ? { x: a.x, y: b.y } : { x: b.x, y: a.y }];
       const points = [a, ...bends, b].filter(
         (point, i, all) => i === 0 || point.x !== all[i - 1].x || point.y !== all[i - 1].y,

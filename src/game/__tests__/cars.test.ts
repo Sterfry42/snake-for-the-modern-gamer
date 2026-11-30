@@ -280,4 +280,31 @@ describe('shared road vehicles', () => {
     expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
     expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
   });
+
+  it('damages a walking snake through the shared hazard clock', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car } = setupRoad(game);
+    const cell = getCarCollisionCells(car)[0];
+    game.placeSnakeBodyAtLocal(room.id, cell, { x: 1, y: 0 });
+    game.setFlag('player.health', 3);
+    game.hazardClockStep();
+    expect(game.getPlayerHealth().current).toBe(2);
+    game.hazardClockStep();
+    expect(game.getPlayerHealth().current).toBe(2);
+  });
+
+  it('takes blocked traffic out of service instead of driving through a new wall', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car, time } = setupRoad(game);
+    const cell = getCarCollisionCells(car)[0];
+    const row = room.layout[cell.y];
+    room.layout[cell.y] = row.slice(0, cell.x) + '#' + row.slice(cell.x + 1);
+    game.advanceRoadTraffic(time - 100, time);
+    const stopped = game.getCars(room.id).find((entry) => entry.id === car.id);
+    expect(stopped?.roadTraffic).toBeUndefined();
+    expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
+    if (stopped) expect(stopped.health).toBe(car.health - 1);
+  });
 });

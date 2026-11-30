@@ -165,10 +165,7 @@ export class WorldService {
     for (const { roomId, car } of data?.parked ?? []) {
       if (!this.retiredRoadTraffic.has(car.id) || car.health <= 0) continue;
       const room = this.getRoom(roomId);
-      room.cars = [
-        ...(room.cars ?? []).filter((entry) => entry.id !== car.id),
-        detachedCar(car),
-      ];
+      room.cars = [...(room.cars ?? []).filter((entry) => entry.id !== car.id), detachedCar(car)];
       this.noteCarParked(roomId, car.id);
     }
   }

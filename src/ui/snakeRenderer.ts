@@ -1178,8 +1178,7 @@ export class SnakeRenderer {
           const cell = this.grid.cell;
           this.graphics.fillStyle(color, 1).fillRect(rectX, rectY, cell, cell);
           if ((x + y) % 2 === 0 && roadCenter?.has(`${x},${y}`)) {
-            const horizontal =
-              roadCenter.has(`${x - 1},${y}`) || roadCenter.has(`${x + 1},${y}`);
+            const horizontal = roadCenter.has(`${x - 1},${y}`) || roadCenter.has(`${x + 1},${y}`);
             this.graphics
               .fillStyle(0xc0b991, 0.8)
               .fillRect(
