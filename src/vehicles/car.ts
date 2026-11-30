@@ -17,6 +17,8 @@ export interface ParkedCar {
   roadTraffic?: true;
   /** Occupant identity is present only for NPC-controlled traffic. */
   driverActorId?: string;
+  roadTrafficSpeed?: number;
+  roadDestinationTownId?: string;
 }
 
 export interface GarageMechanic {

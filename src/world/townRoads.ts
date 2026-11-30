@@ -10,6 +10,7 @@ export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
 
 export interface RoadTrafficSaveData {
   retiredIds: string[];
+  delaysMs?: Record<string, number>;
   parked: Array<{ roomId: string; car: ParkedCar }>;
 }
 
@@ -86,7 +87,11 @@ function sampleRoad(points: readonly Vector2Like[], distance: number) {
  * Scheduled poses of the shared road fleet. WorldService filters retired IDs;
  * taking or damaging a car transfers it to the ordinary vehicle lifecycle.
  */
-export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): ParkedCar[] {
+export function getTownRoadTraffic(
+  road: TownRoadSegment,
+  timeMs: number,
+  delayForCar: (carId: string) => number = () => 0,
+): ParkedCar[] {
   const length = roadPathLength(road.points);
   const gateClearance = 4;
   const span = road.totalLength - gateClearance * 2;
@@ -97,7 +102,8 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
   const phase = phaseFraction * cycle;
   const traffic: ParkedCar[] = [];
   for (let index = 0; index < 2; index += 1) {
-    const travel = (timeMs / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
+    const id = `${road.id}:traffic:${index}`;
+    const travel = ((timeMs - delayForCar(id)) / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
     const progress = positiveMod(travel + phase + index * span, cycle);
     const forward = progress < span;
     const globalDistance = gateClearance + (forward ? progress : cycle - progress);
@@ -109,13 +115,15 @@ export function getTownRoadTraffic(road: TownRoadSegment, timeMs: number): Parke
     const dy = forward ? point.dy : -point.dy;
     const lane = 1.1;
     traffic.push({
-      id: `${road.id}:traffic:${index}`,
+      id,
       x: point.x - dy * lane - CAR_WIDTH_TILES / 2,
       y: point.y + dx * lane - CAR_HEIGHT_TILES / 2,
       angle: Math.atan2(dx, -dy),
       health: CAR_MAX_HEARTS,
       roadTraffic: true,
-      driverActorId: `actor:road-driver:${road.id}:traffic:${index}`,
+      driverActorId: `actor:road-driver:${id}`,
+      roadTrafficSpeed: TOWN_ROAD_TRAFFIC_SPEED,
+      roadDestinationTownId: road.townIds[forward ? 1 : 0],
     });
   }
   return traffic;

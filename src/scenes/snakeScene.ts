@@ -16661,9 +16661,19 @@ export default class SnakeScene extends Phaser.Scene {
     g.fillStyle(0xfff3a8, occupied ? 0.9 : 0.45);
     g.fillRect(-width * 0.35, -height * 0.48, width * 0.18, height * 0.06);
     g.fillRect(width * 0.17, -height * 0.48, width * 0.18, height * 0.06);
-    g.fillStyle(0xff6b6b, occupied ? 0.75 : 0.38);
+    const braking = car.roadTraffic && car.roadTrafficSpeed === 0;
+    g.fillStyle(0xff6b6b, braking ? 1 : occupied ? 0.75 : 0.38);
     g.fillRect(-width * 0.35, height * 0.42, width * 0.18, height * 0.06);
     g.fillRect(width * 0.17, height * 0.42, width * 0.18, height * 0.06);
+    if (braking) {
+      g.lineStyle(2, 0xffe9a0, 0.9);
+      g.strokeLineShape(
+        new Phaser.Geom.Line(-width * 0.27, -height * 0.58, -width * 0.4, -height * 0.75),
+      );
+      g.strokeLineShape(
+        new Phaser.Geom.Line(width * 0.27, -height * 0.58, width * 0.4, -height * 0.75),
+      );
+    }
     g.fillStyle(0xf7d15c, 0.9);
     g.fillRect(-width * 0.04, -height * 0.42, width * 0.08, height * 0.84);
     g.fillStyle(0x10141c, 1);
@@ -16730,8 +16740,14 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const car = this.getNearbyCar();
     if (car && !this.drivingCar) {
-      const driver = car.driverActorId ? this.snakeGame.getActorSystem().getActor(car.driverActorId) : undefined;
-      const label = car.roadTraffic ? `Steal ${driver?.displayName ?? 'occupied'} car` : 'Drive car';
+      const driver = car.driverActorId
+        ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
+        : undefined;
+      const label = car.roadTraffic
+        ? driver
+          ? `Steal ${driver.displayName}'s car`
+          : 'Steal occupied car'
+        : 'Drive car';
       return { text: `${label} (${interact})` };
     }
     const garage = room.garage;

@@ -297,6 +297,35 @@ describe('shared road vehicles', () => {
     expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
   });
 
+  it('yields for a pedestrian ahead and resumes from the same route pose', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car, time } = setupRoad(game);
+    const ahead = getTownRoadTraffic(room.townRoad!, time + 700).find(
+      (entry) => entry.id === car.id,
+    )!;
+    const occupied = new Set(getCarCollisionCells(car).map((cell) => `${cell.x},${cell.y}`));
+    const pedestrian = getCarCollisionCells(ahead).find(
+      (cell) => !occupied.has(`${cell.x},${cell.y}`),
+    )!;
+    expect(pedestrian).toBeDefined();
+    game.placeSnakeBodyAtLocal(room.id, pedestrian, { x: 1, y: 0 });
+    game.advanceRoadTraffic(time - 100, time);
+    const stopped = game.getCars(room.id).find((entry) => entry.id === car.id)!;
+    expect(stopped.roadTrafficSpeed).toBe(0);
+    game.setFlag('timeMs', time + 1000);
+    game.advanceRoadTraffic(time, time + 1000);
+    expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(stopped);
+    expect(game.getActorSystem().getActor(roadDriverId(car.id))?.flags.roadDriverYielding).toBe(true);
+    game.placeSnakeBodyAtLocal(room.id, { x: 10, y: 3 }, { x: 1, y: 0 });
+    game.setFlag('timeMs', time + 1100);
+    game.advanceRoadTraffic(time + 1000, time + 1100);
+    const resumed = game.getCars(room.id).find((entry) => entry.id === car.id)!;
+    expect(resumed.roadTrafficSpeed).toBeGreaterThan(0);
+    expect(resumed.x).toBeCloseTo(stopped.x);
+    expect(resumed.y).toBeCloseTo(stopped.y);
+  });
+
   it('damages a walking snake through the shared hazard clock', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();
