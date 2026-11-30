@@ -30,6 +30,7 @@ export type WorldEventType =
   | 'town-crime'
   | 'vehicle-carjacked'
   | 'vehicle-crashed'
+  | 'vehicle-driver-assisted'
   | 'relationship-choice'
   | 'player-low-health'
   | 'player-death'

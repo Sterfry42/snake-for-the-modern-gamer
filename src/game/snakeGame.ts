@@ -400,7 +400,12 @@ import type {
 } from '../actors/voice/voiceTypes.js';
 import { selectActorVoiceLine } from '../actors/actorVoice.js';
 import { actorCanSpeakNow } from '../actors/actorSpeech.js';
-import { createRoadDriver, roadDriverId } from '../actors/roadDriver.js';
+import {
+  createRoadDriver,
+  roadDriverConversation,
+  roadDriverId,
+  ROAD_RESTITUTION_SCORE,
+} from '../actors/roadDriver.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
 import {
   ActorOccupancyResolver,
@@ -8331,6 +8336,32 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (actor.flags.source === 'road-driver' && actor.presence?.materialized) {
+      const injured = (actor.health?.current ?? 3) < (actor.health?.max ?? 3);
+      if (injured && actor.health?.state === 'wounded') {
+        const available = this.inventory.getItemCount('healing-potion') > 0;
+        menu.options.push({
+          id: 'road-first-aid',
+          label: 'Give a healing potion',
+          enabled: available,
+          reason: available ? 'Help the injured driver recover.' : 'Requires a healing potion.',
+          priority: 92,
+        });
+      }
+      if (
+        actor.flags.roadDriverState === 'stranded' &&
+        actor.flags.roadIncidentPlayerId === this.getLocalPlayerId() &&
+        actor.flags.roadDriverCompensated !== true
+      ) {
+        menu.options.push({
+          id: 'road-restitution',
+          label: `Pay restitution (${ROAD_RESTITUTION_SCORE} score)`,
+          enabled: this.getScore() >= ROAD_RESTITUTION_SCORE,
+          reason: 'Compensate the owner. This does not erase the criminal record.',
+          priority: 90,
+        });
+      }
+    }
     menu.options.sort((a, b) => b.priority - a.priority);
     return menu;
   }
@@ -8450,6 +8481,9 @@ export class SnakeGame implements QuestRuntime {
     }
     if (actionId.startsWith('quest:')) {
       return this.chooseStoryQuestActorAction(actor, actionId);
+    }
+    if (actionId === 'road-first-aid' || actionId === 'road-restitution') {
+      return this.assistRoadDriver(actor, actionId);
     }
     if (actionId === 'shop') {
       const shop = this.getActorShopView(actorId);
@@ -9382,7 +9416,8 @@ export class SnakeGame implements QuestRuntime {
     const relationship = relationshipId
       ? this.relationshipController.getState(relationshipId)
       : undefined;
-    const result = selectActorConversation({
+    const driverConversation = roadDriverConversation(currentActor, bucket, this.getLocalPlayerId());
+    const selected = selectActorConversation({
       actor: currentActor,
       bucket,
       biomeId: room.biomeId,
@@ -9421,6 +9456,7 @@ export class SnakeGame implements QuestRuntime {
       socialTargetName,
       random: this._rng,
     });
+    const result = driverConversation ?? selected;
     const recentConversationKey = `actor.conversation.recent.${actor.id}.${bucket}`;
     const recentConversationRaw = this.getFlag<unknown>(recentConversationKey);
     const recentConversationIds = Array.isArray(recentConversationRaw)
@@ -16318,7 +16354,8 @@ export class SnakeGame implements QuestRuntime {
     for (let y = top; y <= bottom; y++) {
       for (let x = left; x <= right; x++) {
         const position = { x, y };
-        if (!blocked.has(vectorKey(position)) && this.isWalkableUnoccupiedActorTile(room, position)) {
+        const free = !blocked.has(vectorKey(position));
+        if (free && this.isWalkableUnoccupiedActorTile(room, position)) {
           candidates.push(position);
         }
       }
@@ -16342,7 +16379,11 @@ export class SnakeGame implements QuestRuntime {
         roadDriverState: reason === 'carjacked' ? 'stranded' : 'crashed',
         roadIncidentPlayerId: reason === 'carjacked' ? this.getLocalPlayerId() : undefined,
       },
-      health: { current, max, state: current === 0 ? 'dead' : current < max ? 'wounded' : 'healthy' },
+      health: {
+        current,
+        max,
+        state: current === 0 ? 'dead' : current < max ? 'wounded' : 'healthy',
+      },
       hostility: current === 0 ? 'dead' : reason === 'carjacked' && brave ? 'suspicious' : 'afraid',
       mood: {
         ...actor.mood,
@@ -16395,6 +16436,68 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** The owner witnesses the theft, even out of town. Queue reports for unvisited towns. */
+  private assistRoadDriver(
+    actor: Actor,
+    action: 'road-first-aid' | 'road-restitution',
+  ): ActorInteractionDispatchResult {
+    const unavailable = {
+      ok: false,
+      action,
+      actorId: actor.id,
+      message: 'That assistance is not available.',
+    };
+    if (
+      actor.flags.source !== 'road-driver' ||
+      !this.canInteractWithActor(actor.id) ||
+      !this.getActorInteractionMenu(actor.id)?.options.some(
+        (option) => option.id === action && option.enabled,
+      )
+    ) {
+      return unavailable;
+    }
+    const medical = action === 'road-first-aid';
+    if (medical) {
+      if (!this.inventory.removeItem('healing-potion', 1)) return unavailable;
+    } else {
+      if (this.getScore() < ROAD_RESTITUTION_SCORE) return unavailable;
+      this.addScore(-ROAD_RESTITUTION_SCORE);
+    }
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current,
+      health: medical && current.health
+        ? { ...current.health, current: current.health.max, state: 'healthy' }
+        : current.health,
+      hostility: current.hostility === 'afraid' ? 'neutral' : current.hostility,
+      flags: {
+        ...current.flags,
+        ...(medical ? { roadDriverAided: true } : { roadDriverCompensated: true }),
+      },
+      mood: {
+        ...current.mood,
+        fear: Math.max(0, current.mood.fear - 20),
+        anger: Math.max(0, current.mood.anger - 25),
+        stress: Math.max(0, current.mood.stress - 30),
+        trust: Math.min(100, current.mood.trust + 25),
+      },
+    }));
+    this.changeKarma(medical ? 4 : 2, medical ? 'road-driver-aid' : 'road-restitution');
+    const message = medical
+      ? `${actor.displayName} accepts the medicine and thanks you.`
+      : `${actor.displayName} accepts the restitution. The theft remains on record.`;
+    this.emitWorldEvent({
+      type: 'vehicle-driver-assisted',
+      roomId: this.snake.currentRoomId,
+      targetActorIds: [actor.id],
+      severity: 25,
+      loudness: 5,
+      tags: ['vehicle', 'aid', medical ? 'medicine' : 'restitution'],
+      summary: message,
+      createdAtRoomNumber: this.getRoomsVisitedCount(),
+      data: { driverId: actor.id, playerId: this.getLocalPlayerId(), action },
+    });
+    return { ok: true, action, actorId: actor.id, message };
+  }
+
   private reportRoadCarjacking(room: RoomSnapshot, driver: Actor): void {
     const townId = room.town?.id ?? driver.townId;
     if (!townId) return;
@@ -16559,7 +16662,9 @@ export class SnakeGame implements QuestRuntime {
       }
       const pedestrians = new Set<string>();
       for (const player of players) {
-        if (player.snake.currentRoomId !== roomId || player.snake.flags['vehicle.driving']) continue;
+        if (player.snake.currentRoomId !== roomId || player.snake.flags['vehicle.driving']) {
+          continue;
+        }
         // Use the head as the pedestrian target; a long trailing body is not an invisible wall.
         const head = player.snake.bodySegments[0];
         if (head) pedestrians.add(vectorKey(this.worldToLocalInRoom(roomId, head)));

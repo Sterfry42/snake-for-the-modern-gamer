@@ -4,6 +4,9 @@ import type { TownRoadSegment } from '../world/townRoads.js';
 import { hashString } from '../world/generation/worldHash.js';
 import { createBaseActor } from './actorFactory.js';
 import type { Actor, ActorPersonalityTag } from './actorTypes.js';
+import type { ActorConversationBucket, ActorConversationResult } from './voice/voiceTypes.js';
+
+export const ROAD_RESTITUTION_SCORE = 250;
 
 export function roadDriverId(carId: string): string {
   return `actor:road-driver:${carId}`;
@@ -50,5 +53,49 @@ export function createRoadDriver(car: ParkedCar, road: TownRoadSegment, roomNumb
     epithet: hash % 3 === 0 ? 'Courier' : hash % 3 === 1 ? 'Commuter' : 'Road Merchant',
     goal: { kind: 'idle', priority: 1, reason: 'vehicle-controlled-travel' },
     activity: { kind: 'idle', source: 'system', label: 'Driving between towns' },
+  };
+}
+
+/** Incident dialogue is personal to the actual victim; other players are strangers. */
+export function roadDriverConversation(
+  actor: Actor,
+  bucket: ActorConversationBucket,
+  playerId: string,
+): ActorConversationResult | undefined {
+  if (actor.flags.source !== 'road-driver' || bucket === 'ask-personal') return undefined;
+  const state = actor.flags.roadDriverState;
+  if (state === 'driving') return undefined;
+  const offender = actor.flags.roadIncidentPlayerId === playerId;
+  const compensated = actor.flags.roadDriverCompensated === true;
+  const injured = (actor.health?.current ?? 3) < (actor.health?.max ?? 3);
+  const brave = actor.personality.includes('brave');
+  let line: string;
+  if (bucket === 'ask-around') {
+    line =
+      state === 'stranded'
+        ? 'Keep an eye on the road. Cars have a habit of acquiring new owners out here.'
+        : 'Watch the bends. A broken-down car can bring the whole road to a halt.';
+  } else if (state === 'stranded') {
+    line = offender
+      ? compensated
+        ? 'I remember the car, and I remember you making an effort to put it right.'
+        : brave
+          ? 'You stole my car. I have two perfectly good feet and a very long memory.'
+          : 'Please. I only wanted to get home. Why did you take my car?'
+      : 'Someone took my car. I am trying to get back to town.';
+  } else {
+    line = injured
+      ? 'I survived the crash, but I could use some medicine before walking home.'
+      : actor.flags.roadDriverAided
+        ? 'That medicine helped. I will make it home on my own two feet.'
+        : 'The car is a mess. At least I can still walk.';
+  }
+  return {
+    id: `road-driver:${state}:${bucket}:${offender}:${compensated}:${injured}`,
+    bucket,
+    topic: bucket === 'ask-around' ? 'around.currentEvent' : 'talk.generic',
+    source: 'memory',
+    line,
+    tags: ['road', 'driver', String(state)],
   };
 }

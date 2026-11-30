@@ -273,6 +273,8 @@ describe('shared road vehicles', () => {
     restored.reset();
     expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
     expect(restored.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
+    const restoredDriver = restored.getActorSystem().getActor(roadDriverId(car.id));
+    expect(restoredDriver?.memory.some((memory) => memory.type === 'vehicle-carjacked')).toBe(true);
     restored.getRoom(next.id).townRoad = next.townRoad;
     restored.setFlag('timeMs', time + 10000);
     expect(restored.getCars(next.id).some((entry) => entry.id === car.id)).toBe(false);
@@ -316,7 +318,8 @@ describe('shared road vehicles', () => {
     game.setFlag('timeMs', time + 1000);
     game.advanceRoadTraffic(time, time + 1000);
     expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(stopped);
-    expect(game.getActorSystem().getActor(roadDriverId(car.id))?.flags.roadDriverYielding).toBe(true);
+    const driver = game.getActorSystem().getActor(roadDriverId(car.id));
+    expect(driver?.flags.roadDriverYielding).toBe(true);
     game.placeSnakeBodyAtLocal(room.id, { x: 10, y: 3 }, { x: 1, y: 0 });
     game.setFlag('timeMs', time + 1100);
     game.advanceRoadTraffic(time + 1000, time + 1100);
@@ -324,6 +327,38 @@ describe('shared road vehicles', () => {
     expect(resumed.roadTrafficSpeed).toBeGreaterThan(0);
     expect(resumed.x).toBeCloseTo(stopped.x);
     expect(resumed.y).toBeCloseTo(stopped.y);
+  });
+
+  it('lets players provide real aid and restitution without repeat rewards', async () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room, car } = setupRoad(game);
+    expect(game.damageVehiclesAt(room.id, getCarCollisionCells(car), 1)).toBe(1);
+    const driverId = roadDriverId(car.id);
+    const driver = game.getActorSystem().getActor(driverId)!;
+    expect(driver.health?.state).toBe('wounded');
+    game.placeSnakeBodyAtLocal(room.id, driver.presence!.position, { x: 1, y: 0 });
+    game.getInventory().addItem('healing-potion', 1);
+    const aid = await game.chooseActorInteraction(driverId, 'road-first-aid');
+    expect(aid.ok).toBe(true);
+    expect(game.getInventory().getItemCount('healing-potion')).toBe(0);
+    expect(game.getActorSystem().getActor(driverId)?.health?.state).toBe('healthy');
+    expect((await game.chooseActorInteraction(driverId, 'road-first-aid')).ok).toBe(false);
+    const recovered = game.getActorSystem().getActor(driverId)!;
+    expect(recovered.memory.some((memory) => memory.type === 'vehicle-driver-assisted')).toBe(true);
+
+    const second = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    second.reset();
+    const trip = setupRoad(second);
+    expect(second.takeCar(trip.room.id, trip.car.id)).toBe(true);
+    const ownerId = roadDriverId(trip.car.id);
+    const owner = second.getActorSystem().getActor(ownerId)!;
+    second.placeSnakeBodyAtLocal(trip.room.id, owner.presence!.position, { x: 1, y: 0 });
+    second.setScore(300);
+    expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(true);
+    expect(second.getScore()).toBe(50);
+    expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(false);
+    expect(second.getFlag<Record<string, string[]>>('custom.roadCrimeReports')?.[owner.townId!]).toContain(ownerId);
   });
 
   it('damages a walking snake through the shared hazard clock', () => {

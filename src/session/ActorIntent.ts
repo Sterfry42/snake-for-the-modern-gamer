@@ -12,6 +12,8 @@ export const ACTOR_INTENTS = [
   'ask-personal',
   'wake',
   'apologize',
+  'road-first-aid',
+  'road-restitution',
   'threaten',
   'parley',
   'shop',

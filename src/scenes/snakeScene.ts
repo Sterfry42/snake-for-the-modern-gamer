@@ -23011,6 +23011,8 @@ export default class SnakeScene extends Phaser.Scene {
           id === 'ask-rumor' ||
           id === 'ask-personal' ||
           id === 'apologize' ||
+          id === 'road-first-aid' ||
+          id === 'road-restitution' ||
           id === 'threaten' ||
           id === 'parley'
         ) {
