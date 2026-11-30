@@ -107,6 +107,9 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   finalizeGenerationContext(context: RoomGenerationContext): RoomSnapshot {
     const townRoom = Boolean(context.town);
+    const vegetation = context.vegetation.filter(
+      (entry) => !entry.ambientTree || context.layout[entry.y]?.[entry.x] === '#',
+    );
     return {
       id: context.roomId,
       layout: context.canvas.toRows(),
@@ -145,7 +148,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       backgroundColor: context.palette.backgroundColor,
       wallColor: context.palette.wallColor,
       wallOutlineColor: context.palette.wallOutlineColor,
-      vegetation: context.vegetation.length > 0 ? context.vegetation : undefined,
+      vegetation: vegetation.length > 0 ? vegetation : undefined,
     };
   }
 

@@ -1701,3 +1701,40 @@ export const vegetationSpriteRecipe: RuntimeSpriteRecipe<
     drawVariant(context, variant, size);
   },
 };
+
+/** Three-tile sprite with an exposed lower-center trunk footprint. */
+export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
+  id: 'ambient-canopy',
+  variants: ['canopy'],
+  getPaletteKey(): string {
+    return 'default';
+  },
+  draw(context, _variant, size): void {
+    const pixel = size / 24;
+    const rows = [
+      '........................',
+      '.........dddddd.........',
+      '......dddllllllddd......',
+      '....ddllllllllllldd.....',
+      '...dlllmmmmlllllllld....',
+      '..dlllmmmmmmllmmlllld...',
+      '.dlllmmmmmmllmmmmlllld..',
+      '.dllmmmmmlmmmmmmmlllld..',
+      '.dllmmmllmmmmmmlllllld..',
+      '.dlllllmmmmmmlllllllld.',
+      '..dllmmmmlllllmmmllld...',
+      '..ddlllmmmlllmmmllld....',
+      '....ddllllllllllldd.....',
+      '......dddlllllddd.......',
+      '.........ddddd..........',
+    ];
+    for (let y = 0; y < rows.length; y += 1) {
+      for (let x = 0; x < rows[y].length; x += 1) {
+        const mark = rows[y][x];
+        if (mark === '.') continue;
+        context.fillStyle = mark === 'd' ? '#284e36' : mark === 'l' ? '#477b43' : '#76a456';
+        context.fillRect(x * pixel, y * pixel, Math.ceil(pixel), Math.ceil(pixel));
+      }
+    }
+  },
+};

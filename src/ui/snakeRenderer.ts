@@ -43,6 +43,7 @@ import {
   type AnimalSpriteVariant,
 } from './spriteRecipes/animalRecipe.js';
 import {
+  ambientCanopyRecipe,
   vegetationSpriteRecipe,
   type VegetationSpritePalette,
   type VegetationSpriteVariant,
@@ -219,6 +220,7 @@ export class SnakeRenderer {
   private readonly furnitureSprites: Phaser.GameObjects.Image[] = [];
   private readonly vegetationTextureKeys: Record<VegetationSpriteVariant, string>;
   private readonly vegetationSprites: Phaser.GameObjects.Image[] = [];
+  private readonly ambientCanopyTextureKey: string;
   private readonly powerupTextureKeys: Record<PowerupKind, string>;
   private readonly footballTextureKey: string;
   private readonly bombTextureKey: string;
@@ -297,6 +299,11 @@ export class SnakeRenderer {
       this.grid.cell,
       this.buildVegetationPalette(),
     );
+    this.ambientCanopyTextureKey = this.spriteFactory.ensureRecipe(
+      ambientCanopyRecipe,
+      this.grid.cell * 3,
+      undefined,
+    ).canopy;
     this.animalTextureKeys = this.spriteFactory.ensureRecipe(
       animalSpriteRecipe,
       this.grid.cell,
@@ -428,6 +435,10 @@ export class SnakeRenderer {
     this.drawAtmosphereBaseTint(opts.atmosphere);
     let furnitureIndex = 0;
     let vegetationIndex = 0;
+    const head = snakeBody[0];
+    const vegetationViewer = head
+      ? this.getRenderTilePosition(head, currentRoomId, room, roomPlacements)
+      : null;
     let appleIndex = 0;
     let powerupIndex = 0;
     let enemyIndex = 0;
@@ -460,7 +471,12 @@ export class SnakeRenderer {
           .setVisible(true);
         furnitureIndex += 1;
       }
-      vegetationIndex = this.drawVegetation(entry.room, entry.offset, vegetationIndex);
+      vegetationIndex = this.drawVegetation(
+        entry.room,
+        entry.offset,
+        vegetationIndex,
+        vegetationViewer,
+      );
       appleIndex = this.drawApple(
         entry.room,
         entry.apple ?? undefined,
@@ -1417,7 +1433,19 @@ export class SnakeRenderer {
         const rectX = x * this.grid.cell;
         const rectY = y * this.grid.cell;
         this.renderDiagnostics.staticTileCount += 1;
-        if (room.biomeId === 'elderwood-maze') {
+        if (room.vegetation?.some((v) => v.ambientTree && v.x === x && v.y === y)) {
+          const cell = this.grid.cell;
+          this.wallGraphics.fillStyle(0x4d3828, 1).fillRect(rectX, rectY, cell, cell);
+          this.wallGraphics
+            .fillStyle(0x916540, 1)
+            .fillRect(rectX + cell * 0.18, rectY + cell * 0.1, cell * 0.64, cell * 0.8);
+          this.wallGraphics
+            .fillStyle(0x68482c, 1)
+            .fillRect(rectX + cell * 0.38, rectY + cell * 0.1, cell * 0.15, cell * 0.8);
+          this.wallGraphics
+            .lineStyle(1, 0x38291f, 0.9)
+            .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+        } else if (room.biomeId === 'elderwood-maze') {
           const cell = this.grid.cell;
           const treeTileX = x;
           const treeTileY = y;
@@ -2432,7 +2460,12 @@ export class SnakeRenderer {
     return index;
   }
 
-  private drawVegetation(room: RoomSnapshot, offset: Vector2Like, startIndex: number): number {
+  private drawVegetation(
+    room: RoomSnapshot,
+    offset: Vector2Like,
+    startIndex: number,
+    viewer: Vector2Like | null,
+  ): number {
     const veg = room.vegetation;
     if (!veg || veg.length === 0) {
       return startIndex;
@@ -2444,8 +2477,32 @@ export class SnakeRenderer {
 
     for (let i = 0; i < veg.length; i++) {
       const instance = veg[i];
+      if (instance.ambientTree) {
+        // The collision tile is the source of truth, including after demolition.
+        if (room.layout[instance.y]?.[instance.x] !== '#') continue;
+        const x = offset.x + instance.x;
+        const y = offset.y + instance.y;
+        const distance = viewer
+          ? Math.max(Math.abs(viewer.x - x), Math.abs(viewer.y - y))
+          : Infinity;
+        const alpha = Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2));
+        this.ensureVegetationSprite(index)
+          .setTexture(this.ambientCanopyTextureKey)
+          .clearTint()
+          .setDepth(SNAKE_LAYER_DEPTH + 1.5)
+          .setAlpha(alpha)
+          .setPosition(
+            this.scaledPx((x + 0.5) * this.grid.cell),
+            this.scaledPx((y - 0.5) * this.grid.cell),
+          )
+          .setDisplaySize(this.scaledPx(this.grid.cell * 3), this.scaledPx(this.grid.cell * 3))
+          .setVisible(true);
+        index += 1;
+        continue;
+      }
       const sprite = this.ensureVegetationSprite(index);
       sprite
+        .setDepth(VEGETATION_LAYER_DEPTH)
         .setTexture(this.vegetationTextureKeys[instance.variant])
         .setTint(tintHex)
         .setAlpha(0.55)
