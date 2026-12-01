@@ -584,6 +584,9 @@ interface SnakeE2EWindowApi {
   syncMobileControls(): void;
   getTouchControlsPreference(): import('../input/touchDetection.js').TouchControlsPreference;
   getStartChoicesOpen(): boolean;
+  setSeed(seed: string): void;
+  getSeed(): string;
+  getSnakeHead(): { x: number; y: number; roomId: string } | null;
 
   getScrollPerf(): ReturnType<
     import('../ui/skillTreeOverlay.js').SkillTreeOverlay['getScrollPerf']
@@ -4390,6 +4393,19 @@ export default class SnakeScene extends Phaser.Scene {
       syncMobileControls: () => this.syncMobileControls(),
       getTouchControlsPreference: () => loadTouchControlsPreference(),
       getStartChoicesOpen: () => Boolean(this.getFlag('run.startChoicesReady')),
+      setSeed: (seed) => {
+        // Dev-only: seed the run for deterministic profiling/tests. Must be
+        // called before the first startRun; the runtime is created once and
+        // memoized, so re-seating the seed after boot has no effect.
+        this.selectedSeed = seed;
+        this.seedInputText?.setText(seed);
+      },
+      getSeed: () => this.snakeGame?.worldSeed ?? this.selectedSeed,
+      getSnakeHead: () => {
+        const head = this.snakeGame?.getSnakeBody?.()[0];
+        if (!head || !this.snakeGame) return null;
+        return { x: head.x, y: head.y, roomId: this.snakeGame.getCurrentRoom().id };
+      },
       getScrollPerf: () => this.skillTree.getOverlay().getScrollPerf(),
       resetScrollPerf: () => this.skillTree.getOverlay().resetScrollPerf(),
       setPauseTab: (tabId) => this.skillTree.getOverlay().setTab(tabId),
