@@ -1,3 +1,4 @@
+import { formatWantedStars } from '../world/regionalLaw.js';
 import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
@@ -220,6 +221,7 @@ import {
   CAR_MAX_HEARTS,
   CAR_WIDTH_TILES,
   GARAGE_CAR_PRICE_SCORE,
+  detachedCar,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -236,6 +238,7 @@ import {
   type CarControlState,
   carForwardVector,
   carRightVector,
+  distanceToCarHull,
   findNearestValidCarPose,
   getCarCollisionCells,
   resolveCarRoomPosition,
@@ -765,6 +768,10 @@ const DEATH_REASON_DIALOGUE: Partial<Record<string, readonly string[]>> = {
   shielded: [
     'Even protection has its appetite.',
     'Thou reached for safety and found its hidden blade.',
+  ],
+  vehicle: [
+    'The road was shared, but the wheels were unforgiving.',
+    'Even a serpent must learn to look both ways.',
   ],
   'roaming-snake': [
     'A wild serpent claimed thee without ceremony.',
@@ -1454,6 +1461,7 @@ export default class SnakeScene extends Phaser.Scene {
   private temperatureHud!: Phaser.GameObjects.Text;
   private radiationHud!: Phaser.GameObjects.Text;
   private villageHud!: Phaser.GameObjects.Text;
+  private wantedHud!: Phaser.GameObjects.Text;
   private biomeHud!: Phaser.GameObjects.Text;
   private performanceHud: Phaser.GameObjects.Text | null = null;
   private questGiverSprite!: Phaser.GameObjects.Sprite;
@@ -1969,6 +1977,16 @@ export default class SnakeScene extends Phaser.Scene {
       })
       .setOrigin(0.5, 0)
       .setDepth(34)
+      .setVisible(false);
+    this.wantedHud = this.add
+      .text(10, 80, '', {
+        fontFamily: 'monospace',
+        fontSize: '16px',
+        color: '#ffd166',
+        stroke: '#21140d',
+        strokeThickness: 2,
+      })
+      .setDepth(32)
       .setVisible(false);
     this.villageHud = this.add
       .text((this.grid.cols * this.grid.cell) / 2, 18, '', {
@@ -8462,6 +8480,7 @@ export default class SnakeScene extends Phaser.Scene {
       angle: candidate.angle,
       health: candidate.health,
       speed: candidate.speed,
+      ...(candidate.kind === 'police' ? { kind: 'police' } : {}),
     };
     this.resetCarControls();
     this.setFlag('vehicle.driving', true);
@@ -11646,6 +11665,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.temperatureHud?.setVisible(false);
       this.radiationHud?.setVisible(false);
       this.villageHud?.setVisible(false);
+      this.wantedHud?.setVisible(false);
       this.biomeHud?.setVisible(false);
       this.minimapRenderer?.setVisible(false);
       this.drowningOverlay?.setVisible(false);
@@ -12181,7 +12201,10 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const mode = this.getGameMode();
     if (this.shouldAdvanceAtmosphereForMode(mode)) {
+      const before = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
       this.gameSession.advanceEnvironment(Math.max(0, Math.min(deltaMs, 250)));
+      const after = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
+      if (before !== after && this.snakeGame.getCurrentRoom().townRoad) this.isDirty = true;
       this.atmosphereAudioManager.refresh();
     }
     if (mode === 'driving') {
@@ -13820,6 +13843,26 @@ export default class SnakeScene extends Phaser.Scene {
     this.livesHud.setText(`Lives: ${lifeCharges + 1}`);
     this.livesHud.setVisible(!this.isInHouse() && !this.snakeGame.isRaccoonMode());
     this.updateManeuverHud();
+    const pursuit = this.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
+    const recordKey = room.town ? `town.runtime.${room.town.id}` : undefined;
+    const record = recordKey
+      ? this.getFlag<import('../world/townRuntime.js').TownRuntimeState>(recordKey)
+      : undefined;
+    const wanted = pursuit?.wantedLevel ?? record?.wantedLevel ?? 0;
+    const searching =
+      pursuit &&
+      (pursuit.lastKnownRoomId !== room.id ||
+        Number(this.getFlag<number>('timeMs') ?? 0) - pursuit.lastSeenAtMs > 1500);
+    this.wantedHud
+      .setPosition(
+        10,
+        this.maneuverHud.visible
+          ? this.maneuverHud.getBounds().bottom + 4
+          : this.livesHud.getBounds().bottom + 4,
+      )
+      .setText(`${formatWantedStars(wanted)}${searching ? ' SEARCHING' : ''}`)
+      .setColor(wanted >= 3 ? '#ff6b6b' : '#ffd166')
+      .setVisible(wanted > 0 && !this.isInHouse());
     const screenBottom = this.grid.rows * this.grid.cell;
     const bottomY = screenBottom - 22;
     this.temperatureHud.setPosition(8, bottomY);
@@ -16032,9 +16075,11 @@ export default class SnakeScene extends Phaser.Scene {
       });
       return true;
     }
-    this.snakeGame.removeCar(room.id, car.id);
+    if (!this.snakeGame.takeCar(room.id, car.id)) return false;
     this.drivingCar = {
-      ...repaired,
+      ...detachedCar(repaired),
+      roomId: repaired.roomId,
+      speed: repaired.speed,
     };
     this.syncVehicleDriverAnchor(this.drivingCar);
     this.resetCarControls();
@@ -16156,8 +16201,11 @@ export default class SnakeScene extends Phaser.Scene {
       y: car.y + forward.y * car.speed * dt,
     };
     const resolved = resolveCarRoomPosition(car, next, this.grid);
-    const impactSpeed = Math.abs(car.speed);
     if (this.carHitsBlockingTile(resolved.car)) {
+      const impactSpeed = this.snakeGame.getVehicleContactImpactSpeed(
+        resolved.car,
+        this.carOccupiedCells(resolved.car),
+      );
       const shouldDamage = shouldDamageCarWallImpact(
         impactSpeed,
         this.time.now,
@@ -16167,6 +16215,12 @@ export default class SnakeScene extends Phaser.Scene {
       if (shouldDamage) {
         car.health -= CAR_COLLISION_DAMAGE_HEARTS;
         this.carLastWallImpactAtMs = this.time.now;
+        this.snakeGame.damageVehiclesAt(
+          resolved.car.roomId,
+          this.carOccupiedCells(resolved.car),
+          CAR_COLLISION_DAMAGE_HEARTS,
+          car.id,
+        );
       }
       this.applyCarCollisionResponse(car, next, resolved.car);
       const shouldShowFx =
@@ -16377,10 +16431,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private getBlockingCarCells(
-    car: Pick<DrivingCarState, 'roomId' | 'x' | 'y' | 'angle'>,
+    car: Pick<DrivingCarState, 'id' | 'roomId' | 'x' | 'y' | 'angle'>,
   ): Vector2Like[] {
+    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
     return this.carOccupiedCells(car).filter((cell) => {
-      return this.isBlockingCarCell(car.roomId, cell);
+      return this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`);
     });
   }
 
@@ -16391,8 +16446,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private findValidCarRestPose(car: DrivingCarState): DrivingCarState | null {
-    return findNearestValidCarPose(car, this.grid, (cell) =>
-      this.isBlockingCarCell(car.roomId, cell),
+    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
+    return findNearestValidCarPose(
+      car,
+      this.grid,
+      (cell) => this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`),
     );
   }
 
@@ -16534,9 +16592,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private distanceToCar(position: Vector2Like, car: ParkedCar): number {
-    const nearestX = Phaser.Math.Clamp(position.x, car.x, car.x + CAR_WIDTH_TILES - 1);
-    const nearestY = Phaser.Math.Clamp(position.y, car.y, car.y + CAR_HEIGHT_TILES - 1);
-    return Math.hypot(position.x - nearestX, position.y - nearestY);
+    return distanceToCarHull(position, car);
   }
 
   private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y'>): Vector2Like {
@@ -16617,8 +16673,10 @@ export default class SnakeScene extends Phaser.Scene {
       occupied && this.time.now - this.carLastWallImpactAtMs < 160
         ? 1 + (160 - (this.time.now - this.carLastWallImpactAtMs)) / 640
         : 1;
-    const bodyColor = car.health <= 2 ? 0xa93a3a : occupied ? 0x2f7fb4 : 0x2f6f9e;
-    const hoodColor = car.health <= 2 ? 0x7f2525 : 0x235878;
+    const police = car.kind === 'police';
+    const normalBodyColor = occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : normalBodyColor;
+    const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
     g.save();
     g.translateCanvas(center.x, center.y);
     g.rotateCanvas(car.angle);
@@ -16632,16 +16690,46 @@ export default class SnakeScene extends Phaser.Scene {
     g.fillRoundedRect(-width * 0.34, -height * 0.15, width * 0.68, height * 0.34, 4);
     g.fillStyle(0xc9efff, occupied ? 0.92 : 0.62);
     g.fillRoundedRect(-width * 0.25, -height * 0.1, width * 0.5, height * 0.2, 3);
+    if (car.driverActorId) {
+      g.fillStyle(0xe7c19a, 1);
+      g.fillCircle(-width * 0.12, -height * 0.025, cell * 0.17);
+    }
     g.fillStyle(0x83c8e8, 0.75);
     g.fillRect(-width * 0.26, height * 0.02, width * 0.52, height * 0.08);
     g.fillStyle(0xfff3a8, occupied ? 0.9 : 0.45);
     g.fillRect(-width * 0.35, -height * 0.48, width * 0.18, height * 0.06);
     g.fillRect(width * 0.17, -height * 0.48, width * 0.18, height * 0.06);
-    g.fillStyle(0xff6b6b, occupied ? 0.75 : 0.38);
+    const braking = car.roadTraffic && car.roadTrafficSpeed === 0;
+    g.fillStyle(0xff6b6b, braking ? 1 : occupied ? 0.75 : 0.38);
     g.fillRect(-width * 0.35, height * 0.42, width * 0.18, height * 0.06);
     g.fillRect(width * 0.17, height * 0.42, width * 0.18, height * 0.06);
-    g.fillStyle(0xf7d15c, 0.9);
-    g.fillRect(-width * 0.04, -height * 0.42, width * 0.08, height * 0.84);
+    if (braking) {
+      g.lineStyle(2, 0xffe9a0, 0.9);
+      g.strokeLineShape(
+        new Phaser.Geom.Line(-width * 0.27, -height * 0.58, -width * 0.4, -height * 0.75),
+      );
+      g.strokeLineShape(
+        new Phaser.Geom.Line(width * 0.27, -height * 0.58, width * 0.4, -height * 0.75),
+      );
+    }
+    if (police) {
+      g.fillStyle(0x15273c, 1);
+      g.fillRect(-width * 0.47, height * 0.12, width * 0.94, height * 0.16);
+      const phase = Math.floor(this.time.now / 150) % 2;
+      const red = car.policeSiren && phase === 0;
+      const blue = car.policeSiren && phase === 1;
+      g.fillStyle(0xff3b48, red ? 1 : 0.45);
+      g.fillRoundedRect(-width * 0.36, -height * 0.19, width * 0.34, height * 0.09, 2);
+      g.fillStyle(0x448fff, blue ? 1 : 0.45);
+      g.fillRoundedRect(width * 0.02, -height * 0.19, width * 0.34, height * 0.09, 2);
+      if (car.policeSiren) {
+        g.fillStyle(red ? 0xff3b48 : 0x448fff, 0.2);
+        g.fillCircle(0, -height * 0.12, width * 0.85);
+      }
+    } else {
+      g.fillStyle(0xf7d15c, 0.9);
+      g.fillRect(-width * 0.04, -height * 0.42, width * 0.08, height * 0.84);
+    }
     g.fillStyle(0x10141c, 1);
     g.fillRoundedRect(-width * 0.5, -height * 0.56, width * 0.28, height * 0.12, 3);
     g.fillRoundedRect(-width * 0.5, height * 0.44, width * 0.28, height * 0.12, 3);
@@ -16706,7 +16794,19 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const car = this.getNearbyCar();
     if (car && !this.drivingCar) {
-      return { text: `Drive car (${interact})` };
+      const driver = car.driverActorId
+        ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
+        : undefined;
+      const civilianLabel = driver ? `Steal ${driver.displayName}'s car` : 'Steal occupied car';
+      const label =
+        car.kind === 'police'
+          ? car.roadTraffic
+            ? 'Steal police cruiser'
+            : 'Enter police cruiser'
+          : car.roadTraffic
+            ? civilianLabel
+            : 'Drive car';
+      return { text: `${label} (${interact})` };
     }
     const garage = room.garage;
     if (garage && this.distanceFromHeadToLocal(garage.mechanic) <= 1) {
@@ -22969,6 +23069,8 @@ export default class SnakeScene extends Phaser.Scene {
           id === 'ask-rumor' ||
           id === 'ask-personal' ||
           id === 'apologize' ||
+          id === 'road-first-aid' ||
+          id === 'road-restitution' ||
           id === 'threaten' ||
           id === 'parley'
         ) {

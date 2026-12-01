@@ -117,6 +117,9 @@ export class StructureOperations {
       this.renderTownPerimeter(context);
     }
 
+    // Preserve the gate rendering above, but keep the first road corridors free of buildings.
+    if (context.townRoad) return;
+
     const canPlaceOptionalStructures =
       !context.isOcean && !context.isDenseForest && !this.isOriginRoom(context.roomId);
     const canPlaceOptionalLake =

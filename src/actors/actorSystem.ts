@@ -695,6 +695,7 @@ export class ActorSystem {
   private applyEnvironmentReactions(context: ActorEnvironmentContext, roomId?: string): void {
     const actors = roomId ? this.registry.getByRoom(roomId) : this.registry.getAll();
     for (const actor of actors) {
+      if (actor.flags.roadDriverState === 'driving') continue;
       const reaction = selectActorEnvironmentReaction(actor, context);
       if (!reaction) {
         continue;
@@ -741,7 +742,10 @@ export class ActorSystem {
   }
 
   resolveFactionConflicts(roomId: string): number {
-    const updates = findFactionConflictGoals(this.getActorsInRoom(roomId));
+    const actors = this.getActorsInRoom(roomId).filter(
+      (actor) => actor.flags.roadDriverState !== 'driving',
+    );
+    const updates = findFactionConflictGoals(actors);
     let interactions = 0;
     for (const update of updates) {
       const actor = this.registry.get(update.actorId);
