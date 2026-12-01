@@ -21,6 +21,16 @@ export function isManualMovementArea(
   const tile = room.layout[local.y]?.[local.x];
   if (!tile || tile === '#') return false;
   if (room.layer?.kind === 'townInterior') return true;
+  const approachGate = room.town?.gates.find((gate) => gate.approachRoomId === room.id);
+  if (approachGate) {
+    const radius = 4;
+    const centerX = Math.floor(grid.cols / 2);
+    const centerY = Math.floor(grid.rows / 2);
+    const side = approachGate.side;
+    const gateX = side === 'east' ? 0 : side === 'west' ? grid.cols - 1 : centerX;
+    const gateY = side === 'south' ? 0 : side === 'north' ? grid.rows - 1 : centerY;
+    return Math.max(Math.abs(local.x - gateX), Math.abs(local.y - gateY)) <= radius;
+  }
   const bounds =
     room.village?.safeArea ??
     room.goblinCamp?.safeArea ??

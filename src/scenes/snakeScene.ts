@@ -5890,18 +5890,20 @@ export default class SnakeScene extends Phaser.Scene {
     const previous = this.remoteDeath;
     this.remoteDeath = encounter;
     if (!encounter) {
-      if (previous && this.deathCutscene) {
+      if (previous) {
         const cutscene = this.deathCutscene;
         this.deathCutscene = null;
         this.questPopup.hide();
         this.villageShopPopup.hide();
         this.setChoicePopupVisible(false);
-        this.tweens.add({
-          targets: cutscene.container,
-          alpha: 0,
-          duration: 260,
-          onComplete: () => cutscene.container.destroy(true),
-        });
+        if (cutscene) {
+          this.tweens.add({
+            targets: cutscene.container,
+            alpha: 0,
+            duration: 260,
+            onComplete: () => cutscene.container.destroy(true),
+          });
+        }
         this.questPopup.setDepth(70);
         this.juice.stopHeavenMusic();
         this.juice.stopHellMusic();
@@ -15958,7 +15960,10 @@ export default class SnakeScene extends Phaser.Scene {
 
   private isTurnBasedFreeZone(): boolean {
     const head = this.snakeGame.getSnakeBody()[0];
-    return Boolean(head && isManualMovementArea(this.snakeGame.getCurrentRoom(), head, this.grid));
+    const room = this.sceneClient
+      ? this.currentSnapshot?.viewport.rooms[this.currentSnapshot.viewport.centerRoomId]?.room
+      : this.snakeGame.getCurrentRoom();
+    return Boolean(head && room && isManualMovementArea(room, head, this.grid));
   }
 
   private getHeadLocalInCurrentRoom(): { x: number; y: number } | null {

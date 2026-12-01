@@ -221,7 +221,7 @@ export class SnakeRenderer {
   private readonly furnitureSprites: Phaser.GameObjects.Image[] = [];
   private readonly vegetationTextureKeys: Record<VegetationSpriteVariant, string>;
   private readonly vegetationSprites: Phaser.GameObjects.Image[] = [];
-  private readonly ambientCanopyTextureKey: string;
+  private readonly ambientCanopyTextureKeys: Record<'broad' | 'conifer' | 'round', string>;
   private readonly powerupTextureKeys: Record<PowerupKind, string>;
   private readonly footballTextureKey: string;
   private readonly bombTextureKey: string;
@@ -300,11 +300,11 @@ export class SnakeRenderer {
       this.grid.cell,
       this.buildVegetationPalette(),
     );
-    this.ambientCanopyTextureKey = this.spriteFactory.ensureRecipe(
+    this.ambientCanopyTextureKeys = this.spriteFactory.ensureRecipe(
       ambientCanopyRecipe,
       this.grid.cell * 3,
       undefined,
-    ).canopy;
+    );
     this.animalTextureKeys = this.spriteFactory.ensureRecipe(
       animalSpriteRecipe,
       this.grid.cell,
@@ -2506,8 +2506,14 @@ export class SnakeRenderer {
           ? Math.max(Math.abs(viewer.x - x), Math.abs(viewer.y - y))
           : Infinity;
         const alpha = Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2));
+        const canopyShape =
+          room.biomeId === 'wintergreen-forest' || room.biomeId === 'jade-peak-province'
+            ? 'conifer'
+            : room.biomeId === 'rainforest' || room.biomeId === 'gloam-garden'
+              ? 'round'
+              : 'broad';
         this.ensureVegetationSprite(index)
-          .setTexture(this.ambientCanopyTextureKey)
+          .setTexture(this.ambientCanopyTextureKeys[canopyShape])
           .clearTint()
           .setDepth(SNAKE_LAYER_DEPTH + 1.5)
           .setAlpha(alpha)
@@ -2515,7 +2521,10 @@ export class SnakeRenderer {
             this.scaledPx((x + 0.5) * this.grid.cell),
             this.scaledPx((y + 0.5) * this.grid.cell),
           )
-          .setDisplaySize(this.scaledPx(this.grid.cell * 3), this.scaledPx(this.grid.cell * 3))
+          .setDisplaySize(
+            this.scaledPx(this.grid.cell * (instance.canopySize ?? 3)),
+            this.scaledPx(this.grid.cell * (instance.canopySize ?? 3)),
+          )
           .setVisible(true);
         index += 1;
         continue;

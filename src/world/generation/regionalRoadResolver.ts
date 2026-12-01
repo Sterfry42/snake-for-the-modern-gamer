@@ -20,17 +20,14 @@ import {
 import type { TransitionContractResolver } from './transitionContracts.js';
 import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
 import { hashWorldCoordinate } from './worldHash.js';
+import { biomeCountsAs } from '../biomes.js';
 
 const BLOCK_SIZE = HUMAN_TOWN_REGION_SIZE * 2;
 const MAX_ROUTE_ROOMS = 24;
 const MAX_CACHED_BLOCKS = 64;
-const ROAD_BIOMES = new Set([
-  'verdigris-basin',
-  'gloam-garden',
-  'provence-valley',
-  'moonlit-parish',
-  'liberty-badlands',
-]);
+function supportsRoad(biomeId: import('../biomes.js').BiomeId): boolean {
+  return !biomeCountsAs(biomeId, 'ocean') && biomeId !== 'elderwood-maze';
+}
 const SIDES: readonly EdgeSide[] = ['north', 'east', 'south', 'west'];
 
 const DELTA: Record<EdgeSide, Vector2Like> = {
@@ -91,7 +88,7 @@ export class RegionalRoadResolver {
       coord.z !== 0 ||
       this.grid.cols < 12 ||
       this.grid.rows < 12 ||
-      !ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id)
+      !supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id)
     ) {
       return undefined;
     }
@@ -162,7 +159,7 @@ export class RegionalRoadResolver {
         inBlock(roomId) &&
         Math.max(Math.abs(x), Math.abs(y)) > 2 &&
         !(x >= -5 && x <= 3 && y >= -12 && y <= -8) &&
-        ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id) &&
+        supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id) &&
         !this.towns.getTownMembership(roomId) &&
         !this.towns.getTownAdjacency(roomId);
       allowed.set(roomId, valid);
@@ -189,7 +186,7 @@ export class RegionalRoadResolver {
         adjacency?.role !== 'approach' ||
         adjacency.placement.id !== town.id ||
         adjacency.adjacentSideFacingTown !== side ||
-        !ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id)
+        !supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id)
       ) {
         return [];
       }

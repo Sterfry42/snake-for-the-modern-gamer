@@ -1702,15 +1702,14 @@ export const vegetationSpriteRecipe: RuntimeSpriteRecipe<
   },
 };
 
-/** Centered overhead canopy spanning three tiles in both dimensions. */
-export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
+/** Centered overhead canopy; the renderer selects its footprint independently. */
+export const ambientCanopyRecipe: RuntimeSpriteRecipe<'broad' | 'conifer' | 'round', undefined> = {
   id: 'ambient-canopy',
-  variants: ['canopy'],
+  variants: ['broad', 'conifer', 'round'],
   getPaletteKey(): string {
     return 'default';
   },
   draw(context, variant, size): void {
-    void variant;
     const pixel = size / 24;
     const rows = [
       '........................',
@@ -1742,7 +1741,28 @@ export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
       for (let x = 0; x < rows[y].length; x += 1) {
         const mark = rows[y][x];
         if (mark === '.') continue;
-        context.fillStyle = mark === 'd' ? '#284e36' : mark === 'l' ? '#477b43' : '#76a456';
+        const centeredX = Math.abs(x - 11.5);
+        const centeredY = Math.abs(y - 11.5);
+        if (variant === 'conifer' && centeredX > y * 0.55 + 1) continue;
+        if (variant === 'round' && centeredX * centeredX + centeredY * centeredY > 115) continue;
+        context.fillStyle =
+          variant === 'conifer'
+            ? mark === 'd'
+              ? '#28404b'
+              : mark === 'l'
+                ? '#476979'
+                : '#79a1a6'
+            : variant === 'round'
+              ? mark === 'd'
+                ? '#31593b'
+                : mark === 'l'
+                  ? '#58804a'
+                  : '#9db65e'
+              : mark === 'd'
+                ? '#284e36'
+                : mark === 'l'
+                  ? '#477b43'
+                  : '#76a456';
         context.fillRect(x * pixel, y * pixel, Math.ceil(pixel), Math.ceil(pixel));
       }
     }

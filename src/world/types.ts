@@ -24,6 +24,7 @@ export interface VegetationInstance {
   variant: VegetationType;
   /** A solid ordinary wall tile dressed as an ambient tree. */
   ambientTree?: true;
+  canopySize?: 3 | 5 | 7;
 }
 
 /** All 40 vegetation type string literals. */

@@ -15,6 +15,17 @@ import { SeededBiomeMap } from '../generation/biomeMap.js';
 import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
 
 describe('regional town roads', () => {
+  it('connects towns across the seeded surface biome seams near the starting region', () => {
+    const grid = defaultGameConfig.grid;
+    const identity = createWorldGenerationIdentity();
+    const biomeMap = new SeededBiomeMap(identity);
+    const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
+    const transitions = new TransitionContractResolver(identity, biomeMap, grid);
+    const roads = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
+    const road = roads.resolve('-17,-4,0');
+    expect(road?.townIds[0]).not.toBe(road?.townIds[1]);
+    expect(road?.points.length).toBeGreaterThan(1);
+  });
   it('plans deterministic gate-to-gate links across room boundaries', () => {
     const grid = defaultGameConfig.grid;
     const identity = createWorldGenerationIdentity('town-road-test');

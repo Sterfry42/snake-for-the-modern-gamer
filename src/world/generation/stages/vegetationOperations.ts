@@ -102,9 +102,17 @@ export function placeVegetation(context: RoomGenerationContext): void {
 }
 
 /** Only open surface landscapes get ambient trees; forest wall tiles are a separate feature. */
-const AMBIENT_TREE_BIOMES = new Set(['verdigris-basin', 'gloam-garden', 'provence-valley']);
+const AMBIENT_TREE_BIOMES = new Set([
+  'verdigris-basin',
+  'gloam-garden',
+  'provence-valley',
+  'wintergreen-forest',
+  'jade-peak-province',
+  'moonlit-parish',
+  'rainforest',
+]);
 
-/** A centered three-by-three canopy surrounds its one-tile collision base. */
+/** A single solid trunk supports a walkable canopy sized for its biome. */
 export function placeAmbientTrees(context: RoomGenerationContext): void {
   const { grid, palette, roomId } = context;
   if (
@@ -128,6 +136,7 @@ export function placeAmbientTrees(context: RoomGenerationContext): void {
   }
   const [roomX = 0, roomY = 0, roomZ = 0] = roomId.split(',').map(Number);
   if (roomZ !== 0) return;
+  if (hashWorldCoordinate({ x: roomX, y: roomY, z: roomZ, salt: 0x7ae0 }) % 3 === 0) return;
   const candidates: Array<{ x: number; y: number; hash: number }> = [];
   for (let y = 7; y < grid.rows - 6; y += 1) {
     for (let x = 6; x < grid.cols - 6; x += 1) {
@@ -143,11 +152,26 @@ export function placeAmbientTrees(context: RoomGenerationContext): void {
   }
   candidates.sort((a, b) => a.hash - b.hash || a.y - b.y || a.x - b.x);
   let placed = 0;
-  for (const { x, y } of candidates) {
+  for (const { x, y, hash } of candidates) {
     if (placed >= 3) break;
+    const size: 3 | 5 | 7 =
+      hashWorldCoordinate({
+        x: roomX,
+        y: roomY,
+        z: roomZ,
+        salt: 0x7aef,
+        featureSalt: x * 1000 + y,
+      }) %
+        13 ===
+      0
+        ? 7
+        : hash % 3 === 0
+          ? 5
+          : 3;
+    const radius = (size - 1) / 2;
     let clear = true;
-    for (let dy = -1; dy <= 1; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
         const key = vectorKey({ x: x + dx, y: y + dy });
         if (context.layout[y + dy]?.[x + dx] !== '.' || context.protectedCells?.has(key)) {
           clear = false;
@@ -157,13 +181,16 @@ export function placeAmbientTrees(context: RoomGenerationContext): void {
     if (!clear) continue;
     if (
       context.vegetation.some(
-        (tree) => tree.ambientTree && Math.abs(tree.x - x) < 4 && Math.abs(tree.y - y) < 4,
+        (tree) =>
+          tree.ambientTree &&
+          Math.abs(tree.x - x) < radius + (tree.canopySize ?? 3) / 2 + 1 &&
+          Math.abs(tree.y - y) < radius + (tree.canopySize ?? 3) / 2 + 1,
       )
     ) {
       continue;
     }
     context.canvas.set(x, y, '#');
-    context.vegetation.push({ x, y, variant: 'tree-1', ambientTree: true });
+    context.vegetation.push({ x, y, variant: 'tree-1', ambientTree: true, canopySize: size });
     placed += 1;
   }
 }
