@@ -64,7 +64,6 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.grid,
     );
     this.roadResolver = new RegionalRoadResolver(
-      this.worldGenerationIdentity,
       this.grid,
       this.biomeMap,
       this.structureResolver,

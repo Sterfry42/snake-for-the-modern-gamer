@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { getCarCollisionCells } from '../../vehicles/carPhysics.js';
 import { getBiomeDefinition } from '../biomes.js';
@@ -10,6 +10,7 @@ import {
 } from '../townRoads.js';
 import { RegionalRoadResolver } from '../generation/regionalRoadResolver.js';
 import { MultiRoomStructureResolver } from '../generation/townStructureResolver.js';
+import type { MultiRoomStructurePlacement } from '../generation/multiRoomStructures.js';
 import { TransitionContractResolver } from '../generation/transitionContracts.js';
 import { SeededBiomeMap } from '../generation/biomeMap.js';
 import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
@@ -21,7 +22,7 @@ describe('regional town roads', () => {
     const biomeMap = new SeededBiomeMap(identity);
     const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
     const transitions = new TransitionContractResolver(identity, biomeMap, grid);
-    const roads = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
+    const roads = new RegionalRoadResolver(grid, biomeMap, towns, transitions);
     const road = roads.resolve('-17,-4,0');
     expect(road?.townIds[0]).not.toBe(road?.townIds[1]);
     expect(road?.points.length).toBeGreaterThan(1);
@@ -36,8 +37,8 @@ describe('regional town roads', () => {
     };
     const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
     const transitions = new TransitionContractResolver(identity, biomeMap, grid);
-    const first = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
-    const second = new RegionalRoadResolver(identity, grid, biomeMap, towns, transitions);
+    const first = new RegionalRoadResolver(grid, biomeMap, towns, transitions);
+    const second = new RegionalRoadResolver(grid, biomeMap, towns, transitions);
     const found: Array<{ roomId: string; road: TownRoadSegment }> = [];
     for (let y = 40; y < 60; y += 1) {
       for (let x = 40; x < 100; x += 1) {
@@ -68,6 +69,53 @@ describe('regional town roads', () => {
     }
     expect(first.resolve('40,40,1')).toBeUndefined();
   });
+
+  it.each(['road-coverage-a', 'road-coverage-b', 'road-coverage-c'])(
+    'serves all four reachable towns without overlapping routes for %s',
+    (seed) => {
+      const grid = defaultGameConfig.grid;
+      const identity = createWorldGenerationIdentity(seed);
+      const original = new SeededBiomeMap(identity);
+      const biomeMap = {
+        getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),
+        createPalette: (roomId: string) => original.createPalette(roomId),
+      };
+      const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
+      // Two facing gate pairs in one block, with clear land between them.
+      vi.spyOn(towns, 'resolveRegionTown').mockImplementation((x, y, z) => {
+        if (z !== 0 || x < 4 || x > 5 || y < 4 || y > 5) return null;
+        const left = x * 10 + 2;
+        const top = y * 10 + 2;
+        const placement: MultiRoomStructurePlacement = {
+          id: `town:${x},${y}`,
+          kind: 'humanTown',
+          anchor: { x: left, y: top, z },
+          seed: x === 4 ? 2 : 0,
+          bounds: { left, top, width: 4, height: 4, z },
+        };
+        return placement;
+      });
+      const transitions = new TransitionContractResolver(identity, biomeMap, grid);
+      const roads = new RegionalRoadResolver(grid, biomeMap, towns, transitions);
+      const townIds = new Set<string>();
+      const routeIds = new Set<string>();
+      const gatesByRoute = new Map<string, readonly [string, string]>();
+      for (let y = 40; y < 60; y += 1) {
+        for (let x = 40; x < 60; x += 1) {
+          const road = roads.resolve(`${x},${y},0`);
+          if (!road) continue;
+          routeIds.add(road.id);
+          for (const id of road.townIds) townIds.add(id);
+          if (road.gateRoomIds) gatesByRoute.set(road.id, road.gateRoomIds);
+        }
+      }
+      expect(townIds.size).toBe(4);
+      expect(routeIds.size).toBeGreaterThanOrEqual(2);
+      expect(gatesByRoute.size).toBe(routeIds.size);
+      const gates = [...gatesByRoute.values()].flat();
+      expect(new Set(gates).size).toBe(gates.length);
+    },
+  );
 
   it('schedules a separate stable police cruiser without replacing civilian traffic', () => {
     const road: TownRoadSegment = {

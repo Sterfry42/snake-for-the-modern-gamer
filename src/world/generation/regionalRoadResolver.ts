@@ -18,8 +18,6 @@ import {
   type MultiRoomStructureResolver,
 } from './townStructureResolver.js';
 import type { TransitionContractResolver } from './transitionContracts.js';
-import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
-import { hashWorldCoordinate } from './worldHash.js';
 import { biomeCountsAs } from '../biomes.js';
 
 const BLOCK_SIZE = HUMAN_TOWN_REGION_SIZE * 2;
@@ -66,12 +64,11 @@ interface CandidatePair {
   score: number;
 }
 
-/** One optional link per 2x2 town-region block. No generation-order or RNG dependence. */
+/** Deterministic, non-intersecting gate-to-gate links within each 2x2 town-region block. */
 export class RegionalRoadResolver {
   private readonly cache = new Map<string, ReadonlyMap<string, TownRoadSegment>>();
 
   constructor(
-    private readonly identity: WorldGenerationIdentity,
     private readonly grid: GridConfig,
     private readonly biomeMap: Pick<BiomeMap, 'getBiomeForRoomId'>,
     private readonly towns: Pick<
@@ -108,21 +105,13 @@ export class RegionalRoadResolver {
   }
 
   private planBlock(bx: number, by: number): ReadonlyMap<string, TownRoadSegment> {
-    const empty = new Map<string, TownRoadSegment>();
+    const segments = new Map<string, TownRoadSegment>();
     const left = bx * BLOCK_SIZE;
     const top = by * BLOCK_SIZE;
     const inBlock = (roomId: string): boolean => {
       const { x, y } = parseRoomId(roomId);
       return x >= left && x < left + BLOCK_SIZE && y >= top && y < top + BLOCK_SIZE;
     };
-    const hash = hashWorldCoordinate({
-      x: bx,
-      y: by,
-      z: 0,
-      salt: this.identity.townSalt,
-      featureSalt: 0x70ad,
-    });
-    if (hash % 100 >= 75) return empty;
     const groups: GateEndpoint[][] = [];
     for (let y = by * 2; y < by * 2 + 2; y += 1) {
       for (let x = bx * 2; x < bx * 2 + 2; x += 1) {
@@ -152,6 +141,7 @@ export class RegionalRoadResolver {
     );
     const allowed = new Map<string, boolean>();
     const canUseRoom = (roomId: string): boolean => {
+      if (segments.has(roomId)) return false;
       const cached = allowed.get(roomId);
       if (cached !== undefined) return cached;
       const { x, y } = parseRoomId(roomId);
@@ -165,11 +155,40 @@ export class RegionalRoadResolver {
       allowed.set(roomId, valid);
       return valid;
     };
-    for (const pair of pairs) {
-      const path = this.findPath(pair, canUseRoom);
-      if (path) return this.buildSegments(pair, path);
+    const connectedTowns = new Set<string>();
+    const linkedPairs = new Set<string>();
+    const pairKey = (pair: CandidatePair): string =>
+      JSON.stringify([pair.a.townId, pair.b.townId].sort());
+    const unservedCount = (pair: CandidatePair): number =>
+      Number(!connectedTowns.has(pair.a.townId)) + Number(!connectedTowns.has(pair.b.townId));
+
+    // Prefer towns without a road, then use spare gates to extend the network.
+    // A room has one road segment today, so sharing a gate or crossing a route
+    // would overwrite an existing traffic schedule.
+    while (true) {
+      const candidates = pairs
+        .filter(
+          (pair) =>
+            !linkedPairs.has(pairKey(pair)) &&
+            !segments.has(pair.a.roomId) &&
+            !segments.has(pair.b.roomId),
+        )
+        .sort((a, b) => unservedCount(b) - unservedCount(a));
+      let added = false;
+      for (const pair of candidates) {
+        const path = this.findPath(pair, canUseRoom);
+        if (!path) continue;
+        for (const [roomId, segment] of this.buildSegments(pair, path)) {
+          segments.set(roomId, segment);
+        }
+        linkedPairs.add(pairKey(pair));
+        connectedTowns.add(pair.a.townId);
+        connectedTowns.add(pair.b.townId);
+        added = true;
+        break;
+      }
+      if (!added) return segments;
     }
-    return empty;
   }
 
   private gateEndpoints(town: MultiRoomStructurePlacement): GateEndpoint[] {

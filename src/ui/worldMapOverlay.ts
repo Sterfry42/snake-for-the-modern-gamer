@@ -26,6 +26,7 @@ const COLOR = {
   quest: 0xffd166,
   home: 0xffffff,
   origin: 0x9ad1ff,
+  road: 0xe5c68a,
 };
 
 /**
@@ -421,6 +422,24 @@ export class WorldMapOverlay {
             highlighted ? 1 : 0.45,
           )
           .strokeRect(topLeft.x + 0.5, topLeft.y + 0.5, size - 1, size - 1);
+        // Only read discovered snapshots; the atlas must never generate terrain.
+        const room = known ? this.scene.snakeGame.peekCachedRoom(id) : undefined;
+        const road = room?.townRoad;
+        const cols = room?.layout[0]?.length ?? 0;
+        const rows = room?.layout.length ?? 0;
+        if (road && cols > 0 && rows > 0) {
+          graphics.lineStyle(Math.max(2, size * 0.09), COLOR.road, 1);
+          for (let i = 1; i < road.points.length; i += 1) {
+            const a = road.points[i - 1];
+            const b = road.points[i];
+            graphics.lineBetween(
+              topLeft.x + (a.x / cols) * size,
+              topLeft.y + (a.y / rows) * size,
+              topLeft.x + (b.x / cols) * size,
+              topLeft.y + (b.y / rows) * size,
+            );
+          }
+        }
         const claim = claims.get(id);
         if (claim) {
           graphics
@@ -497,6 +516,7 @@ export class WorldMapOverlay {
       : 'Unknown region';
     const points = [
       ...(room?.town ? ['Town'] : []),
+      ...(room?.townRoad ? ['Regional road'] : []),
       ...(room?.village ? ['Village'] : []),
       ...(room?.goblinCamp ? ['Goblin camp'] : []),
       ...(room?.molemanDigSite ? ['Dig site'] : []),
