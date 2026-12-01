@@ -1460,16 +1460,11 @@ export class SnakeRenderer {
         this.renderDiagnostics.staticTileCount += 1;
         if (room.vegetation?.some((v) => v.ambientTree && v.x === x && v.y === y)) {
           const cell = this.grid.cell;
-          this.wallGraphics.fillStyle(0x4d3828, 1).fillRect(rectX, rectY, cell, cell);
-          this.wallGraphics
-            .fillStyle(0x916540, 1)
-            .fillRect(rectX + cell * 0.18, rectY + cell * 0.1, cell * 0.64, cell * 0.8);
-          this.wallGraphics
-            .fillStyle(0x68482c, 1)
-            .fillRect(rectX + cell * 0.38, rectY + cell * 0.1, cell * 0.15, cell * 0.8);
-          this.wallGraphics
-            .lineStyle(1, 0x38291f, 0.9)
-            .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+          const centerX = rectX + cell / 2;
+          const centerY = rectY + cell / 2;
+          this.wallGraphics.fillStyle(0x4d3828, 1).fillCircle(centerX, centerY, cell * 0.46);
+          this.wallGraphics.fillStyle(0x916540, 1).fillCircle(centerX, centerY, cell * 0.34);
+          this.wallGraphics.lineStyle(1, 0x68482c, 1).strokeCircle(centerX, centerY, cell * 0.22);
         } else if (room.biomeId === 'elderwood-maze') {
           const cell = this.grid.cell;
           const treeTileX = x;
@@ -2518,7 +2513,7 @@ export class SnakeRenderer {
           .setAlpha(alpha)
           .setPosition(
             this.scaledPx((x + 0.5) * this.grid.cell),
-            this.scaledPx((y - 0.5) * this.grid.cell),
+            this.scaledPx((y + 0.5) * this.grid.cell),
           )
           .setDisplaySize(this.scaledPx(this.grid.cell * 3), this.scaledPx(this.grid.cell * 3))
           .setVisible(true);

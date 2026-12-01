@@ -104,7 +104,7 @@ export function placeVegetation(context: RoomGenerationContext): void {
 /** Only open surface landscapes get ambient trees; forest wall tiles are a separate feature. */
 const AMBIENT_TREE_BIOMES = new Set(['verdigris-basin', 'gloam-garden', 'provence-valley']);
 
-/** A small canopy extends north of its one-tile collision base. */
+/** A centered three-by-three canopy surrounds its one-tile collision base. */
 export function placeAmbientTrees(context: RoomGenerationContext): void {
   const { grid, palette, roomId } = context;
   if (
@@ -146,7 +146,7 @@ export function placeAmbientTrees(context: RoomGenerationContext): void {
   for (const { x, y } of candidates) {
     if (placed >= 3) break;
     let clear = true;
-    for (let dy = -2; dy <= 1; dy += 1) {
+    for (let dy = -1; dy <= 1; dy += 1) {
       for (let dx = -1; dx <= 1; dx += 1) {
         const key = vectorKey({ x: x + dx, y: y + dy });
         if (context.layout[y + dy]?.[x + dx] !== '.' || context.protectedCells?.has(key)) {

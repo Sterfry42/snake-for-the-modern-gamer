@@ -28,9 +28,12 @@ describe('ambient trees', () => {
     for (const tree of a.vegetation) {
       expect(tree.ambientTree).toBe(true);
       expect(isSolidTile(a.layout[tree.y][tree.x])).toBe(true);
-      expect(a.layout[tree.y - 1][tree.x]).toBe('.');
-      expect(a.layout[tree.y][tree.x - 1]).toBe('.');
-      expect(a.layout[tree.y][tree.x + 1]).toBe('.');
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx === 0 && dy === 0) continue;
+          expect(a.layout[tree.y + dy][tree.x + dx]).toBe('.');
+        }
+      }
     }
   });
 

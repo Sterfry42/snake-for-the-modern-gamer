@@ -1702,7 +1702,7 @@ export const vegetationSpriteRecipe: RuntimeSpriteRecipe<
   },
 };
 
-/** Three-tile sprite with an exposed lower-center trunk footprint. */
+/** Centered overhead canopy spanning three tiles in both dimensions. */
 export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
   id: 'ambient-canopy',
   variants: ['canopy'],
@@ -1714,20 +1714,29 @@ export const ambientCanopyRecipe: RuntimeSpriteRecipe<'canopy', undefined> = {
     const pixel = size / 24;
     const rows = [
       '........................',
-      '.........dddddd.........',
-      '......dddllllllddd......',
-      '....ddllllllllllldd.....',
-      '...dlllmmmmlllllllld....',
-      '..dlllmmmmmmllmmlllld...',
-      '.dlllmmmmmmllmmmmlllld..',
-      '.dllmmmmmlmmmmmmmlllld..',
-      '.dllmmmllmmmmmmlllllld..',
-      '.dlllllmmmmmmlllllllld.',
-      '..dllmmmmlllllmmmllld...',
-      '..ddlllmmmlllmmmllld....',
-      '....ddllllllllllldd.....',
-      '......dddlllllddd.......',
-      '.........ddddd..........',
+      '.......ddd....ddd.......',
+      '......ddmddddddldd......',
+      '.....ddmmmmmmmllldd.....',
+      '....ddllmmmmmmlllldd....',
+      '...ddlllmmmmmmllmmmdd...',
+      '...ddllllmmmllllmmmdd...',
+      '...dllllllllllllmmmmd...',
+      '..ddlllmmlllllllmmmmdd..',
+      '..dlmmmmmmlllllllmmmld..',
+      '.dllmmmmmmlllllllllllld.',
+      'ddllmmmmmmmllllmmllllldd',
+      'ddlllmmmmmllmmmmmmlllldd',
+      '.dlllmmmllllmmmmmmlllld.',
+      '..dllllllllllmmmmmmlld..',
+      '..ddmmlllllllmmmmmlldd..',
+      '...dmmllllllllmmlllld...',
+      '...ddmmlllllllllllldd...',
+      '...ddmmllllmmmllllldd...',
+      '....ddmllmmmmmmllldd....',
+      '.....ddllmmmmmmlldd.....',
+      '......ddlddddddldd......',
+      '.......ddd....ddd.......',
+      '........................',
     ];
     for (let y = 0; y < rows.length; y += 1) {
       for (let x = 0; x < rows[y].length; x += 1) {
