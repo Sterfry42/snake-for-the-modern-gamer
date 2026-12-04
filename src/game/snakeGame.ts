@@ -194,6 +194,18 @@ import {
   type WandererEncounter,
 } from '../npcs/encounters.js';
 import { selectNpcVoiceLine, type NpcVoiceLine } from '../npcs/npcVoice.js';
+import {
+  chooseCustomerServiceAgent,
+  getAbandonedLine,
+  pickSurveyNagLine,
+} from '../npcs/customerService/customerServiceContent.js';
+import { CustomerServiceHarassment } from '../npcs/customerService/customerServiceHarassment.js';
+import type {
+  CustomerServiceAgent,
+  CustomerServiceEncounterView,
+  CustomerServiceNextOutcome,
+  CustomerServiceTickOutcome,
+} from '../npcs/customerService/customerServiceTypes.js';
 import { getBiomeDefinition, getBiomeForRoom } from '../world/biomes.js';
 import { createHumanoidIdentity } from '../world/humanoidSpawn.js';
 import {
@@ -1394,6 +1406,11 @@ export class SnakeGame implements QuestRuntime {
   private readonly resolvedWandererEncounters = new Set<string>();
   private readonly wandererHistory = new Map<string, EncounterHistoryEntry>();
   private lastWandererEncounterRoomCount = -999;
+  private readonly customerServiceHarassment = new CustomerServiceHarassment();
+  private lastCustomerServiceSpawnRoomCount = -999;
+  private customerServiceSpawnCount = 0;
+  private customerServiceLastSurveyNag: string | null = null;
+  private customerServiceRoomsSinceEscape = 0;
 
   private predationConfig: PredationComputedConfig = createDefaultPredationConfig();
   private predationState: PredationRuntimeState = createDefaultPredationState();
@@ -1553,6 +1570,11 @@ export class SnakeGame implements QuestRuntime {
     this.resolvedWandererEncounters.clear();
     this.wandererHistory.clear();
     this.lastWandererEncounterRoomCount = -999;
+    this.customerServiceHarassment.clear();
+    this.lastCustomerServiceSpawnRoomCount = -999;
+    this.customerServiceSpawnCount = 0;
+    this.customerServiceLastSurveyNag = null;
+    this.customerServiceRoomsSinceEscape = 0;
     this.visitedRooms.add(this.snake.currentRoomId);
     getDebugBus()?.emit({
       type: 'game.restarted',
@@ -1628,6 +1650,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('npc.randomEncounter', undefined);
     this.setFlag('npc.randomEncounter.prompted', undefined);
     this.setFlag('npc.randomEncounter.revealAtMs', undefined);
+    this.setFlag('npc.customerServiceEncounter', undefined);
     this.setFlag('ui.wandererReveal', undefined);
     this.setFlag('ui.playerShot', undefined);
     this.setFlag('ui.footballCatch', undefined);
@@ -6302,6 +6325,10 @@ export class SnakeGame implements QuestRuntime {
       }
       if (newRoomSpawnPolicy.enemies === 'allow' || newRoomSpawnPolicy.animals === 'allow') {
         this.maybeQueueFreakJoeyEncounter(newRoomId);
+      }
+      this.customerServiceRoomsSinceEscape += 1;
+      if (!newRoom.town && !newRoom.village) {
+        this.maybeSpawnCustomerServiceAgent(newRoomId);
       }
       this.revealBiomeIfChanged(newRoomId, newRoom);
       if (newRoom.village) {
@@ -25304,6 +25331,199 @@ export class SnakeGame implements QuestRuntime {
       hitSource: style,
     });
     return result.killed;
+  }
+
+  /**
+   * Customer-service agents are found in the wild and come up to you
+   * unprompted. Big-corp survey spammers — never one of those helpful little
+   * mom & pop shops. The wise old snake once filled out one of their surveys;
+   * it is still not clear if he finished.
+   */
+  private maybeSpawnCustomerServiceAgent(roomId: string): void {
+    if (this.customerServiceHarassment.activeEncounter) {
+      return;
+    }
+    if (this.getFlag<unknown>('npc.customerServiceEncounter')) {
+      return;
+    }
+    const roomsSince = this.visitedRooms.size - this.lastCustomerServiceSpawnRoomCount;
+    if (roomsSince < 4) {
+      return;
+    }
+    const followUp = this.customerServiceRoomsSinceEscape >= 3 && this._rng() < 1 / 6;
+    if (!followUp && this._rng() > 1 / 10) {
+      return;
+    }
+    this.forceSpawnCustomerServiceAgent(roomId);
+  }
+
+  /** Deterministic-ish spawn used by the wild encounter hook and tests. */
+  forceSpawnCustomerServiceAgent(roomId: string): CustomerServiceAgent | null {
+    if (this.customerServiceHarassment.activeEncounter) {
+      return null;
+    }
+    const room = this.world.getRoom(roomId);
+    if (room.town || room.village) {
+      return null;
+    }
+    const spawn = this.findEncounterSpawn(roomId);
+    if (!spawn) {
+      return null;
+    }
+    const agent = chooseCustomerServiceAgent(this._rng, this.customerServiceSpawnCount);
+    this.customerServiceSpawnCount += 1;
+    const actor = this.actors.registry.ensureWandererActor({
+      actorId: `customer-service:${agent.id}:${this.customerServiceSpawnCount}`,
+      encounterId: `customer-service-${agent.id}`,
+      displayName: `${agent.name} — ${agent.corporation}`,
+      roomId,
+      portraitId: agent.portraitId,
+      createdAtRoomNumber: this.getRoomsVisitedCount(),
+    });
+    this.actors.setPresence(
+      actor.id,
+      createActorPresence({
+        roomId,
+        position: spawn,
+        anchor: spawn,
+        wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows),
+      }),
+      'customer-service-encounter',
+    );
+    this.actors.requestGoal(actor.id, {
+      kind: 'seekPlayer',
+      priority: 55,
+      roomId,
+      reason: 'customer-service-encounter',
+    });
+    this.actors.setActivity(
+      actor.id,
+      { kind: 'walking', source: 'brain', startedAtRoomNumber: this.getRoomsVisitedCount() },
+      'customer-service-encounter',
+    );
+    this.lastCustomerServiceSpawnRoomCount = this.visitedRooms.size;
+    const followUp = this.customerServiceRoomsSinceEscape >= 3;
+    const encounter = this.customerServiceHarassment.start(
+      agent,
+      Date.now(),
+      this._rng,
+      followUp ? pickSurveyNagLine(this._rng, this.customerServiceLastSurveyNag) : undefined,
+    );
+    if (followUp) {
+      this.customerServiceLastSurveyNag = encounter.currentLine;
+    }
+    this.setFlag('npc.customerServiceEncounter', {
+      actorId: actor.id,
+      roomId,
+      agentId: agent.id,
+      startedAtMs: Date.now(),
+    });
+    getDebugBus()?.emit({
+      type: 'npc.customer_service_spawned',
+      category: 'npc',
+      verbosity: 'normal',
+      roomId,
+      data: { actorId: actor.id, agentId: agent.id, corporation: agent.corporation },
+    });
+    return agent;
+  }
+
+  /** Presentation view for the harassment dialog; null when nothing is active. */
+  getCustomerServiceEncounterView(): CustomerServiceEncounterView | null {
+    const encounter = this.customerServiceHarassment.activeEncounter;
+    if (!encounter || encounter.escaped) {
+      return null;
+    }
+    const flag = this.getFlag<{ actorId: string; roomId: string }>('npc.customerServiceEncounter');
+    if (!flag) {
+      return null;
+    }
+    const actor = this.actors.getActor(flag.actorId);
+    const head = this.snake.bodySegments[0];
+    let prompted = false;
+    if (actor?.presence && actor.presence.roomId === this.snake.currentRoomId && head) {
+      const [rx, ry] = this.parseRoomCoordinates(this.snake.currentRoomId);
+      const dx = Math.abs(actor.presence.position.x - (head.x - rx * this.config.grid.cols));
+      const dy = Math.abs(actor.presence.position.y - (head.y - ry * this.config.grid.rows));
+      prompted = dx + dy <= 1;
+    }
+    return {
+      agent: encounter.agent,
+      actorId: flag.actorId,
+      roomId: flag.roomId,
+      prompted,
+      line: encounter.currentLine,
+    };
+  }
+
+  /** Per-frame harassment tick: idle players get spammed, room-changers get abandoned. */
+  tickCustomerServiceHarassment(nowMs: number = Date.now()): CustomerServiceTickOutcome {
+    const encounter = this.customerServiceHarassment.activeEncounter;
+    if (!encounter || encounter.escaped) {
+      return { interjected: false, abandoned: false, line: null };
+    }
+    const flag = this.getFlag<{ roomId: string; actorId: string }>('npc.customerServiceEncounter');
+    const abandoned = Boolean(flag && flag.roomId !== this.snake.currentRoomId);
+    const outcome = this.customerServiceHarassment.tick(nowMs, this._rng, { abandoned });
+    if (outcome.abandoned && flag) {
+      this.dismissCustomerServiceEncounter(flag.actorId, getAbandonedLine());
+    }
+    return outcome;
+  }
+
+  /** One Next click. Spam them all to escape, or the agent keeps talking. */
+  pressCustomerServiceNext(nowMs: number = Date.now()): CustomerServiceNextOutcome {
+    const outcome = this.customerServiceHarassment.pressNext(nowMs, this._rng);
+    if (outcome.status === 'escaped') {
+      const flag = this.getFlag<{ actorId: string }>('npc.customerServiceEncounter');
+      if (flag) {
+        this.retireCustomerServiceAgent(flag.actorId);
+      }
+      this.setFlag('npc.customerServiceEncounter', undefined);
+      this.setFlag('ui.questInteraction', {
+        message: `${outcome.encounter.agent.name} slips past you, already reaching for the survey clipboard.`,
+      });
+    }
+    return outcome;
+  }
+
+  /** Call once the survey-begging tail has been dismissed. */
+  finishCustomerServiceSurvey(): void {
+    this.customerServiceHarassment.dismiss();
+    this.customerServiceRoomsSinceEscape = 0;
+    this.lastCustomerServiceSpawnRoomCount = this.visitedRooms.size;
+  }
+
+  private dismissCustomerServiceEncounter(actorId: string, message: string): void {
+    const actor = this.actors.getActor(actorId);
+    if (actor) {
+      this.actors.registry.update(actorId, (current) => ({
+        ...current,
+        goal: {
+          kind: 'wander',
+          priority: 4,
+          roomId: current.currentRoomId,
+          reason: 'cs-abandoned',
+        },
+        activity: {
+          kind: 'idle',
+          source: 'brain',
+          startedAtRoomNumber: this.getRoomsVisitedCount(),
+        },
+      }));
+    }
+    this.customerServiceHarassment.dismiss();
+    this.setFlag('npc.customerServiceEncounter', undefined);
+    this.lastCustomerServiceSpawnRoomCount = this.visitedRooms.size;
+    this.setFlag('ui.questInteraction', { message });
+  }
+
+  private retireCustomerServiceAgent(actorId: string): void {
+    this.actors.registry.update(actorId, (actor) => ({
+      ...actor,
+      goal: { kind: 'wander', priority: 4, roomId: actor.currentRoomId, reason: 'cs-surveyed' },
+      activity: { kind: 'idle', source: 'brain', startedAtRoomNumber: this.getRoomsVisitedCount() },
+    }));
   }
 
   private maybeQueueFreakJoeyEncounter(roomId: string): void {

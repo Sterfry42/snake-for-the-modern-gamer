@@ -11720,6 +11720,8 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.tickQuestBabyCry();
     if (!this.sceneClient) {
+      this.snakeGame.tickCustomerServiceHarassment();
+      this.maybePresentCustomerServiceEncounter();
       this.flushArchipelagoTrapQueue();
       this.cleanupExpiredMasonryBlocks();
     }
@@ -24309,6 +24311,95 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     this.closeQuestPopup();
+  }
+
+  private customerServicePopupActive = false;
+  private customerServiceLine: string | null = null;
+
+  /**
+   * Presents the pesky big-corp customer-service agent dialog when one has
+   * walked up next to the player. Local-mode only: the harassment is a
+   * cosmetic nuisance with zero authoritative state, so hosted sessions keep
+   * their serenity (and we keep our survey quota).
+   */
+  private maybePresentCustomerServiceEncounter(): void {
+    if (this.sceneClient) return;
+    const view = this.snakeGame.getCustomerServiceEncounterView();
+    if (!view) {
+      if (this.customerServicePopupActive) {
+        this.customerServicePopupActive = false;
+        this.customerServiceLine = null;
+        if (this.questPopup.isVisible()) {
+          this.closeQuestPopup();
+        }
+      }
+      return;
+    }
+    if (this.customerServicePopupActive && this.questPopup.isVisible()) {
+      if (view.line !== this.customerServiceLine) {
+        this.customerServiceLine = view.line;
+        this.questPopup.replaceDialogueLine(view.line);
+      }
+      return;
+    }
+    if (this.customerServicePopupActive && !this.questPopup.isVisible()) {
+      this.customerServicePopupActive = false;
+      this.customerServiceLine = null;
+      return;
+    }
+    if (
+      this.paused ||
+      this.questPopup.isVisible() ||
+      this.villageShopPopup?.isVisible() ||
+      this.datingScenePopup?.isVisible() ||
+      this.skillTree?.isOverlayVisible()
+    ) {
+      return;
+    }
+    if (!view.prompted) {
+      return;
+    }
+    this.customerServicePopupActive = true;
+    this.customerServiceLine = view.line;
+    this.showQuestDialogue(
+      `${view.agent.name} — ${view.agent.corporation}`,
+      [view.line],
+      {
+        onClose: () => this.handleCustomerServiceNext(),
+      },
+      { nextLabel: 'Next' },
+      { portraitId: view.agent.portraitId, actorId: view.actorId },
+    );
+  }
+
+  private handleCustomerServiceNext(): void {
+    const speakerActorId = this.snakeGame.getCustomerServiceEncounterView()?.actorId;
+    const outcome = this.snakeGame.pressCustomerServiceNext();
+    if (outcome.status === 'escaped') {
+      this.customerServicePopupActive = false;
+      this.customerServiceLine = null;
+      this.showQuestDialogue(
+        `${outcome.encounter.agent.name} — ${outcome.encounter.agent.corporation}`,
+        [...outcome.encounter.surveyLines],
+        {
+          onClose: () => {
+            this.closeQuestPopup();
+            this.snakeGame.finishCustomerServiceSurvey();
+          },
+        },
+        { nextLabel: 'Next' },
+        {
+          portraitId: outcome.encounter.agent.portraitId,
+          actorId: speakerActorId,
+        },
+      );
+      return;
+    }
+    const view = this.snakeGame.getCustomerServiceEncounterView();
+    if (view && this.questPopup.isVisible()) {
+      this.customerServiceLine = view.line;
+      this.questPopup.replaceDialogueLine(view.line);
+    }
   }
 
   private lastPresentedEncounterToken: number | null = null;
