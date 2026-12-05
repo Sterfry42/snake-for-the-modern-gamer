@@ -12206,7 +12206,15 @@ export default class SnakeScene extends Phaser.Scene {
       this.updateCarDriving(Math.max(0, Math.min(deltaMs, 250)));
     }
     this.tickCaffeinatedAppleBoost();
-    this.simulationScheduler.update(deltaMs, () => SIMULATION_MODE_RULES[this.getGameMode()]);
+    // Several clocks can fire inside one frame; coalesce their snapshot
+    // emissions so the world is materialized once per frame, not once per
+    // clock. The wise old snake considers this the most delicious budget.
+    this.gameSession.beginSnapshotBatch();
+    try {
+      this.simulationScheduler.update(deltaMs, () => SIMULATION_MODE_RULES[this.getGameMode()]);
+    } finally {
+      this.gameSession.endSnapshotBatch();
+    }
   }
 
   private shouldAdvanceAtmosphereForMode(mode: GameMode): boolean {

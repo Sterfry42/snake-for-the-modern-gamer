@@ -43,6 +43,10 @@ export class RemoteSceneSession implements LocalAuthoritativeRuntime {
   refreshSnapshot(): GameSnapshot {
     return this.client.getSnapshot();
   }
+  // The remote scene never runs local clock steps, so there is nothing to
+  // coalesce — the batch window stays a no-op on this side of the wire.
+  beginSnapshotBatch(): void {}
+  endSnapshotBatch(): void {}
   onSnapshot(handler: (snapshot: GameSnapshot) => void) {
     return this.connection.onSnapshot(handler);
   }
