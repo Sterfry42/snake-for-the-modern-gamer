@@ -26,6 +26,10 @@ export class AchievementManager {
   getState(): AchievementState {
     return structuredClone(this.state);
   }
+  /** Single-counter read; getState() clones the whole state and is too heavy per-step. */
+  getWaterTilesSwum(): number {
+    return this.state.run.waterTilesSwum;
+  }
   getDefinitions(): readonly AchievementDefinition[] {
     return this.definitions;
   }

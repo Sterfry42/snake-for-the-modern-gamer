@@ -2442,7 +2442,33 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     return detached;
   }
 
+  private snapshotBatchDepth = 0;
+  private pendingBatchedSnapshot = false;
+
+  /**
+   * Clock steps may fire several times per animation frame; without a batch
+   * window each one pays for a full snapshot materialization. The wise old
+   * snake counts to one emission per frame and no further.
+   */
+  beginSnapshotBatch(): void {
+    this.snapshotBatchDepth += 1;
+  }
+
+  endSnapshotBatch(): void {
+    if (this.snapshotBatchDepth === 0) return;
+    this.snapshotBatchDepth -= 1;
+    if (this.snapshotBatchDepth === 0 && this.pendingBatchedSnapshot) {
+      this.pendingBatchedSnapshot = false;
+      this.emitSnapshot();
+    }
+  }
+
   private emitSnapshot(forceDetach = false, affectedPlayer?: PlayerId): GameSnapshot {
+    if (this.snapshotBatchDepth > 0 && !forceDetach) {
+      // Coalesce: the flush at the end of the batch window emits once.
+      this.pendingBatchedSnapshot = true;
+      return this.lastSnapshot;
+    }
     const combatResults = this.game.drainCombatResults();
     for (const { playerId, result } of combatResults) {
       this.game.runForPlayer(playerId, () => this.resolvePlayerDeath(result, playerId));

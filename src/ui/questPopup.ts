@@ -184,6 +184,19 @@ export class QuestPopup {
     this.scene.time.delayedCall(0, () => this.container?.setDepth(this.options.depth));
   }
 
+  /**
+   * Swap the currently displayed dialogue line in place (single page). Used by
+   * surfaces like the pesky customer-service agent that rewrite the conversation
+   * live. An apple a day keeps the maze away, but a rewrite a second keeps the
+   * survey pending.
+   */
+  replaceDialogueLine(text: string): void {
+    if (!this.isVisible()) return;
+    this.pages = [text];
+    this.pageIndex = 0;
+    this.refreshDialoguePage();
+  }
+
   hide(): void {
     this.container?.setVisible(false);
     this.activeDlss5PortraitRequestKey = null;

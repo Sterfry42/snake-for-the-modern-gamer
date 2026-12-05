@@ -94,6 +94,7 @@ import { SceneReadReplica } from '../session/SceneReadReplica.js';
 import { RemoteCheckpointBrowser } from '../session/RemoteCheckpointBrowser.js';
 import { RemoteSceneSession } from '../session/RemoteSceneSession.js';
 import { mixColor } from '../ui/colorUtils.js';
+import { setHudTextColor } from '../ui/hudTextColor.js';
 import { PartyOverlay } from '../ui/partyOverlay.js';
 import { WebSocketGameConnection } from '../session/WebSocketGameConnection.js';
 import { PlayerHoldSynchronizer } from '../session/PlayerHoldSynchronizer.js';
@@ -584,6 +585,9 @@ interface SnakeE2EWindowApi {
   syncMobileControls(): void;
   getTouchControlsPreference(): import('../input/touchDetection.js').TouchControlsPreference;
   getStartChoicesOpen(): boolean;
+  setSeed(seed: string): void;
+  getSeed(): string;
+  getSnakeHead(): { x: number; y: number; roomId: string } | null;
 
   getScrollPerf(): ReturnType<
     import('../ui/skillTreeOverlay.js').SkillTreeOverlay['getScrollPerf']
@@ -4390,6 +4394,19 @@ export default class SnakeScene extends Phaser.Scene {
       syncMobileControls: () => this.syncMobileControls(),
       getTouchControlsPreference: () => loadTouchControlsPreference(),
       getStartChoicesOpen: () => Boolean(this.getFlag('run.startChoicesReady')),
+      setSeed: (seed) => {
+        // Dev-only: seed the run for deterministic profiling/tests. Must be
+        // called before the first startRun; the runtime is created once and
+        // memoized, so re-seating the seed after boot has no effect.
+        this.selectedSeed = seed;
+        this.seedInputText?.setText(seed);
+      },
+      getSeed: () => this.snakeGame?.worldSeed ?? this.selectedSeed,
+      getSnakeHead: () => {
+        const head = this.snakeGame?.getSnakeBody?.()[0];
+        if (!head || !this.snakeGame) return null;
+        return { x: head.x, y: head.y, roomId: this.snakeGame.getCurrentRoom().id };
+      },
       getScrollPerf: () => this.skillTree.getOverlay().getScrollPerf(),
       resetScrollPerf: () => this.skillTree.getOverlay().resetScrollPerf(),
       setPauseTab: (tabId) => this.skillTree.getOverlay().setTab(tabId),
@@ -7343,7 +7360,7 @@ export default class SnakeScene extends Phaser.Scene {
       score: this.snakeGame.getScore(),
       length: this.snakeGame.getSnakeLength(),
       roomsVisited: rooms.length,
-      waterTilesSwum: this.achievementManager.getState().run.waterTilesSwum,
+      waterTilesSwum: this.achievementManager.getWaterTilesSwum(),
       discoveredBiomeIds,
       discoverableBiomeIds: DISCOVERABLE_BIOME_IDS,
       wantedLevel: this.snakeGame.getCurrentTown()?.wantedLevel ?? 0,
@@ -11704,6 +11721,8 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.tickQuestBabyCry();
     if (!this.sceneClient) {
+      this.snakeGame.tickCustomerServiceHarassment();
+      this.maybePresentCustomerServiceEncounter();
       this.flushArchipelagoTrapQueue();
       this.cleanupExpiredMasonryBlocks();
     }
@@ -12188,7 +12207,15 @@ export default class SnakeScene extends Phaser.Scene {
       this.updateCarDriving(Math.max(0, Math.min(deltaMs, 250)));
     }
     this.tickCaffeinatedAppleBoost();
-    this.simulationScheduler.update(deltaMs, () => SIMULATION_MODE_RULES[this.getGameMode()]);
+    // Several clocks can fire inside one frame; coalesce their snapshot
+    // emissions so the world is materialized once per frame, not once per
+    // clock. The wise old snake considers this the most delicious budget.
+    this.gameSession.beginSnapshotBatch();
+    try {
+      this.simulationScheduler.update(deltaMs, () => SIMULATION_MODE_RULES[this.getGameMode()]);
+    } finally {
+      this.gameSession.endSnapshotBatch();
+    }
   }
 
   private shouldAdvanceAtmosphereForMode(mode: GameMode): boolean {
@@ -13773,9 +13800,9 @@ export default class SnakeScene extends Phaser.Scene {
       const carHearts = `${'♥'.repeat(Math.max(0, this.drivingCar.health))}${'♡'.repeat(
         Math.max(0, CAR_MAX_HEARTS - this.drivingCar.health),
       )}`;
+      setHudTextColor(this.carHud, this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df');
       this.carHud
         .setText(`Car: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`)
-        .setColor(this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df')
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
     } else {
@@ -13828,7 +13855,7 @@ export default class SnakeScene extends Phaser.Scene {
       const empty = Math.max(0, temperature.max - filled);
       const label = temperature.hazard === 'hot' ? 'HEAT' : 'COLD';
       const color = temperature.hazard === 'hot' ? '#ffb36b' : '#9ad1ff';
-      this.temperatureHud.setColor(color);
+      setHudTextColor(this.temperatureHud, color);
       this.temperatureHud.setText(`${label}: ${'■'.repeat(filled)}${'□'.repeat(empty)}`);
       this.temperatureHud.setVisible(true);
       this.tickThermalBodyJuice(temperature, head);
@@ -13868,7 +13895,7 @@ export default class SnakeScene extends Phaser.Scene {
       const seconds = (remainingSeconds % 60).toString().padStart(2, '0');
       const color =
         remainingSeconds <= 15 ? '#ff3b3b' : remainingSeconds <= 45 ? '#ff9f1c' : '#7cff3a';
-      this.radiationHud.setColor(color);
+      setHudTextColor(this.radiationHud, color);
       this.radiationHud.setText(`RADIOACTIVE SUBSTANCE: ${minutes}:${seconds}`);
       this.radiationHud.setVisible(true);
       if (head && remainingSeconds <= 30 && this.time.now >= this.nextDangerPulseAtMs) {
@@ -13884,7 +13911,7 @@ export default class SnakeScene extends Phaser.Scene {
       const seconds = (remainingSeconds % 60).toString().padStart(2, '0');
       const progress = caveTimer.remaining / Math.max(1, caveTimer.total);
       const color = progress <= 0.25 ? '#ff3b3b' : progress <= 0.5 ? '#ff9f1c' : '#ffd166';
-      this.radiationHud.setColor(color);
+      setHudTextColor(this.radiationHud, color);
       this.radiationHud.setText(`CAVE COLLAPSE: ${minutes}:${seconds}`);
       this.radiationHud.setVisible(true);
       if (head && remainingSeconds <= 10 && this.time.now >= this.nextDangerPulseAtMs) {
@@ -14336,9 +14363,9 @@ export default class SnakeScene extends Phaser.Scene {
       : this.carHud.visible
         ? this.carHud.getBounds().bottom + 4
         : this.heartsHud.getBounds().bottom + 4;
+    setHudTextColor(this.maneuverHud, cooldown > 0 ? '#fff3a8' : '#9ad1ff');
     this.maneuverHud
       .setPosition(10, y)
-      .setColor(cooldown > 0 ? '#fff3a8' : '#9ad1ff')
       .setText(`Maneuver: ${definition.shortLabel} ${status}`)
       .setVisible(true);
   }
@@ -24293,6 +24320,95 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     this.closeQuestPopup();
+  }
+
+  private customerServicePopupActive = false;
+  private customerServiceLine: string | null = null;
+
+  /**
+   * Presents the pesky big-corp customer-service agent dialog when one has
+   * walked up next to the player. Local-mode only: the harassment is a
+   * cosmetic nuisance with zero authoritative state, so hosted sessions keep
+   * their serenity (and we keep our survey quota).
+   */
+  private maybePresentCustomerServiceEncounter(): void {
+    if (this.sceneClient) return;
+    const view = this.snakeGame.getCustomerServiceEncounterView();
+    if (!view) {
+      if (this.customerServicePopupActive) {
+        this.customerServicePopupActive = false;
+        this.customerServiceLine = null;
+        if (this.questPopup.isVisible()) {
+          this.closeQuestPopup();
+        }
+      }
+      return;
+    }
+    if (this.customerServicePopupActive && this.questPopup.isVisible()) {
+      if (view.line !== this.customerServiceLine) {
+        this.customerServiceLine = view.line;
+        this.questPopup.replaceDialogueLine(view.line);
+      }
+      return;
+    }
+    if (this.customerServicePopupActive && !this.questPopup.isVisible()) {
+      this.customerServicePopupActive = false;
+      this.customerServiceLine = null;
+      return;
+    }
+    if (
+      this.paused ||
+      this.questPopup.isVisible() ||
+      this.villageShopPopup?.isVisible() ||
+      this.datingScenePopup?.isVisible() ||
+      this.skillTree?.isOverlayVisible()
+    ) {
+      return;
+    }
+    if (!view.prompted) {
+      return;
+    }
+    this.customerServicePopupActive = true;
+    this.customerServiceLine = view.line;
+    this.showQuestDialogue(
+      `${view.agent.name} — ${view.agent.corporation}`,
+      [view.line],
+      {
+        onClose: () => this.handleCustomerServiceNext(),
+      },
+      { nextLabel: 'Next' },
+      { portraitId: view.agent.portraitId, actorId: view.actorId },
+    );
+  }
+
+  private handleCustomerServiceNext(): void {
+    const speakerActorId = this.snakeGame.getCustomerServiceEncounterView()?.actorId;
+    const outcome = this.snakeGame.pressCustomerServiceNext();
+    if (outcome.status === 'escaped') {
+      this.customerServicePopupActive = false;
+      this.customerServiceLine = null;
+      this.showQuestDialogue(
+        `${outcome.encounter.agent.name} — ${outcome.encounter.agent.corporation}`,
+        [...outcome.encounter.surveyLines],
+        {
+          onClose: () => {
+            this.closeQuestPopup();
+            this.snakeGame.finishCustomerServiceSurvey();
+          },
+        },
+        { nextLabel: 'Next' },
+        {
+          portraitId: outcome.encounter.agent.portraitId,
+          actorId: speakerActorId,
+        },
+      );
+      return;
+    }
+    const view = this.snakeGame.getCustomerServiceEncounterView();
+    if (view && this.questPopup.isVisible()) {
+      this.customerServiceLine = view.line;
+      this.questPopup.replaceDialogueLine(view.line);
+    }
   }
 
   private lastPresentedEncounterToken: number | null = null;

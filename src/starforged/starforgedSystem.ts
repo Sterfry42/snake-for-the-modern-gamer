@@ -50,6 +50,7 @@ export interface StarforgedSystemOptions {
 export class StarforgedSystem {
   readonly content: StarforgedContentIndex;
   private readonly seed: string;
+  private initialStateCache: StarforgedRuntimeState | null = null;
 
   constructor(options: StarforgedSystemOptions = {}) {
     this.seed = options.seed ?? 'starforged-default-seed';
@@ -57,6 +58,35 @@ export class StarforgedSystem {
   }
 
   createInitialState(): StarforgedRuntimeState {
+    // Gear rolls, perk picks, and weekly modifiers are deterministic hashes
+    // of the system seed, so the initial state is built once and every call
+    // hands back freshly copied containers — in-place mutations can never
+    // leak into the cache. readState/normalizeState runs every frame and
+    // every action step; the wise old snake never re-rolls the intro cache.
+    this.initialStateCache ??= this.buildInitialState();
+    const cached = this.initialStateCache;
+    const factionProgress: typeof cached.factionProgress = {};
+    for (const [id, entry] of Object.entries(cached.factionProgress)) {
+      factionProgress[id] = { ...entry };
+    }
+    const activityProgress: typeof cached.activityProgress = {};
+    for (const [id, entry] of Object.entries(cached.activityProgress)) {
+      activityProgress[id] = { ...entry };
+    }
+    return {
+      ...cached,
+      loadout: { ...cached.loadout, equipped: { ...cached.loadout.equipped } },
+      activityProgress,
+      factionProgress,
+      triumphs: { ...cached.triumphs },
+      inventory: [...cached.inventory],
+      recentRewards: [...cached.recentRewards],
+      recentDrops: [...cached.recentDrops],
+      weeklyModifierIds: [...cached.weeklyModifierIds],
+    };
+  }
+
+  private buildInitialState(): StarforgedRuntimeState {
     const starter = this.rollGear('intro-cache', 0, 'starter');
     const kinetic = starter.find((roll) => this.getGear(roll.definitionId)?.slot === 'kinetic');
     const energy = starter.find((roll) => this.getGear(roll.definitionId)?.slot === 'energy');

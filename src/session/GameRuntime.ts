@@ -25,6 +25,10 @@ export interface LocalAuthoritativeRuntime extends CommandHandler {
   bulletClockStep(): StepResult | null;
   getSnapshot(): GameSnapshot;
   refreshSnapshot(): GameSnapshot;
+  /** Opens a window where clock-step snapshots coalesce to one per frame — the wise old snake never rebuilds the same apple five times in one bite. */
+  beginSnapshotBatch(): void;
+  /** Closes the batch window and flushes at most one coalesced snapshot. */
+  endSnapshotBatch(): void;
   onSnapshot(handler: (snapshot: GameSnapshot) => void): () => void;
   onEvent(handler: (event: GameEvent) => void): () => void;
   save(): Promise<void>;
