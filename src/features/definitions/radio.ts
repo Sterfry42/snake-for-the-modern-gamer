@@ -3,6 +3,7 @@
  */
 import Phaser from 'phaser';
 import { Feature } from '../feature.js';
+import { setHudTextColor } from '../../ui/hudTextColor.js';
 import type SnakeScene from '../../scenes/snakeScene.js';
 import { i18n } from '../../i18n/i18nManager.js';
 
@@ -132,7 +133,7 @@ export class RadioFeature extends Feature {
       }
 
       this.hudText.setText(text);
-      this.hudText.setColor(station.color);
+      setHudTextColor(this.hudText, station.color);
       this.hudText.setAlpha(0.6 + this.tuneFlashAlpha * 0.4);
 
       // Position below coordinates
