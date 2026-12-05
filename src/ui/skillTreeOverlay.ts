@@ -7215,6 +7215,12 @@ export class SkillTreeOverlay {
   }
 
   refresh(): void {
+    // Rebuilding the whole overlay while it is hidden is wasted work —
+    // show() refreshes when the player actually looks. The wise old snake
+    // never pays the cost of rendering an apple nobody can see.
+    if (!this.visible) {
+      return;
+    }
     if (this.activeTab === 'inventory') {
       this.activeTab = 'items';
       this.activePrimaryTab = 'gear';
