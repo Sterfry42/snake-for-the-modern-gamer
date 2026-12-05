@@ -3,6 +3,7 @@ import { SnakeGame } from '../../game/snakeGame.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { createParkedCar, type DrivingCarState } from '../../vehicles/car.js';
+import { getTownRoadTraffic, type TownRoadSegment } from '../../world/townRoads.js';
 import { AuthoritativeGameSession } from '../AuthoritativeGameSession.js';
 
 function setup() {
@@ -188,6 +189,40 @@ describe('normal scene commands on the headless authority', () => {
     ).toMatchObject({ ok: true });
     expect(game.getFlag('vehicle.active')).toBeUndefined();
     expect(game.getCars(room.id)).toHaveLength(1);
+  });
+
+  it('allows only one connected player to take the same scheduled road car', async () => {
+    const { game, room, session, alice, bob } = setup();
+    const road: TownRoadSegment = {
+      id: 'town-road:shared-a:shared-b',
+      townIds: ['shared-a', 'shared-b'],
+      points: [
+        { x: 0, y: 10.5 },
+        { x: 32, y: 10.5 },
+      ],
+      offset: 0,
+      totalLength: 32,
+    };
+    room.townRoad = road;
+    const car = getTownRoadTraffic(road, 0)[0];
+    expect(car).toBeDefined();
+    const nearby = { x: Math.floor(car.x), y: Math.floor(car.y) };
+    for (const playerId of [alice, bob]) {
+      game.runForPlayer(playerId, () => {
+        game.setFlag('timeMs', 0);
+        game.placeSnakeBodyAtLocal(room.id, nearby, { x: 1, y: 0 });
+      });
+    }
+    const results = await Promise.all(
+      [alice, bob].map((playerId) =>
+        session.executeCommand({ type: 'vehicleAction', action: 'enter', carId: car.id, playerId }),
+      ),
+    );
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(game.getCars(room.id).some((entry) => entry.id === car.id)).toBe(false);
+    expect(session.getSnapshot(bob).clientState?.cars.some((entry) => entry.id === car.id)).toBe(
+      false,
+    );
   });
 
   it('consumes an extra life on the authority and preserves the other player', async () => {

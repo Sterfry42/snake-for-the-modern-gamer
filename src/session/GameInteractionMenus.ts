@@ -30,6 +30,8 @@ const ACTOR_ACTIONS = new Set([
   'take-quest',
   'shop',
   'apologize',
+  'road-first-aid',
+  'road-restitution',
   'threaten',
   'parley',
   'pickpocket',
@@ -175,7 +177,11 @@ export class GameInteractionMenus {
         'They watch you with careful uncertainty.',
       ];
     } else if (action === 'wake') outcome.pages = this.game.wakeActor(command.actorId).pages;
-    else if (action === 'apologize' || action === 'threaten' || action === 'parley')
+    else if (action === 'road-first-aid' || action === 'road-restitution') {
+      const result = await this.game.chooseActorInteraction(command.actorId, action);
+      outcome.pages = [result.message];
+      return { ok: result.ok, message: result.message, actorOutcome: outcome };
+    } else if (action === 'apologize' || action === 'threaten' || action === 'parley')
       outcome.pages = [
         action === 'apologize'
           ? (this.game.apologizeToActor(command.actorId) ?? 'Not now.')
@@ -510,6 +516,8 @@ export class GameInteractionMenus {
     }
     if (
       optionId === 'tavern-rest' ||
+      optionId === 'road-first-aid' ||
+      optionId === 'road-restitution' ||
       optionId.startsWith('campaign-') ||
       optionId === 'mayor-free-beer'
     ) {

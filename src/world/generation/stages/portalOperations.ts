@@ -1,3 +1,4 @@
+import { vectorKey } from '../../../core/math.js';
 import type { WorldConfig } from '../../../config/gameConfig.js';
 import { randomInt, type RandomGenerator } from '../../../core/rng.js';
 import type { RoomGenerationContext } from '../types.js';
@@ -24,7 +25,10 @@ export function placePortals(
     }
     const ladderX = config.obstacles.margin + randomInt(rng, ladderWidth);
     const ladderY = config.obstacles.margin + randomInt(rng, ladderHeight);
-    if (!context.canvas.isEmpty(ladderX, ladderY)) {
+    if (
+      !context.canvas.isEmpty(ladderX, ladderY) ||
+      (context.townRoad && context.protectedCells?.has(vectorKey({ x: ladderX, y: ladderY })))
+    ) {
       continue;
     }
     const portal = createPortal(context.roomId, ladderX, ladderY, config, rng);

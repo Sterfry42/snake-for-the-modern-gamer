@@ -1,4 +1,10 @@
-import { cloneTown, type TownRumor, type TownStructure, type WantedLevel } from './town.js';
+import {
+  clampWanted,
+  cloneTown,
+  type TownRumor,
+  type TownStructure,
+  type WantedLevel,
+} from './town.js';
 import { CivicService } from '../civic/civicService.js';
 import type { TownCivicState } from '../civic/civicTypes.js';
 
@@ -155,7 +161,7 @@ function normalizeTownRuntimeState(
     ...createTownRuntimeState(baseTown, new CivicService()),
     ...state,
     townId: baseTown.id,
-    wantedLevel: (state.wantedLevel ?? baseTown.wantedLevel) as WantedLevel,
+    wantedLevel: clampWanted(state.wantedLevel ?? baseTown.wantedLevel),
     suspicion: state.suspicion ?? baseTown.suspicion ?? 0,
     reputation: state.reputation ?? baseTown.reputation,
     discoveredGuild: state.discoveredGuild ?? baseTown.discoveredGuild,

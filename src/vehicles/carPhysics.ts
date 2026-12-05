@@ -59,6 +59,21 @@ export function carRightVector(angle: number): Vector2Like {
   return { x: Math.cos(angle), y: Math.sin(angle) };
 }
 
+/** Distance from a tile center to the rotated vehicle hull, for interaction prompts and authority. */
+export function distanceToCarHull(
+  point: Vector2Like,
+  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>,
+): number {
+  const dx = point.x + 0.5 - (car.x + CAR_WIDTH_TILES / 2);
+  const dy = point.y + 0.5 - (car.y + CAR_HEIGHT_TILES / 2);
+  const forward = carForwardVector(car.angle);
+  const right = carRightVector(car.angle);
+  return Math.hypot(
+    Math.max(0, Math.abs(dx * right.x + dy * right.y) - CAR_WIDTH_TILES / 2),
+    Math.max(0, Math.abs(dx * forward.x + dy * forward.y) - CAR_HEIGHT_TILES / 2),
+  );
+}
+
 export function resolveCarRoomPosition<T extends CarPhysicsState>(
   current: T,
   next: T,

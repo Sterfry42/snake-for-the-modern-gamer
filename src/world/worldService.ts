@@ -7,6 +7,14 @@ import { RoomGenerator } from './roomGenerator.js';
 import { RoomSnapshotCache } from './roomSnapshotCache.js';
 import type { PortalConfig, RoomSnapshot } from './types.js';
 import {
+  getTownRoadTraffic,
+  POLICE_PURSUIT_SPEED,
+  TOWN_ROAD_TRAFFIC_SPEED,
+  type RoadPoliceStop,
+  type RoadTrafficSaveData,
+} from './townRoads.js';
+import { detachedCar, type ParkedCar } from '../vehicles/car.js';
+import {
   cloneTownForRoom,
   type TownBuilding,
   type TownRoomKind,
@@ -89,6 +97,13 @@ export class WorldService {
     for (const room of rooms) this.rooms.set(room.id, room);
   }
   private readonly rooms = new RoomSnapshotCache();
+  private readonly retiredRoadTraffic = new Set<string>();
+  private readonly roadTrafficParking = new Map<string, string>();
+  private readonly roadTrafficDelays = new Map<string, number>();
+  private readonly yieldingRoadTraffic = new Set<string>();
+  // A false value means lights only; a true value also advances the route clock faster.
+  private readonly pursuingRoadPolice = new Map<string, boolean>();
+  private readonly roadPoliceStops = new Map<string, RoadPoliceStop>();
   private readonly generator: RoomGenerator;
   private readonly rng: RandomGenerator;
   private readonly worldGenerationIdentity: WorldGenerationIdentity;
@@ -122,6 +137,173 @@ export class WorldService {
       this.worldGenerationIdentity,
       grid,
     );
+  }
+
+  /** Road car identities are shared across all rooms and players. */
+  getRoadTrafficCars(room: RoomSnapshot, timeMs: number, lookAheadMs = 0): ParkedCar[] {
+    if (!room.townRoad) return [];
+    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
+    return getTownRoadTraffic(
+      room.townRoad,
+      timeMs + lookAheadMs,
+      (id) =>
+        (this.roadTrafficDelays.get(id) ?? 0) -
+        (this.pursuingRoadPolice.get(id) ? lookAheadMs * boost : 0),
+    )
+      .filter((car) => !this.retiredRoadTraffic.has(car.id))
+      .map((car) => {
+        const pursuing = this.pursuingRoadPolice.has(car.id);
+        const speed = this.yieldingRoadTraffic.has(car.id)
+          ? 0
+          : this.pursuingRoadPolice.get(car.id)
+            ? POLICE_PURSUIT_SPEED
+            : car.roadTrafficSpeed;
+        return {
+          ...car,
+          roadTrafficSpeed: speed,
+          ...(pursuing ? { policeSiren: true as const } : {}),
+        };
+      });
+  }
+
+  setRoadPolicePursuing(carId: string, pursuing: boolean, accelerate = pursuing): void {
+    if (pursuing && !this.retiredRoadTraffic.has(carId)) {
+      this.pursuingRoadPolice.set(carId, accelerate);
+    } else {
+      this.pursuingRoadPolice.delete(carId);
+    }
+  }
+
+  /** Pause a route's clock rather than jumping to the scheduled position on restart. */
+  advanceRoadTrafficYields(elapsedMs: number): void {
+    if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
+    for (const id of this.yieldingRoadTraffic) {
+      this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) + elapsedMs);
+    }
+    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
+    for (const [id, accelerate] of this.pursuingRoadPolice) {
+      if (accelerate && !this.yieldingRoadTraffic.has(id)) {
+        this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) - elapsedMs * boost);
+      }
+    }
+  }
+
+  setRoadTrafficYielding(carId: string, yielding: boolean): void {
+    if (yielding) this.yieldingRoadTraffic.add(carId);
+    else this.yieldingRoadTraffic.delete(carId);
+  }
+
+  releaseUnobservedRoadTraffic(observed: ReadonlySet<string>): void {
+    for (const id of this.yieldingRoadTraffic) {
+      if (!observed.has(id)) this.yieldingRoadTraffic.delete(id);
+    }
+    for (const id of this.pursuingRoadPolice.keys()) {
+      if (!observed.has(id)) this.pursuingRoadPolice.delete(id);
+    }
+  }
+
+  retireRoadTraffic(carId: string): void {
+    this.roadTrafficDelays.delete(carId);
+    this.yieldingRoadTraffic.delete(carId);
+    this.pursuingRoadPolice.delete(carId);
+    this.retiredRoadTraffic.add(carId);
+    this.roadTrafficParking.delete(carId);
+    this.roadPoliceStops.delete(carId);
+  }
+
+  noteCarRemoved(carId: string): void {
+    this.roadTrafficParking.delete(carId);
+    // Theft or damage transfers the parked cruiser permanently to ordinary vehicles.
+    this.roadPoliceStops.delete(carId);
+  }
+
+  /** Freeze the same route pose while the officer is pursuing on foot. */
+  suspendRoadPolice(carId: string, stop: RoadPoliceStop): void {
+    const routeTimeMs = stop.routeTimeMs - (this.roadTrafficDelays.get(carId) ?? 0);
+    this.retireRoadTraffic(carId);
+    this.roadPoliceStops.set(carId, { ...stop, routeTimeMs });
+  }
+
+  getRoadPoliceStops(): ReadonlyMap<string, RoadPoliceStop> {
+    return this.roadPoliceStops;
+  }
+
+  /** Caller checks occupancy and officer arrival; never move the parked car to rejoin. */
+  resumeRoadPolice(carId: string, timeMs: number): boolean {
+    const stop = this.roadPoliceStops.get(carId);
+    const room = stop ? this.rooms.peek(stop.roomId) : undefined;
+    if (!stop || !room?.townRoad) return false;
+    const parked = room.cars?.find((car) => car.id === carId && car.kind === 'police');
+    const scheduled = getTownRoadTraffic(room.townRoad, stop.routeTimeMs).find(
+      (car) => car.id === carId,
+    );
+    if (
+      !parked ||
+      !scheduled ||
+      parked.health !== scheduled.health ||
+      Math.abs(parked.x - scheduled.x) > 0.001 ||
+      Math.abs(parked.y - scheduled.y) > 0.001 ||
+      Math.abs(parked.angle - scheduled.angle) > 0.001
+    ) {
+      return false;
+    }
+    room.cars = room.cars?.filter((car) => car.id !== carId);
+    this.retiredRoadTraffic.delete(carId);
+    this.roadTrafficParking.delete(carId);
+    this.roadPoliceStops.delete(carId);
+    this.roadTrafficDelays.set(carId, timeMs - stop.routeTimeMs);
+    return true;
+  }
+
+  noteCarParked(roomId: string, carId: string): void {
+    if (this.retiredRoadTraffic.has(carId)) this.roadTrafficParking.set(carId, roomId);
+  }
+
+  getRoadTrafficSaveData(): RoadTrafficSaveData {
+    const parked: RoadTrafficSaveData['parked'] = [];
+    for (const [carId, roomId] of this.roadTrafficParking) {
+      const car = this.rooms.peek(roomId)?.cars?.find((entry) => entry.id === carId);
+      if (car) parked.push({ roomId, car: detachedCar(car) });
+    }
+    return {
+      retiredIds: [...this.retiredRoadTraffic].sort(),
+      parked,
+      delaysMs: Object.fromEntries(this.roadTrafficDelays),
+      ...(this.roadPoliceStops.size
+        ? { policeStops: Object.fromEntries(this.roadPoliceStops) }
+        : {}),
+    };
+  }
+
+  restoreRoadTraffic(data?: RoadTrafficSaveData): void {
+    this.retiredRoadTraffic.clear();
+    this.roadTrafficParking.clear();
+    this.roadTrafficDelays.clear();
+    this.yieldingRoadTraffic.clear();
+    this.pursuingRoadPolice.clear();
+    this.roadPoliceStops.clear();
+    for (const id of data?.retiredIds ?? []) this.retiredRoadTraffic.add(id);
+    for (const [id, delay] of Object.entries(data?.delaysMs ?? {})) {
+      if (Number.isFinite(delay) && delay !== 0 && !this.retiredRoadTraffic.has(id)) {
+        this.roadTrafficDelays.set(id, delay);
+      }
+    }
+    for (const { roomId, car } of data?.parked ?? []) {
+      if (!this.retiredRoadTraffic.has(car.id) || car.health <= 0) continue;
+      const room = this.getRoom(roomId);
+      room.cars = [...(room.cars ?? []).filter((entry) => entry.id !== car.id), detachedCar(car)];
+      this.noteCarParked(roomId, car.id);
+      const stop = data?.policeStops?.[car.id];
+      if (
+        car.kind === 'police' &&
+        stop?.roomId === roomId &&
+        Number.isFinite(stop.routeTimeMs) &&
+        Number.isFinite(stop.returnPosition?.x) &&
+        Number.isFinite(stop.returnPosition?.y)
+      ) {
+        this.roadPoliceStops.set(car.id, stop);
+      }
+    }
   }
 
   getWorldGenerationIdentity(): WorldGenerationIdentity {
@@ -407,6 +589,12 @@ export class WorldService {
     this.replicationEpoch = ++WorldService.nextReplicationId;
     this.townsById.clear();
     this.rooms.clear();
+    this.retiredRoadTraffic.clear();
+    this.roadTrafficParking.clear();
+    this.roadTrafficDelays.clear();
+    this.yieldingRoadTraffic.clear();
+    this.pursuingRoadPolice.clear();
+    this.roadPoliceStops.clear();
     this.townRoomIdsByTownId.clear();
     this.incomingPortalsByDestRoomId.clear();
     this.bulletTrainResolver.clear();

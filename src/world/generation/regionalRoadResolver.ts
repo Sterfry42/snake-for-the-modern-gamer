@@ -1,0 +1,292 @@
+import type { GridConfig } from '../../config/gameConfig.js';
+import type { Vector2Like } from '../../core/math.js';
+import type { BiomeMap } from './biomeMap.js';
+import type { EdgeSide } from './edgeAccess.js';
+import {
+  formatRoomId,
+  parseCoordinateRoomId,
+  parseRoomId,
+  type RoomCoordinate,
+} from '../roomAddress.js';
+import { roadPathLength, type TownRoadSegment } from '../townRoads.js';
+import type { MultiRoomStructurePlacement } from './multiRoomStructures.js';
+import {
+  getHumanTownEntranceRoomId,
+  getHumanTownExitRoomIds,
+  getHumanTownFootprint,
+  HUMAN_TOWN_REGION_SIZE,
+  type MultiRoomStructureResolver,
+} from './townStructureResolver.js';
+import type { TransitionContractResolver } from './transitionContracts.js';
+import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
+import { hashWorldCoordinate } from './worldHash.js';
+
+const BLOCK_SIZE = HUMAN_TOWN_REGION_SIZE * 2;
+const MAX_ROUTE_ROOMS = 24;
+const MAX_CACHED_BLOCKS = 64;
+const ROAD_BIOMES = new Set([
+  'verdigris-basin',
+  'gloam-garden',
+  'provence-valley',
+  'moonlit-parish',
+  'liberty-badlands',
+]);
+const SIDES: readonly EdgeSide[] = ['north', 'east', 'south', 'west'];
+
+const DELTA: Record<EdgeSide, Vector2Like> = {
+  north: { x: 0, y: -1 },
+  east: { x: 1, y: 0 },
+  south: { x: 0, y: 1 },
+  west: { x: -1, y: 0 },
+};
+
+function opposite(side: EdgeSide): EdgeSide {
+  return SIDES[(SIDES.indexOf(side) + 2) % 4];
+}
+
+function neighbor(room: RoomCoordinate, side: EdgeSide): RoomCoordinate {
+  return { x: room.x + DELTA[side].x, y: room.y + DELTA[side].y, z: room.z };
+}
+
+function sideToward(from: string, to: string): EdgeSide {
+  const a = parseRoomId(from);
+  const b = parseRoomId(to);
+  if (b.x > a.x) return 'east';
+  if (b.x < a.x) return 'west';
+  return b.y > a.y ? 'south' : 'north';
+}
+
+interface GateEndpoint {
+  townId: string;
+  gateRoomId: string;
+  roomId: string;
+  side: EdgeSide;
+}
+
+interface CandidatePair {
+  a: GateEndpoint;
+  b: GateEndpoint;
+  score: number;
+}
+
+/** One optional link per 2x2 town-region block. No generation-order or RNG dependence. */
+export class RegionalRoadResolver {
+  private readonly cache = new Map<string, ReadonlyMap<string, TownRoadSegment>>();
+
+  constructor(
+    private readonly identity: WorldGenerationIdentity,
+    private readonly grid: GridConfig,
+    private readonly biomeMap: Pick<BiomeMap, 'getBiomeForRoomId'>,
+    private readonly towns: Pick<
+      MultiRoomStructureResolver,
+      'resolveRegionTown' | 'getTownMembership' | 'getTownAdjacency'
+    >,
+    private readonly transitions: Pick<TransitionContractResolver, 'resolve'>,
+  ) {}
+
+  resolve(roomId: string): TownRoadSegment | undefined {
+    const coord = parseCoordinateRoomId(roomId);
+    if (
+      !coord ||
+      coord.z !== 0 ||
+      this.grid.cols < 12 ||
+      this.grid.rows < 12 ||
+      !ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id)
+    ) {
+      return undefined;
+    }
+    const bx = Math.floor(coord.x / BLOCK_SIZE);
+    const by = Math.floor(coord.y / BLOCK_SIZE);
+    const key = `${bx},${by}`;
+    let block = this.cache.get(key);
+    if (!block) {
+      block = this.planBlock(bx, by);
+      if (this.cache.size >= MAX_CACHED_BLOCKS) {
+        const oldest = this.cache.keys().next().value;
+        if (oldest !== undefined) this.cache.delete(oldest);
+      }
+      this.cache.set(key, block);
+    }
+    return block.get(roomId);
+  }
+
+  private planBlock(bx: number, by: number): ReadonlyMap<string, TownRoadSegment> {
+    const empty = new Map<string, TownRoadSegment>();
+    const left = bx * BLOCK_SIZE;
+    const top = by * BLOCK_SIZE;
+    const inBlock = (roomId: string): boolean => {
+      const { x, y } = parseRoomId(roomId);
+      return x >= left && x < left + BLOCK_SIZE && y >= top && y < top + BLOCK_SIZE;
+    };
+    const hash = hashWorldCoordinate({
+      x: bx,
+      y: by,
+      z: 0,
+      salt: this.identity.townSalt,
+      featureSalt: 0x70ad,
+    });
+    if (hash % 100 >= 75) return empty;
+    const groups: GateEndpoint[][] = [];
+    for (let y = by * 2; y < by * 2 + 2; y += 1) {
+      for (let x = bx * 2; x < bx * 2 + 2; x += 1) {
+        const town = this.towns.resolveRegionTown(x, y, 0);
+        if (!town) continue;
+        const gates = this.gateEndpoints(town).filter((gate) => inBlock(gate.roomId));
+        if (gates.length) groups.push(gates);
+      }
+    }
+    const pairs: CandidatePair[] = [];
+    for (let i = 0; i < groups.length; i += 1) {
+      for (let j = i + 1; j < groups.length; j += 1) {
+        for (const a of groups[i]) {
+          for (const b of groups[j]) {
+            const p = parseRoomId(a.roomId);
+            const q = parseRoomId(b.roomId);
+            pairs.push({ a, b, score: Math.abs(p.x - q.x) + Math.abs(p.y - q.y) });
+          }
+        }
+      }
+    }
+    pairs.sort(
+      (a, b) =>
+        a.score - b.score ||
+        a.a.roomId.localeCompare(b.a.roomId) ||
+        a.b.roomId.localeCompare(b.b.roomId),
+    );
+    const allowed = new Map<string, boolean>();
+    const canUseRoom = (roomId: string): boolean => {
+      const cached = allowed.get(roomId);
+      if (cached !== undefined) return cached;
+      const { x, y } = parseRoomId(roomId);
+      const valid =
+        inBlock(roomId) &&
+        Math.max(Math.abs(x), Math.abs(y)) > 2 &&
+        !(x >= -5 && x <= 3 && y >= -12 && y <= -8) &&
+        ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id) &&
+        !this.towns.getTownMembership(roomId) &&
+        !this.towns.getTownAdjacency(roomId);
+      allowed.set(roomId, valid);
+      return valid;
+    };
+    for (const pair of pairs) {
+      const path = this.findPath(pair, canUseRoom);
+      if (path) return this.buildSegments(pair, path);
+    }
+    return empty;
+  }
+
+  private gateEndpoints(town: MultiRoomStructurePlacement): GateEndpoint[] {
+    const footprint = getHumanTownFootprint(town);
+    const gates = [
+      { roomId: getHumanTownEntranceRoomId(town), side: footprint.entranceSide },
+      ...getHumanTownExitRoomIds(town).map((roomId) => ({ roomId, side: footprint.exitSide })),
+    ];
+    return gates.flatMap((gate) => {
+      const roomId = formatRoomId(neighbor(parseRoomId(gate.roomId), gate.side));
+      const adjacency = this.towns.getTownAdjacency(roomId);
+      const side = opposite(gate.side);
+      if (
+        adjacency?.role !== 'approach' ||
+        adjacency.placement.id !== town.id ||
+        adjacency.adjacentSideFacingTown !== side ||
+        !ROAD_BIOMES.has(this.biomeMap.getBiomeForRoomId(roomId).id)
+      ) {
+        return [];
+      }
+      return [{ townId: town.id, gateRoomId: gate.roomId, roomId, side }];
+    });
+  }
+
+  private findPath(pair: CandidatePair, canUseRoom: (roomId: string) => boolean): string[] | null {
+    const start = pair.a.roomId;
+    const end = pair.b.roomId;
+    if (start === end) return null;
+    const queue: Array<{ id: string; depth: number }> = [{ id: start, depth: 1 }];
+    const parent = new Map<string, string | null>([[start, null]]);
+    for (let i = 0; i < queue.length; i += 1) {
+      const { id, depth } = queue[i];
+      if (id === end) {
+        const path: string[] = [];
+        for (
+          let current: string | null = end;
+          current !== null;
+          current = parent.get(current) ?? null
+        ) {
+          path.push(current);
+        }
+        return path.reverse();
+      }
+      if (depth >= MAX_ROUTE_ROOMS) continue;
+      for (const side of SIDES) {
+        if (id === start && side === pair.a.side) continue;
+        const next = formatRoomId(neighbor(parseRoomId(id), side));
+        if (parent.has(next) || (next !== end && !canUseRoom(next))) continue;
+        if (next === end && opposite(side) === pair.b.side) continue;
+        const transition = this.transitions.resolve(id, side);
+        if (transition.kind !== 'open' || !transition.passable || transition.openingWidth < 5)
+          continue;
+        parent.set(next, id);
+        queue.push({ id: next, depth: depth + 1 });
+      }
+    }
+    return null;
+  }
+
+  private edgePoint(roomId: string, side: EdgeSide, gate: boolean): Vector2Like {
+    const horizontal = side === 'north' || side === 'south';
+    const center = gate
+      ? Math.floor((horizontal ? this.grid.cols : this.grid.rows) / 2)
+      : this.transitions.resolve(roomId, side).openingCenter;
+    if (side === 'north') return { x: center + 0.5, y: 0 };
+    if (side === 'south') return { x: center + 0.5, y: this.grid.rows };
+    if (side === 'west') return { x: 0, y: center + 0.5 };
+    return { x: this.grid.cols, y: center + 0.5 };
+  }
+
+  private buildSegments(
+    pair: CandidatePair,
+    path: readonly string[],
+  ): ReadonlyMap<string, TownRoadSegment> {
+    const segments = new Map<string, TownRoadSegment>();
+    const id = `town-road:${pair.a.townId}:${pair.b.townId}`;
+    const center = {
+      x: Math.floor(this.grid.cols / 2) + 0.5,
+      y: Math.floor(this.grid.rows / 2) + 0.5,
+    };
+    let offset = 0;
+    for (let index = 0; index < path.length; index += 1) {
+      const roomId = path[index];
+      const entry = index === 0 ? pair.a.side : sideToward(roomId, path[index - 1]);
+      const exit = index === path.length - 1 ? pair.b.side : sideToward(roomId, path[index + 1]);
+      const a = this.edgePoint(roomId, entry, index === 0);
+      const b = this.edgePoint(roomId, exit, index === path.length - 1);
+      const vertical = entry === 'north' || entry === 'south';
+      const bends =
+        exit === opposite(entry)
+          ? vertical
+            ? [
+                { x: a.x, y: center.y },
+                { x: b.x, y: center.y },
+              ]
+            : [
+                { x: center.x, y: a.y },
+                { x: center.x, y: b.y },
+              ]
+          : [vertical ? { x: a.x, y: b.y } : { x: b.x, y: a.y }];
+      const points = [a, ...bends, b].filter(
+        (point, i, all) => i === 0 || point.x !== all[i - 1].x || point.y !== all[i - 1].y,
+      );
+      segments.set(roomId, {
+        id,
+        townIds: [pair.a.townId, pair.b.townId],
+        gateRoomIds: [pair.a.gateRoomId, pair.b.gateRoomId],
+        points,
+        offset,
+        totalLength: 0,
+      });
+      offset += roadPathLength(points);
+    }
+    for (const segment of segments.values()) segment.totalLength = offset;
+    return segments;
+  }
+}

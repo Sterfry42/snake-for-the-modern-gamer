@@ -77,6 +77,7 @@ export interface GameSaveData {
   arcadeSnake?: ArcadeSnakeSaveData;
   atmosphere?: AtmosphereState;
   activeVehicle?: DrivingCarState;
+  roadTraffic?: import('../world/townRoads.js').RoadTrafficSaveData;
   layerInstances?: LayerInstance[];
   construction?: ConstructionSaveData;
   farming?: import('../farming/farmingTypes.js').FarmingSaveData;
