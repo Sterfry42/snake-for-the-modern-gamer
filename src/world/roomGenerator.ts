@@ -68,6 +68,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.biomeMap,
       this.structureResolver,
       this.transitionResolver,
+      JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows]),
     );
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,

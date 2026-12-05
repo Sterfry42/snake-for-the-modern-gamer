@@ -23,6 +23,12 @@ import { biomeCountsAs } from '../biomes.js';
 const BLOCK_SIZE = HUMAN_TOWN_REGION_SIZE * 2;
 const MAX_ROUTE_ROOMS = 24;
 const MAX_CACHED_BLOCKS = 64;
+const MAX_SHARED_PLANS = 128;
+const generatedRoadPlans = new Map<string, ReadonlyMap<string, TownRoadSegment>>();
+
+function isProtectedRoadRoom({ x, y }: RoomCoordinate): boolean {
+  return Math.max(Math.abs(x), Math.abs(y)) <= 2 || (x >= -5 && x <= 3 && y >= -12 && y <= -8);
+}
 function supportsRoad(biomeId: import('../biomes.js').BiomeId): boolean {
   return !biomeCountsAs(biomeId, 'ocean') && biomeId !== 'elderwood-maze';
 }
@@ -76,6 +82,7 @@ export class RegionalRoadResolver {
       'resolveRegionTown' | 'getTownMembership' | 'getTownAdjacency'
     >,
     private readonly transitions: Pick<TransitionContractResolver, 'resolve'>,
+    private readonly generationKey?: string,
   ) {}
 
   resolve(roomId: string): TownRoadSegment | undefined {
@@ -89,6 +96,7 @@ export class RegionalRoadResolver {
       coord.z !== 0 ||
       this.grid.cols < 12 ||
       this.grid.rows < 12 ||
+      (isProtectedRoadRoom(coord) && this.towns.getTownAdjacency(roomId)?.role !== 'approach') ||
       !supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id)
     ) {
       return [];
@@ -103,7 +111,7 @@ export class RegionalRoadResolver {
       this.getPlan(bx, by, 0, 1),
     ].flatMap((plan) => {
       const segment = plan.get(roomId);
-      return segment ? [segment] : [];
+      return segment ? [{ ...segment, points: segment.points.map((point) => ({ ...point })) }] : [];
     });
   }
 
@@ -111,7 +119,19 @@ export class RegionalRoadResolver {
     const key = `${bx},${by},${dx},${dy}`;
     let block = this.cache.get(key);
     if (!block) {
-      block = this.planBlock(bx, by, dx, dy);
+      const sharedKey =
+        this.generationKey === undefined ? undefined : `${this.generationKey}:${key}`;
+      block = sharedKey === undefined ? undefined : generatedRoadPlans.get(sharedKey);
+      if (!block) {
+        block = this.planBlock(bx, by, dx, dy);
+        if (sharedKey !== undefined) {
+          if (generatedRoadPlans.size >= MAX_SHARED_PLANS) {
+            const oldest = generatedRoadPlans.keys().next().value;
+            if (oldest !== undefined) generatedRoadPlans.delete(oldest);
+          }
+          generatedRoadPlans.set(sharedKey, block);
+        }
+      }
       if (this.cache.size >= MAX_CACHED_BLOCKS) {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) this.cache.delete(oldest);
@@ -153,7 +173,8 @@ export class RegionalRoadResolver {
           for (const b of groups[j].gates) {
             const p = parseRoomId(a.roomId);
             const q = parseRoomId(b.roomId);
-            pairs.push({ a, b, score: Math.abs(p.x - q.x) + Math.abs(p.y - q.y) });
+            const score = Math.abs(p.x - q.x) + Math.abs(p.y - q.y);
+            if (score < MAX_ROUTE_ROOMS) pairs.push({ a, b, score });
           }
         }
       }
@@ -169,16 +190,25 @@ export class RegionalRoadResolver {
       if (segments.has(roomId)) return false;
       const cached = allowed.get(roomId);
       if (cached !== undefined) return cached;
-      const { x, y } = parseRoomId(roomId);
       const valid =
         inBlock(roomId) &&
-        Math.max(Math.abs(x), Math.abs(y)) > 2 &&
-        !(x >= -5 && x <= 3 && y >= -12 && y <= -8) &&
+        !isProtectedRoadRoom(parseRoomId(roomId)) &&
         supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id) &&
         !this.towns.getTownMembership(roomId) &&
         !this.towns.getTownAdjacency(roomId);
       allowed.set(roomId, valid);
       return valid;
+    };
+    const edgePassability = new Map<string, boolean>();
+    const canUseEdge = (roomId: string, side: EdgeSide): boolean => {
+      const key = `${roomId}:${side}`;
+      const known = edgePassability.get(key);
+      if (known !== undefined) return known;
+      const transition = this.transitions.resolve(roomId, side);
+      const passable =
+        transition.kind === 'open' && transition.passable && transition.openingWidth >= 5;
+      edgePassability.set(key, passable);
+      return passable;
     };
     const connectedTowns = new Set<string>();
     const linkedPairs = new Set<string>();
@@ -187,9 +217,8 @@ export class RegionalRoadResolver {
     const unservedCount = (pair: CandidatePair): number =>
       Number(!connectedTowns.has(pair.a.townId)) + Number(!connectedTowns.has(pair.b.townId));
 
-    // Prefer towns without a road, then use spare gates to extend the network.
-    // A room has one road segment today, so sharing a gate or crossing a route
-    // would overwrite an existing traffic schedule.
+    // Keep the original links and their traffic identities within each block.
+    // Cross-block connectors are planned independently and can share their corridors.
     while (true) {
       const candidates = pairs
         .filter(
@@ -201,7 +230,7 @@ export class RegionalRoadResolver {
         .sort((a, b) => unservedCount(b) - unservedCount(a));
       let added = false;
       for (const pair of candidates) {
-        const path = this.findPath(pair, canUseRoom);
+        const path = this.findPath(pair, canUseRoom, canUseEdge);
         if (!path) continue;
         for (const [roomId, segment] of this.buildSegments(pair, path, Boolean(dx || dy))) {
           segments.set(roomId, segment);
@@ -239,7 +268,11 @@ export class RegionalRoadResolver {
     });
   }
 
-  private findPath(pair: CandidatePair, canUseRoom: (roomId: string) => boolean): string[] | null {
+  private findPath(
+    pair: CandidatePair,
+    canUseRoom: (roomId: string) => boolean,
+    canUseEdge: (roomId: string, side: EdgeSide) => boolean,
+  ): string[] | null {
     const start = pair.a.roomId;
     const end = pair.b.roomId;
     if (start === end) return null;
@@ -259,14 +292,13 @@ export class RegionalRoadResolver {
         return path.reverse();
       }
       if (depth >= MAX_ROUTE_ROOMS) continue;
+      const coordinate = parseRoomId(id);
       for (const side of SIDES) {
         if (id === start && side === pair.a.side) continue;
-        const next = formatRoomId(neighbor(parseRoomId(id), side));
+        const next = formatRoomId(neighbor(coordinate, side));
         if (parent.has(next) || (next !== end && !canUseRoom(next))) continue;
         if (next === end && opposite(side) === pair.b.side) continue;
-        const transition = this.transitions.resolve(id, side);
-        if (transition.kind !== 'open' || !transition.passable || transition.openingWidth < 5)
-          continue;
+        if (!canUseEdge(id, side)) continue;
         parent.set(next, id);
         queue.push({ id: next, depth: depth + 1 });
       }
