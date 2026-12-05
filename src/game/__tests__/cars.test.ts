@@ -18,7 +18,6 @@ interface ApplePlacementAccess {
 
 interface ActiveVehicleSceneStub {
   activeVehicle?: unknown;
-  getActiveVehicleSaveData(): unknown;
   setActiveVehicleSaveData(data: unknown): void;
 }
 
@@ -184,30 +183,30 @@ describe('vehicle runtime', () => {
     });
   });
 
-  it('persists active vehicle state separately from parked room cars', () => {
+  it('loads legacy scene vehicle saves into the same headless driving state', () => {
+    const activeVehicle = {
+      id: 'car:test',
+      roomId: '0,0,0',
+      x: 4.5,
+      y: 6.25,
+      angle: Math.PI / 2,
+      health: 3,
+      speed: 7,
+    };
     const scene: ActiveVehicleSceneStub = {
-      activeVehicle: {
-        id: 'car:test',
-        roomId: '1,0,0',
-        x: 4.5,
-        y: 6.25,
-        angle: Math.PI / 2,
-        health: 3,
-        speed: 7,
-      },
-      getActiveVehicleSaveData() {
-        return this.activeVehicle;
-      },
       setActiveVehicleSaveData(data: unknown) {
         this.activeVehicle = data;
       },
     };
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), scene);
     game.reset();
-
-    const save = game.getSaveData();
-
-    expect(save.activeVehicle).toEqual(scene.activeVehicle);
+    const save = { ...game.getSaveData(), activeVehicle };
+    expect(game.loadFromSaveData(save)).toBe(true);
+    expect(scene.activeVehicle).toEqual(activeVehicle);
+    expect(game.getSaveData().flags?.['vehicle.active']).toEqual(activeVehicle);
+    expect(game.getCars(activeVehicle.roomId).some((car) => car.id === activeVehicle.id)).toBe(
+      false,
+    );
   });
 });
 
@@ -222,12 +221,13 @@ function setupRoad(game: SnakeGame) {
       { x: 32, y: 10.5 },
     ],
     offset: 0,
+    nextRoomId: '1,0,0',
     totalLength: 64,
   };
   room.townRoad = road;
   const next = game.getRoom('1,0,0');
   next.layout = next.layout.map((row) => '.'.repeat(row.length));
-  next.townRoad = { ...road, offset: 32 };
+  next.townRoad = { ...road, offset: 32, previousRoomId: room.id, nextRoomId: undefined };
   for (let time = 0; time < 40000; time += 100) {
     const car = getTownRoadTraffic(road, time).find((entry) => entry.x > 6 && entry.x < 24);
     if (car) {
@@ -242,7 +242,7 @@ function setupPoliceRoad(game: SnakeGame) {
   const { room, next } = setupRoad(game);
   const road = { ...room.townRoad!, gateRoomIds: ['0,0,0', '1,0,0'] as const };
   room.townRoad = road;
-  next.townRoad = { ...road, offset: 32 };
+  next.townRoad = { ...road, offset: 32, previousRoomId: room.id, nextRoomId: undefined };
   for (let time = 0; time < 40000; time += 100) {
     const cruiser = getTownRoadTraffic(road, time).find(
       (car) => car.kind === 'police' && car.x > 6 && car.x < 24,
@@ -255,9 +255,21 @@ function setupPoliceRoad(game: SnakeGame) {
   throw new Error('Police cruiser never entered the room');
 }
 
+function tickTraffic(game: SnakeGame, time: number, ticks = 1): number {
+  for (let i = 0; i < ticks; i++) {
+    const next = time + 100;
+    game.setFlag('timeMs', next);
+    game.advanceRoadTraffic(time, next);
+    time = next;
+  }
+  return time;
+}
+
+const vehicleTestConfig = { ...defaultGameConfig, rng: { seed: 'vehicle-integration' } };
+
 describe('shared road vehicles', () => {
-  it('recognizes a regional warrant, accelerates, deploys and returns to its original cruiser', async () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+  it('steers off-road toward a wanted player, deploys and reboards the same cruiser', async () => {
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, cruiser, time } = setupPoliceRoad(game);
     const officerId = roadDriverId(cruiser.id);
@@ -265,54 +277,41 @@ describe('shared road vehicles', () => {
     game.advanceRoadTraffic(time - 100, time);
     const officer = game.getActorSystem().getActor(officerId);
     expect(officer?.presence?.materialized).toBe(false);
-    const idleCruiser = game.getCars(room.id).find((car) => car.id === cruiser.id);
-    expect(idleCruiser?.policeSiren).toBeUndefined();
+    const initial = structuredClone(game.getCars(room.id).find((car) => car.id === cruiser.id))!;
+    expect(initial.policeSiren).toBeUndefined();
     if (!officer?.townId) throw new Error('Patrol officer requires a jurisdiction');
     game.setFlag('custom.roadCrimeReports', {
-      [officer.townId]: ['crime-1', 'crime-2', 'crime-3'],
+      [officer.townId]: ['crime-1', 'crime-2', 'crime-3', 'crime-4'],
     });
 
     const center = {
-      x: Math.floor(cruiser.x + CAR_WIDTH_TILES / 2),
-      y: Math.floor(cruiser.y + CAR_HEIGHT_TILES / 2),
+      x: Math.floor(initial.x + CAR_WIDTH_TILES / 2),
+      y: Math.floor(initial.y + CAR_HEIGHT_TILES / 2),
     };
-    const forward = carForwardVector(cruiser.angle);
-    game.placeSnakeBodyAtLocal(
-      room.id,
-      { x: center.x + Math.round(forward.x * 6), y: center.y },
-      { x: 1, y: 0 },
-    );
-    game.setFlag('vehicle.driving', true);
-    game.advanceRoadTraffic(time - 100, time);
+    const forward = carForwardVector(initial.angle);
+    const target = {
+      x: center.x + Math.round(forward.x * 4),
+      y: center.y + (center.y < 11 ? -4 : 4),
+    };
+    game.placeSnakeBodyAtLocal(room.id, target, { x: 1, y: 0 });
+    let now = tickTraffic(game, time);
     expect(game.getCars(room.id).find((car) => car.id === cruiser.id)).toMatchObject({
       policeSiren: true,
-      roadTrafficSpeed: 5.25,
+      activity: 'pursuit',
     });
-    game.setFlag('timeMs', time + 100);
-    game.advanceRoadTraffic(time, time + 100);
-    const chasing = game.getCars(room.id).find((car) => car.id === cruiser.id)!;
-    expect(Math.abs(chasing.x - cruiser.x)).toBeCloseTo(0.525);
-
-    game.setFlag('vehicle.driving', undefined);
-    game.placeSnakeBodyAtLocal(
-      room.id,
-      { x: Math.floor(chasing.x + CAR_WIDTH_TILES / 2), y: center.y + (center.y < 11 ? -3 : 3) },
-      { x: 1, y: 0 },
-    );
-    game.setFlag('timeMs', time + 200);
-    game.advanceRoadTraffic(time + 100, time + 200);
-    const parked = game.getCars(room.id).find((car) => car.id === cruiser.id);
-    expect(parked).toMatchObject({ kind: 'police' });
-    expect(parked?.roadTraffic).toBeUndefined();
+    for (let i = 0; i < 100 && !game.getSaveData().roadTraffic?.policeStops?.[cruiser.id]; i++) {
+      now = tickTraffic(game, now);
+    }
+    const parked = structuredClone(game.getCars(room.id).find((car) => car.id === cruiser.id));
+    expect(parked).toMatchObject({ kind: 'police', activity: 'parked', fleet: initial.fleet });
+    expect(parked?.policeSiren).toBeUndefined();
+    expect(Math.abs(parked!.y - initial.y)).toBeGreaterThan(0.1);
     expect(game.getActorSystem().getActor(officerId)?.flags.roadDriverState).toBe('deployed');
     expect(game.getFlag('law.pursuit')).toMatchObject({
-      wantedLevel: 3,
+      wantedLevel: 4,
       officerIds: expect.arrayContaining([officerId]),
     });
-    const save = game.getSaveData();
-    const stop = save.roadTraffic?.policeStops?.[cruiser.id];
-    expect(stop).toBeDefined();
-    expect(save.flags?.['law.pursuit']).toBeDefined();
+    const stop = game.getSaveData().roadTraffic?.policeStops?.[cruiser.id];
     if (!stop || !parked) throw new Error('The stopped police car must persist');
 
     game.setFlag('custom.roadCrimeReports', undefined);
@@ -327,18 +326,83 @@ describe('shared road vehicles', () => {
         { ...returned.presence, roomId: room.id, position: stop.returnPosition },
         'test-return-to-cruiser',
       );
-    game.setFlag('timeMs', time + 300);
-    game.advanceRoadTraffic(time + 200, time + 300);
+    tickTraffic(game, now);
     const resumed = game.getCars(room.id).find((car) => car.id === cruiser.id);
-    expect(resumed).toMatchObject({ roadTraffic: true, kind: 'police' });
-    expect(resumed?.x).toBeCloseTo(parked.x);
-    expect(resumed?.y).toBeCloseTo(parked.y);
+    expect(resumed).toMatchObject({
+      roadTraffic: true,
+      kind: 'police',
+      x: parked.x,
+      y: parked.y,
+      health: parked.health,
+      activity: 'patrol',
+    });
     expect(game.getActorSystem().getActor(officerId)?.presence?.materialized).toBe(false);
     expect(game.getSaveData().roadTraffic?.policeStops?.[cruiser.id]).toBeUndefined();
   });
 
+  it('follows a sighted exit into the next room and persists the physical pursuit', () => {
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
+    game.reset();
+    const { room } = setupPoliceRoad(game);
+    const next = game.getRoom('1,0,0');
+    const road = room.townRoad!;
+    let time = 0;
+    let cruiser;
+    for (; time < 40_000; time += 100) {
+      cruiser = getTownRoadTraffic(road, time).find(
+        (car) =>
+          car.kind === 'police' && car.x > 23 && car.x < 25 && carForwardVector(car.angle).x > 0,
+      );
+      if (cruiser) break;
+    }
+    if (!cruiser) throw new Error('No eastbound cruiser near the seam');
+    const cruiserId = cruiser.id;
+    game.setFlag('timeMs', time);
+    for (const location of [room, next]) {
+      for (const car of game.getCars(location.id)) {
+        if (car.kind !== 'police') game.removeCar(location.id, car.id);
+      }
+    }
+    const lane = Math.floor(cruiser.y + CAR_HEIGHT_TILES / 2);
+    game.placeSnakeBodyAtLocal(room.id, { x: 30, y: lane }, { x: 1, y: 0 });
+    game.advanceRoadTraffic(time - 100, time);
+    const townId = game.getActorSystem().getActor(roadDriverId(cruiserId))?.townId;
+    if (!townId) throw new Error('No patrol jurisdiction');
+    game.setFlag('custom.roadCrimeReports', { [townId]: ['one', 'two', 'three', 'four'] });
+    time = tickTraffic(game, time);
+    expect(game.getCars(room.id).find((car) => car.id === cruiserId)?.policeSiren).toBe(true);
+
+    game.placeSnakeBodyAtLocal(next.id, { x: 11, y: lane }, { x: 1, y: 0 });
+    let crossed = false;
+    for (let i = 0; i < 85; i++) {
+      const previous = game.getSaveData().roadTraffic?.active?.find((car) => car.id === cruiserId);
+      time = tickTraffic(game, time);
+      const present = game.getSaveData().roadTraffic?.active?.find((car) => car.id === cruiserId);
+      if (present?.roomId !== next.id || !previous) continue;
+      expect(present.search?.roomId).toBe(next.id);
+      expect(Math.abs(present.x + defaultGameConfig.grid.cols - previous.x)).toBeLessThan(1);
+      expect(game.getCars(room.id).some((car) => car.id === cruiserId)).toBe(false);
+      crossed = true;
+      break;
+    }
+    expect(crossed).toBe(true);
+    expect(game.getSceneClientState().cars.find((car) => car.id === cruiserId)).toMatchObject({
+      policeSiren: true,
+    });
+    expect(game.getSceneClientState().cars.find((car) => car.id === cruiserId)).not.toHaveProperty(
+      'search',
+    );
+    const save = game.getSaveData();
+    const restored = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
+    restored.reset();
+    expect(restored.loadFromSaveData(save)).toBe(true);
+    expect(restored.getSaveData().roadTraffic?.active?.find((car) => car.id === cruiserId)).toEqual(
+      save.roadTraffic?.active?.find((car) => car.id === cruiserId),
+    );
+  });
+
   it('uses an armed persistent officer and preserves the stolen cruiser livery', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, cruiser, time } = setupPoliceRoad(game);
     game.setFlag('timeMs', time);
@@ -366,7 +430,7 @@ describe('shared road vehicles', () => {
   });
 
   it('keeps the driver mounted without a duplicate pedestrian', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car, time } = setupRoad(game);
     game.placeSnakeBodyAtLocal(room.id, { x: 10, y: 3 }, { x: 1, y: 0 });
@@ -379,7 +443,7 @@ describe('shared road vehicles', () => {
   });
 
   it('transfers a moving car to ordinary driving and parking without duplicating it on the road', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, next, car, time } = setupRoad(game);
     game.placeSnakeBodyAtLocal(
@@ -408,7 +472,7 @@ describe('shared road vehicles', () => {
     const save = game.getSaveData().roadTraffic;
     expect(save?.retiredIds).toContain(car.id);
     expect(save?.parked).toEqual([{ roomId: room.id, car: parked }]);
-    const restored = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const restored = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     restored.reset();
     expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
     expect(restored.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
@@ -421,58 +485,68 @@ describe('shared road vehicles', () => {
     expect(restored.getCars(next.id).some((entry) => entry.id === car.id)).toBe(false);
   });
 
-  it('uses real car footprints and preserves damage when traffic is disabled', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+  it('keeps a damaged traffic car drivable and ejects its driver only upon destruction', () => {
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car, time } = setupRoad(game);
     const footprint = getCarCollisionCells(car);
     const occupied = game.getVehicleObstacleCells(room.id);
     expect(footprint.every((cell) => occupied.has(`${cell.x},${cell.y}`))).toBe(true);
     expect(game.damageVehiclesAt(room.id, footprint, 2)).toBe(1);
+    const damaged = structuredClone(game.getCars(room.id).find((entry) => entry.id === car.id))!;
+    expect(damaged).toMatchObject({
+      id: car.id,
+      health: car.health - 2,
+      roadTraffic: true,
+      owner: car.owner,
+    });
+    expect(game.getActorSystem().getActor(roadDriverId(car.id))?.presence?.materialized).toBe(
+      false,
+    );
+    tickTraffic(game, time, 3);
+    const driven = game.getCars(room.id).find((entry) => entry.id === car.id)!;
+    expect(driven.x).not.toBe(damaged.x);
+    expect(driven.health).toBe(damaged.health);
+    expect(game.damageVehiclesAt(room.id, getCarCollisionCells(driven), 5)).toBe(1);
+    expect(game.getCars(room.id).some((entry) => entry.id === car.id)).toBe(false);
     const driver = game.getActorSystem().getActor(roadDriverId(car.id));
-    expect(driver?.health).toMatchObject({ current: 1, state: 'wounded' });
+    expect(driver?.health).toMatchObject({ state: 'wounded' });
     expect(driver?.memory.some((memory) => memory.type === 'vehicle-crashed')).toBe(true);
-    const parked = game.getCars(room.id).find((entry) => entry.id === car.id);
-    expect(parked).toMatchObject({ id: car.id, health: car.health - 2 });
-    expect(parked?.roadTraffic).toBeUndefined();
-    game.setFlag('timeMs', time + 5000);
-    expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(parked);
     expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
   });
 
   it('yields for a pedestrian ahead and resumes from the same route pose', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car, time } = setupRoad(game);
-    const futureCars = getTownRoadTraffic(room.townRoad!, time + 700);
-    const ahead = futureCars.find((entry) => entry.id === car.id)!;
-    const occupied = new Set(getCarCollisionCells(car).map((cell) => `${cell.x},${cell.y}`));
-    const futureCells = getCarCollisionCells(ahead);
-    const pedestrian = futureCells.find((cell) => !occupied.has(`${cell.x},${cell.y}`))!;
-    expect(pedestrian).toBeDefined();
+    const center = { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 };
+    const forward = carForwardVector(car.angle);
+    const pedestrian = {
+      x: Math.floor(center.x + forward.x * 3),
+      y: Math.floor(center.y + forward.y * 3),
+    };
     game.placeSnakeBodyAtLocal(room.id, pedestrian, { x: 1, y: 0 });
     game.advanceRoadTraffic(time - 100, time);
-    const stopped = game.getCars(room.id).find((entry) => entry.id === car.id)!;
+    const braking = structuredClone(game.getCars(room.id).find((entry) => entry.id === car.id))!;
+    expect(Math.abs(braking.roadTrafficSpeed!)).toBeLessThan(car.roadTrafficSpeed!);
+    const now = tickTraffic(game, time, 10);
+    const stopped = structuredClone(game.getCars(room.id).find((entry) => entry.id === car.id))!;
     expect(stopped.roadTrafficSpeed).toBe(0);
-    game.setFlag('timeMs', time + 1000);
-    game.advanceRoadTraffic(time, time + 1000);
-    expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toEqual(stopped);
-    const driver = game.getActorSystem().getActor(roadDriverId(car.id));
-    expect(driver?.flags.roadDriverYielding).toBe(true);
+    expect(game.getActorSystem().getActor(roadDriverId(car.id))?.flags.roadDriverYielding).toBe(
+      true,
+    );
     game.placeSnakeBodyAtLocal(room.id, { x: 10, y: 3 }, { x: 1, y: 0 });
-    game.setFlag('timeMs', time + 1100);
-    game.advanceRoadTraffic(time + 1000, time + 1100);
+    tickTraffic(game, now);
     const resumed = game.getCars(room.id).find((entry) => entry.id === car.id)!;
-    expect(resumed.roadTrafficSpeed).toBeGreaterThan(0);
-    expect(resumed.x).toBeCloseTo(stopped.x);
-    expect(resumed.y).toBeCloseTo(stopped.y);
+    expect(Math.abs(resumed.roadTrafficSpeed!)).toBeGreaterThan(0);
+    expect(Math.hypot(resumed.x - stopped.x, resumed.y - stopped.y)).toBeLessThan(0.15);
   });
 
   it('lets players provide real aid and restitution without repeat rewards', async () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car } = setupRoad(game);
-    expect(game.damageVehiclesAt(room.id, getCarCollisionCells(car), 1)).toBe(1);
+    expect(game.damageVehiclesAt(room.id, getCarCollisionCells(car), 5)).toBe(1);
     const driverId = roadDriverId(car.id);
     const driver = game.getActorSystem().getActor(driverId)!;
     expect(driver.health?.state).toBe('wounded');
@@ -488,7 +562,7 @@ describe('shared road vehicles', () => {
     const remembersAid = memories.some((memory) => memory.type === 'vehicle-driver-assisted');
     expect(remembersAid).toBe(true);
 
-    const second = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const second = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     second.reset();
     const trip = setupRoad(second);
     expect(second.takeCar(trip.room.id, trip.car.id)).toBe(true);
@@ -499,12 +573,15 @@ describe('shared road vehicles', () => {
     expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(true);
     expect(second.getScore()).toBe(50);
     expect((await second.chooseActorInteraction(ownerId, 'road-restitution')).ok).toBe(false);
-    const pendingReports = second.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
-    expect(pendingReports?.[owner.townId!]).toContain(ownerId);
+    const pendingReports =
+      second.getFlag<Record<string, Array<{ driverId: string; kind: string }>>>(
+        'custom.roadCrimeReports',
+      );
+    expect(pendingReports?.[owner.townId!]).toContainEqual({ driverId: ownerId, kind: 'theft' });
   });
 
   it('damages a walking snake through the shared hazard clock', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car } = setupRoad(game);
     const cell = getCarCollisionCells(car)[0];
@@ -517,7 +594,7 @@ describe('shared road vehicles', () => {
   });
 
   it('counts the speed of traffic striking a stationary player car', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car } = setupRoad(game);
     const parked = { ...car, id: 'stationary-driver', roomId: room.id, speed: 0 };
@@ -526,23 +603,45 @@ describe('shared road vehicles', () => {
     const vehicles = new AuthoritativeVehicles(game);
     vehicles.step(100, true);
     expect(game.getFlag('vehicle.active')).toMatchObject({ health: car.health - 1 });
-    expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
+    expect(game.getSaveData().roadTraffic?.retiredIds).not.toContain(car.id);
     expect(game.getCars(room.id).find((entry) => entry.id === car.id)).toMatchObject({
+      roadTraffic: true,
       health: car.health - 1,
     });
   });
 
-  it('takes blocked traffic out of service instead of driving through a new wall', () => {
-    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+  it('keeps a stolen cruiser and its officer while replenishing the fleet away from players', () => {
+    const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
-    const { room, car, time } = setupRoad(game);
-    const cell = getCarCollisionCells(car)[0];
-    const row = room.layout[cell.y];
-    room.layout[cell.y] = row.slice(0, cell.x) + '#' + row.slice(cell.x + 1);
-    game.advanceRoadTraffic(time - 100, time);
-    const stopped = game.getCars(room.id).find((entry) => entry.id === car.id);
-    expect(stopped?.roadTraffic).toBeUndefined();
-    expect(game.getSaveData().roadTraffic?.retiredIds).toContain(car.id);
-    if (stopped) expect(stopped.health).toBe(car.health - 1);
+    const { room, cruiser, time } = setupPoliceRoad(game);
+    game.placeSnakeBodyAtLocal(
+      room.id,
+      { x: Math.floor(cruiser.x), y: Math.floor(cruiser.y) },
+      { x: 1, y: 0 },
+    );
+    const vehicles = new AuthoritativeVehicles(game);
+    expect(vehicles.enter(cruiser.id).ok).toBe(true);
+    expect(vehicles.exit().ok).toBe(true);
+    const stolen = structuredClone(game.getCars(room.id).find((car) => car.id === cruiser.id))!;
+    expect(stolen).toMatchObject({ activity: 'parked', owner: cruiser.owner });
+    expect(stolen.fleet).toBeUndefined();
+    const replacement = game.getSaveData().roadTraffic?.replacements?.[0];
+    expect(replacement?.readyAt).toBe(time + 90_000);
+    if (!replacement) throw new Error('Missing fleet replacement');
+    tickTraffic(game, replacement.readyAt - 100);
+    expect(
+      game.getSaveData().roadTraffic?.active?.some((car) => car.fleet?.slotId === cruiser.id),
+    ).toBe(false);
+    game.placeSnakeBodyAtLocal('4,0,0', { x: 10, y: 10 }, { x: 1, y: 0 });
+    tickTraffic(game, replacement.readyAt);
+    tickTraffic(game, replacement.readyAt + 100);
+    const replacements =
+      game.getSaveData().roadTraffic?.active?.filter((car) => car.fleet?.slotId === cruiser.id) ??
+      [];
+    expect(replacements).toHaveLength(1);
+    expect(replacements[0].id).not.toBe(cruiser.id);
+    expect(replacements[0].driverActorId).not.toBe(cruiser.driverActorId);
+    expect(game.getCars(room.id).find((car) => car.id === cruiser.id)).toEqual(stolen);
+    expect(game.getActorSystem().getActor(roadDriverId(cruiser.id))?.health?.state).toBe('healthy');
   });
 });

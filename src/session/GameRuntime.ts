@@ -15,6 +15,11 @@ export interface LocalAuthoritativeRuntime extends CommandHandler {
   executeCommand?(command: ClientCommand): Promise<CommandResult>;
   readonly rng: RandomGenerator;
   advanceEnvironment(deltaMs: number): void;
+  stepLocalVehicle(
+    deltaMs: number,
+    input: import('../vehicles/carPhysics.js').CarControlInput,
+    onApple: import('./AuthoritativeVehicles.js').VehicleAppleListener,
+  ): void;
   actionStep(paused: boolean): StepResult;
   bossStep(
     onEvent?: (event: import('../systems/boss.js').BossEvent) => void,

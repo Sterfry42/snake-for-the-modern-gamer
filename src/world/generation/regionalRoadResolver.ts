@@ -64,7 +64,7 @@ interface CandidatePair {
   score: number;
 }
 
-/** Deterministic, non-intersecting gate-to-gate links within each 2x2 town-region block. */
+/** Deterministic gate-to-gate links within blocks and between neighboring blocks. */
 export class RegionalRoadResolver {
   private readonly cache = new Map<string, ReadonlyMap<string, TownRoadSegment>>();
 
@@ -79,6 +79,10 @@ export class RegionalRoadResolver {
   ) {}
 
   resolve(roomId: string): TownRoadSegment | undefined {
+    return this.resolveAll(roomId)[0];
+  }
+
+  resolveAll(roomId: string): readonly TownRoadSegment[] {
     const coord = parseCoordinateRoomId(roomId);
     if (
       !coord ||
@@ -87,45 +91,66 @@ export class RegionalRoadResolver {
       this.grid.rows < 12 ||
       !supportsRoad(this.biomeMap.getBiomeForRoomId(roomId).id)
     ) {
-      return undefined;
+      return [];
     }
     const bx = Math.floor(coord.x / BLOCK_SIZE);
     const by = Math.floor(coord.y / BLOCK_SIZE);
-    const key = `${bx},${by}`;
+    return [
+      this.getPlan(bx, by),
+      this.getPlan(bx - 1, by, 1, 0),
+      this.getPlan(bx, by, 1, 0),
+      this.getPlan(bx, by - 1, 0, 1),
+      this.getPlan(bx, by, 0, 1),
+    ].flatMap((plan) => {
+      const segment = plan.get(roomId);
+      return segment ? [segment] : [];
+    });
+  }
+
+  private getPlan(bx: number, by: number, dx = 0, dy = 0) {
+    const key = `${bx},${by},${dx},${dy}`;
     let block = this.cache.get(key);
     if (!block) {
-      block = this.planBlock(bx, by);
+      block = this.planBlock(bx, by, dx, dy);
       if (this.cache.size >= MAX_CACHED_BLOCKS) {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) this.cache.delete(oldest);
       }
       this.cache.set(key, block);
     }
-    return block.get(roomId);
+    return block;
   }
 
-  private planBlock(bx: number, by: number): ReadonlyMap<string, TownRoadSegment> {
+  private planBlock(
+    bx: number,
+    by: number,
+    dx: number,
+    dy: number,
+  ): ReadonlyMap<string, TownRoadSegment> {
     const segments = new Map<string, TownRoadSegment>();
     const left = bx * BLOCK_SIZE;
     const top = by * BLOCK_SIZE;
     const inBlock = (roomId: string): boolean => {
       const { x, y } = parseRoomId(roomId);
-      return x >= left && x < left + BLOCK_SIZE && y >= top && y < top + BLOCK_SIZE;
+      return (
+        x >= left && x < left + BLOCK_SIZE * (1 + dx) && y >= top && y < top + BLOCK_SIZE * (1 + dy)
+      );
     };
-    const groups: GateEndpoint[][] = [];
-    for (let y = by * 2; y < by * 2 + 2; y += 1) {
-      for (let x = bx * 2; x < bx * 2 + 2; x += 1) {
+    const groups: { gates: GateEndpoint[]; near: boolean }[] = [];
+    for (let y = by * 2; y < (by + 1 + dy) * 2; y += 1) {
+      for (let x = bx * 2; x < (bx + 1 + dx) * 2; x += 1) {
         const town = this.towns.resolveRegionTown(x, y, 0);
         if (!town) continue;
         const gates = this.gateEndpoints(town).filter((gate) => inBlock(gate.roomId));
-        if (gates.length) groups.push(gates);
+        if (gates.length) groups.push({ gates, near: x < (bx + 1) * 2 && y < (by + 1) * 2 });
       }
     }
     const pairs: CandidatePair[] = [];
     for (let i = 0; i < groups.length; i += 1) {
       for (let j = i + 1; j < groups.length; j += 1) {
-        for (const a of groups[i]) {
-          for (const b of groups[j]) {
+        if ((dx || dy) && groups[i].near === groups[j].near) continue;
+        for (const a of groups[i].gates) {
+          for (const b of groups[j].gates) {
             const p = parseRoomId(a.roomId);
             const q = parseRoomId(b.roomId);
             pairs.push({ a, b, score: Math.abs(p.x - q.x) + Math.abs(p.y - q.y) });
@@ -178,9 +203,10 @@ export class RegionalRoadResolver {
       for (const pair of candidates) {
         const path = this.findPath(pair, canUseRoom);
         if (!path) continue;
-        for (const [roomId, segment] of this.buildSegments(pair, path)) {
+        for (const [roomId, segment] of this.buildSegments(pair, path, Boolean(dx || dy))) {
           segments.set(roomId, segment);
         }
+        if (dx || dy) return segments;
         linkedPairs.add(pairKey(pair));
         connectedTowns.add(pair.a.townId);
         connectedTowns.add(pair.b.townId);
@@ -262,6 +288,7 @@ export class RegionalRoadResolver {
   private buildSegments(
     pair: CandidatePair,
     path: readonly string[],
+    connector: boolean,
   ): ReadonlyMap<string, TownRoadSegment> {
     const segments = new Map<string, TownRoadSegment>();
     const id = `town-road:${pair.a.townId}:${pair.b.townId}`;
@@ -277,8 +304,15 @@ export class RegionalRoadResolver {
       const a = this.edgePoint(roomId, entry, index === 0);
       const b = this.edgePoint(roomId, exit, index === path.length - 1);
       const vertical = entry === 'north' || entry === 'south';
-      const bends =
-        exit === opposite(entry)
+      const bends = connector
+        ? [
+            vertical ? { x: a.x, y: center.y } : { x: center.x, y: a.y },
+            center,
+            exit === 'north' || exit === 'south'
+              ? { x: b.x, y: center.y }
+              : { x: center.x, y: b.y },
+          ]
+        : exit === opposite(entry)
           ? vertical
             ? [
                 { x: a.x, y: center.y },
@@ -296,7 +330,10 @@ export class RegionalRoadResolver {
         id,
         townIds: [pair.a.townId, pair.b.townId],
         gateRoomIds: [pair.a.gateRoomId, pair.b.gateRoomId],
+        approachRoomIds: [pair.a.roomId, pair.b.roomId],
         points,
+        previousRoomId: path[index - 1],
+        nextRoomId: path[index + 1],
         offset,
         totalLength: 0,
       });

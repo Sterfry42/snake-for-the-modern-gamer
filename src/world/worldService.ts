@@ -8,11 +8,13 @@ import { RoomSnapshotCache } from './roomSnapshotCache.js';
 import type { PortalConfig, RoomSnapshot } from './types.js';
 import {
   getTownRoadTraffic,
-  POLICE_PURSUIT_SPEED,
-  TOWN_ROAD_TRAFFIC_SPEED,
+  roomRoads,
+  type SimulatedRoadCar,
+  type FleetReplacement,
   type RoadPoliceStop,
   type RoadTrafficSaveData,
 } from './townRoads.js';
+import { collectRoadLinks } from './roadNetwork.js';
 import { detachedCar, type ParkedCar } from '../vehicles/car.js';
 import {
   cloneTownForRoom,
@@ -98,11 +100,12 @@ export class WorldService {
   }
   private readonly rooms = new RoomSnapshotCache();
   private readonly retiredRoadTraffic = new Set<string>();
-  private readonly roadTrafficParking = new Map<string, string>();
+  private readonly roadTrafficParking = new Map<string, { roomId: string; car: ParkedCar }>();
+  private readonly parkedVehicleRooms = new Map<string, Set<string>>();
   private readonly roadTrafficDelays = new Map<string, number>();
-  private readonly yieldingRoadTraffic = new Set<string>();
-  // A false value means lights only; a true value also advances the route clock faster.
-  private readonly pursuingRoadPolice = new Map<string, boolean>();
+  private readonly activeRoadCars = new Map<string, SimulatedRoadCar>();
+  private readonly activeRoadRooms = new Map<string, Set<string>>();
+  private readonly fleetReplacements = new Map<string, FleetReplacement>();
   private readonly roadPoliceStops = new Map<string, RoadPoliceStop>();
   private readonly generator: RoomGenerator;
   private readonly rng: RandomGenerator;
@@ -111,6 +114,7 @@ export class WorldService {
   private readonly generatorWorldConfig: WorldConfig;
   private readonly caveSaves = new Map<string, CaveInstanceSaveData>();
   private readonly townsById = new Map<string, TownStructure>();
+  private readonly connectedRoadTowns = new Map<string, Set<string>>();
   private readonly townRoomIdsByTownId = new Map<string, Set<string>>();
   private readonly incomingPortalsByDestRoomId = new Map<string, Map<string, PortalIndexEntry>>();
   private readonly layerEntrances = new Map<string, LayerEntrance>();
@@ -139,136 +143,149 @@ export class WorldService {
     );
   }
 
-  /** Road car identities are shared across all rooms and players. */
-  getRoadTrafficCars(room: RoomSnapshot, timeMs: number, lookAheadMs = 0): ParkedCar[] {
-    if (!room.townRoad) return [];
-    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
-    return getTownRoadTraffic(
-      room.townRoad,
-      timeMs + lookAheadMs,
-      (id) =>
-        (this.roadTrafficDelays.get(id) ?? 0) -
-        (this.pursuingRoadPolice.get(id) ? lookAheadMs * boost : 0),
-    )
-      .filter((car) => !this.retiredRoadTraffic.has(car.id))
-      .map((car) => {
-        const pursuing = this.pursuingRoadPolice.has(car.id);
-        const speed = this.yieldingRoadTraffic.has(car.id)
-          ? 0
-          : this.pursuingRoadPolice.get(car.id)
-            ? POLICE_PURSUIT_SPEED
-            : car.roadTrafficSpeed;
-        return {
-          ...car,
-          roadTrafficSpeed: speed,
-          ...(pursuing ? { policeSiren: true as const } : {}),
-        };
-      });
+  /** Unobserved traffic uses the route clock. A materialized car has one authoritative pose. */
+  getRoadTrafficCars(room: RoomSnapshot, timeMs: number): ParkedCar[] {
+    const active = this.getSimulatedRoadCarsInRoom(room.id);
+    const scheduled = roomRoads(room)
+      .flatMap((road) =>
+        getTownRoadTraffic(road, timeMs, (id) => this.roadTrafficDelays.get(id) ?? 0),
+      )
+      .filter((car) => !this.retiredRoadTraffic.has(car.id) && !this.activeRoadCars.has(car.id));
+    return [...active, ...scheduled];
   }
 
-  setRoadPolicePursuing(carId: string, pursuing: boolean, accelerate = pursuing): void {
-    if (pursuing && !this.retiredRoadTraffic.has(carId)) {
-      this.pursuingRoadPolice.set(carId, accelerate);
-    } else {
-      this.pursuingRoadPolice.delete(carId);
-    }
+  getSimulatedRoadCarsInRoom(roomId: string): SimulatedRoadCar[] {
+    return [...(this.activeRoadRooms.get(roomId) ?? [])].flatMap((id) => {
+      const car = this.activeRoadCars.get(id);
+      return car ? [car] : [];
+    });
   }
 
-  /** Pause a route's clock rather than jumping to the scheduled position on restart. */
-  advanceRoadTrafficYields(elapsedMs: number): void {
-    if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) return;
-    for (const id of this.yieldingRoadTraffic) {
-      this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) + elapsedMs);
-    }
-    const boost = POLICE_PURSUIT_SPEED / TOWN_ROAD_TRAFFIC_SPEED - 1;
-    for (const [id, accelerate] of this.pursuingRoadPolice) {
-      if (accelerate && !this.yieldingRoadTraffic.has(id)) {
-        this.roadTrafficDelays.set(id, (this.roadTrafficDelays.get(id) ?? 0) - elapsedMs * boost);
-      }
-    }
+  getSimulatedRoadCar(id: string): SimulatedRoadCar | undefined {
+    return this.activeRoadCars.get(id);
   }
 
-  setRoadTrafficYielding(carId: string, yielding: boolean): void {
-    if (yielding) this.yieldingRoadTraffic.add(carId);
-    else this.yieldingRoadTraffic.delete(carId);
+  getRoadFleetReplacements(): ReadonlyMap<string, FleetReplacement> {
+    return this.fleetReplacements;
   }
 
-  releaseUnobservedRoadTraffic(observed: ReadonlySet<string>): void {
-    for (const id of this.yieldingRoadTraffic) {
-      if (!observed.has(id)) this.yieldingRoadTraffic.delete(id);
-    }
-    for (const id of this.pursuingRoadPolice.keys()) {
-      if (!observed.has(id)) this.pursuingRoadPolice.delete(id);
-    }
+  setSimulatedRoadCar(car: SimulatedRoadCar, previousRoomId = car.roomId): void {
+    if (previousRoomId !== car.roomId) this.unindexRoadCar(previousRoomId, car.id);
+    this.activeRoadCars.set(car.id, car);
+    let ids = this.activeRoadRooms.get(car.roomId);
+    if (!ids) this.activeRoadRooms.set(car.roomId, (ids = new Set()));
+    ids.add(car.id);
   }
 
-  retireRoadTraffic(carId: string): void {
+  private unindexRoadCar(roomId: string, id: string): void {
+    const ids = this.activeRoadRooms.get(roomId);
+    ids?.delete(id);
+    if (ids?.size === 0) this.activeRoadRooms.delete(roomId);
+  }
+
+  removeSimulatedRoadCar(id: string): void {
+    const car = this.activeRoadCars.get(id);
+    if (car) this.unindexRoadCar(car.roomId, id);
+    this.activeRoadCars.delete(id);
+  }
+
+  /** Suppress the original route-clock identity while its real car is elsewhere. */
+  detachRoadTraffic(carId: string): void {
+    this.removeSimulatedRoadCar(carId);
     this.roadTrafficDelays.delete(carId);
-    this.yieldingRoadTraffic.delete(carId);
-    this.pursuingRoadPolice.delete(carId);
     this.retiredRoadTraffic.add(carId);
-    this.roadTrafficParking.delete(carId);
-    this.roadPoliceStops.delete(carId);
+  }
+
+  scheduleFleetReplacement(car: ParkedCar, depotRoomId: string, now: number): void {
+    if (car.kind !== 'police' || !car.fleet) return;
+    const { slotId, routeId } = car.fleet;
+    const previous = this.fleetReplacements.get(slotId);
+    if (previous && previous.readyAt !== Number.MAX_SAFE_INTEGER) return;
+    this.fleetReplacements.set(slotId, {
+      slotId,
+      routeId,
+      depotRoomId,
+      townId: car.owner?.kind === 'town' ? car.owner.id : undefined,
+      generation: (previous?.generation ?? 0) + 1,
+      readyAt: now + 90_000,
+    });
+  }
+
+  markFleetReplacementDispatched(replacement: FleetReplacement): void {
+    this.fleetReplacements.set(replacement.slotId, {
+      ...replacement,
+      readyAt: Number.MAX_SAFE_INTEGER,
+    });
   }
 
   noteCarRemoved(carId: string): void {
-    this.roadTrafficParking.delete(carId);
-    // Theft or damage transfers the parked cruiser permanently to ordinary vehicles.
+    const parked = this.roadTrafficParking.get(carId);
+    if (parked) {
+      const ids = this.parkedVehicleRooms.get(parked.roomId);
+      ids?.delete(carId);
+      if (ids?.size === 0) this.parkedVehicleRooms.delete(parked.roomId);
+      this.roadTrafficParking.delete(carId);
+    }
     this.roadPoliceStops.delete(carId);
   }
 
-  /** Freeze the same route pose while the officer is pursuing on foot. */
-  suspendRoadPolice(carId: string, stop: RoadPoliceStop): void {
-    const routeTimeMs = stop.routeTimeMs - (this.roadTrafficDelays.get(carId) ?? 0);
-    this.retireRoadTraffic(carId);
-    this.roadPoliceStops.set(carId, { ...stop, routeTimeMs });
+  storeRoadPoliceStop(carId: string, stop: RoadPoliceStop): void {
+    this.detachRoadTraffic(carId);
+    this.roadPoliceStops.set(carId, stop);
   }
 
   getRoadPoliceStops(): ReadonlyMap<string, RoadPoliceStop> {
     return this.roadPoliceStops;
   }
 
-  /** Caller checks occupancy and officer arrival; never move the parked car to rejoin. */
-  resumeRoadPolice(carId: string, timeMs: number): boolean {
-    const stop = this.roadPoliceStops.get(carId);
-    const room = stop ? this.rooms.peek(stop.roomId) : undefined;
-    if (!stop || !room?.townRoad) return false;
-    const parked = room.cars?.find((car) => car.id === carId && car.kind === 'police');
-    const scheduled = getTownRoadTraffic(room.townRoad, stop.routeTimeMs).find(
-      (car) => car.id === carId,
-    );
-    if (
-      !parked ||
-      !scheduled ||
-      parked.health !== scheduled.health ||
-      Math.abs(parked.x - scheduled.x) > 0.001 ||
-      Math.abs(parked.y - scheduled.y) > 0.001 ||
-      Math.abs(parked.angle - scheduled.angle) > 0.001
-    ) {
-      return false;
-    }
-    room.cars = room.cars?.filter((car) => car.id !== carId);
-    this.retiredRoadTraffic.delete(carId);
-    this.roadTrafficParking.delete(carId);
-    this.roadPoliceStops.delete(carId);
-    this.roadTrafficDelays.set(carId, timeMs - stop.routeTimeMs);
-    return true;
+  getParkedVehicle(carId: string): ParkedCar | undefined {
+    return this.roadTrafficParking.get(carId)?.car;
   }
 
-  noteCarParked(roomId: string, carId: string): void {
-    if (this.retiredRoadTraffic.has(carId)) this.roadTrafficParking.set(carId, roomId);
+  getParkedCars(room: RoomSnapshot): readonly ParkedCar[] {
+    const indexed = this.parkedVehicleRooms.get(room.id);
+    if (!indexed?.size) return room.cars ?? [];
+    const parked = [...indexed].flatMap((id) => {
+      const entry = this.roadTrafficParking.get(id);
+      return entry ? [entry.car] : [];
+    });
+    return [...(room.cars ?? []).filter((car) => !indexed.has(car.id)), ...parked];
+  }
+
+  noteCarParked(roomId: string, car: ParkedCar): void {
+    const previous = this.roadTrafficParking.get(car.id);
+    if (previous && previous.roomId !== roomId) {
+      const ids = this.parkedVehicleRooms.get(previous.roomId);
+      ids?.delete(car.id);
+      if (ids?.size === 0) this.parkedVehicleRooms.delete(previous.roomId);
+      const room = this.rooms.peek(previous.roomId);
+      if (room?.cars) room.cars = room.cars.filter((entry) => entry.id !== car.id);
+    }
+    this.roadTrafficParking.set(car.id, { roomId, car });
+    let ids = this.parkedVehicleRooms.get(roomId);
+    if (!ids) this.parkedVehicleRooms.set(roomId, (ids = new Set()));
+    ids.add(car.id);
+  }
+
+  private restoreParkedVehicles(room: RoomSnapshot): void {
+    for (const id of this.parkedVehicleRooms.get(room.id) ?? []) {
+      const entry = this.roadTrafficParking.get(id);
+      if (!entry) continue;
+      room.cars = [...(room.cars ?? []).filter((car) => car.id !== id), entry.car];
+    }
   }
 
   getRoadTrafficSaveData(): RoadTrafficSaveData {
-    const parked: RoadTrafficSaveData['parked'] = [];
-    for (const [carId, roomId] of this.roadTrafficParking) {
-      const car = this.rooms.peek(roomId)?.cars?.find((entry) => entry.id === carId);
-      if (car) parked.push({ roomId, car: detachedCar(car) });
-    }
+    const parked = [...this.roadTrafficParking.values()].map(({ roomId, car }) => ({
+      roomId,
+      car: detachedCar(car),
+    }));
     return {
       retiredIds: [...this.retiredRoadTraffic].sort(),
       parked,
       delaysMs: Object.fromEntries(this.roadTrafficDelays),
+      active: [...this.activeRoadCars.values()].map((car) => structuredClone(car)),
+      replacements: [...this.fleetReplacements.values()].map((replacement) => ({ ...replacement })),
       ...(this.roadPoliceStops.size
         ? { policeStops: Object.fromEntries(this.roadPoliceStops) }
         : {}),
@@ -278,9 +295,11 @@ export class WorldService {
   restoreRoadTraffic(data?: RoadTrafficSaveData): void {
     this.retiredRoadTraffic.clear();
     this.roadTrafficParking.clear();
+    this.parkedVehicleRooms.clear();
     this.roadTrafficDelays.clear();
-    this.yieldingRoadTraffic.clear();
-    this.pursuingRoadPolice.clear();
+    this.activeRoadCars.clear();
+    this.activeRoadRooms.clear();
+    this.fleetReplacements.clear();
     this.roadPoliceStops.clear();
     for (const id of data?.retiredIds ?? []) this.retiredRoadTraffic.add(id);
     for (const [id, delay] of Object.entries(data?.delaysMs ?? {})) {
@@ -288,22 +307,53 @@ export class WorldService {
         this.roadTrafficDelays.set(id, delay);
       }
     }
+    for (const car of data?.active ?? []) {
+      if (car.health > 0 && car.fleet && car.driver?.kind === 'actor') {
+        this.setSimulatedRoadCar(structuredClone(car));
+      }
+    }
+    for (const replacement of data?.replacements ?? []) {
+      this.fleetReplacements.set(replacement.slotId, { ...replacement });
+    }
     for (const { roomId, car } of data?.parked ?? []) {
-      if (!this.retiredRoadTraffic.has(car.id) || car.health <= 0) continue;
+      if (car.health <= 0) continue;
       const room = this.getRoom(roomId);
-      room.cars = [...(room.cars ?? []).filter((entry) => entry.id !== car.id), detachedCar(car)];
-      this.noteCarParked(roomId, car.id);
+      const parked = detachedCar(car);
+      room.cars = [...(room.cars ?? []).filter((entry) => entry.id !== car.id), parked];
+      this.noteCarParked(roomId, parked);
       const stop = data?.policeStops?.[car.id];
       if (
         car.kind === 'police' &&
         stop?.roomId === roomId &&
-        Number.isFinite(stop.routeTimeMs) &&
         Number.isFinite(stop.returnPosition?.x) &&
         Number.isFinite(stop.returnPosition?.y)
       ) {
         this.roadPoliceStops.set(car.id, stop);
       }
     }
+  }
+
+  getRegionalRoadLinks(townId: string, maxHops: number): ReadonlyArray<readonly [string, string]> {
+    const links: Array<readonly [string, string]> = [];
+    let frontier = new Set([townId]);
+    const visited = new Set(frontier);
+    for (let hop = 0; hop < maxHops && frontier.size > 0; hop++) {
+      const next = new Set<string>();
+      for (const from of frontier) {
+        for (const to of this.connectedRoadTowns.get(from) ?? []) {
+          if (visited.has(to)) continue;
+          links.push([from, to]);
+          next.add(to);
+        }
+      }
+      for (const to of next) visited.add(to);
+      frontier = next;
+    }
+    return links;
+  }
+
+  getVehicleTransitions(roomId: string) {
+    return this.generator.getVehicleTransitions(roomId);
   }
 
   getWorldGenerationIdentity(): WorldGenerationIdentity {
@@ -409,6 +459,7 @@ export class WorldService {
           );
         }
         const room = this.rooms.prepare(this.createLayerRoom(instance));
+        this.restoreParkedVehicles(room);
         this.rooms.set(roomId, room);
         this.registerRoomIndexes(room);
         this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
@@ -427,6 +478,7 @@ export class WorldService {
           save,
         });
         const room = this.rooms.prepare(generated.room);
+        this.restoreParkedVehicles(room);
         this.rooms.set(roomId, room);
         this.registerRoomIndexes(room);
         this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
@@ -436,6 +488,7 @@ export class WorldService {
       for (const entrance of room.layerEntrances ?? []) {
         this.registerLayerEntrance(entrance);
       }
+      this.restoreParkedVehicles(room);
       this.rooms.set(roomId, room);
       this.registerRoomIndexes(room);
       this.addReciprocalPortalsFromExistingRooms(room);
@@ -591,11 +644,14 @@ export class WorldService {
     this.rooms.clear();
     this.retiredRoadTraffic.clear();
     this.roadTrafficParking.clear();
+    this.parkedVehicleRooms.clear();
     this.roadTrafficDelays.clear();
-    this.yieldingRoadTraffic.clear();
-    this.pursuingRoadPolice.clear();
+    this.activeRoadCars.clear();
+    this.activeRoadRooms.clear();
+    this.fleetReplacements.clear();
     this.roadPoliceStops.clear();
     this.townRoomIdsByTownId.clear();
+    this.connectedRoadTowns.clear();
     this.incomingPortalsByDestRoomId.clear();
     this.bulletTrainResolver.clear();
     this.rollercoasterResolver.clear();
@@ -931,6 +987,12 @@ export class WorldService {
   }
 
   private registerRoomIndexes(room: RoomSnapshot): void {
+    for (const [a, b] of collectRoadLinks([room])) {
+      if (!this.connectedRoadTowns.has(a)) this.connectedRoadTowns.set(a, new Set());
+      if (!this.connectedRoadTowns.has(b)) this.connectedRoadTowns.set(b, new Set());
+      this.connectedRoadTowns.get(a)?.add(b);
+      this.connectedRoadTowns.get(b)?.add(a);
+    }
     if (room.town) {
       this.townsById.set(room.town.id, room.town);
       this.registerTownRoomIndex(room.town.id, room.id);

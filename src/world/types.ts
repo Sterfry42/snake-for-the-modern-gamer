@@ -281,6 +281,7 @@ export interface RoomSnapshot {
   minecraftCropData?: Map<string, { stage: number; growthTicks: number }>;
   vegetation?: VegetationInstance[];
   townRoad?: TownRoadSegment;
+  townRoads?: readonly TownRoadSegment[];
   biomeId: BiomeId;
   biomeTitle: string;
   backgroundColor: number;

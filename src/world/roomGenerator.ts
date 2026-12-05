@@ -159,7 +159,12 @@ export class RoomGenerator implements RoomGenerationOperations {
       wallOutlineColor: context.palette.wallOutlineColor,
       vegetation: vegetation.length > 0 ? vegetation : undefined,
       townRoad: context.townRoad,
+      townRoads: context.townRoads,
     };
+  }
+
+  getVehicleTransitions(roomId: string) {
+    return this.transitionResolver.resolveForRoom(roomId);
   }
 
   resolveBiomeMap(context: RoomGenerationContext): void {
@@ -179,11 +184,13 @@ export class RoomGenerator implements RoomGenerationOperations {
     context.townAdjacency = context.townMembership
       ? null
       : this.structureResolver.getTownAdjacency(context.roomId);
-    context.townRoad = this.roadResolver.resolve(context.roomId);
+    const roads = this.roadResolver.resolveAll(context.roomId);
+    context.townRoads = roads.length ? roads : undefined;
+    context.townRoad = roads[0];
     if (context.townRoad) {
       context.protectedCells = mergeProtectedCells(
         context.protectedCells,
-        townRoadCells(context.townRoad, context.grid),
+        ...roads.map((road) => townRoadCells(road, context.grid)),
       );
     }
   }
@@ -288,7 +295,9 @@ export class RoomGenerator implements RoomGenerationOperations {
     this.safetyOperations.validate(context);
     if (context.townRoad) {
       const sides = context.townPerimeter?.sidesFacingTown ?? [];
-      for (const key of townRoadCells(context.townRoad, context.grid)) {
+      for (const key of new Set(
+        context.townRoads?.flatMap((road) => [...townRoadCells(road, context.grid)]),
+      )) {
         const [x, y] = key.split(',').map(Number);
         // Town gates retain their existing state and collision authority.
         if (

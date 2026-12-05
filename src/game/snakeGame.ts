@@ -290,6 +290,7 @@ import {
   CAR_WIDTH_TILES,
   createParkedCar,
   detachedCar,
+  projectCar,
   GARAGE_CAR_PRICE_SCORE,
   type ParkedCar,
   type DrivingCarState,
@@ -298,8 +299,24 @@ import {
   carForwardVector,
   findNearestValidCarPose,
   getCarCollisionCells,
+  getCarCollisionRooms,
 } from '../vehicles/carPhysics.js';
-import { TOWN_ROAD_TRAFFIC_SPEED } from '../world/townRoads.js';
+import { getRoadJunctions } from '../world/roadNetwork.js';
+import { roomRoads, type SimulatedRoadCar } from '../world/townRoads.js';
+import { POLICE_PURSUIT_SPEED, TOWN_ROAD_TRAFFIC_SPEED } from '../world/roadTrafficSchedule.js';
+import {
+  createVehicleMotionRuntime,
+  isVehicleTerrainBlocked,
+  VehicleSimulation,
+  type VehicleMotionRuntime,
+} from '../vehicles/vehicleSimulation.js';
+import {
+  localVehicleWaypoint,
+  roadDrivingTarget,
+  steerVehicleTo,
+  vehicleRoomDistance,
+  vehicleExitToward,
+} from '../vehicles/vehicleNavigation.js';
 import {
   formatWantedStars,
   getLawTier,
@@ -412,7 +429,6 @@ import {
   createRoadDriver,
   roadDriverConversation,
   roadDriverId,
-  roadTheftCrime,
   ROAD_RESTITUTION_SCORE,
 } from '../actors/roadDriver.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
@@ -1312,7 +1328,6 @@ interface SnakeSceneContract {
   getAchievementSaveState?(): unknown;
   getArcadeSnakeSaveData?(): unknown;
   setArcadeSnakeSaveData?(data: unknown): void;
-  getActiveVehicleSaveData?(): unknown;
   setActiveVehicleSaveData?(data: unknown): void;
 }
 
@@ -1342,6 +1357,8 @@ export class SnakeGame implements QuestRuntime {
 
   private _rng: RandomGenerator;
   private world: WorldService;
+  readonly vehicleSimulation = new VehicleSimulation(this);
+  private readonly roadVehicleMotion = new Map<string, VehicleMotionRuntime>();
   private apples: AppleService;
   private snake: SnakeState;
   public readonly bosses: BossManager;
@@ -1534,6 +1551,7 @@ export class SnakeGame implements QuestRuntime {
   reset(options: { preserveRunSeed?: boolean } = {}): void {
     this.gameplayFeedback.clear();
     this.pendingCombatResults.clear();
+    this.roadVehicleMotion.clear();
     if (this.runtimeMode === 'client-replica')
       throw new Error('Client replica cannot reset a game');
     if (!options.preserveRunSeed && !this.config.rng.seed) {
@@ -2578,7 +2596,18 @@ export class SnakeGame implements QuestRuntime {
       })),
       actors: measure('actors', () => this.getActorsInCurrentRoom()),
       town: measure('town', () => this.getCurrentTown()),
-      cars: this.getCars(),
+      cars: [
+        ...this.getCars().map(projectCar),
+        ...this.getPlayers().flatMap((player) => {
+          const car =
+            player.id !== this.getLocalPlayerId() && isPlayerInWorld(player)
+              ? this.getPlayerVehicle(player)
+              : undefined;
+          return car && car.roomId === this.snake.currentRoomId && car.health > 0
+            ? [projectCar(car)]
+            : [];
+        }),
+      ],
       followers: this.getFollowers(),
       animalCompanions: this.getAnimalCompanions(),
       artifacts: this.getArtifactViews(),
@@ -3055,6 +3084,7 @@ export class SnakeGame implements QuestRuntime {
           player.id !== this.localPlayerId &&
           isPlayerInWorld(player) &&
           player.snake.currentRoomId === this.snake.currentRoomId &&
+          !this.getPlayerVehicle(player) &&
           this.isSnakeHeadCollidingWithOtherSnake(this.snake, player.snake),
       )
     ) {
@@ -4011,16 +4041,12 @@ export class SnakeGame implements QuestRuntime {
     const head = this.snake.bodySegments[0];
     const roomId = this.snake.currentRoomId;
     if (!head) return null;
-    const room = this.world.getRoom(roomId);
-    if (!room.townRoad) return null;
     const local = this.worldToLocalInRoom(roomId, head);
-    const car = this.world
-      .getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0))
-      .find(
-        (entry) =>
-          entry.roadTrafficSpeed !== 0 &&
-          getCarCollisionCells(entry).some((cell) => cell.x === local.x && cell.y === local.y),
-      );
+    const car = this.getCollisionVehicles(roomId).find(
+      (entry) =>
+        Math.abs(this.getVehicleSpeed(entry.car)) >= 2.2 &&
+        entry.cells.some((cell) => cell.x === local.x && cell.y === local.y),
+    )?.car;
     if (!car) return null;
     const result = this.applyPlayerDamage({
       amount: 1,
@@ -6475,6 +6501,16 @@ export class SnakeGame implements QuestRuntime {
       x: Math.max(0, Math.min(this.config.grid.cols - 1, Math.floor(driverLocal.x))),
       y: Math.max(0, Math.min(this.config.grid.rows - 1, Math.floor(driverLocal.y))),
     };
+    const previous = this.snake.bodySegments[0];
+    const head = this.localToWorld(roomId, driver);
+    if (
+      this.snake.currentRoomId === roomId &&
+      previous?.x === head.x &&
+      previous.y === head.y &&
+      this.snake.directionVector.x === direction.x &&
+      this.snake.directionVector.y === direction.y
+    )
+      return;
     this.placeSnakeBodyAtLocal(roomId, driver, direction);
   }
 
@@ -6846,9 +6882,9 @@ export class SnakeGame implements QuestRuntime {
 
   private getLawRecord(townId: string) {
     const saved = this.getFlag<TownRuntimeState>(`town.runtime.${townId}`);
-    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
-    const pendingStars = (pending?.[townId] ?? []).reduce(
-      (total, id) => total + (roadTheftCrime(id) === 'policeVehicleTheft' ? 2 : 1),
+    const pending = this.getPendingRoadCrimes();
+    const pendingStars = (pending[townId] ?? []).reduce(
+      (total, report) => total + (report.kind === 'policeVehicleTheft' ? 2 : 1),
       0,
     );
     return clampWanted((saved?.wantedLevel ?? 0) + pendingStars);
@@ -6860,13 +6896,13 @@ export class SnakeGame implements QuestRuntime {
         .list()
         .map((state) => [state.townId, state.wantedLevel] as const),
     );
-    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports') ?? {};
+    const pending = this.getPendingRoadCrimes();
     for (const id of Object.keys(pending)) records.set(id, this.getLawRecord(id));
-    const roads = new Map<string, readonly [string, string]>();
-    for (const room of this.world.snapshot().values()) {
-      if (room.townRoad) roads.set(room.townRoad.id, room.townRoad.townIds);
-    }
-    return resolveRegionalLawResponse(townId, records, roads.values());
+    return resolveRegionalLawResponse(
+      townId,
+      records,
+      this.world.getRegionalRoadLinks(townId, getLawTier(6).radioHops),
+    );
   }
 
   private releaseLawOfficer(actorId: string): void {
@@ -13719,8 +13755,8 @@ export class SnakeGame implements QuestRuntime {
     ) {
       return false;
     }
-    return !this.actors.registry
-      .getAll()
+    return !this.actors
+      .getActorsInRoom(room.id)
       .some(
         (actor) =>
           actor.presence?.roomId === room.id &&
@@ -14861,12 +14897,11 @@ export class SnakeGame implements QuestRuntime {
     if (!room.town) {
       return;
     }
-    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports');
-    const reports = pending?.[room.town.id] ?? [];
+    const pending = this.getPendingRoadCrimes();
+    const reports = pending[room.town.id] ?? [];
     if (reports.length > 0) {
       let town = this.applyTownRuntimeState(room.town);
-      for (const driverId of reports) {
-        const kind = roadTheftCrime(driverId);
+      for (const { driverId, kind } of reports) {
         town = applyTownCrime(town, {
           kind,
           witnessed: true,
@@ -16640,9 +16675,12 @@ export class SnakeGame implements QuestRuntime {
     if (this.getScore() < GARAGE_CAR_PRICE_SCORE) {
       return { ok: false, message: `A car costs ${GARAGE_CAR_PRICE_SCORE} score.` };
     }
-    const existing = this.getCars(this.snake.currentRoomId).find(
-      (car) => car.id === `${garage.id}:car`,
-    );
+    const id = `${garage.id}:car`;
+    const existing =
+      this.world.getParkedVehicle(id) ??
+      this.getPlayers()
+        .map((player) => this.getPlayerVehicle(player))
+        .find((car) => car?.id === id);
     if (existing) {
       return { ok: false, message: 'Your car is already in the garage.', car: existing };
     }
@@ -16650,7 +16688,7 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'The garage bay is blocked.' };
     }
     this.addScore(-GARAGE_CAR_PRICE_SCORE);
-    const car = this.addCarToRoom(this.snake.currentRoomId, garage.carSpawn, `${garage.id}:car`);
+    const car = this.addCarToRoom(this.snake.currentRoomId, garage.carSpawn, id);
     return { ok: true, message: 'Car purchased.', car };
   }
 
@@ -16658,8 +16696,8 @@ export class SnakeGame implements QuestRuntime {
     const replica = this.replicaSnapshot?.clientState;
     if (replica && roomId === this.snake.currentRoomId) return replica.cars;
     const room = this.world.getRoom(roomId);
-    const parked = room.cars ?? [];
-    if (replica || !room.townRoad) return parked;
+    const parked = this.world.getParkedCars(room);
+    if (replica) return parked;
     return [
       ...parked,
       ...this.world.getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0)),
@@ -16672,14 +16710,17 @@ export class SnakeGame implements QuestRuntime {
     if (!car) return false;
     const room = this.world.getRoom(roomId);
     const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
-    const stoppedOfficer =
-      car.kind === 'police' && !car.roadTraffic
-        ? this.actors.getActor(roadDriverId(car.id))
-        : undefined;
+    const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
+      ? this.actors.getActor(roadDriverId(car.id))
+      : undefined;
+    const fleetOfficer = driver ?? stoppedOfficer;
+    if (car.roadTraffic || stoppedOfficer?.flags.roadDriverState === 'deployed') {
+      this.queuePoliceReplacement(car, fleetOfficer);
+    }
     this.removeCar(roomId, carId);
     if (driver) {
       this.releaseRoadDriver(room, car, driver, 'carjacked', 0);
-      if (roomId === this.snake.currentRoomId) this.reportRoadCarjacking(room, driver);
+      if (roomId === this.snake.currentRoomId) this.reportRoadCarjacking(room, car, driver);
     } else if (stoppedOfficer?.flags.roadDriverState === 'deployed') {
       const officer = stoppedOfficer;
       const head = this.snake.bodySegments[0];
@@ -16689,7 +16730,7 @@ export class SnakeGame implements QuestRuntime {
           officer.presence?.roomId === roomId &&
           this.canLawSee(room, officer.presence.position, this.worldToLocalInRoom(roomId, head), 8)
         ) {
-          this.reportRoadCarjacking(room, officer);
+          this.reportRoadCarjacking(room, car, officer);
         }
       }
     }
@@ -16698,13 +16739,14 @@ export class SnakeGame implements QuestRuntime {
 
   /** Mounted actors follow their vehicles without spawning duplicate pedestrians. */
   private ensureRoadDriver(room: RoomSnapshot, car: ParkedCar): Actor | undefined {
-    if (!room.townRoad || !car.roadTraffic) return undefined;
-    const id = roadDriverId(car.id);
+    if (!car.roadTraffic) return undefined;
+    const id = car.driverActorId ?? roadDriverId(car.id);
     let actor = this.actors.getActor(id);
     if (!actor) {
-      actor = this.actors.registry.upsert(
-        createRoadDriver(car, room.townRoad, this.getRoomsVisitedCount()),
-      );
+      const road =
+        roomRoads(room).find((segment) => segment.id === car.fleet?.routeId) ?? room.townRoad;
+      if (!road) return undefined;
+      actor = this.actors.registry.upsert(createRoadDriver(car, road, this.getRoomsVisitedCount()));
     }
     if (actor.flags.roadDriverState !== 'driving' || actor.health?.state === 'dead') {
       return undefined;
@@ -16741,29 +16783,7 @@ export class SnakeGame implements QuestRuntime {
       x: Math.floor(car.x + CAR_WIDTH_TILES / 2),
       y: Math.floor(car.y + CAR_HEIGHT_TILES / 2),
     };
-    const blocked = new Set(getCarCollisionCells(car).map(vectorKey));
-    for (const cell of this.getVehicleObstacleCells(room.id)) blocked.add(cell);
-    for (const player of this.getPlayers()) {
-      if (player.snake.currentRoomId !== room.id || !isPlayerInWorld(player)) continue;
-      for (const cell of player.snake.bodySegments) {
-        blocked.add(vectorKey(this.worldToLocalInRoom(room.id, cell)));
-      }
-    }
-    const candidates: Vector2Like[] = [];
-    const left = Math.max(1, center.x - 5);
-    const right = Math.min(this.config.grid.cols - 2, center.x + 5);
-    const top = Math.max(1, center.y - 5);
-    const bottom = Math.min(this.config.grid.rows - 2, center.y + 5);
-    for (let y = top; y <= bottom; y++) {
-      for (let x = left; x <= right; x++) {
-        const position = { x, y };
-        const free = !blocked.has(vectorKey(position));
-        if (free && this.isWalkableUnoccupiedActorTile(room, position)) {
-          candidates.push(position);
-        }
-      }
-    }
-    candidates.sort((a, b) => manhattanDistance(a, center) - manhattanDistance(b, center));
+    const candidates = this.vehicleDismountCandidates(room, car, 5);
     if (reason === 'law-stop') {
       const hull = getCarCollisionCells(car);
       const position = candidates.find((candidate) =>
@@ -16934,10 +16954,36 @@ export class SnakeGame implements QuestRuntime {
     return { ok: true, action, actorId: actor.id, message };
   }
 
-  private reportRoadCarjacking(room: RoomSnapshot, driver: Actor): void {
+  private getPendingRoadCrimes(): Record<
+    string,
+    Array<{ driverId: string; kind: 'theft' | 'policeVehicleTheft' }>
+  > {
+    const pending =
+      this.getFlag<
+        Record<string, Array<string | { driverId: string; kind: 'theft' | 'policeVehicleTheft' }>>
+      >('custom.roadCrimeReports') ?? {};
+    return Object.fromEntries(
+      Object.entries(pending).map(([id, reports]) => [
+        id,
+        reports.map((report) =>
+          typeof report === 'string'
+            ? {
+                driverId: report,
+                kind:
+                  this.actors.getActor(report)?.flags.roadPolice === true
+                    ? 'policeVehicleTheft'
+                    : 'theft',
+              }
+            : report,
+        ),
+      ]),
+    );
+  }
+
+  private reportRoadCarjacking(room: RoomSnapshot, car: ParkedCar, driver: Actor): void {
     const townId = room.town?.id ?? driver.townId;
     if (!townId) return;
-    const kind = roadTheftCrime(driver.id);
+    const kind = car.kind === 'police' ? 'policeVehicleTheft' : 'theft';
     const severity = kind === 'policeVehicleTheft' ? 2 : 1;
     if (room.town?.id === townId) {
       this.applyCurrentTownCrime(kind, true, severity);
@@ -16968,10 +17014,13 @@ export class SnakeGame implements QuestRuntime {
       );
       return;
     }
-    const pending = this.getFlag<Record<string, string[]>>('custom.roadCrimeReports') ?? {};
+    const pending = this.getPendingRoadCrimes();
     this.setFlag('custom.roadCrimeReports', {
       ...pending,
-      [townId]: [...new Set([...(pending[townId] ?? []), driver.id])],
+      [townId]: [
+        ...(pending[townId] ?? []).filter((report) => report.driverId !== driver.id),
+        { driverId: driver.id, kind },
+      ],
     });
     const level = this.getLawRecord(townId);
     this.dispatchRegionalLaw(
@@ -16988,7 +17037,8 @@ export class SnakeGame implements QuestRuntime {
     const moving = this.world
       .getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0))
       .some((car) => car.id === carId);
-    if (moving) this.world.retireRoadTraffic(carId);
+    if (moving) this.world.detachRoadTraffic(carId);
+    this.roadVehicleMotion.delete(carId);
     if (room.cars?.some((car) => car.id === carId)) {
       room.cars = room.cars.filter((car) => car.id !== carId);
     }
@@ -17011,42 +17061,124 @@ export class SnakeGame implements QuestRuntime {
 
   parkCar(roomId: string, car: ParkedCar): void {
     const room = this.world.getRoom(roomId);
-    if (car.roadTraffic) this.world.retireRoadTraffic(car.id);
     const cars = (room.cars ?? []).filter((entry) => entry.id !== car.id);
-    room.cars = [...cars, detachedCar(car)];
-    this.world.noteCarParked(roomId, car.id);
+    const parked = detachedCar(car);
+    room.cars = [...cars, parked];
+    this.world.noteCarParked(roomId, parked);
+  }
+
+  findVehicleExit(car: DrivingCarState): Vector2Like | undefined {
+    return this.vehicleDismountCandidates(
+      this.world.getRoom(car.roomId),
+      car,
+      3,
+      this.getLocalPlayerId(),
+    )[0];
+  }
+
+  isVehicleCellBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
+    return (
+      isVehicleTerrainBlocked(room, cell) || this.construction.isCreatureSolid(room, cell.x, cell.y)
+    );
+  }
+
+  private vehicleDismountCandidates(
+    room: RoomSnapshot,
+    car: ParkedCar,
+    radius: number,
+    exitingPlayerId?: string,
+  ): Vector2Like[] {
+    const { x, y } = VehicleSimulation.center(car);
+    const center = { x: Math.floor(x), y: Math.floor(y) };
+    const occupied = new Set(this.getVehicleObstacleCells(room.id, car.id));
+    for (const cell of getCarCollisionCells(car)) occupied.add(vectorKey(cell));
+    for (const player of this.getPlayers()) {
+      if (
+        player.id === exitingPlayerId ||
+        player.snake.currentRoomId !== room.id ||
+        !isPlayerInWorld(player) ||
+        this.getPlayerVehicle(player)
+      )
+        continue;
+      for (const cell of player.snake.bodySegments)
+        occupied.add(vectorKey(this.worldToLocalInRoom(room.id, cell)));
+    }
+    const candidates: Vector2Like[] = [];
+    for (let y = center.y - radius; y <= center.y + radius; y++) {
+      for (let x = center.x - radius; x <= center.x + radius; x++) {
+        const cell = { x, y };
+        if (occupied.has(vectorKey(cell)) || !this.isWalkableUnoccupiedActorTile(room, cell))
+          continue;
+        candidates.push(cell);
+      }
+    }
+    return candidates.sort((a, b) => manhattanDistance(a, center) - manhattanDistance(b, center));
   }
 
   /** Reuse the rotated collision footprint of ordinary player-driven cars. */
   getVehicleObstacleCells(roomId: string, excludeId?: string): ReadonlySet<string> {
     const occupied = new Set<string>();
-    for (const car of this.getCars(roomId)) {
+    for (const { car, cells } of this.getCollisionVehicles(roomId)) {
       if (car.id === excludeId) continue;
-      for (const cell of getCarCollisionCells(car)) occupied.add(vectorKey(cell));
+      for (const cell of cells) occupied.add(vectorKey(cell));
     }
     return occupied;
   }
 
-  private isVehicleTerrainBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
-    const tile = room.layout[cell.y]?.[cell.x];
-    return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
+  private getPlayerVehicle(player: PlayerRuntime): DrivingCarState | undefined {
+    return player.snake.flags['vehicle.active'] as DrivingCarState | undefined;
+  }
+
+  private getCollisionVehicles(
+    roomId: string,
+  ): Array<{ car: ParkedCar; roomId: string; cells: Vector2Like[] }> {
+    const candidates = this.getCars(roomId).map((car) => ({ car, roomId }));
+    for (const player of this.getPlayers()) {
+      const car = isPlayerInWorld(player) ? this.getPlayerVehicle(player) : undefined;
+      if (car && car.health > 0 && vehicleRoomDistance(roomId, car.roomId) <= 2) {
+        candidates.push({ car, roomId: car.roomId });
+      }
+    }
+    const room = parseCoordinateRoomId(roomId);
+    if (room) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const neighbor = `${room.x + dx},${room.y + dy},${room.z}`;
+          for (const car of this.world.getSimulatedRoadCarsInRoom(neighbor))
+            candidates.push({ car, roomId: neighbor });
+        }
+      }
+    }
+    return candidates.flatMap((candidate) => {
+      const origin = candidate.roomId;
+      const cells = getCarCollisionRooms(
+        { ...candidate.car, roomId: origin },
+        this.config.grid,
+      ).get(roomId);
+      return cells?.length ? [{ ...candidate, cells }] : [];
+    });
+  }
+
+  private getVehicleSpeed(car: ParkedCar): number {
+    return 'speed' in car && typeof car.speed === 'number'
+      ? car.speed
+      : (car.roadTrafficSpeed ?? 0);
   }
 
   /** Contact speed includes an incoming car even when the player is standing still. */
   getVehicleContactImpactSpeed(car: DrivingCarState, cells: readonly Vector2Like[]): number {
     const room = this.world.getRoom(car.roomId);
-    let speed = cells.some((cell) => this.isVehicleTerrainBlocked(room, cell))
+    let speed = cells.some((cell) => this.isVehicleCellBlocked(room, cell))
       ? Math.abs(car.speed)
       : 0;
     const hits = new Set(cells.map(vectorKey));
     const forward = carForwardVector(car.angle);
-    for (const target of this.getCars(car.roomId)) {
+    for (const { car: target, cells: hull } of this.getCollisionVehicles(car.roomId)) {
       if (target.id === car.id) continue;
-      if (!getCarCollisionCells(target).some((cell) => hits.has(vectorKey(cell)))) continue;
+      if (!hull.some((cell) => hits.has(vectorKey(cell)))) continue;
       const direction = carForwardVector(target.angle);
-      const targetSpeed = target.roadTraffic
-        ? (target.roadTrafficSpeed ?? TOWN_ROAD_TRAFFIC_SPEED)
-        : 0;
+      const targetSpeed = this.getVehicleSpeed(target);
       speed = Math.max(
         speed,
         Math.hypot(
@@ -17058,54 +17190,63 @@ export class SnakeGame implements QuestRuntime {
     return speed;
   }
 
-  /** A struck traffic car becomes a normal damaged car, or explodes at zero health. */
   damageVehiclesAt(
     roomId: string,
     cells: readonly Vector2Like[],
     amount: number,
     excludeId?: string,
+    alreadyDamaged = new Set<string>(),
   ): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0;
     const hits = new Set(cells.map(vectorKey));
-    const targets = this.getCars(roomId).filter(
-      (car) =>
-        car.id !== excludeId && getCarCollisionCells(car).some((cell) => hits.has(vectorKey(cell))),
+    const targets = this.getCollisionVehicles(roomId).filter(
+      ({ car, cells: footprint }) =>
+        car.id !== excludeId &&
+        !alreadyDamaged.has(car.id) &&
+        footprint.some((cell) => hits.has(vectorKey(cell))),
     );
-    for (const car of targets) this.damageVehicle(roomId, car, amount);
+    for (const target of targets) {
+      alreadyDamaged.add(target.car.id);
+      this.damageVehicle(target.roomId, target.car, amount);
+    }
     return targets.length;
   }
 
+  private queuePoliceReplacement(car: ParkedCar, officer?: Actor): void {
+    const active = this.world.getSimulatedRoadCar(car.id);
+    const stopped = this.world.getRoadPoliceStops().get(car.id);
+    const current =
+      active?.fleetDepotRoomId ??
+      stopped?.fleetDepotRoomId ??
+      officer?.presence?.roomId ??
+      officer?.homeRoomId;
+    if (!current) return;
+    const room = this.world.peekCachedRoom(current);
+    const road = room && roomRoads(room).find((entry) => entry.id === car.fleet?.routeId);
+    const depot = road?.approachRoomIds?.[road.townIds[1] === officer?.townId ? 1 : 0] ?? current;
+    this.world.scheduleFleetReplacement(car, depot, Number(this.getFlag<number>('timeMs') ?? 0));
+  }
+
   private damageVehicle(roomId: string, car: ParkedCar, amount: number): void {
+    const playerDriver = this.getPlayers().find((player) => this.getPlayerVehicle(player) === car);
+    if (playerDriver) {
+      car.health = Math.max(0, car.health - amount);
+      return;
+    }
     const room = this.world.getRoom(roomId);
-    const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
-    if (car.roadTraffic) this.world.retireRoadTraffic(car.id);
+    const moving = car.roadTraffic ? this.materializeRoadCar(room, car, false) : undefined;
+    const vehicle = moving ?? car;
+    vehicle.health = Math.max(0, vehicle.health - amount);
+    if (vehicle.health > 0) return;
+    const driver = moving
+      ? this.ensureRoadDriver(room, moving)
+      : this.actors.getActor(roadDriverId(car.id));
+    if (moving || this.world.getRoadPoliceStops().has(vehicle.id)) {
+      this.queuePoliceReplacement(vehicle, driver);
+    }
     this.removeCar(roomId, car.id);
-    const damaged = { ...detachedCar(car), health: Math.max(0, car.health - amount) };
-    if (driver) {
-      const injury = damaged.health <= 0 ? 3 : Math.min(2, Math.ceil(amount));
-      this.releaseRoadDriver(room, car, driver, 'crashed', injury);
-    }
-    if (damaged.health > 0) {
-      if (!car.roadTraffic) {
-        this.parkCar(roomId, damaged);
-        return;
-      }
-      const occupied = this.getVehicleObstacleCells(roomId, car.id);
-      const pose = findNearestValidCarPose(
-        { ...damaged, roomId, speed: 0 },
-        this.config.grid,
-        (cell) => this.isVehicleTerrainBlocked(room, cell) || occupied.has(vectorKey(cell)),
-        { maxRadius: 3 },
-      );
-      if (pose) {
-        this.parkCar(roomId, pose);
-        return;
-      }
-    }
-    this.explodeCar(roomId, {
-      x: car.x + CAR_WIDTH_TILES / 2,
-      y: car.y + CAR_HEIGHT_TILES / 2,
-    });
+    if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
+    this.explodeCar(roomId, VehicleSimulation.center(vehicle));
   }
 
   /** Grid visibility for both police and pedestrians: a nearby wall still breaks sight. */
@@ -17126,10 +17267,10 @@ export class SnakeGame implements QuestRuntime {
     return true;
   }
 
-  /** A patrol recognizes warrants belonging to its jurisdiction, never a global player flag. */
+  /** Recognition uses the officer's jurisdiction and the same sight and warrant policy as town law. */
   private updatePolicePatrol(
     room: RoomSnapshot,
-    car: ParkedCar,
+    car: SimulatedRoadCar,
     officer: Actor,
     players: readonly PlayerRuntime[],
     nowMs: number,
@@ -17137,14 +17278,16 @@ export class SnakeGame implements QuestRuntime {
     const townId = officer.townId;
     if (!townId || !officer.presence) return false;
     const origin = officer.presence.position;
-    const nearby = players
+    const targets = players
       .flatMap((player) => {
         if (player.snake.currentRoomId !== room.id) return [];
         const head = player.snake.bodySegments[0];
         if (!head) return [];
-        const position = this.worldToLocalInRoom(room.id, head);
+        const targetCar = this.getPlayerVehicle(player);
+        const position = targetCar
+          ? VehicleSimulation.center(targetCar)
+          : this.worldToLocalInRoom(room.id, head);
         if (!this.canLawSee(room, origin, position, 12)) return [];
-        // Avoid a road-graph scan for players without a criminal record.
         const hasRecord = Object.entries(player.snake.flags).some(
           ([key, value]) =>
             key.startsWith('town.runtime.') &&
@@ -17155,9 +17298,8 @@ export class SnakeGame implements QuestRuntime {
         if (
           !response ||
           !this.canLawSee(room, origin, position, getLawTier(response.responseLevel).sightRadius)
-        ) {
+        )
           return [];
-        }
         return [{ player, position, response, distance: manhattanDistance(origin, position) }];
       })
       .sort(
@@ -17166,63 +17308,98 @@ export class SnakeGame implements QuestRuntime {
           a.distance - b.distance ||
           a.player.id.localeCompare(b.player.id),
       );
-    const target = nearby[0];
+    const target = targets[0];
     if (!target) {
-      this.world.setRoadPolicePursuing(car.id, false);
-      return false;
-    }
-    const { player, position, response, distance } = target;
-    const forward = carForwardVector(car.angle);
-    const ahead = (position.x - origin.x) * forward.x + (position.y - origin.y) * forward.y >= 0;
-    const driving = Boolean(player.snake.flags['vehicle.driving']);
-    const activeCar = player.snake.flags['vehicle.active'] as DrivingCarState | undefined;
-    this.world.setRoadPolicePursuing(car.id, true, ahead && response.responseLevel >= 3);
-    return this.runForPlayer(player.id, () => {
-      const pursuit = this.getRegionalPursuit();
-      if (!pursuit || response.responseLevel >= pursuit.responseLevel) {
-        if (!pursuit || pursuit.originTownId !== response.originTownId) {
-          this.dispatchRegionalLaw(room, townId, response, position);
-        } else if (Number(this.getFlag<number>('timeMs') ?? 0) - pursuit.lastSeenAtMs >= 1000) {
-          const next = {
-            ...pursuit,
-            lastKnownRoomId: room.id,
-            lastKnownPosition: position,
-            lastSeenAtMs: Number(this.getFlag<number>('timeMs') ?? 0),
-          };
-          this.setFlag('law.pursuit', next);
-          for (const id of next.officerIds) {
-            const guard = this.actors.getActor(id);
-            if (guard && this.lawOfficerAvailable(guard)) this.directLawOfficer(guard, next);
+      if (car.search && car.search.expiresAt <= nowMs) car.search = undefined;
+      const followed = players.find((player) => player.id === car.search?.playerId);
+      if (
+        car.search &&
+        followed &&
+        car.search.roomId === room.id &&
+        nowMs - car.search.seenAt < 1_500 &&
+        vehicleRoomDistance(room.id, followed.snake.currentRoomId) === 1
+      ) {
+        const head = followed.snake.bodySegments[0];
+        const edge = vehicleExitToward(room, followed.snake.currentRoomId, this.config.grid, (id) =>
+          this.world.getVehicleTransitions(id),
+        );
+        // Follow a visible exit, even after the target has crossed out of this room.
+        if (
+          head &&
+          edge &&
+          manhattanDistance(edge, car.search.position) <= 6 &&
+          this.canLawSee(room, origin, car.search.position, 10)
+        ) {
+          const next = followed.snake.currentRoomId;
+          const from = parseCoordinateRoomId(room.id);
+          const to = parseCoordinateRoomId(next);
+          if (from && to) {
+            car.search.roomId = next;
+            car.search.position = {
+              x: Math.max(
+                0,
+                Math.min(
+                  this.config.grid.cols - 1,
+                  edge.x + (from.x - to.x) * this.config.grid.cols,
+                ),
+              ),
+              y: Math.max(
+                0,
+                Math.min(
+                  this.config.grid.rows - 1,
+                  edge.y + (from.y - to.y) * this.config.grid.rows,
+                ),
+              ),
+            };
           }
         }
       }
-      if (distance > 4 || (driving && (!activeCar || Math.abs(activeCar.speed) > 0.75)))
-        return false;
-      const obstacles = this.getVehicleObstacleCells(room.id, car.id);
-      const pose = findNearestValidCarPose(
-        { ...detachedCar(car), roomId: room.id, speed: 0 },
-        this.config.grid,
-        (cell) =>
-          this.isVehicleTerrainBlocked(room, cell) ||
-          obstacles.has(vectorKey(cell)) ||
-          this.isPlayerBodyAtLocal(room.id, cell),
-        { maxRadius: 3 },
-      );
-      if (
-        !pose ||
-        Math.abs(pose.x - car.x) > 0.001 ||
-        Math.abs(pose.y - car.y) > 0.001 ||
-        !this.releaseRoadDriver(room, car, officer, 'law-stop', 0)
-      ) {
-        return false;
+      return false;
+    }
+
+    const { player, position, response, distance } = target;
+    car.search = {
+      roomId: room.id,
+      position,
+      playerId: player.id,
+      seenAt: nowMs,
+      expiresAt: nowMs + getLawTier(response.responseLevel).searchMs,
+    };
+    const targetCar = this.getPlayerVehicle(player);
+    return this.runForPlayer(player.id, () => {
+      const pursuit = this.getRegionalPursuit();
+      if (!pursuit || pursuit.originTownId !== response.originTownId) {
+        this.dispatchRegionalLaw(room, townId, response, position);
+      } else if (nowMs - pursuit.lastSeenAtMs >= 1000) {
+        const next = {
+          ...pursuit,
+          lastKnownRoomId: room.id,
+          lastKnownPosition: position,
+          lastSeenAtMs: nowMs,
+        };
+        this.setFlag('law.pursuit', next);
+        for (const id of next.officerIds) {
+          const guard = this.actors.getActor(id);
+          if (guard && this.lawOfficerAvailable(guard)) this.directLawOfficer(guard, next);
+        }
       }
+      if (distance > 5 || Math.abs(car.speed) > 1 || (targetCar && Math.abs(targetCar.speed) > 1))
+        return false;
+      const cells = getCarCollisionCells(car);
+      const blocked = this.vehicleSimulation.blocker(room.id, car.id);
+      if (cells.some((cell) => blocked(cell) || this.isPlayerBodyAtLocal(room.id, cell)))
+        return false;
+      if (!this.releaseRoadDriver(room, car, officer, 'law-stop', 0)) return false;
       const deployed = this.actors.getActor(officer.id);
-      this.world.suspendRoadPolice(car.id, {
+      this.world.storeRoadPoliceStop(car.id, {
         roomId: room.id,
-        routeTimeMs: nowMs,
         returnPosition: deployed?.presence?.position ?? origin,
+        patrolRoomId: car.patrolRoomId,
+        fleetDepotRoomId: car.fleetDepotRoomId,
+        navigationRouteId: car.navigationRouteId,
+        destinationTownId: car.roadDestinationTownId,
       });
-      this.parkCar(room.id, pose);
+      this.parkCar(room.id, car);
       this.dispatchRegionalLaw(room, townId, response, position, officer.id);
       this.setFlag('ui.questInteraction', {
         message: 'Police patrol has stopped. Officer on foot!',
@@ -17231,19 +17408,8 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  private playerVehicleOverlaps(
-    player: PlayerRuntime,
-    roomId: string,
-    hull: ReadonlySet<string>,
-  ): boolean {
-    const car = player.snake.flags['vehicle.active'] as DrivingCarState | undefined;
-    return Boolean(
-      car?.roomId === roomId && getCarCollisionCells(car).some((cell) => hull.has(vectorKey(cell))),
-    );
-  }
-
-  /** Returning officers use the ordinary Actor travel goal, even outside loaded player rooms. */
-  private advancePoliceReboarding(nowMs: number, players: readonly PlayerRuntime[]): void {
+  /** A returning officer boards the parked hull, with its pose, identity and condition intact. */
+  private advancePoliceReboarding(): void {
     for (const [carId, stop] of this.world.getRoadPoliceStops()) {
       const officer = this.actors.getActor(roadDriverId(carId));
       if (
@@ -17253,11 +17419,10 @@ export class SnakeGame implements QuestRuntime {
         officer.health?.state === 'downed' ||
         officer.flags.regionalLawPlayerId ||
         officer.goal?.kind === 'attackActor'
-      ) {
+      )
         continue;
-      }
       const room = this.world.peekCachedRoom(stop.roomId);
-      const car = room?.cars?.find((entry) => entry.id === carId);
+      const car = this.world.getParkedVehicle(carId);
       if (!room || !car) continue;
       if (officer.goal?.reason !== 'patrol-return-to-car') {
         this.actors.requestGoal(
@@ -17275,34 +17440,15 @@ export class SnakeGame implements QuestRuntime {
       if (
         officer.presence?.roomId !== room.id ||
         manhattanDistance(officer.presence.position, stop.returnPosition) > 1
-      ) {
+      )
         continue;
-      }
-      const hull = new Set(getCarCollisionCells(car).map(vectorKey));
-      const blocked =
-        getCarCollisionCells(car).some((cell) => this.isVehicleTerrainBlocked(room, cell)) ||
-        [...(room.cars ?? []), ...this.world.getRoadTrafficCars(room, nowMs)].some(
-          (other) =>
-            other.id !== carId &&
-            getCarCollisionCells(other).some((cell) => hull.has(vectorKey(cell))),
-        ) ||
-        this.actors
-          .getActorsInRoom(room.id)
-          .some(
-            (actor) =>
-              actor.id !== officer.id &&
-              actor.presence?.materialized &&
-              hull.has(vectorKey(actor.presence.position)),
-          ) ||
-        players.some(
-          (player) =>
-            player.snake.currentRoomId === room.id &&
-            (player.snake.bodySegments.some((cell) =>
-              hull.has(vectorKey(this.worldToLocalInRoom(room.id, cell))),
-            ) ||
-              this.playerVehicleOverlaps(player, room.id, hull)),
-        );
-      if (blocked || !this.world.resumeRoadPolice(carId, nowMs)) continue;
+      const blocked = this.vehicleSimulation.blocker(room.id, car.id);
+      if (getCarCollisionCells(car).some(blocked)) continue;
+      const road = roomRoads(room).find((segment) => segment.id === officer.flags.roadRouteId);
+      const routeId = car.fleet?.routeId ?? officer.flags.roadRouteId;
+      if (typeof routeId !== 'string') continue;
+      room.cars = room.cars?.filter((entry) => entry.id !== carId);
+      this.world.noteCarRemoved(carId);
       this.removeNpcBody(officer.id);
       this.actors.registry.update(officer.id, (actor) => ({
         ...actor,
@@ -17311,110 +17457,263 @@ export class SnakeGame implements QuestRuntime {
         activity: { kind: 'idle', source: 'system', label: 'Regional police patrol' },
         speech: undefined,
       }));
-      const moving = this.world.getRoadTrafficCars(room, nowMs).find((entry) => entry.id === carId);
-      if (moving) this.ensureRoadDriver(room, moving);
+      const driver = { kind: 'actor', id: officer.id } as const;
+      const moving: SimulatedRoadCar = {
+        ...car,
+        roomId: room.id,
+        speed: 0,
+        activity: 'patrol',
+        roadTraffic: true,
+        owner: car.owner ?? (officer.townId ? { kind: 'town', id: officer.townId } : undefined),
+        fleet: car.fleet ?? { routeId, slotId: car.id },
+        driver,
+        occupants: [driver],
+        driverActorId: driver.id,
+        roadTrafficSpeed: 0,
+        roadDestinationTownId: stop.destinationTownId ?? road?.townIds[1],
+        patrolRoomId: stop.patrolRoomId ?? room.id,
+        fleetDepotRoomId: stop.fleetDepotRoomId ?? stop.patrolRoomId ?? room.id,
+        navigationRouteId: stop.navigationRouteId,
+      };
+      this.world.setSimulatedRoadCar(moving);
+      this.ensureRoadDriver(room, moving);
       this.actorMaterializationDirtyRooms.add(room.id);
+      this.justBoardedVehicles.add(moving.id);
     }
   }
 
-  /** Advance collisions only in occupied road rooms; never generate the map to run traffic. */
-  advanceRoadTraffic(previousTimeMs: number, nowMs: number): void {
-    this.world.advanceRoadTrafficYields(nowMs - previousTimeMs);
-    if (Math.floor(previousTimeMs / 100) === Math.floor(nowMs / 100)) return;
-    const players = this.getPlayers().filter((player) => isPlayerInWorld(player));
-    this.advancePoliceReboarding(nowMs, players);
-    const rooms = new Set(players.map((player) => player.snake.currentRoomId));
-    const observed = new Set<string>();
-    for (const roomId of rooms) {
-      const room = this.world.peekCachedRoom(roomId);
-      if (!room?.townRoad) continue;
-      const traffic = this.world.getRoadTrafficCars(room, nowMs);
-      const future = new Map(
-        this.world.getRoadTrafficCars(room, nowMs, 700).map((car) => [car.id, car]),
+  private materializeRoadCar(
+    room: RoomSnapshot,
+    car: ParkedCar,
+    checkClearance = true,
+  ): SimulatedRoadCar | undefined {
+    const existing = this.world.getSimulatedRoadCar(car.id);
+    if (existing) return existing;
+    const road = roomRoads(room).find((entry) => entry.id === car.fleet?.routeId);
+    if (!road || !this.ensureRoadDriver(room, car)) return undefined;
+    const candidate = { ...car, roomId: room.id, speed: car.roadTrafficSpeed ?? 0 };
+    const pose = checkClearance
+      ? findNearestValidCarPose(
+          candidate,
+          this.config.grid,
+          this.vehicleSimulation.blocker(room.id, car.id),
+          { maxRadius: 1 },
+        )
+      : candidate;
+    if (!pose) return undefined;
+    const moving = {
+      ...pose,
+      patrolRoomId: room.id,
+      fleetDepotRoomId:
+        road.approachRoomIds?.[Number(road.townIds[1] === car.owner?.id)] ?? room.id,
+    };
+    this.world.setSimulatedRoadCar(moving);
+    return moving;
+  }
+
+  private advanceFleetReplacements(nowMs: number, players: readonly PlayerRuntime[]): void {
+    for (const replacement of this.world.getRoadFleetReplacements().values()) {
+      if (
+        replacement.readyAt > nowMs ||
+        players.some(
+          (player) => vehicleRoomDistance(player.snake.currentRoomId, replacement.depotRoomId) <= 2,
+        )
+      )
+        continue;
+      const room = this.world.getRoom(replacement.depotRoomId);
+      const road = roomRoads(room).find((entry) => entry.id === replacement.routeId);
+      if (!road) continue;
+      const center = road.points[Math.floor(road.points.length / 2)];
+      if (!center) continue;
+      const id = `${replacement.slotId}:replacement:${replacement.generation}`;
+      const initial = createParkedCar(id, {
+        x: center.x - CAR_WIDTH_TILES / 2,
+        y: center.y - CAR_HEIGHT_TILES / 2,
+      });
+      const pose = findNearestValidCarPose(
+        { ...initial, roomId: room.id, speed: 0 },
+        this.config.grid,
+        this.vehicleSimulation.blocker(room.id, id),
+        { maxRadius: 4 },
       );
-      const visibleDriverIds = new Set(traffic.map((car) => car.driverActorId));
-      // A mounted actor must not stay behind as a ghost witness when the car leaves.
-      for (const actor of this.actors.getActorsInRoom(roomId)) {
-        if (actor.flags.roadDriverState === 'driving' && !visibleDriverIds.has(actor.id)) {
-          this.actors.registry.update(actor.id, (entry) => ({
-            ...entry,
-            currentRoomId: undefined,
-            presence: undefined,
-          }));
-        }
+      if (!pose) continue;
+      const driver = { kind: 'actor', id: roadDriverId(id) } as const;
+      const car: SimulatedRoadCar = {
+        ...pose,
+        kind: 'police',
+        activity: 'patrol',
+        roadTraffic: true,
+        roadTrafficSpeed: 0,
+        driver,
+        occupants: [driver],
+        driverActorId: driver.id,
+        owner: { kind: 'town', id: replacement.townId ?? road.townIds[0] },
+        fleet: { slotId: replacement.slotId, routeId: road.id },
+        patrolRoomId: room.id,
+        fleetDepotRoomId: room.id,
+        roadDestinationTownId: road.townIds[1],
+      };
+      this.world.setSimulatedRoadCar(car);
+      this.ensureRoadDriver(room, car);
+      this.world.markFleetReplacementDispatched(replacement);
+    }
+  }
+
+  private readonly justBoardedVehicles = new Set<string>();
+
+  /** Give cars near players a physical pose. Far traffic keeps its inexpensive schedule. */
+  advanceRoadTraffic(previousTimeMs: number, nowMs: number): void {
+    const elapsed = (Math.floor(nowMs / 100) - Math.floor(previousTimeMs / 100)) * 100;
+    if (elapsed <= 0) return;
+    const players = this.getPlayers().filter((player) => isPlayerInWorld(player));
+    this.justBoardedVehicles.clear();
+    this.advancePoliceReboarding();
+    this.advanceFleetReplacements(nowMs, players);
+    const roomIds = new Set<string>();
+    for (const player of players) {
+      const id = player.snake.currentRoomId;
+      roomIds.add(id);
+      const coordinate = parseCoordinateRoomId(id);
+      if (!coordinate) continue;
+      for (const direction of CARDINAL_DIRECTIONS) {
+        const neighbor = `${coordinate.x + direction.x},${coordinate.y + direction.y},${coordinate.z}`;
+        if (this.world.peekCachedRoom(neighbor)) roomIds.add(neighbor);
       }
-      const pedestrians = new Set<string>();
-      for (const player of players) {
-        if (player.snake.currentRoomId !== roomId || player.snake.flags['vehicle.driving']) {
-          continue;
-        }
-        // Use the head as the pedestrian target; a long trailing body is not an invisible wall.
-        const head = player.snake.bodySegments[0];
-        if (head) pedestrians.add(vectorKey(this.worldToLocalInRoom(roomId, head)));
-      }
-      for (const actor of this.actors.getActorsInRoom(roomId)) {
-        if (actor.presence?.materialized) pedestrians.add(vectorKey(actor.presence.position));
-      }
-      for (const car of traffic) {
-        observed.add(car.id);
-        const driver = this.ensureRoadDriver(room, car);
+    }
+    const processed = new Set<string>();
+    for (const roomId of roomIds) {
+      const room = this.world.peekCachedRoom(roomId);
+      if (!room) continue;
+      for (const scheduled of this.world.getRoadTrafficCars(room, nowMs)) {
+        if (processed.has(scheduled.id) || this.justBoardedVehicles.has(scheduled.id)) continue;
+        processed.add(scheduled.id);
+        const car = this.materializeRoadCar(room, scheduled);
+        if (!car) continue;
+        const officer = this.ensureRoadDriver(room, car);
         if (
-          car.kind === 'police' &&
-          driver &&
-          this.updatePolicePatrol(room, car, driver, players, nowMs)
-        ) {
+          !officer ||
+          (car.kind === 'police' && this.updatePolicePatrol(room, car, officer, players, nowMs))
+        )
           continue;
-        }
-        // A hull can overlap the seam; only check terrain inside this room.
-        const cells = getCarCollisionCells(car).filter(
-          (cell) => room.layout[cell.y]?.[cell.x] !== undefined,
-        );
-        const hits = new Set(cells.map(vectorKey));
-        const parked = (room.cars ?? []).filter((entry) =>
-          getCarCollisionCells(entry).some((cell) => hits.has(vectorKey(cell))),
-        );
-        if (parked.length > 0 || cells.some((cell) => this.isVehicleTerrainBlocked(room, cell))) {
-          for (const target of parked) this.damageVehicle(roomId, target, 1);
-          this.damageVehicle(roomId, car, 1);
-          continue;
-        }
-        const ahead = future.get(car.id);
-        const obstacles = this.getVehicleObstacleCells(roomId, car.id);
-        const blockedAhead = Boolean(
-          ahead &&
-          getCarCollisionCells(ahead).some(
-            (cell) =>
-              !hits.has(vectorKey(cell)) &&
-              room.layout[cell.y]?.[cell.x] !== undefined &&
-              (pedestrians.has(vectorKey(cell)) ||
-                obstacles.has(vectorKey(cell)) ||
-                this.isVehicleTerrainBlocked(room, cell)),
-          ),
-        );
-        // Sudden incursions into the current hull still use the normal damage path.
-        const yielding = blockedAhead && !cells.some((cell) => pedestrians.has(vectorKey(cell)));
-        this.world.setRoadTrafficYielding(car.id, yielding);
-        if (driver && driver.flags.roadDriverYielding !== yielding) {
-          this.actors.registry.update(driver.id, (actor) => ({
-            ...actor,
-            flags: { ...actor.flags, roadDriverYielding: yielding },
-            speech: yielding
-              ? this.createActorSpeech('Honk! Clear the road!', 'reactive')
-              : undefined,
-          }));
-          this.actors.setActivity(
-            driver.id,
-            {
-              kind: 'idle',
-              source: 'system',
-              label: yielding ? 'Waiting for the road to clear' : 'Driving between towns',
-            },
-            'road-driver-yield',
-          );
+        this.driveRoadCar(room, car, officer, players, elapsed, nowMs);
+      }
+    }
+    for (const id of this.roadVehicleMotion.keys()) {
+      if (!processed.has(id)) this.roadVehicleMotion.delete(id);
+    }
+  }
+
+  private driveRoadCar(
+    room: RoomSnapshot,
+    car: SimulatedRoadCar,
+    driver: Actor,
+    players: readonly PlayerRuntime[],
+    elapsed: number,
+    nowMs: number,
+  ): void {
+    let road = roomRoads(room).find(
+      (segment) => segment.id === (car.navigationRouteId ?? car.fleet?.routeId),
+    );
+    if (!car.search && road && car.junctionRoomId !== room.id) {
+      const center = VehicleSimulation.center(car);
+      const junction = getRoadJunctions(room).find(
+        (entry) =>
+          entry.routes.includes(road!) &&
+          Math.hypot(center.x - entry.position.x, center.y - entry.position.y) < 2.5,
+      );
+      if (junction) {
+        const alternate = junction.routes.find((entry) => entry !== road);
+        if (alternate) {
+          car.navigationRouteId = alternate.id;
+          car.roadDestinationTownId =
+            alternate.townIds.find((id) => id !== car.roadDestinationTownId) ??
+            alternate.townIds[1];
+          road = alternate;
+          car.junctionRoomId = room.id;
         }
       }
     }
-    this.world.releaseUnobservedRoadTraffic(observed);
+    const patrol = road ? roadDrivingTarget(car, road, car.roadDestinationTownId) : undefined;
+    if (patrol) {
+      car.roadDestinationTownId = patrol.destination;
+      car.patrolRoomId = room.id;
+    }
+    const search = car.search;
+    car.activity = search ? 'pursuit' : car.kind === 'police' ? 'patrol' : 'driving';
+    car.policeSiren = search ? true : undefined;
+    let target = search
+      ? search.roomId === room.id
+        ? { x: search.position.x + 0.5, y: search.position.y + 0.5 }
+        : vehicleExitToward(room, search.roomId, this.config.grid, (id) =>
+            this.world.getVehicleTransitions(id),
+          )
+      : (patrol?.position ??
+        vehicleExitToward(room, car.patrolRoomId, this.config.grid, (id) =>
+          this.world.getVehicleTransitions(id),
+        ));
+    const terrainBlocked = this.vehicleSimulation.blocker(room.id, car.id);
+    const pedestrians = this.actors
+      .getActorsInRoom(room.id)
+      .flatMap((actor) => (actor.presence?.materialized ? [actor.presence.position] : []));
+    for (const player of players) {
+      if (player.snake.currentRoomId !== room.id || this.getPlayerVehicle(player)) continue;
+      const head = player.snake.bodySegments[0];
+      if (head) pedestrians.push(this.worldToLocalInRoom(room.id, head));
+    }
+    const center = VehicleSimulation.center(car);
+    const forward = carForwardVector(car.angle);
+    const direction = car.speed < -0.1 ? -1 : 1;
+    let yielding = pedestrians.some((person) => {
+      const dx = person.x + 0.5 - center.x;
+      const dy = person.y + 0.5 - center.y;
+      const distance = direction * (forward.x * dx + forward.y * dy);
+      const lateral = Math.abs(forward.x * dy - forward.y * dx);
+      return (
+        distance >= 0 &&
+        distance <= 3 + Math.abs(car.speed) * 0.65 &&
+        lateral <= CAR_WIDTH_TILES / 2 + 0.65
+      );
+    });
+    if (target) {
+      const distance = Math.hypot(target.x - center.x, target.y - center.y);
+      if (search?.roomId === room.id && distance <= 3.6) yielding = true;
+      if (!yielding) {
+        target = localVehicleWaypoint(
+          car,
+          target,
+          (cell) => terrainBlocked(cell) || room.layout[cell.y]?.[cell.x] === '~',
+          this.config.grid,
+        );
+      }
+    }
+    const runtime = this.roadVehicleMotion.get(car.id) ?? createVehicleMotionRuntime();
+    this.roadVehicleMotion.set(car.id, runtime);
+    const input =
+      target && !yielding
+        ? steerVehicleTo(car, target, search ? POLICE_PURSUIT_SPEED : TOWN_ROAD_TRAFFIC_SPEED)
+        : { throttle: 0, steering: 0, brake: true };
+    this.vehicleSimulation.move(car, runtime, input, elapsed, nowMs, (previousRoom) => {
+      if (previousRoom !== car.roomId) {
+        car.junctionRoomId = undefined;
+        this.world.setSimulatedRoadCar(car, previousRoom);
+      }
+    });
+    if (car.health <= 0) {
+      this.damageVehicle(car.roomId, car, 1);
+      return;
+    }
+    car.roadTrafficSpeed = car.speed;
+    this.ensureRoadDriver(this.world.getRoom(car.roomId), car);
+    if (driver.flags.roadDriverYielding !== yielding) {
+      this.actors.registry.update(driver.id, (actor) => ({
+        ...actor,
+        flags: { ...actor.flags, roadDriverYielding: yielding },
+        speech:
+          yielding && car.kind !== 'police'
+            ? this.createActorSpeech('Honk! Clear the road!', 'reactive')
+            : undefined,
+      }));
+    }
   }
 
   explodeCar(roomId: string, position: Vector2Like, radius = 2): void {
@@ -17496,12 +17795,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private addCarToRoom(roomId: string, position: Vector2Like, id?: string): ParkedCar {
-    const room = this.world.getRoom(roomId);
     const car = createParkedCar(
       id ?? `car:${roomId}:${Date.now()}:${Math.floor(this._rng() * 9999)}`,
       position,
     );
-    room.cars = [...(room.cars ?? []), car];
+    car.owner = { kind: 'player', id: this.getLocalPlayerId() };
+    this.parkCar(roomId, car);
     return car;
   }
 
@@ -20306,7 +20605,11 @@ export class SnakeGame implements QuestRuntime {
   damageCarImpactAt(
     roomId: string,
     cells: readonly Vector2Like[],
-    options: { nowMs?: number; cooldowns?: Map<string, number> } = {},
+    options: {
+      nowMs?: number;
+      cooldowns?: Map<string, number>;
+      driverPlayerId?: string | null;
+    } = {},
   ): {
     enemiesHit: number;
     animalsHit: number;
@@ -20342,12 +20645,14 @@ export class SnakeGame implements QuestRuntime {
       if (hit.defeated) {
         this.markEnemyActorDefeated(hit.defeated);
         result.defeated.push(hit.defeated.id);
-        this.setFlag('achievement.enemyDefeated', {
-          enemyId: hit.defeated.id,
-          method: 'car',
-          roomId,
-        });
-        this.setFlag('achievement.vehicleEnemyRunOver', { enemyId: hit.defeated.id });
+        if (options.driverPlayerId !== null) {
+          this.setFlag('achievement.enemyDefeated', {
+            enemyId: hit.defeated.id,
+            method: 'car',
+            roomId,
+          });
+          this.setFlag('achievement.vehicleEnemyRunOver', { enemyId: hit.defeated.id });
+        }
       }
     }
     for (const animal of this.animals.getAnimalsInRoom(roomId)) {
@@ -20364,7 +20669,7 @@ export class SnakeGame implements QuestRuntime {
       for (let i = 0; i < CAR_IMPACT_DAMAGE_HEARTS; i += 1) {
         this.damageVisibleNpcActor(candidate.profile, position);
       }
-      this.angerNpc(roomId, 'shot');
+      if (options.driverPlayerId !== null) this.angerNpc(roomId, 'shot');
     }
     return result;
   }
@@ -24142,9 +24447,6 @@ export class SnakeGame implements QuestRuntime {
     if (this.snakeScene && typeof this.snakeScene.getArcadeSnakeSaveData === 'function') {
       data.arcadeSnake = this.snakeScene.getArcadeSnakeSaveData() as typeof data.arcadeSnake;
     }
-    if (this.snakeScene && typeof this.snakeScene.getActiveVehicleSaveData === 'function') {
-      data.activeVehicle = this.snakeScene.getActiveVehicleSaveData() as typeof data.activeVehicle;
-    }
 
     // Fishing data
     const caughtFish = this.getFlag<Record<string, number>>('fishing.caughtFish');
@@ -24390,6 +24692,7 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.roadVehicleMotion.clear();
       this.world.restoreRoadTraffic(data.roadTraffic);
       this.construction.load(data.construction);
       this.farming.load(data.farming, this.config.grid);
@@ -24536,9 +24839,15 @@ export class SnakeGame implements QuestRuntime {
       if (this.snakeScene && typeof this.snakeScene.setArcadeSnakeSaveData === 'function') {
         this.snakeScene.setArcadeSnakeSaveData(data.arcadeSnake);
       }
-      if (this.snakeScene && typeof this.snakeScene.setActiveVehicleSaveData === 'function') {
-        this.snakeScene.setActiveVehicleSaveData(data.activeVehicle);
+      const savedCar = this.getFlag<DrivingCarState>('vehicle.active') ?? data.activeVehicle;
+      if (savedCar && savedCar.health > 0) {
+        this.setFlag('vehicle.active', savedCar);
+        this.setFlag('vehicle.driving', true);
+      } else {
+        this.setFlag('vehicle.active', undefined);
+        this.setFlag('vehicle.driving', undefined);
       }
+      this.snakeScene?.setActiveVehicleSaveData?.(this.getFlag('vehicle.active'));
 
       if (this.getRadiationTimer()) {
         this.setFlag('quest.staged.radiationLastTickMs', this.getFlag<number>('timeMs') ?? 0);

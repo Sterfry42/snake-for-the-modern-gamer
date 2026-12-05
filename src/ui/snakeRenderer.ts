@@ -1,4 +1,4 @@
-import { townRoadCells } from '../world/townRoads.js';
+import { roomRoads, townRoadCells } from '../world/townRoads.js';
 import type { ComputerLocation } from '../computers/computerWorld.js';
 import Phaser from 'phaser';
 import { MasonryExpiry, type MasonryBlock } from './masonryExpiry.js';
@@ -1045,7 +1045,9 @@ export class SnakeRenderer {
       '|' +
       room.layout.join('|') +
       '|' +
-      (room.townRoad?.id ?? '') +
+      roomRoads(room)
+        .map((road) => road.id)
+        .join('|') +
       '|' +
       (room.vegetation
         ?.filter((v) => v.ambientTree)
@@ -1165,8 +1167,9 @@ export class SnakeRenderer {
       paletteConfig.ladder.outlineDarkenFactor,
     );
     const biome = getBiomeDefinition(room.biomeId);
-    const roadCells = room.townRoad ? townRoadCells(room.townRoad, this.grid) : undefined;
-    const roadCenter = room.townRoad ? townRoadCells(room.townRoad, this.grid, 1) : undefined;
+    const roads = roomRoads(room);
+    const roadCells = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid)]));
+    const roadCenter = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid, 1)]));
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
         const tile = room.layout[y][x];

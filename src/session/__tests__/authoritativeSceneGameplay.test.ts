@@ -220,9 +220,11 @@ describe('normal scene commands on the headless authority', () => {
     );
     expect(results.filter((result) => result.ok)).toHaveLength(1);
     expect(game.getCars(room.id).some((entry) => entry.id === car.id)).toBe(false);
-    expect(session.getSnapshot(bob).clientState?.cars.some((entry) => entry.id === car.id)).toBe(
-      false,
-    );
+    expect(
+      session
+        .getSnapshot(bob)
+        .clientState?.cars.some((entry) => entry.id === car.id && entry.roadTraffic),
+    ).toBe(false);
   });
 
   it('consumes an extra life on the authority and preserves the other player', async () => {

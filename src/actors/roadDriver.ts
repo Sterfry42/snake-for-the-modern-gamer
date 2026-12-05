@@ -1,7 +1,6 @@
 import { HUMAN_RESIDENT_NAMES } from '../npcs/npcNames.js';
 import type { ParkedCar } from '../vehicles/car.js';
 import type { TownRoadSegment } from '../world/townRoads.js';
-import type { TownCrimeKind } from '../world/town.js';
 import { hashString } from '../world/generation/worldHash.js';
 import { createActorFromTownResident, createBaseActor } from './actorFactory.js';
 import type { Actor, ActorPersonalityTag } from './actorTypes.js';
@@ -17,14 +16,9 @@ export function roadDriverName(carId: string): string {
   return HUMAN_RESIDENT_NAMES[hashString(carId) % HUMAN_RESIDENT_NAMES.length]!;
 }
 
-/** Pending reports retain the driver ID; its stable car identity encodes the offense. */
-export function roadTheftCrime(driverId: string): TownCrimeKind {
-  return driverId.endsWith(':police:0') ? 'policeVehicleTheft' : 'theft';
-}
-
 export function createRoadDriver(car: ParkedCar, road: TownRoadSegment, roomNumber: number): Actor {
   const hash = hashString(car.id);
-  const home = hash % 2;
+  const home = car.owner?.kind === 'town' ? Number(road.townIds[1] === car.owner.id) : hash % 2;
   if (car.kind === 'police') {
     const officer = createActorFromTownResident({
       actorId: roadDriverId(car.id),

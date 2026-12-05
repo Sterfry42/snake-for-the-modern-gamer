@@ -104,6 +104,7 @@ export interface RoomGenerationContext {
   townMembership?: TownRoomMembership | null;
   townAdjacency?: TownRoomMembership | null;
   townRoad?: TownRoadSegment;
+  townRoads?: readonly TownRoadSegment[];
   transitionContracts?: TransitionContract[];
   reservedEdgeAccess?: EdgeAccessPlan[];
   protectedCells?: ReadonlySet<string>;

@@ -10,6 +10,8 @@ import {
 } from '../townRoads.js';
 import { RegionalRoadResolver } from '../generation/regionalRoadResolver.js';
 import { MultiRoomStructureResolver } from '../generation/townStructureResolver.js';
+import { collectRoadLinks, getRoadJunctions } from '../roadNetwork.js';
+import { resolveRegionalLawResponse } from '../regionalLaw.js';
 import type { MultiRoomStructurePlacement } from '../generation/multiRoomStructures.js';
 import { TransitionContractResolver } from '../generation/transitionContracts.js';
 import { SeededBiomeMap } from '../generation/biomeMap.js';
@@ -71,7 +73,7 @@ describe('regional town roads', () => {
   });
 
   it.each(['road-coverage-a', 'road-coverage-b', 'road-coverage-c'])(
-    'serves all four reachable towns without overlapping routes for %s',
+    'serves all four reachable towns with connected gates for %s',
     (seed) => {
       const grid = defaultGameConfig.grid;
       const identity = createWorldGenerationIdentity(seed);
@@ -113,9 +115,67 @@ describe('regional town roads', () => {
       expect(routeIds.size).toBeGreaterThanOrEqual(2);
       expect(gatesByRoute.size).toBe(routeIds.size);
       const gates = [...gatesByRoute.values()].flat();
-      expect(new Set(gates).size).toBe(gates.length);
+      expect(new Set(gates).size).toBeGreaterThanOrEqual(townIds.size);
     },
   );
+
+  it('connects adjacent blocks through a continuous seam and exposes junctions to regional law', () => {
+    const grid = defaultGameConfig.grid;
+    const identity = createWorldGenerationIdentity('joined-blocks');
+    const original = new SeededBiomeMap(identity);
+    const biomeMap = {
+      getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),
+      createPalette: (roomId: string) => original.createPalette(roomId),
+    };
+    const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
+    vi.spyOn(towns, 'resolveRegionTown').mockImplementation((x, y, z) => {
+      if (z !== 0 || x < 4 || x > 7 || y < 4 || y > 5) return null;
+      const left = x * 10 + 2;
+      const top = y * 10 + 2;
+      return {
+        id: `town:${x},${y}`,
+        kind: 'humanTown',
+        anchor: { x: left, y: top, z },
+        seed: x % 2 ? 0 : 2,
+        bounds: { left, top, width: 4, height: 4, z },
+      };
+    });
+    const roads = new RegionalRoadResolver(
+      grid,
+      biomeMap,
+      towns,
+      new TransitionContractResolver(identity, biomeMap, grid),
+    );
+    const first = new Map<string, ReturnType<typeof roads.resolveAll>>();
+    for (let y = 40; y < 60; y++) {
+      for (let x = 40; x < 80; x++) {
+        const roomId = `${x},${y},0`;
+        first.set(roomId, roads.resolveAll(roomId));
+      }
+    }
+    const seam = [...first].flatMap(([roomId, segments]) =>
+      segments.flatMap((road) => {
+        if (!roomId.startsWith('59,') || !road.nextRoomId?.startsWith('60,')) return [];
+        const neighbor = first.get(road.nextRoomId)?.find((entry) => entry.id === road.id);
+        return neighbor ? [{ road, neighbor }] : [];
+      }),
+    );
+    expect(seam.length).toBeGreaterThan(0);
+    for (const { road, neighbor } of seam) {
+      expect(road.points[road.points.length - 1]).toEqual({
+        x: grid.cols,
+        y: neighbor.points[0].y,
+      });
+      expect(neighbor.points[0].x).toBe(0);
+      expect(road.offset + roadPathLength(road.points)).toBe(neighbor.offset);
+    }
+    const rooms = [...first.values()].map((townRoads) => ({ townRoads }));
+    expect(rooms.some((room) => getRoadJunctions(room).length > 0)).toBe(true);
+    const [a, b] = seam[0].road.townIds;
+    expect(resolveRegionalLawResponse(b, new Map([[a, 3]]), collectRoadLinks(rooms))).toMatchObject(
+      { originTownId: a, responseLevel: 2, hops: 1 },
+    );
+  });
 
   it('schedules a separate stable police cruiser without replacing civilian traffic', () => {
     const road: TownRoadSegment = {

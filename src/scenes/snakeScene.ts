@@ -153,6 +153,8 @@ import { SaveUI } from '../ui/saveUI.js';
 import { PauseUI } from '../ui/pauseUI.js';
 import { SaveLoadMenu } from '../ui/saveLoadMenu.js';
 import { saveManagerV2, type GameSaveData } from '../game/saveManagerV2.js';
+import { PositionalAudio } from '../audio/positionalAudio.js';
+import { createPoliceSiren } from '../audio/policeSiren.js';
 import { AtmosphereAudioManager } from './atmosphereAudioManager.js';
 import {
   DatingScenePopup,
@@ -216,12 +218,10 @@ import {
   isSnakeSceneSupportedActorInteraction,
 } from './snakeSceneActorInteractionSupport.js';
 import {
-  CAR_COLLISION_DAMAGE_HEARTS,
   CAR_HEIGHT_TILES,
   CAR_MAX_HEARTS,
   CAR_WIDTH_TILES,
   GARAGE_CAR_PRICE_SCORE,
-  detachedCar,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -233,19 +233,7 @@ import {
   type CarHeldInputState,
   type CarInputUpdate,
 } from '../vehicles/carInput.js';
-import {
-  type CarControlInput,
-  type CarControlState,
-  carForwardVector,
-  carRightVector,
-  distanceToCarHull,
-  findNearestValidCarPose,
-  getCarCollisionCells,
-  resolveCarRoomPosition,
-  shouldDamageCarWallImpact,
-  updateArcadeCarMotion,
-  advanceCarPhysics,
-} from '../vehicles/carPhysics.js';
+import { carForwardVector, carRightVector, distanceToCarHull } from '../vehicles/carPhysics.js';
 import type { AnimalCompanionView } from '../animals/companions.js';
 import { isSnakeSceneRuntimeReady } from './snakeSceneStartup.js';
 import type { InventorySystem } from '../inventory/inventory.js';
@@ -269,7 +257,6 @@ import {
   formatTownMood,
   getTownDistrictForRoom,
   getTownRoom,
-  isBlockingTownTile,
   type TownStructure,
 } from '../world/town.js';
 import { getItem, ITEMS } from '../inventory/itemRegistry.js';
@@ -1365,6 +1352,8 @@ export default class SnakeScene extends Phaser.Scene {
   private cosmeticRng: RandomGenerator | null = null;
   private cosmeticRngSeed: string | null = null;
   private atmosphereAudioManager!: AtmosphereAudioManager;
+  private positionalAudio?: PositionalAudio;
+  private nextPositionalAudioAt = 0;
   private intoxicationOverlay: Phaser.GameObjects.Rectangle | null = null;
   private drowningOverlay: Phaser.GameObjects.Rectangle | null = null;
   private revivalGhostVisualActive = false;
@@ -1396,17 +1385,8 @@ export default class SnakeScene extends Phaser.Scene {
   private carThrottle = 0;
   private carSteering = 0;
   private carInputHeld: CarHeldInputState = createCarHeldInputState();
-  private carSmoothedControls: CarControlState = {
-    throttle: 0,
-    steering: 0,
-    steeringVelocity: 0,
-  };
   private carLastTrailAtMs = 0;
-  private carLastWallImpactAtMs = 0;
-  private carLastRunOverCheckAtMs = 0;
   private carLastCollisionFxAtMs = 0;
-  private carContactingWorld = false;
-  private readonly carEntityImpactCooldowns = new Map<string, number>();
   private readonly carTireTracks: {
     roomId: string;
     x: number;
@@ -7140,6 +7120,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.positionalAudio?.destroy();
+    this.positionalAudio = undefined;
     this.closeComputerTerminal?.();
     this.partyOverlay?.destroy();
     this.partyOverlay = null;
@@ -8451,42 +8433,11 @@ export default class SnakeScene extends Phaser.Scene {
     this.ensureHomeArcadeCabinet();
   }
 
-  getActiveVehicleSaveData(): DrivingCarState | undefined {
-    return this.drivingCar ? { ...this.drivingCar } : undefined;
-  }
-
   setActiveVehicleSaveData(value: unknown): void {
-    if (!value || typeof value !== 'object') {
-      this.drivingCar = null;
-      this.resetCarControls();
-      this.setFlag('vehicle.driving', undefined);
-      return;
-    }
-    const candidate = value as Partial<DrivingCarState>;
-    if (
-      typeof candidate.id !== 'string' ||
-      typeof candidate.roomId !== 'string' ||
-      typeof candidate.x !== 'number' ||
-      typeof candidate.y !== 'number' ||
-      typeof candidate.angle !== 'number' ||
-      typeof candidate.health !== 'number' ||
-      typeof candidate.speed !== 'number'
-    ) {
-      return;
-    }
-    this.drivingCar = {
-      id: candidate.id,
-      roomId: candidate.roomId,
-      x: candidate.x,
-      y: candidate.y,
-      angle: candidate.angle,
-      health: candidate.health,
-      speed: candidate.speed,
-      ...(candidate.kind === 'police' ? { kind: 'police' } : {}),
-    };
+    this.drivingCar = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
     this.resetCarControls();
-    this.setFlag('vehicle.driving', true);
-    this.currentApple = this.snakeGame.getApple(this.drivingCar.roomId);
+    if (value && this.drivingCar)
+      this.currentApple = this.snakeGame.getApple(this.drivingCar.roomId);
   }
 
   getAchievementSaveState(): AchievementState | undefined {
@@ -12195,7 +12146,35 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
+  private updatePositionalAudio(): void {
+    if (this.time.now < this.nextPositionalAudioAt) return;
+    this.nextPositionalAudioAt = this.time.now + 65;
+    if (!(this.sound instanceof Phaser.Sound.WebAudioSoundManager)) return;
+    this.positionalAudio ??= new PositionalAudio(this.sound.context, this.sound.destination);
+    const listener =
+      this.titleVisible || this.isInHouse() || this.sound.mute || this.sound.volume === 0
+        ? undefined
+        : this.getHeadLocalPosition();
+    const emitters = listener
+      ? this.snakeGame.getCars(this.snakeGame.getCurrentRoom().id).flatMap((car) =>
+          car.policeSiren
+            ? [
+                {
+                  id: car.id,
+                  position: { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 },
+                  range: 17,
+                  volume: 0.19,
+                  createSource: createPoliceSiren,
+                },
+              ]
+            : [],
+        )
+      : [];
+    this.positionalAudio.update(listener ?? undefined, emitters);
+  }
+
   private updateSimulation(deltaMs: number): void {
+    this.updatePositionalAudio();
     if (this.sceneClient) {
       this.syncRemoteMovementHold();
       this.atmosphereAudioManager.refresh();
@@ -12206,7 +12185,8 @@ export default class SnakeScene extends Phaser.Scene {
       const before = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
       this.gameSession.advanceEnvironment(Math.max(0, Math.min(deltaMs, 250)));
       const after = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
-      if (before !== after && this.snakeGame.getCurrentRoom().townRoad) this.isDirty = true;
+      if (before !== after && this.snakeGame.getCars().some((car) => car.roadTraffic))
+        this.isDirty = true;
       this.atmosphereAudioManager.refresh();
     }
     if (mode === 'driving') {
@@ -13499,6 +13479,11 @@ export default class SnakeScene extends Phaser.Scene {
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
+    const mountedPeers = new Set(
+      (snapshot.clientState?.cars ?? []).flatMap((car) =>
+        car.driver?.kind === 'player' ? [car.driver.id] : [],
+      ),
+    );
     let currentApple = roomSnapshot ? (roomSnapshot.apples ?? null) : this.currentApple;
     let hiddenAppleTile: Vector2Like | undefined;
     if (this.sceneClient && currentApple && !binocularsView) {
@@ -13675,6 +13660,7 @@ export default class SnakeScene extends Phaser.Scene {
             (player) =>
               !player.isLocal &&
               player.alive &&
+              !mountedPeers.has(player.id) &&
               (binocularsView
                 ? binocularsView.roomIds.has(player.roomId)
                 : player.roomId === room.id),
@@ -16061,92 +16047,42 @@ export default class SnakeScene extends Phaser.Scene {
     if (!car) {
       return false;
     }
-    const room = this.snakeGame.getCurrentRoom();
-    const repaired = this.findValidCarRestPose({
-      ...car,
-      roomId: room.id,
-      speed: 0,
+    void this.sendVehicleAction({
+      type: 'vehicleAction',
+      action: 'enter',
+      carId: car.id,
+      playerId: this.snakeGame.getLocalPlayerId(),
     });
-    if (!repaired) {
-      this.showQuestHintPopup('The car is blocked in.', '#ff6b6b');
-      return true;
-    }
-    if (this.sceneClient) {
-      void this.submitRemote({
-        type: 'vehicleAction',
-        action: 'enter',
-        carId: car.id,
-        playerId: this.snakeGame.getLocalPlayerId(),
-      });
-      return true;
-    }
-    if (!this.snakeGame.takeCar(room.id, car.id)) return false;
-    this.drivingCar = {
-      ...detachedCar(repaired),
-      roomId: repaired.roomId,
-      speed: repaired.speed,
-    };
-    this.syncVehicleDriverAnchor(this.drivingCar);
-    this.resetCarControls();
-    this.setFlag('vehicle.driving', true);
-    getDebugBus()?.emit({
-      type: 'vehicle.entered',
-      category: 'game',
-      verbosity: 'normal',
-      scene: this.scene.key,
-      roomId: room.id,
-      data: { carId: car.id, x: car.x, y: car.y, health: car.health },
-    });
-    this.cameras.main.shake(90, 0.0018);
-    const world = this.carCenterToWorld(this.drivingCar);
-    this.spawnCarSpark(world.x, world.y, 0xfff3a8);
-    this.isDirty = true;
     return true;
   }
 
   private exitCar(): void {
+    void this.sendVehicleAction({
+      type: 'vehicleAction',
+      action: 'exit',
+      playerId: this.snakeGame.getLocalPlayerId(),
+    });
+  }
+
+  private async sendVehicleAction(
+    command: Extract<ClientCommand, { type: 'vehicleAction' }>,
+  ): Promise<void> {
     if (this.sceneClient) {
-      void this.submitRemote({
-        type: 'vehicleAction',
-        action: 'exit',
-        playerId: this.snakeGame.getLocalPlayerId(),
-      });
+      await this.submitRemote(command);
       return;
     }
-    const car = this.drivingCar;
-    if (!car) {
+    const result = await this.gameConnection.send(command);
+    if (!result.ok) {
+      this.showQuestHintPopup(result.reason ?? 'Car unavailable.', '#ff6b6b');
       return;
     }
-    const parked = this.findValidCarRestPose(car);
-    if (!parked) {
-      this.showQuestHintPopup('No room to exit the car.', '#ff6b6b');
-      return;
-    }
-    const exit = this.findCarExitTile(parked);
-    if (!exit) {
-      this.showQuestHintPopup('No room to exit the car.', '#ff6b6b');
-      return;
-    }
-    this.snakeGame.parkCar(parked.roomId, {
-      id: parked.id,
-      x: parked.x,
-      y: parked.y,
-      angle: parked.angle,
-      health: parked.health,
-    });
-    this.snakeGame.placeSnakeBodyAtLocal(parked.roomId, exit, this.exitDirectionForCar(parked));
-    this.drivingCar = null;
+    this.drivingCar = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
     this.resetCarControls();
-    this.setFlag('vehicle.driving', undefined);
-    getDebugBus()?.emit({
-      type: 'vehicle.exited',
-      category: 'game',
-      verbosity: 'normal',
-      scene: this.scene.key,
-      roomId: parked.roomId,
-      data: { carId: parked.id, x: parked.x, y: parked.y, exit },
-    });
-    this.cameras.main.shake(70, 0.0012);
+    this.cameras.main.shake(90, 0.0018);
+    if (this.drivingCar) {
+      const world = this.carCenterToWorld(this.drivingCar);
+      this.spawnCarSpark(world.x, world.y, 0xfff3a8);
+    }
     this.isDirty = true;
   }
 
@@ -16158,7 +16094,8 @@ export default class SnakeScene extends Phaser.Scene {
     return (
       this.snakeGame
         .getCars(this.snakeGame.getCurrentRoom().id)
-        .find((car) => this.distanceToCar(head, car) <= 1.35) ?? null
+        .find((car) => car.driver?.kind !== 'player' && this.distanceToCar(head, car) <= 1.35) ??
+      null
     );
   }
 
@@ -16177,199 +16114,37 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private updateCarDriving(deltaMs: number): void {
-    advanceCarPhysics(deltaMs, (elapsedMs) => {
-      if (!this.drivingCar) return false;
-      this.updateCarDrivingSubstep(elapsedMs);
-      return Boolean(this.drivingCar);
-    });
-  }
-
-  private updateCarDrivingSubstep(deltaMs: number): void {
-    const car = this.drivingCar;
-    if (!car) {
-      return;
-    }
-    const dt = deltaMs / 1000;
-    const motion = updateArcadeCarMotion(
-      car,
-      this.carSmoothedControls,
-      this.getCarControlInput(),
-      dt,
+    const previous = this.drivingCar ? { ...this.drivingCar } : null;
+    this.gameSession.stepLocalVehicle(
+      deltaMs,
+      { throttle: this.carThrottle, steering: this.carSteering },
+      (apple) => this.presentVehicleApple(apple),
     );
-    this.carSmoothedControls = motion.controls;
-    car.speed = motion.car.speed;
-    car.angle = motion.car.angle;
-    const forward = carForwardVector(motion.car.angle);
-    const next = {
-      ...car,
-      x: car.x + forward.x * car.speed * dt,
-      y: car.y + forward.y * car.speed * dt,
-    };
-    const resolved = resolveCarRoomPosition(car, next, this.grid);
-    if (this.carHitsBlockingTile(resolved.car)) {
-      const impactSpeed = this.snakeGame.getVehicleContactImpactSpeed(
-        resolved.car,
-        this.carOccupiedCells(resolved.car),
-      );
-      const shouldDamage = shouldDamageCarWallImpact(
-        impactSpeed,
-        this.time.now,
-        this.carLastWallImpactAtMs,
-      );
-      const contactBeginning = !this.carContactingWorld;
-      if (shouldDamage) {
-        car.health -= CAR_COLLISION_DAMAGE_HEARTS;
-        this.carLastWallImpactAtMs = this.time.now;
-        this.snakeGame.damageVehiclesAt(
-          resolved.car.roomId,
-          this.carOccupiedCells(resolved.car),
-          CAR_COLLISION_DAMAGE_HEARTS,
-          car.id,
-        );
+    const car = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
+    this.drivingCar = car;
+    if (previous && !car) {
+      this.resetCarControls();
+      this.cameras.main.shake(280, 0.011);
+    } else if (previous && car) {
+      if (previous.roomId !== car.roomId) {
+        this.markStaticRoomsDirty(new Set([previous.roomId, car.roomId]));
+        this.currentApple = this.snakeGame.getApple(car.roomId);
       }
-      this.applyCarCollisionResponse(car, next, resolved.car);
-      const shouldShowFx =
-        contactBeginning || shouldDamage || this.time.now - this.carLastCollisionFxAtMs > 420;
-      if (shouldShowFx) {
+      if (previous.health > car.health && this.time.now - this.carLastCollisionFxAtMs > 90) {
         this.carLastCollisionFxAtMs = this.time.now;
-        this.cameras.main.shake(shouldDamage ? 150 : 50, shouldDamage ? 0.005 : 0.0012);
         const world = this.carCenterToWorld(car);
-        this.spawnCarSpark(world.x, world.y, shouldDamage ? 0xff6b6b : 0xb8c0cc);
+        this.spawnCarSpark(world.x, world.y, 0xff6b6b);
+        this.cameras.main.shake(150, 0.005);
       }
-      if (contactBeginning || shouldDamage) {
-        getDebugBus()?.emit({
-          type: contactBeginning ? 'vehicle.collision_started' : 'vehicle.collision_contact',
-          category: 'game',
-          verbosity: contactBeginning ? 'normal' : 'verbose',
-          scene: this.scene.key,
-          roomId: car.roomId,
-          data: {
-            collisionKind: 'world',
-            carId: car.id,
-            impactSpeed,
-            healthBefore: car.health + (shouldDamage ? CAR_COLLISION_DAMAGE_HEARTS : 0),
-            healthAfter: car.health,
-            damageApplied: shouldDamage,
-            blockingCells: this.getBlockingCarCells(resolved.car),
-            throttle: this.carThrottle,
-            steering: this.carSteering,
-          },
-        });
+      if (Math.abs(car.speed) > 2 && this.time.now - this.carLastTrailAtMs > 95) {
+        this.carLastTrailAtMs = this.time.now;
+        this.addCarTireTracks(car);
       }
-      if (car.health <= 0) {
-        this.destroyDrivingCar(car);
-      }
-      this.isDirty = true;
-      return;
     }
-    if (this.carContactingWorld) {
-      this.carContactingWorld = false;
-      getDebugBus()?.emit({
-        type: 'vehicle.collision_ended',
-        category: 'game',
-        verbosity: 'verbose',
-        scene: this.scene.key,
-        roomId: car.roomId,
-        data: { carId: car.id },
-      });
-    }
-    if (resolved.transitioned) {
-      this.markStaticRoomsDirty(new Set([car.roomId, resolved.car.roomId]));
-      this.snakeGame.handlePlayerRoomTransition(car.roomId, resolved.car.roomId, {
-        mode: 'vehicle',
-        direction: forward,
-        localPosition: {
-          x: Math.floor(resolved.car.x),
-          y: Math.floor(resolved.car.y),
-        },
-      });
-      getDebugBus()?.emit({
-        type: 'vehicle.room_transition',
-        category: 'game',
-        verbosity: 'normal',
-        scene: this.scene.key,
-        roomId: resolved.car.roomId,
-        data: {
-          carId: car.id,
-          fromRoomId: car.roomId,
-          toRoomId: resolved.car.roomId,
-          fromPose: { x: car.x, y: car.y },
-          toPose: { x: resolved.car.x, y: resolved.car.y },
-          angle: resolved.car.angle,
-          speed: car.speed,
-          boundarySides: resolved.boundarySides,
-          occupiedCellsBefore: resolved.occupiedCellsBefore,
-          occupiedCellsAfter: resolved.occupiedCellsAfter,
-        },
-      });
-    }
-    car.roomId = resolved.car.roomId;
-    car.x = resolved.car.x;
-    car.y = resolved.car.y;
-    this.syncVehicleDriverAnchor(car);
-    if (resolved.transitioned) {
-      this.currentApple = this.snakeGame.getApple(car.roomId);
-    }
-    this.consumeCarApples(car);
-    this.damageCarImpacts(car);
-    if (this.isCarFullySubmerged(car)) {
-      this.destroyDrivingCar(car);
-      return;
-    }
-    if (Math.abs(car.speed) > 2 && this.time.now - this.carLastTrailAtMs > 95) {
-      this.carLastTrailAtMs = this.time.now;
-      this.addCarTireTracks(car);
-    }
-    getDebugBus()?.emit({
-      type: 'vehicle.step',
-      category: 'game',
-      verbosity: 'verbose',
-      scene: this.scene.key,
-      roomId: car.roomId,
-      data: {
-        carId: car.id,
-        x: Number(car.x.toFixed(3)),
-        y: Number(car.y.toFixed(3)),
-        angle: Number(car.angle.toFixed(3)),
-        speed: Number(car.speed.toFixed(3)),
-        health: car.health,
-        throttle: this.carThrottle,
-        steering: this.carSteering,
-      },
-    });
     this.isDirty = true;
   }
 
-  private destroyDrivingCar(car: DrivingCarState): void {
-    this.snakeGame.explodeCar(car.roomId, {
-      x: car.x + CAR_WIDTH_TILES / 2,
-      y: car.y + CAR_HEIGHT_TILES / 2,
-    });
-    this.drivingCar = null;
-    this.resetCarControls();
-    this.setFlag('vehicle.driving', undefined);
-    getDebugBus()?.emit({
-      type: 'vehicle.destroyed',
-      category: 'game',
-      verbosity: 'normal',
-      scene: this.scene.key,
-      roomId: car.roomId,
-      data: { carId: car.id, x: car.x, y: car.y, health: car.health },
-    });
-    this.cameras.main.shake(280, 0.011);
-    this.isDirty = true;
-  }
-
-  private consumeCarApples(car: DrivingCarState): void {
-    const cells = this.carOccupiedCells(car);
-    const result = this.snakeGame.consumeAppleAtForVehicle(
-      car.roomId,
-      cells,
-      carForwardVector(car.angle),
-    );
-    if (!result.eaten) {
-      return;
-    }
+  private presentVehicleApple(result: ReturnType<SnakeGame['consumeAppleAtForVehicle']>): void {
     this.currentApple = result.current;
     this.recordAchievementEvent({
       type: 'apple:eaten',
@@ -16391,130 +16166,11 @@ export default class SnakeScene extends Phaser.Scene {
     this.markStaticRoomsDirty(result.roomsChanged);
   }
 
-  private damageCarImpacts(car: DrivingCarState): void {
-    if (Math.abs(car.speed) < 2.2 || this.time.now - this.carLastRunOverCheckAtMs < 240) {
-      return;
-    }
-    const cells = this.carOccupiedCells(car);
-    const result = this.snakeGame.damageCarImpactAt(car.roomId, cells, {
-      nowMs: this.time.now,
-      cooldowns: this.carEntityImpactCooldowns,
-    });
-    this.carLastRunOverCheckAtMs = this.time.now;
-    getDebugBus()?.emit({
-      type: 'vehicle.runover_check',
-      category: 'game',
-      verbosity: 'verbose',
-      scene: this.scene.key,
-      roomId: car.roomId,
-      data: { carId: car.id, cells, speed: car.speed, hits: result },
-    });
-    if (result.enemiesHit + result.animalsHit + result.npcsHit > 0) {
-      getDebugBus()?.emit({
-        type: 'vehicle.entity_impact',
-        category: 'game',
-        verbosity: 'normal',
-        scene: this.scene.key,
-        roomId: car.roomId,
-        data: { carId: car.id, speed: car.speed, cells, hits: result },
-      });
-    }
-    if (result.defeated.length > 0) {
-      getDebugBus()?.emit({
-        type: 'vehicle.enemy_run_over',
-        category: 'game',
-        verbosity: 'normal',
-        scene: this.scene.key,
-        roomId: car.roomId,
-        data: { carId: car.id, defeated: result.defeated },
-      });
-    }
-  }
-
-  private carHitsBlockingTile(car: DrivingCarState): boolean {
-    return this.getBlockingCarCells(car).length > 0;
-  }
-
-  private getBlockingCarCells(
-    car: Pick<DrivingCarState, 'id' | 'roomId' | 'x' | 'y' | 'angle'>,
-  ): Vector2Like[] {
-    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
-    return this.carOccupiedCells(car).filter((cell) => {
-      return this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`);
-    });
-  }
-
-  private isBlockingCarCell(roomId: string, cell: Vector2Like): boolean {
-    const room = this.snakeGame.getRoom(roomId);
-    const tile = room.layout[cell.y]?.[cell.x];
-    return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
-  }
-
-  private findValidCarRestPose(car: DrivingCarState): DrivingCarState | null {
-    const vehicles = this.snakeGame.getVehicleObstacleCells(car.roomId, car.id);
-    return findNearestValidCarPose(
-      car,
-      this.grid,
-      (cell) => this.isBlockingCarCell(car.roomId, cell) || vehicles.has(`${cell.x},${cell.y}`),
-    );
-  }
-
-  private syncVehicleDriverAnchor(car: DrivingCarState): void {
-    this.snakeGame.syncVehicleDriverToLocal(
-      car.roomId,
-      {
-        x: car.x,
-        y: car.y,
-      },
-      this.exitDirectionForCar(car),
-    );
-  }
-
-  private isCarFullySubmerged(car: DrivingCarState): boolean {
-    const room = this.snakeGame.getRoom(car.roomId);
-    return this.carOccupiedCells(car).every((cell) => room.layout[cell.y]?.[cell.x] === '~');
-  }
-
-  private carOccupiedCells(car: Pick<DrivingCarState, 'x' | 'y' | 'angle'>): Vector2Like[] {
-    return getCarCollisionCells(car);
-  }
-
-  private applyCarCollisionResponse(
-    car: DrivingCarState,
-    attempted: DrivingCarState,
-    blocked: DrivingCarState,
-  ): void {
-    this.carContactingWorld = true;
-    const slideX = { ...car, x: attempted.x, angle: blocked.angle, speed: blocked.speed };
-    const slideY = { ...car, y: attempted.y, angle: blocked.angle, speed: blocked.speed };
-    if (!this.carHitsBlockingTile(slideX)) {
-      car.x = slideX.x;
-      car.speed *= 0.42;
-      return;
-    }
-    if (!this.carHitsBlockingTile(slideY)) {
-      car.y = slideY.y;
-      car.speed *= 0.42;
-      return;
-    }
-    car.speed = 0;
-  }
-
-  private getCarControlInput(): CarControlInput {
-    return {
-      throttle: this.carThrottle,
-      steering: this.carSteering,
-    };
-  }
-
   private resetCarControls(): void {
     const update = resetCarHeldInputState(this.carInputHeld);
     this.carInputHeld = update.held;
     this.carThrottle = update.throttle;
     this.carSteering = update.steering;
-    this.carSmoothedControls = { throttle: 0, steering: 0, steeringVelocity: 0 };
-    this.carContactingWorld = false;
-    this.carEntityImpactCooldowns.clear();
   }
 
   private applyCarInputUpdate(
@@ -16548,8 +16204,6 @@ export default class SnakeScene extends Phaser.Scene {
         held: update.held,
         throttle: update.throttle,
         steering: update.steering,
-        smoothedThrottle: this.carSmoothedControls.throttle,
-        smoothedSteering: this.carSmoothedControls.steering,
       },
     });
   }
@@ -16560,40 +16214,6 @@ export default class SnakeScene extends Phaser.Scene {
     if (direction.x < 0) return 'a';
     if (direction.x > 0) return 'd';
     return 'unknown';
-  }
-
-  private exitDirectionForCar(car: Pick<DrivingCarState, 'angle'>): Vector2Like {
-    const forward = carForwardVector(car.angle);
-    if (Math.abs(forward.x) > Math.abs(forward.y)) {
-      return { x: forward.x >= 0 ? 1 : -1, y: 0 };
-    }
-    return { x: 0, y: forward.y >= 0 ? 1 : -1 };
-  }
-
-  private findCarExitTile(car: DrivingCarState): Vector2Like | null {
-    const base = { x: Math.floor(car.x) - 1, y: Math.floor(car.y) };
-    const candidates = [
-      base,
-      { x: base.x, y: base.y - 1 },
-      { x: base.x, y: base.y + 1 },
-      { x: base.x - 1, y: base.y },
-      { x: Math.floor(car.x), y: Math.floor(car.y) - 1 },
-      { x: Math.floor(car.x), y: Math.floor(car.y) + 2 },
-    ];
-    const room = this.snakeGame.getRoom(car.roomId);
-    return (
-      candidates.find((candidate) => {
-        const tile = room.layout[candidate.y]?.[candidate.x];
-        return Boolean(
-          tile &&
-          tile !== '#' &&
-          tile !== '~' &&
-          tile !== '%' &&
-          tile !== 'N' &&
-          !isBlockingTownTile(tile),
-        );
-      }) ?? null
-    );
   }
 
   private distanceToCar(position: Vector2Like, car: ParkedCar): number {
@@ -16675,8 +16295,8 @@ export default class SnakeScene extends Phaser.Scene {
     const height = CAR_HEIGHT_TILES * cell;
     const g = this.graphics;
     const impactPulse =
-      occupied && this.time.now - this.carLastWallImpactAtMs < 160
-        ? 1 + (160 - (this.time.now - this.carLastWallImpactAtMs)) / 640
+      occupied && this.time.now - this.carLastCollisionFxAtMs < 160
+        ? 1 + (160 - (this.time.now - this.carLastCollisionFxAtMs)) / 640
         : 1;
     const police = car.kind === 'police';
     const normalBodyColor = occupied ? 0x2f7fb4 : 0x2f6f9e;

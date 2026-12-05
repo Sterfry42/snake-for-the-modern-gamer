@@ -1444,6 +1444,15 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     }, 'simulation');
   }
 
+  stepLocalVehicle(
+    deltaMs: number,
+    input: import('../vehicles/carPhysics.js').CarControlInput,
+    onApple: import('./AuthoritativeVehicles.js').VehicleAppleListener,
+  ): void {
+    this.vehicles.input(input.throttle, input.steering);
+    this.vehicles.step(deltaMs, false, onApple);
+  }
+
   /** Shared environment clock for the headless scheduler and the legacy local clock adapter. */
   advanceEnvironment(deltaMs: number): void {
     if (!Number.isFinite(deltaMs) || deltaMs < 0) throw new Error('Invalid simulation delta');

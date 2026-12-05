@@ -1,3 +1,4 @@
+import { roomRoads } from '../world/townRoads.js';
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { formatRoomId, parseCoordinateRoomId, type RoomCoordinate } from '../world/roomAddress.js';
@@ -424,10 +425,10 @@ export class WorldMapOverlay {
           .strokeRect(topLeft.x + 0.5, topLeft.y + 0.5, size - 1, size - 1);
         // Only read discovered snapshots; the atlas must never generate terrain.
         const room = known ? this.scene.snakeGame.peekCachedRoom(id) : undefined;
-        const road = room?.townRoad;
+
         const cols = room?.layout[0]?.length ?? 0;
         const rows = room?.layout.length ?? 0;
-        if (road && cols > 0 && rows > 0) {
+        for (const road of room && cols > 0 && rows > 0 ? roomRoads(room) : []) {
           graphics.lineStyle(Math.max(2, size * 0.09), COLOR.road, 1);
           for (let i = 1; i < road.points.length; i += 1) {
             const a = road.points[i - 1];

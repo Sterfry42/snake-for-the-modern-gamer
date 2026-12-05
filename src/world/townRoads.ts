@@ -1,24 +1,50 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import { vectorKey } from '../core/math.js';
-import { CAR_HEIGHT_TILES, CAR_MAX_HEARTS, CAR_WIDTH_TILES } from '../vehicles/car.js';
-import type { ParkedCar } from '../vehicles/car.js';
-import { hashString, positiveMod } from './generation/worldHash.js';
+import type { DrivingCarState, ParkedCar } from '../vehicles/car.js';
 
 export const TOWN_ROAD_WIDTH = 5;
-export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
-export const POLICE_PURSUIT_SPEED = TOWN_ROAD_TRAFFIC_SPEED * 1.5;
+export { getTownRoadTraffic, TOWN_ROAD_TRAFFIC_SPEED } from './roadTrafficSchedule.js';
 
 export interface RoadPoliceStop {
   roomId: string;
-  routeTimeMs: number;
+  routeTimeMs?: number;
+  patrolRoomId?: string;
+  fleetDepotRoomId?: string;
+  navigationRouteId?: string;
+  destinationTownId?: string;
   returnPosition: Vector2Like;
+}
+
+export interface SimulatedRoadCar extends DrivingCarState {
+  patrolRoomId: string;
+  fleetDepotRoomId?: string;
+  navigationRouteId?: string;
+  junctionRoomId?: string;
+  search?: {
+    roomId: string;
+    position: Vector2Like;
+    playerId?: string;
+    seenAt: number;
+    expiresAt: number;
+  };
+}
+
+export interface FleetReplacement {
+  slotId: string;
+  routeId: string;
+  depotRoomId: string;
+  townId?: string;
+  generation: number;
+  readyAt: number;
 }
 
 export interface RoadTrafficSaveData {
   retiredIds: string[];
   delaysMs?: Record<string, number>;
   policeStops?: Record<string, RoadPoliceStop>;
+  active?: SimulatedRoadCar[];
+  replacements?: FleetReplacement[];
   parked: Array<{ roomId: string; car: ParkedCar }>;
 }
 
@@ -27,9 +53,19 @@ export interface TownRoadSegment {
   id: string;
   townIds: readonly [string, string];
   gateRoomIds?: readonly [string, string];
+  approachRoomIds?: readonly [string, string];
   points: readonly Vector2Like[];
+  previousRoomId?: string;
+  nextRoomId?: string;
   offset: number;
   totalLength: number;
+}
+
+export function roomRoads(room: {
+  townRoad?: TownRoadSegment;
+  townRoads?: readonly TownRoadSegment[];
+}): readonly TownRoadSegment[] {
+  return room.townRoads ?? (room.townRoad ? [room.townRoad] : []);
 }
 
 export function roadPathLength(points: readonly Vector2Like[]): number {
@@ -71,7 +107,7 @@ export function townRoadCells(
   return cells;
 }
 
-function sampleRoad(points: readonly Vector2Like[], distance: number) {
+export function sampleRoad(points: readonly Vector2Like[], distance: number) {
   for (let i = 1; i < points.length; i += 1) {
     const a = points[i - 1];
     const b = points[i];
@@ -89,55 +125,4 @@ function sampleRoad(points: readonly Vector2Like[], distance: number) {
     distance -= length;
   }
   return undefined;
-}
-
-/**
- * Scheduled poses of the shared road fleet. WorldService filters retired IDs;
- * taking or damaging a car transfers it to the ordinary vehicle lifecycle.
- */
-export function getTownRoadTraffic(
-  road: TownRoadSegment,
-  timeMs: number,
-  delayForCar: (carId: string) => number = () => 0,
-): ParkedCar[] {
-  const length = roadPathLength(road.points);
-  const gateClearance = 4;
-  const span = road.totalLength - gateClearance * 2;
-  if (span <= 0 || length <= 0 || !Number.isFinite(timeMs)) return [];
-  const cycle = span * 2;
-  const phaseBucket = hashString(road.id) % 10000;
-  const phaseFraction = phaseBucket / 10000;
-  const phase = phaseFraction * cycle;
-  const traffic: ParkedCar[] = [];
-  // A municipal patrol shares the existing route clock, but keeps its own identity.
-  // Short or legacy routes without actual gates cannot safely fit a third vehicle.
-  const fleetSize = road.gateRoomIds && span >= 24 ? 3 : 2;
-  for (let index = 0; index < fleetSize; index += 1) {
-    const police = index === 2;
-    const id = police ? `${road.id}:police:0` : `${road.id}:traffic:${index}`;
-    const travel = ((timeMs - delayForCar(id)) / 1000) * TOWN_ROAD_TRAFFIC_SPEED;
-    const progress = positiveMod(travel + phase + (police ? span / 2 : index * span), cycle);
-    const forward = progress < span;
-    const globalDistance = gateClearance + (forward ? progress : cycle - progress);
-    const localDistance = globalDistance - road.offset;
-    if (localDistance < 0 || localDistance >= length) continue;
-    const point = sampleRoad(road.points, localDistance);
-    if (!point) continue;
-    const dx = forward ? point.dx : -point.dx;
-    const dy = forward ? point.dy : -point.dy;
-    const lane = 1.5;
-    traffic.push({
-      id,
-      x: point.x - dy * lane - CAR_WIDTH_TILES / 2,
-      y: point.y + dx * lane - CAR_HEIGHT_TILES / 2,
-      angle: Math.atan2(dx, -dy),
-      health: CAR_MAX_HEARTS,
-      ...(police ? { kind: 'police' as const } : {}),
-      roadTraffic: true,
-      driverActorId: `actor:road-driver:${id}`,
-      roadTrafficSpeed: TOWN_ROAD_TRAFFIC_SPEED,
-      roadDestinationTownId: road.townIds[forward ? 1 : 0],
-    });
-  }
-  return traffic;
 }
