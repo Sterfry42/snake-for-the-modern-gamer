@@ -5270,6 +5270,7 @@ export class SnakeGame implements QuestRuntime {
     localHead: Vector2Like,
     reason: 'ran-into-player' | 'apple',
   ): void {
+    this.markEnemyActorDefeated(enemy);
     const world = this.localToWorld(enemy.roomId, localHead);
     this.setFlag('ui.enemySnakeDefeated', {
       x: world.x,
@@ -12381,6 +12382,8 @@ export class SnakeGame implements QuestRuntime {
   private shouldMaterializeActorInRoom(actor: Actor, roomId: string): boolean {
     return Boolean(
       (actor.presence?.roomId === roomId || (!actor.presence && actor.currentRoomId === roomId)) &&
+      actor.flags.encounterKind !== 'rival-snake' &&
+      actor.flags.encounterKind !== 'roaming-snake' &&
       (actor.species === 'human' || actor.species === 'goblin' || actor.species === 'moleman') &&
       actor.health?.state !== 'dead' &&
       actor.hostility !== 'dead' &&
@@ -14746,10 +14749,24 @@ export class SnakeGame implements QuestRuntime {
       }));
       return;
     }
+    const room = this.world.getRoom(roomId);
+    const area = room.village?.safeArea ?? room.goblinCamp?.safeArea;
+    const settlement =
+      Boolean(room.town && !room.townPerimeter) ||
+      Boolean(
+        area &&
+          actorPosition.x >= area.left &&
+          actorPosition.x < area.left + area.width &&
+          actorPosition.y >= area.top &&
+          actorPosition.y < area.top + area.height,
+      );
+    const recent = this.getFlag<string[]>('actors.ambientRecentLines') ?? [];
     const bark = selectActorRadiantBark(actor, {
       roomNumber: this.getRoomsVisitedCount(),
       atmosphere,
-      civic: this.getActorCivicConversationContext(actor),
+      settlement,
+      recentLines: recent,
+      civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
       nowMs,
       random: this._rng,
     });
@@ -14763,6 +14780,7 @@ export class SnakeGame implements QuestRuntime {
       },
     }));
     if (bark) {
+      this.setFlag('actors.ambientRecentLines', [bark.baseText ?? bark.text, ...recent].slice(0, 12));
       this.setFlag(`actors.ambientBarkCooldown.${roomId}`, nowMs + 6_000);
     }
   }

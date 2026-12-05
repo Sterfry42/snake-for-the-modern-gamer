@@ -1,5 +1,6 @@
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
+import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
 interface ActorVoiceLineResult {
@@ -254,12 +255,86 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     portraitId: 'guard-neutral',
   },
   {
+    id: 'actor-shop-greeting-1',
+    text: 'Take a look. Might have something you need.',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-2',
+    text: 'Welcome! Looking for anything particular?',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-3',
+    text: 'Come on in. Plenty to browse.',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-4',
+    text: 'What can I get for you today?',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
     id: 'actor-shopkeeper-default',
     text: 'Local danger, local prices. That is what makes it culture.',
     priority: 10,
     actorRoles: ['shopkeeper', 'bartender'],
     tags: ['shop'],
     portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-1',
+    text: 'Hey, traveler. How are things?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-2',
+    text: 'Hello there. What brings you this way?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-3',
+    text: 'Oh, hello! Did not see you coming.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-4',
+    text: 'Good to meet you, snake.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-5',
+    text: 'Fancy seeing you here.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-6',
+    text: 'Well, what is on your mind?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
   },
   {
     id: 'actor-resident-default',
@@ -290,7 +365,11 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   const random = context.random ?? Math.random;
   const selected =
     freshBest[Math.floor(random() * freshBest.length)] ?? freshBest[0] ?? best[0] ?? fallback;
-  return { ...selected, text: fillActorVoiceSlots(selected.text, context) };
+  const text = fillActorVoiceSlots(selected.text, context);
+  return {
+    ...selected,
+    text: selected.priority <= 10 ? applyActorVoiceStyle(context.actor, text, random) : text,
+  };
 }
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {

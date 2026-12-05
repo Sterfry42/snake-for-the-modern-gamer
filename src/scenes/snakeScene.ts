@@ -163,6 +163,11 @@ import {
 } from '../ui/datingScenePopup.js';
 import { RuntimeSpriteFactory } from '../ui/runtimeSpriteFactory.js';
 import {
+  actorFacePalette,
+  actorFaceSpriteRecipe,
+  actorFaceTextureSize,
+} from '../ui/spriteRecipes/actorFaceRecipe.js';
+import {
   questGiverSpriteRecipe,
   type QuestGiverSpritePalette,
 } from '../ui/spriteRecipes/questGiverRecipe.js';
@@ -1382,6 +1387,7 @@ export default class SnakeScene extends Phaser.Scene {
   private hazardStepIntervalMs = this.baseHazardStepIntervalMs;
   private lastEnemySnakeNearFxAtMs = 0;
   private drivingCar: DrivingCarState | null = null;
+  private vehicleMovementReconciliations = 0;
   private carThrottle = 0;
   private carSteering = 0;
   private carInputHeld: CarHeldInputState = createCarHeldInputState();
@@ -1743,6 +1749,12 @@ export default class SnakeScene extends Phaser.Scene {
       generatedRooms: this.snakeGame?.getGeneratedRoomCount() ?? 0,
       renderCallsPerFrame: this.renderCallsThisFrame,
       mode: this.getGameMode(),
+      movement: {
+        sceneVehicle: Boolean(this.drivingCar),
+        activeVehicle: Boolean(this.snakeGame?.getFlag('vehicle.active')),
+        manualResumePending: Boolean(this.snakeGame?.getFlag('traversal.manualResumePending')),
+        vehicleReconciliations: this.vehicleMovementReconciliations,
+      },
     };
   }
 
@@ -12180,6 +12192,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.atmosphereAudioManager.refresh();
       return;
     }
+    this.reconcileLocalVehicleMovement();
     const mode = this.getGameMode();
     if (this.shouldAdvanceAtmosphereForMode(mode)) {
       const before = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
@@ -12194,6 +12207,15 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.tickCaffeinatedAppleBoost();
     this.simulationScheduler.update(deltaMs, () => SIMULATION_MODE_RULES[this.getGameMode()]);
+  }
+
+  private reconcileLocalVehicleMovement(): void {
+    const active = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
+    if (Boolean(active) === Boolean(this.drivingCar)) return;
+    this.drivingCar = active;
+    this.vehicleMovementReconciliations += 1;
+    this.resetCarControls();
+    this.isDirty = true;
   }
 
   private shouldAdvanceAtmosphereForMode(mode: GameMode): boolean {
@@ -24429,28 +24451,21 @@ export default class SnakeScene extends Phaser.Scene {
         badgeText.setVisible(false);
         return;
       }
-      const palette = isGoblin
-        ? this.paletteForGoblinResident(goblinStanding)
+      const base = isGoblin
+        ? this.paletteForGoblinResident('neutral')
         : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
       const textures = this.runtimeSpriteFactory.ensureRecipe(
-        questGiverSpriteRecipe,
-        Math.max(16, Math.floor(this.grid.cell * 0.84)),
-        palette,
+        actorFaceSpriteRecipe,
+        actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+        actorFacePalette(resident.actorId, base, isGoblin),
       );
-      const animKey = `village-resident-${resident.actorId}-${index}`;
-      if (!this.anims.exists(animKey)) {
-        this.anims.create({
-          key: animKey,
-          frames: [{ key: textures.idle }, { key: textures.blink }],
-          frameRate: 2,
-          repeat: -1,
-        });
-      }
+      const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
+      const blinking = (this.time.now + blinkOffset) % 4_500 < 180;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
       sprite
-        .setTexture(textures.idle)
+        .setTexture(blinking ? textures.blink : textures.idle)
         .setPosition(world.x, world.y - 2 + bobOffset)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
@@ -24597,13 +24612,13 @@ export default class SnakeScene extends Phaser.Scene {
           return [];
         }
         const isGoblin = profile.factionId === 'goblin-camps' || profile.species === 'goblin';
-        const palette = isGoblin
-          ? this.paletteForGoblinResident(goblinStanding)
+        const base = isGoblin
+          ? this.paletteForGoblinResident('neutral')
           : this.paletteForResident(profile.actorId);
         const textures = this.runtimeSpriteFactory.ensureRecipe(
-          questGiverSpriteRecipe,
-          Math.max(16, Math.floor(this.grid.cell * 0.84)),
-          palette,
+          actorFaceSpriteRecipe,
+          actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+          actorFacePalette(profile.actorId, base, isGoblin),
         );
         return [
           {

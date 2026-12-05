@@ -2,6 +2,7 @@ import type { AtmosphereEffectTag, AtmosphereState, SkyEvent } from '../world/at
 import { isTownShopRole } from '../world/townRoles.js';
 import type { Actor, ActorActivity, ActorGoal, ActorSpeechBubble } from './actorTypes.js';
 import { actorCanSpeakNow } from './actorSpeech.js';
+import { applyActorVoiceStyle, pickFreshVoice } from './voice/actorVoiceStyle.js';
 import type { ActorCivicConversationContext } from './voice/voiceTypes.js';
 
 export interface ActorEnvironmentContext {
@@ -35,6 +36,8 @@ interface ActorRadiantBarkContext {
   atmosphere: AtmosphereState;
   civic?: ActorCivicConversationContext;
   nowMs?: number;
+  settlement?: boolean;
+  recentLines?: readonly string[];
   random(): number;
 }
 
@@ -176,11 +179,12 @@ export function selectActorRadiantBark(
   if (chance <= 0 || context.random() > chance) {
     return undefined;
   }
-  const text =
-    civicRadiantBarkText(actor, context.civic, context.random) ??
-    radiantBarkText(actor, context.atmosphere);
+  const civic = civicRadiantBarkText(actor, context.civic, context.random);
+  const base = civic ?? radiantBarkText(actor, context);
+  const text = civic ? base : applyActorVoiceStyle(actor, base, context.random);
   return {
     text,
+    baseText: base,
     category: 'ambient',
     createdAtRoomNumber: context.roomNumber,
     expiresAtRoomNumber: context.roomNumber + 1,
@@ -288,30 +292,83 @@ function skyObservationLabel(skyEvent: 'aurora' | 'eclipse' | 'meteorShower'): s
   }
 }
 
-function radiantBarkText(actor: Actor, atmosphere: AtmosphereState): string {
-  if (atmosphere.globalWeather === 'storm') {
-    return actor.role === 'guard' || actor.role === 'gateGuard'
-      ? 'Storm watch. Keep moving.'
-      : 'I am getting under a roof.';
+function radiantBarkText(actor: Actor, context: ActorRadiantBarkContext): string {
+  const { atmosphere, settlement, random } = context;
+  const tags = actor.personality;
+  const guard = actor.role === 'guard' || actor.role === 'gateGuard';
+  let choices: string[];
+  switch (atmosphere.globalWeather) {
+    case 'storm':
+      choices = guard
+        ? ['Storm watch. Keep moving.', 'Stay clear of the trees.', 'Find cover if you can.']
+        : ['I need to find shelter.', 'That thunder is getting close.', 'What a miserable storm.'];
+      break;
+    case 'fog':
+      choices = ['Fog makes liars useful.', 'Can barely see a thing.', 'Watch where you step.'];
+      break;
+    case 'rain':
+      choices = [
+        'Rain changes where people talk.',
+        'Some weather, huh?',
+        'Everything is getting soaked.',
+        'I should have brought an umbrella.',
+        'This rain is really settling in.',
+        'Well, at least the plants are happy.',
+      ];
+      if (tags.includes('greedy')) choices.push('Should have brought umbrellas to sell.');
+      if (tags.includes('kind')) choices.push('Find some shelter if you can.');
+      break;
+    case 'heatwave':
+      choices = ['Too hot to loiter.', 'I could use some shade.', 'Even the air feels tired.'];
+      break;
+    case 'coldfront':
+      choices = ['Cold like this keeps receipts.', 'I cannot feel my toes.', 'Stay warm out here.'];
+      break;
+    default:
+      if (atmosphere.dayPhase === 'dawn') {
+        choices = ['Dawn makes everybody look innocent.', 'Early start today.', 'Morning already?'];
+      } else if (atmosphere.dayPhase === 'night') {
+        choices = guard
+          ? ['Night watch is where trouble gets honest.', 'Quiet watch so far.', 'Stay alert.']
+          : ['It is getting late.', 'Hard to see in the dark.', 'The night feels long.'];
+        if (settlement && isTownShopRole(actor.role)) {
+          choices.push('Even coin needs a rest sometimes.');
+        }
+      } else {
+        choices = settlement
+          ? [
+              'Town is quiet. That never lasts.',
+              'Not much happening today.',
+              'Quiet around here for once.',
+              'Everybody seems busy.',
+              'A little peace and quiet is nice.',
+              'Slow day. No complaints.',
+              'I wonder what everyone is up to.',
+              'Good day to get things done.',
+            ]
+          : [
+              'Quiet out here today.',
+              'Nice day for a walk.',
+              'Another traveler!',
+              'Wonder what is over the next hill.',
+              'I have been walking for ages.',
+              'Not much happening out here.',
+              'Never know what you will find.',
+              'Could use a little rest.',
+            ];
+        if (tags.includes('greedy')) {
+          choices.push('Anything interesting worth trading?', 'There must be a bargain somewhere.');
+        }
+        if (tags.includes('kind') || tags.includes('softhearted')) {
+          choices.push('Hope your travels are going well.', 'Take care of yourself, traveler.');
+        }
+        if (tags.includes('cowardly') || tags.includes('paranoid')) {
+          choices.push('Did you hear something?', 'I do not trust that noise.');
+        }
+        if (tags.includes('sharp') || tags.includes('deadpan') || tags.includes('cynical')) {
+          choices.push('Well, that is something.', 'Quiet. Suspiciously quiet.');
+        }
+      }
   }
-  if (atmosphere.globalWeather === 'fog') return 'Fog makes liars useful.';
-  if (atmosphere.globalWeather === 'rain') return 'Rain changes where people talk.';
-  if (atmosphere.globalWeather === 'heatwave') return 'Too hot to loiter.';
-  if (atmosphere.globalWeather === 'coldfront') return 'Cold like this keeps receipts.';
-  if (atmosphere.dayPhase === 'dawn') return 'Dawn makes everybody look innocent.';
-  if (atmosphere.dayPhase === 'night') return nightSpeech(actor);
-  return 'Town is quiet. That never lasts.';
-}
-
-function nightSpeech(actor: Actor): string {
-  if (actor.role === 'guard' || actor.role === 'gateGuard') {
-    return 'Night watch is where trouble gets honest.';
-  }
-  if (isTownShopRole(actor.role)) {
-    return 'Shop is closed. Even coin sleeps sometimes.';
-  }
-  if (actor.personality.includes('criminal')) {
-    return 'Night opens doors that day keeps judging.';
-  }
-  return 'I am heading in before the dark gets ideas.';
+  return pickFreshVoice(choices, context.recentLines ?? [], random) ?? choices[0];
 }

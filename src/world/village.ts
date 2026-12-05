@@ -169,12 +169,7 @@ export function tryPlaceVillage(
     width: plazaWidth,
     height: plazaHeight,
   };
-  const safeArea = {
-    left: plaza.left - SAFE_AREA_PADDING,
-    top: plaza.top - SAFE_AREA_PADDING,
-    width: plaza.width + SAFE_AREA_PADDING * 2,
-    height: plaza.height + SAFE_AREA_PADDING * 2,
-  };
+  const safeArea = { ...footprint };
   fillRect(layout, safeArea.left, safeArea.top, safeArea.width, safeArea.height, 'E');
   fillRect(layout, plaza.left, plaza.top, plaza.width, plaza.height, 'E');
 
@@ -186,9 +181,35 @@ export function tryPlaceVillage(
   ];
   lanterns.forEach((spot) => setTile(layout, spot.x, spot.y, 'L'));
 
-  drawHouse(layout, plaza.left - 6, plaza.top - 1, 5, 4, 'south');
-  drawHouse(layout, plaza.left + plaza.width + 1, plaza.top - 1, 5, 4, 'south');
-  drawHouse(layout, plaza.left + 1, plaza.top + plaza.height + 1, 6, 4, 'north');
+  const patterns = [
+    [
+      [0, 4, 5, 4, 'south'],
+      [13, 4, 5, 4, 'south'],
+      [7, 10, 6, 4, 'north'],
+    ],
+    [
+      [1, 1, 5, 4, 'south'],
+      [12, 1, 5, 4, 'south'],
+      [1, 9, 5, 4, 'north'],
+      [12, 9, 5, 4, 'north'],
+    ],
+    [
+      [0, 1, 5, 4, 'south'],
+      [0, 7, 5, 4, 'north'],
+      [12, 9, 5, 4, 'north'],
+    ],
+    [
+      [1, 1, 5, 4, 'south'],
+      [12, 2, 5, 4, 'south'],
+      [1, 9, 5, 4, 'north'],
+    ],
+  ] as const;
+  const favored = biomeId === 'provence-valley' || biomeId === 'verdigris-basin' ? 2 : 0;
+  const pattern =
+    patterns[rng() < 0.4 ? favored : Math.floor(rng() * patterns.length)] ?? patterns[0];
+  for (const [x, y, width, height, door] of pattern) {
+    drawHouse(layout, footprint.left + x, footprint.top + y, width, height, door);
+  }
 
   const questSpot = {
     x: plaza.left + Math.floor(plaza.width / 2),

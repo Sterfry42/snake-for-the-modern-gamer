@@ -1,3 +1,4 @@
+import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
 import {
@@ -140,6 +141,7 @@ function recentConversationIds(context: ActorConversationContext): string[] {
 function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext): boolean {
   const { actor } = context;
   if (entry.bucket !== context.bucket) return false;
+  if (entry.topic === 'talk.local.town' && !context.town) return false;
   if (entry.tags.includes('introduction') && healthBand(context) !== 'steady') return false;
   if (entry.roles && !entry.roles.includes(actor.role)) return false;
   if (entry.kinds && !entry.kinds.includes(actor.kind)) return false;
@@ -279,7 +281,12 @@ function materialize(
 ): ActorConversationResult {
   const source = entry.source ?? inferSource(entry);
   const rumor = chooseRumorForEntry(entry, context);
-  const line = fillSlots(i18n.getActorVoice(entry.id, 'line') ?? entry.text, context, entry);
+  const base = fillSlots(i18n.getActorVoice(entry.id, 'line') ?? entry.text, context, entry);
+  const line =
+    entry.bucket === 'talk' &&
+    (entry.topic === 'talk.introduction' || entry.topic === 'talk.generic')
+      ? applyActorVoiceStyle(context.actor, base, context.random ?? Math.random)
+      : base;
   const translatedBeat = i18n.getActorVoice(entry.id, 'beat');
   const beat = translatedBeat
     ? fillSlots(translatedBeat, context, entry)
