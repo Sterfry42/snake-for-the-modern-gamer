@@ -1444,14 +1444,25 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     }, 'simulation');
   }
 
+  stepLocalVehicle(
+    deltaMs: number,
+    input: import('../vehicles/carPhysics.js').CarControlInput,
+    onApple: import('./AuthoritativeVehicles.js').VehicleAppleListener,
+  ): void {
+    this.vehicles.input(input.throttle, input.steering);
+    this.vehicles.step(deltaMs, false, onApple);
+  }
+
   /** Shared environment clock for the headless scheduler and the legacy local clock adapter. */
   advanceEnvironment(deltaMs: number): void {
     if (!Number.isFinite(deltaMs) || deltaMs < 0) throw new Error('Invalid simulation delta');
     const elapsed = Math.min(deltaMs, 250);
     this.movementTimeMs += elapsed;
-    const now = Number(this.game.getFlag<number>('timeMs') ?? 0) + elapsed;
+    const previousTime = Number(this.game.getFlag<number>('timeMs') ?? 0);
+    const now = previousTime + elapsed;
     this.game.setFlag('timeMs', now);
     for (const player of this.simulationPlayers(true)) player.snake.flags.timeMs = now;
+    this.game.advanceRoadTraffic(previousTime, now);
     this.game.updateAtmosphere(elapsed);
     if (this.manageBasicFeatures)
       for (const player of this.simulationPlayers())

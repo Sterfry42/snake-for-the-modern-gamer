@@ -12,7 +12,7 @@ import {
 import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
 import { hashWorldCoordinate, positiveMod } from './worldHash.js';
 
-const HUMAN_TOWN_REGION_SIZE = 10;
+export const HUMAN_TOWN_REGION_SIZE = 10;
 const HUMAN_TOWN_CANDIDATE_ATTEMPTS = 6;
 
 export const HUMAN_TOWN_DISTRICTS: Readonly<Record<string, TownPhysicalDistrictKind>> = {
@@ -250,7 +250,7 @@ export class MultiRoomStructureResolver {
     return placements;
   }
 
-  private resolveRegionTown(
+  resolveRegionTown(
     regionX: number,
     regionY: number,
     z: number,

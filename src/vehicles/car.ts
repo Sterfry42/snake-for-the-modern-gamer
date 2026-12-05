@@ -7,12 +7,29 @@ export const CAR_IMPACT_DAMAGE_HEARTS = 2;
 export const CAR_WIDTH_TILES = 2;
 export const CAR_HEIGHT_TILES = 3;
 
+export type VehicleParty = { kind: 'player' | 'actor' | 'town'; id: string };
+export type VehicleDriver = { kind: 'player' | 'actor'; id: string };
+
 export interface ParkedCar {
   id: string;
   x: number;
   y: number;
   angle: number;
   health: number;
+  kind?: 'police';
+  owner?: VehicleParty;
+  driver?: VehicleDriver;
+  occupants?: readonly VehicleDriver[];
+  fleet?: { routeId: string; slotId: string };
+  activity?: 'parked' | 'driving' | 'patrol' | 'pursuit';
+  /** Active emergency lighting belongs to the autonomous patrol, not its paint. */
+  policeSiren?: true;
+  /** Present only while an autonomous vehicle follows its regional route. */
+  roadTraffic?: true;
+  /** Occupant identity is present only for NPC-controlled traffic. */
+  driverActorId?: string;
+  roadTrafficSpeed?: number;
+  roadDestinationTownId?: string;
 }
 
 export interface GarageMechanic {
@@ -42,5 +59,36 @@ export function createParkedCar(id: string, position: Vector2Like, angle = 0): P
     y: position.y,
     angle,
     health: CAR_MAX_HEARTS,
+  };
+}
+
+/** A car leaving the autonomous fleet uses the normal parked/driver state. */
+export function detachedCar(car: ParkedCar): ParkedCar {
+  return {
+    id: car.id,
+    x: car.x,
+    y: car.y,
+    angle: car.angle,
+    health: car.health,
+    ...(car.kind ? { kind: car.kind } : {}),
+    ...(car.owner ? { owner: { ...car.owner } } : {}),
+    ...(car.fleet ? { fleet: { ...car.fleet } } : {}),
+    activity: 'parked',
+  };
+}
+
+/** The replicated pose excludes navigation goals and other authority-only state. */
+export function projectCar(car: ParkedCar): ParkedCar {
+  return {
+    ...detachedCar(car),
+    activity: car.activity ?? 'parked',
+    ...(car.driver ? { driver: { ...car.driver } } : {}),
+    ...(car.occupants ? { occupants: car.occupants.map((occupant) => ({ ...occupant })) } : {}),
+    ...(car.roadTraffic
+      ? { roadTraffic: car.roadTraffic, roadTrafficSpeed: car.roadTrafficSpeed }
+      : {}),
+    ...(car.policeSiren ? { policeSiren: car.policeSiren } : {}),
+    ...(car.driverActorId ? { driverActorId: car.driverActorId } : {}),
+    ...(car.roadDestinationTownId ? { roadDestinationTownId: car.roadDestinationTownId } : {}),
   };
 }

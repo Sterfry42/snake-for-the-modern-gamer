@@ -19,6 +19,9 @@ export class RemoteSceneSession implements LocalAuthoritativeRuntime {
   advanceEnvironment(): never {
     return this.simulation();
   }
+  stepLocalVehicle(): never {
+    return this.simulation();
+  }
   actionStep(): never {
     return this.simulation();
   }
