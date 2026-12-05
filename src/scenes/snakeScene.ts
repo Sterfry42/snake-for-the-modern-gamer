@@ -7360,7 +7360,7 @@ export default class SnakeScene extends Phaser.Scene {
       score: this.snakeGame.getScore(),
       length: this.snakeGame.getSnakeLength(),
       roomsVisited: rooms.length,
-      waterTilesSwum: this.achievementManager.getState().run.waterTilesSwum,
+      waterTilesSwum: this.achievementManager.getWaterTilesSwum(),
       discoveredBiomeIds,
       discoverableBiomeIds: DISCOVERABLE_BIOME_IDS,
       wantedLevel: this.snakeGame.getCurrentTown()?.wantedLevel ?? 0,
