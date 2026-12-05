@@ -1701,3 +1701,70 @@ export const vegetationSpriteRecipe: RuntimeSpriteRecipe<
     drawVariant(context, variant, size);
   },
 };
+
+/** Centered overhead canopy; the renderer selects its footprint independently. */
+export const ambientCanopyRecipe: RuntimeSpriteRecipe<'broad' | 'conifer' | 'round', undefined> = {
+  id: 'ambient-canopy',
+  variants: ['broad', 'conifer', 'round'],
+  getPaletteKey(): string {
+    return 'default';
+  },
+  draw(context, variant, size): void {
+    const pixel = size / 24;
+    const rows = [
+      '........................',
+      '.......ddd....ddd.......',
+      '......ddmddddddldd......',
+      '.....ddmmmmmmmllldd.....',
+      '....ddllmmmmmmlllldd....',
+      '...ddlllmmmmmmllmmmdd...',
+      '...ddllllmmmllllmmmdd...',
+      '...dllllllllllllmmmmd...',
+      '..ddlllmmlllllllmmmmdd..',
+      '..dlmmmmmmlllllllmmmld..',
+      '.dllmmmmmmlllllllllllld.',
+      'ddllmmmmmmmllllmmllllldd',
+      'ddlllmmmmmllmmmmmmlllldd',
+      '.dlllmmmllllmmmmmmlllld.',
+      '..dllllllllllmmmmmmlld..',
+      '..ddmmlllllllmmmmmlldd..',
+      '...dmmllllllllmmlllld...',
+      '...ddmmlllllllllllldd...',
+      '...ddmmllllmmmllllldd...',
+      '....ddmllmmmmmmllldd....',
+      '.....ddllmmmmmmlldd.....',
+      '......ddlddddddldd......',
+      '.......ddd....ddd.......',
+      '........................',
+    ];
+    for (let y = 0; y < rows.length; y += 1) {
+      for (let x = 0; x < rows[y].length; x += 1) {
+        const mark = rows[y][x];
+        if (mark === '.') continue;
+        const centeredX = Math.abs(x - 11.5);
+        const centeredY = Math.abs(y - 11.5);
+        if (variant === 'conifer' && centeredX > y * 0.55 + 1) continue;
+        if (variant === 'round' && centeredX * centeredX + centeredY * centeredY > 115) continue;
+        context.fillStyle =
+          variant === 'conifer'
+            ? mark === 'd'
+              ? '#28404b'
+              : mark === 'l'
+                ? '#476979'
+                : '#79a1a6'
+            : variant === 'round'
+              ? mark === 'd'
+                ? '#31593b'
+                : mark === 'l'
+                  ? '#58804a'
+                  : '#9db65e'
+              : mark === 'd'
+                ? '#284e36'
+                : mark === 'l'
+                  ? '#477b43'
+                  : '#76a456';
+        context.fillRect(x * pixel, y * pixel, Math.ceil(pixel), Math.ceil(pixel));
+      }
+    }
+  },
+};

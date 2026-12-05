@@ -5,8 +5,8 @@ import {
   findNearestValidCarPose,
   carForwardVector,
   getInvalidCarCollisionCells,
-  getCarBounds,
   getCarCollisionCells,
+  getCarCollisionRooms,
   resolveCarRoomPosition,
   shouldDamageCarWallImpact,
   updateArcadeCarMotion,
@@ -52,124 +52,43 @@ describe('car physics helpers', () => {
     }
   }
 
-  it('hands cars to neighboring coordinate rooms using the rotated hull', () => {
-    const right = resolveCarRoomPosition(
-      { roomId: '0,0,0', x: 57.35, y: 10, angle: Math.PI / 2 },
-      { roomId: '0,0,0', x: 57.55, y: 10, angle: Math.PI / 2 },
-      grid,
-    );
-    expect(right.transitioned).toBe(true);
-    expect(right.car.roomId).toBe('1,0,0');
-    expect(right.boundarySides).toEqual(['east']);
-    expect(right.car.y).toBe(10);
-    expect(getCarBounds(right.car).minX).toBeGreaterThanOrEqual(0);
-
-    const up = resolveCarRoomPosition(
-      { roomId: '0,0,0', x: 20, y: 0.25, angle: 0 },
-      { roomId: '0,0,0', x: 20, y: -0.1, angle: 0 },
-      grid,
-    );
-    expect(up.car.roomId).toBe('0,-1,0');
-    expect(up.car.x).toBe(20);
-    expect(getCarBounds(up.car).minY).toBeGreaterThanOrEqual(0);
+  it('checks the part of a rotated hull in the next room before the center crosses', () => {
+    const current = { roomId: '0,0,0', x: 57.35, y: 10, angle: Math.PI / 2 };
+    const next = { ...current, x: 57.55 };
+    const resolved = resolveCarRoomPosition(current, next, grid);
+    expect(resolved.transitioned).toBe(false);
+    const hull = getCarCollisionRooms(resolved.car, grid);
+    expect([...hull.keys()].sort()).toEqual(['0,0,0', '1,0,0']);
+    for (const cells of hull.values()) expectCellsInsideGrid(cells);
+    expect([...hull.values()].flat()).toHaveLength(getCarCollisionCells(next).length);
   });
 
-  it('crosses every cardinal seam without leaving an out-of-room hull', () => {
-    const cases = [
-      {
-        current: { roomId: '0,0,0', x: 18, y: 0.2, angle: 0 },
-        next: { roomId: '0,0,0', x: 18, y: -0.2, angle: 0 },
-        roomId: '0,-1,0',
-      },
-      {
-        current: { roomId: '0,0,0', x: 18, y: 30.8, angle: Math.PI },
-        next: { roomId: '0,0,0', x: 18, y: 31.25, angle: Math.PI },
-        roomId: '0,1,0',
-      },
-      {
-        current: { roomId: '0,0,0', x: 57.25, y: 12, angle: Math.PI / 2 },
-        next: { roomId: '0,0,0', x: 57.6, y: 12, angle: Math.PI / 2 },
-        roomId: '1,0,0',
-      },
-      {
-        current: { roomId: '0,0,0', x: 0.45, y: 12, angle: -Math.PI / 2 },
-        next: { roomId: '0,0,0', x: 0.05, y: 12, angle: -Math.PI / 2 },
-        roomId: '-1,0,0',
-      },
-    ];
-    for (const testCase of cases) {
-      const resolved = resolveCarRoomPosition(testCase.current, testCase.next, grid);
-      const bounds = getCarBounds(resolved.car);
-      expect(resolved.transitioned).toBe(true);
-      expect(resolved.car.roomId).toBe(testCase.roomId);
-      expect(bounds.minX).toBeGreaterThanOrEqual(-0.000001);
-      expect(bounds.minY).toBeGreaterThanOrEqual(-0.000001);
-      expect(bounds.maxX).toBeLessThanOrEqual(grid.cols + 0.000001);
-      expect(bounds.maxY).toBeLessThanOrEqual(grid.rows + 0.000001);
-      expectCellsInsideGrid(resolved.occupiedCellsAfter);
-    }
-  });
-
-  it('supports diagonal seam crossings and does not transition near-but-inside poses', () => {
-    const diagonal = resolveCarRoomPosition(
-      { roomId: '0,0,0', x: 57.2, y: -0.2, angle: Math.PI / 4 },
-      { roomId: '0,0,0', x: 57.65, y: -0.65, angle: Math.PI / 4 },
-      grid,
-    );
-    expect(diagonal.transitioned).toBe(true);
-    expect(diagonal.car.roomId).toBe('1,-1,0');
-    expect(diagonal.boundarySides).toEqual(['east', 'north']);
-    expectCellsInsideGrid(diagonal.occupiedCellsAfter);
-
-    const near = resolveCarRoomPosition(
-      { roomId: '0,0,0', x: 10, y: 1.75, angle: 0 },
-      { roomId: '0,0,0', x: 10, y: 1.5, angle: 0 },
-      grid,
-    );
-    expect(near.transitioned).toBe(false);
-    expect(near.car.roomId).toBe('0,0,0');
-  });
-
-  it('keeps rotated transition destination cells inside the destination room', () => {
-    const cases = [
-      { x: 19, y: 0.037, angle: 0.43, dx: 0, dy: -0.7, roomId: '1,-1,0' },
-      { x: 19, y: 30.7, angle: 0.75, dx: 0, dy: 0.7, roomId: '1,1,0' },
-      { x: 57.6, y: 12, angle: 1.16, dx: 0.8, dy: 0, roomId: '2,0,0' },
-      { x: 0.2, y: 12, angle: 2.14, dx: -0.8, dy: 0, roomId: '0,0,0' },
-      { x: 57.7, y: 0.2, angle: 0.75, dx: 0.9, dy: -0.9, roomId: '2,-1,0' },
-    ];
-    for (const testCase of cases) {
-      const current = {
-        roomId: '1,0,0',
-        x: testCase.x,
-        y: testCase.y,
-        angle: testCase.angle,
-      };
-      const resolved = resolveCarRoomPosition(
-        current,
-        {
-          ...current,
-          x: current.x + testCase.dx,
-          y: current.y + testCase.dy,
-        },
-        grid,
-      );
-      expect(resolved.transitioned).toBe(true);
-      expect(resolved.car.roomId).toBe(testCase.roomId);
-      expect(getInvalidCarCollisionCells(resolved.car, grid)).toEqual([]);
-      expectCellsInsideGrid(resolved.occupiedCellsAfter);
-    }
-  });
-
-  it('does not include impossible cells for exact destination edge contact', () => {
-    const resolved = resolveCarRoomPosition(
-      { roomId: '0,0,0', x: 19, y: 0.037, angle: 0.43 },
-      { roomId: '0,0,0', x: 19, y: -0.7, angle: 0.43 },
-      grid,
-    );
+  it.each([
+    { x: 18, y: -1.6, angle: 0, roomId: '0,-1,0', sides: ['north'] },
+    { x: 18, y: 32.6, angle: Math.PI, roomId: '0,1,0', sides: ['south'] },
+    { x: 59.2, y: 12, angle: Math.PI / 2, roomId: '1,0,0', sides: ['east'] },
+    { x: -1.1, y: 12, angle: -Math.PI / 2, roomId: '-1,0,0', sides: ['west'] },
+    { x: 59.2, y: -1.7, angle: Math.PI / 4, roomId: '1,-1,0', sides: ['east', 'north'] },
+  ])('preserves the world pose at the $roomId seam', ({ x, y, angle, roomId, sides }) => {
+    const current = { roomId: '0,0,0', x: 18, y: 12, angle };
+    const next = { ...current, x, y };
+    const resolved = resolveCarRoomPosition(current, next, grid);
+    const [rx, ry] = roomId.split(',').map(Number);
     expect(resolved.transitioned).toBe(true);
-    expect(resolved.occupiedCellsAfter).not.toContainEqual({ x: 19, y: grid.rows });
-    expect(getInvalidCarCollisionCells(resolved.car, grid)).toEqual([]);
+    expect(resolved.car.roomId).toBe(roomId);
+    expect(resolved.boundarySides).toEqual(sides);
+    expect(resolved.car.x + rx * grid.cols).toBeCloseTo(x);
+    expect(resolved.car.y + ry * grid.rows).toBeCloseTo(y);
+    const hull = getCarCollisionRooms(resolved.car, grid);
+    expect([...hull.values()].flat()).toHaveLength(getCarCollisionCells(next).length);
+    for (const cells of hull.values()) expectCellsInsideGrid(cells);
+  });
+
+  it('keeps the boundary cells valid when the hull is exactly on the seam', () => {
+    const car = { roomId: '0,0,0', x: 19, y: 0, angle: 0 };
+    const hull = getCarCollisionRooms(car, grid);
+    expect([...hull.keys()]).toEqual([car.roomId]);
+    expectCellsInsideGrid(hull.get(car.roomId)!);
   });
 
   it('keeps a traditional car footprint two wide and three tall when facing up', () => {

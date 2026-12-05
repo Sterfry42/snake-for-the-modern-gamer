@@ -65,6 +65,8 @@ export function placeVegetation(context: RoomGenerationContext): void {
   const density = biome.vegetationDensity ?? 10;
   if (density <= 0) return;
 
+  placeAmbientTrees(context);
+
   const maxVegetation = 32;
   const { cols, rows } = context.grid;
   const margin = 1;
@@ -96,5 +98,99 @@ export function placeVegetation(context: RoomGenerationContext): void {
         vegetation.push({ x, y, variant: ALL_VEGETATION_VARIANTS[variantIdx] });
       }
     }
+  }
+}
+
+/** Only open surface landscapes get ambient trees; forest wall tiles are a separate feature. */
+const AMBIENT_TREE_BIOMES = new Set([
+  'verdigris-basin',
+  'gloam-garden',
+  'provence-valley',
+  'wintergreen-forest',
+  'jade-peak-province',
+  'moonlit-parish',
+  'rainforest',
+]);
+
+/** A single solid trunk supports a walkable canopy sized for its biome. */
+export function placeAmbientTrees(context: RoomGenerationContext): void {
+  const { grid, palette, roomId } = context;
+  if (
+    !AMBIENT_TREE_BIOMES.has(palette.biomeId) ||
+    context.townMembership ||
+    context.townAdjacency ||
+    context.spawnGuard ||
+    (context.archetype &&
+      context.archetype.id !== 'classic' &&
+      context.archetype.id !== 'open-clearing') ||
+    context.village ||
+    context.goblinCamp ||
+    context.questGiver ||
+    context.garage ||
+    context.lavenderFarm ||
+    context.cheeseShop ||
+    context.koiPond ||
+    context.temperatureReliefs?.length
+  ) {
+    return;
+  }
+  const [roomX = 0, roomY = 0, roomZ = 0] = roomId.split(',').map(Number);
+  if (roomZ !== 0) return;
+  if (hashWorldCoordinate({ x: roomX, y: roomY, z: roomZ, salt: 0x7ae0 }) % 3 === 0) return;
+  const candidates: Array<{ x: number; y: number; hash: number }> = [];
+  for (let y = 7; y < grid.rows - 6; y += 1) {
+    for (let x = 6; x < grid.cols - 6; x += 1) {
+      const hash = hashWorldCoordinate({
+        x: roomX,
+        y: roomY,
+        z: roomZ,
+        salt: 0x7aee,
+        featureSalt: x * 1000 + y,
+      });
+      if (hashChance(hash, 2)) candidates.push({ x, y, hash });
+    }
+  }
+  candidates.sort((a, b) => a.hash - b.hash || a.y - b.y || a.x - b.x);
+  let placed = 0;
+  for (const { x, y, hash } of candidates) {
+    if (placed >= 3) break;
+    const size: 3 | 5 | 7 =
+      hashWorldCoordinate({
+        x: roomX,
+        y: roomY,
+        z: roomZ,
+        salt: 0x7aef,
+        featureSalt: x * 1000 + y,
+      }) %
+        13 ===
+      0
+        ? 7
+        : hash % 3 === 0
+          ? 5
+          : 3;
+    const radius = (size - 1) / 2;
+    let clear = true;
+    for (let dy = -radius; dy <= radius; dy += 1) {
+      for (let dx = -radius; dx <= radius; dx += 1) {
+        const key = vectorKey({ x: x + dx, y: y + dy });
+        if (context.layout[y + dy]?.[x + dx] !== '.' || context.protectedCells?.has(key)) {
+          clear = false;
+        }
+      }
+    }
+    if (!clear) continue;
+    if (
+      context.vegetation.some(
+        (tree) =>
+          tree.ambientTree &&
+          Math.abs(tree.x - x) < radius + (tree.canopySize ?? 3) / 2 + 1 &&
+          Math.abs(tree.y - y) < radius + (tree.canopySize ?? 3) / 2 + 1,
+      )
+    ) {
+      continue;
+    }
+    context.canvas.set(x, y, '#');
+    context.vegetation.push({ x, y, variant: 'tree-1', ambientTree: true, canopySize: size });
+    placed += 1;
   }
 }
