@@ -1,4 +1,5 @@
 import type { GridConfig } from '../config/gameConfig.js';
+import { vectorKey } from '../core/math.js';
 import type { RandomGenerator } from '../core/rng.js';
 import { biomeHasTag, biomeIsFamily, type BiomeId } from './biomes.js';
 import { createHumanoidSpawn } from './humanoidSpawn.js';
@@ -161,12 +162,45 @@ function drawMarketStall(layout: string[][], left: number, top: number): void {
   setTile(layout, left + 4, top + 2, 'L');
 }
 
+/** Only carve terrain, never structures or protected cells; keep a walkable ring around houses. */
+function findForestVillageClearing(
+  layout: string[][],
+  grid: GridConfig,
+  width: number,
+  height: number,
+  options: StructurePlacementOptions,
+) {
+  const margin = options.margin ?? VILLAGE_MARGIN;
+  const centerX = Math.floor((grid.cols - width) / 2);
+  const centerY = Math.floor((grid.rows - height) / 2);
+  for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]]) {
+    const left = centerX + dx;
+    const top = centerY + dy;
+    if (left < margin || top < margin || left + width > grid.cols - margin ||
+        top + height > grid.rows - margin) continue;
+    let valid = true;
+    let touchesPath = false;
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) {
+        const tile = layout[y]?.[x];
+        if ((tile !== '.' && tile !== '#') || options.forbiddenCells?.has(vectorKey({ x, y }))) {
+          valid = false;
+        }
+        if (tile === '.' && (x === left || x === left + width - 1 ||
+            y === top || y === top + height - 1)) touchesPath = true;
+      }
+    }
+    if (valid && touchesPath) return { left, top, width, height };
+  }
+  return null;
+}
+
 export function tryPlaceVillage(
   layout: string[][],
   grid: GridConfig,
   rng: RandomGenerator,
   biomeId: BiomeId,
-  options: StructurePlacementOptions = {},
+  options: StructurePlacementOptions & { forestClearing?: boolean } = {},
 ): {
   questGiver: RoomSnapshot['questGiver'];
   village: NonNullable<RoomSnapshot['village']>;
@@ -177,7 +211,9 @@ export function tryPlaceVillage(
   const plazaHeight = 4;
   const footprintWidth = 18;
   const footprintHeight = plazaHeight + SAFE_AREA_PADDING * 2;
-  const footprint = findRandomRectPlacement(layout, grid, rng, {
+  const footprint = options.forestClearing
+    ? findForestVillageClearing(layout, grid, footprintWidth, footprintHeight, options)
+    : findRandomRectPlacement(layout, grid, rng, {
     width: footprintWidth,
     height: footprintHeight,
     margin: options.margin ?? VILLAGE_MARGIN,
@@ -189,7 +225,7 @@ export function tryPlaceVillage(
   const nearWater = layout.slice(Math.max(0, footprint.top - 5), footprint.top + footprint.height + 5)
     .some((row) => row.slice(Math.max(0, footprint.left - 5), footprint.left + footprint.width + 5)
       .some((tile) => tile === '~' || tile === 'O'));
-  const archetype = selectVillageArchetype(biomeId, nearWater, rng);
+  const archetype = options.forestClearing ? 'forest' : selectVillageArchetype(biomeId, nearWater, rng);
   const plaza = {
     left: footprint.left + 6,
     top: footprint.top + SAFE_AREA_PADDING,
@@ -222,7 +258,7 @@ export function tryPlaceVillage(
     // Keep the central gathering space open; natural ground and trunks break up its outline.
     stamp(0, 5, 5, 4, '.');
     stamp(12, 8, 6, 6, '.');
-    for (const [x, y] of [[1, 6], [3, 8], [13, 10], [16, 12], [11, 13]]) {
+    for (const [x, y] of [[1, 6], [3, 8], [13, 10], [16, 12], [11, 11]]) {
       stamp(x, y, 1, 1, '#');
     }
   }
