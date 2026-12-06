@@ -170,6 +170,17 @@ export class StructureOperations {
       this.placeSettlement(context, entranceRunups, shouldGuaranteeStructure);
     }
 
+    if (context.village) {
+      const area = context.village.safeArea;
+      const villageCells = new Set<string>();
+      for (let y = area.top; y < area.top + area.height; y++) {
+        for (let x = area.left; x < area.left + area.width; x++) {
+          villageCells.add(vectorKey({ x, y }));
+        }
+      }
+      context.protectedCells = mergeProtectedCells(context.protectedCells, villageCells);
+    }
+
     if (
       canPlaceOptionalLake &&
       !context.village &&
@@ -459,7 +470,7 @@ export class StructureOperations {
           this.rng,
           context.palette.biomeId,
           {
-            forbiddenCells,
+            forbiddenCells: mergeProtectedCells(forbiddenCells, context.protectedCells, context.spawnGuard?.protected),
             margin: 5,
           },
         );
