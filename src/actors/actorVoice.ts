@@ -1,5 +1,8 @@
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
+import type { VillageArchetype } from '../world/village.js';
+import { i18n } from '../i18n/i18nManager.js';
+import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
 import { selectVoiceCandidate } from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
@@ -22,11 +25,13 @@ export interface ActorVoiceContext {
   flags: Record<string, unknown>;
   recentEvents: string[];
   civic?: ActorCivicConversationContext;
+  villageArchetype?: VillageArchetype;
   random?(): number;
 }
 
 interface ActorVoiceLine extends ActorVoiceLineResult {
   actorRoles?: ActorRole[];
+  villageArchetypes?: VillageArchetype[];
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
   memoryTags?: string[];
@@ -344,11 +349,22 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     tags: ['generic'],
     portraitId: 'villager-neutral',
   },
+  ...LIVING_WORLD_VOICE.filter((entry) => entry.tags.includes('opening')).map((entry): ActorVoiceLine => ({
+    id: entry.id,
+    text: entry.text,
+    priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
+    tags: entry.tags,
+    actorRoles: entry.roles,
+    personalityTags: entry.personalityTags,
+    villageArchetypes: entry.villageArchetypes,
+    portraitId: entry.tags.includes('guard') ? 'guard-neutral' :
+      entry.tags.includes('shop') ? 'shopkeeper-neutral' : 'villager-neutral',
+  })),
 ];
 
 export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLineResult {
   const valid = ACTOR_VOICE_LINES.filter((line) => isActorLineValid(line, context));
-  const fallback = ACTOR_VOICE_LINES[ACTOR_VOICE_LINES.length - 1];
+  const fallback = ACTOR_VOICE_LINES.find((line) => line.id === 'actor-resident-default') ?? ACTOR_VOICE_LINES[0];
   if (valid.length === 0) {
     return fallback;
   }
@@ -360,15 +376,21 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
     recent: typeof lastId === 'string' ? [lastId] : [],
     random,
   }) ?? fallback;
-  const text = fillActorVoiceSlots(selected.text, context);
+  const translated = i18n.getActorVoice(selected.id, 'line');
+  const text = fillActorVoiceSlots(translated ?? selected.text, context);
   return {
     ...selected,
-    text: selected.priority <= 10 ? applyActorVoiceStyle(context.actor, text, random) : text,
+    text: selected.priority <= 10 || selected.tags?.includes('opening')
+      ? applyActorVoiceStyle(context.actor, text, random, {
+          localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+        }) : text,
   };
 }
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
+  if (line.villageArchetypes && (!context.villageArchetype ||
+      !line.villageArchetypes.includes(context.villageArchetype))) return false;
   if (line.actorRoles && !line.actorRoles.includes(actor.role)) {
     return false;
   }
