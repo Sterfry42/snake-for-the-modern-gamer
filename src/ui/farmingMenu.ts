@@ -93,6 +93,7 @@ export class FarmingMenu {
       | 'reinforce',
     target: { dx: number; dy: number },
     seedItemId?: string,
+    cropInstanceId?: string,
   ): Promise<{ ok: boolean; message: string }> {
     const result = await this.transact({
       type: 'farmingAction',
@@ -100,6 +101,7 @@ export class FarmingMenu {
       target,
       ...(seedItemId ? { seedItemId } : {}),
       ...(action === 'clear' ? { confirmed: true } : {}),
+      ...(action === 'harvest' && cropInstanceId ? { confirmed: true, cropInstanceId } : {}),
     });
     return { ok: result.ok, message: result.message ?? result.reason ?? 'Unavailable.' };
   }
