@@ -43,6 +43,22 @@ interface ActorVoiceLine extends ActorVoiceLineResult {
 
 const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
   {
+    id: 'actor-village-theft-witness',
+    text: 'Those crops were not yours to take. We worked for them.',
+    priority: 89,
+    memoryTags: ['village-crop-theft'],
+    tags: ['memory', 'farm'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-village-theft-witness-alt',
+    text: 'I saw what happened in the fields. I hope you needed it more than we did.',
+    priority: 89,
+    memoryTags: ['village-crop-theft'],
+    tags: ['memory', 'farm'],
+    portraitId: 'villager-neutral',
+  },
+  {
     id: 'actor-civic-mayor-introduction',
     text: 'Welcome to town hall. I am {{name}}, Mayor of {{town}}, and paperwork has already survived worse than a talking snake.',
     priority: 160,
