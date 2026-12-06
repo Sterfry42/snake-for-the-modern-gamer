@@ -1,5 +1,6 @@
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
+import { selectVoiceCandidate } from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
@@ -351,20 +352,14 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   if (valid.length === 0) {
     return fallback;
   }
-  const highestPriority = Math.max(
-    ...valid.map((line) => line.priority + moodPriorityBonus(line, context)),
-  );
-  const best = valid.filter(
-    (line) => line.priority + moodPriorityBonus(line, context) === highestPriority,
-  );
   const lastId = context.flags[`actor.voice.last.${context.actor.id}`];
-  const freshBest =
-    best.length > 1 && typeof lastId === 'string'
-      ? best.filter((line) => line.id !== lastId)
-      : best;
   const random = context.random ?? Math.random;
-  const selected =
-    freshBest[Math.floor(random() * freshBest.length)] ?? freshBest[0] ?? best[0] ?? fallback;
+  const selected = selectVoiceCandidate(valid, {
+    key: (line) => line.id,
+    score: (line) => line.priority + moodPriorityBonus(line, context),
+    recent: typeof lastId === 'string' ? [lastId] : [],
+    random,
+  }) ?? fallback;
   const text = fillActorVoiceSlots(selected.text, context);
   return {
     ...selected,
