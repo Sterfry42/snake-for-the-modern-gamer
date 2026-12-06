@@ -1181,11 +1181,8 @@ export class SnakeRenderer {
       this.graphics.fillStyle(0x795336, 1).fillRect(rectX, rectY, cell, cell);
       for (const offset of [0.2, 0.65]) {
         const cropX = rectX + cell * offset;
-        const cropY = rectY + cell * 0.5;
         this.graphics.fillStyle(0x503522, 1)
           .fillRect(cropX - pixel, rectY, pixel, cell);
-        this.graphics.fillStyle(alternate ? 0x9ac46c : 0x77aa53, 1)
-          .fillRect(cropX, cropY - pixel, pixel * 2, pixel * 2);
       }
     } else if (dressing === 'boardwalk') {
       this.graphics.fillStyle(alternate ? 0xa27c51 : 0x987149, 1)
