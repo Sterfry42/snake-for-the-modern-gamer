@@ -198,6 +198,11 @@ export function villageDressingAt(
   return undefined;
 }
 
+/** The generator's field patches are also the authoritative village crop boundaries. */
+export function isVillageFarmPlot(room: RoomSnapshot, x: number, y: number): boolean {
+  return villageDressingAt(room.village, x, y, room.layout[y]?.[x] ?? '') === 'field';
+}
+
 function drawHouse(
   layout: string[][],
   left: number,
