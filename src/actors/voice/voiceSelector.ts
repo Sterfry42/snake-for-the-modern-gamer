@@ -23,6 +23,7 @@ import {
   ROLE_CONTEXT_TALK_VOICE,
 } from './voicePacks/roleContextVoice.js';
 import { TALK_VOICE } from './voicePacks/talkVoice.js';
+import { LIVING_WORLD_VOICE } from './voicePacks/livingWorldVoice.js';
 import type {
   ActorConversationContext,
   ActorConversationResult,
@@ -36,6 +37,7 @@ import { i18n } from '../../i18n/i18nManager.js';
 
 const ALL_VOICE_ENTRIES: readonly ActorVoiceEntry[] = [
   ...TALK_VOICE,
+  ...LIVING_WORLD_VOICE,
   ...EXPANDED_TALK_VOICE,
   ...DEEP_TALK_VOICE,
   ...ASK_AROUND_VOICE,
@@ -129,6 +131,8 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
   if (entry.kinds && !entry.kinds.includes(actor.kind)) return false;
   if (entry.species && !entry.species.includes(actor.species)) return false;
   if (entry.biomeIds && !entry.biomeIds.includes(context.biomeId)) return false;
+  if (entry.villageArchetypes && (!context.villageArchetype ||
+      !entry.villageArchetypes.includes(context.villageArchetype))) return false;
   if (entry.minDangerLevel !== undefined && context.dangerLevel < entry.minDangerLevel)
     return false;
   if (entry.maxDangerLevel !== undefined && context.dangerLevel > entry.maxDangerLevel)
@@ -263,11 +267,14 @@ function materialize(
 ): ActorConversationResult {
   const source = entry.source ?? inferSource(entry);
   const rumor = chooseRumorForEntry(entry, context);
-  const base = fillSlots(i18n.getActorVoice(entry.id, 'line') ?? entry.text, context, entry);
+  const translated = i18n.getActorVoice(entry.id, 'line');
+  const base = fillSlots(translated ?? entry.text, context, entry);
   const line =
     entry.bucket === 'talk' &&
-    (entry.topic === 'talk.introduction' || entry.topic === 'talk.generic')
-      ? applyActorVoiceStyle(context.actor, base, context.random ?? Math.random)
+    (entry.topic === 'talk.introduction' || entry.topic === 'talk.generic' || entry.topic === 'talk.local.village')
+      ? applyActorVoiceStyle(context.actor, base, context.random ?? Math.random, {
+          localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+        })
       : base;
   const translatedBeat = i18n.getActorVoice(entry.id, 'beat');
   const beat = translatedBeat
