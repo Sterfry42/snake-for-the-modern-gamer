@@ -16876,7 +16876,7 @@ export default class SnakeScene extends Phaser.Scene {
         result.ok ? '#b6ff6a' : '#ff6b6b');
       this.isDirty = this.isDirty || result.ok;
     };
-    if (door.doorKind === 'homeDoorClosed' || door.crimeOnEntry) {
+    if (this.snakeGame.resolveNearbyTownDoorAccess()?.actions.includes('break-in')) {
       this.villageShopPopup.show(door.displayName, [
         { id: 'leave', title: 'Leave', description: 'Respect the resident’s property.' },
         { id: 'break-in', title: 'Break in', description: 'Force entry. This is a crime.' },
