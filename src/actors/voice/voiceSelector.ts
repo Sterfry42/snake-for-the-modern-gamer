@@ -1,3 +1,4 @@
+import { selectVoiceCandidate } from './voiceSelection.js';
 import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
@@ -63,34 +64,15 @@ export function selectActorConversation(
   const pool =
     repeatSafe.length > 0 ? repeatSafe : valid.length > 0 ? valid : fallback ? [fallback] : [];
   const recentIds = recentConversationIds(context);
-  const scored = pool.map((entry) => ({
-    entry,
-    score:
-      entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
-  }));
-  const highest = Math.max(...scored.map((item) => item.score));
-  const closeEnough = recentIds.length === 0 ? 0 : context.bucket === 'ask-around' ? 10 : 10;
-  const best = scored
-    .filter((item) => item.score >= highest - closeEnough)
-    .map((item) => item.entry);
-  const fresh = best.filter((entry) => !recentIds.includes(entry.id));
-  const expandedFresh =
-    fresh.length > 0
-      ? fresh
-      : scored
-          .filter(
-            (item) =>
-              !recentIds.includes(item.entry.id) &&
-              !entryUsesRecentlySelectedRumor(item.entry, context) &&
-              item.score >= highest - 40,
-          )
-          .map((item) => item.entry);
-  const rotationPool =
-    expandedFresh.length > 0 ? expandedFresh : best.filter((entry) => entry.id !== recentIds[0]);
-  const candidates = rotationPool.length > 0 ? rotationPool : best;
-  const random = context.random ?? Math.random;
-  const selected =
-    candidates[Math.floor(random() * candidates.length)] ?? candidates[0] ?? best[0] ?? fallback!;
+  const selected = selectVoiceCandidate(pool, {
+    key: (entry) => entry.id,
+    score: (entry) => entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
+    recent: recentIds,
+    nearTop: recentIds.length === 0 ? 0 : 10,
+    expandFreshBy: 40,
+    canExpand: (entry) => !entryUsesRecentlySelectedRumor(entry, context),
+    random: context.random ?? Math.random,
+  }) ?? fallback!;
   return materialize(selected, context);
 }
 
