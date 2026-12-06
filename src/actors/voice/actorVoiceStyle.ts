@@ -1,6 +1,7 @@
 import { stableStringHashPositive } from '../../core/math.js';
 import { i18n } from '../../i18n/i18nManager.js';
 import type { Actor } from '../actorTypes.js';
+import { selectVoiceCandidate } from './voiceSelection.js';
 
 const MANNERISMS = {
   folksy: ["Howdy, partner.","Well, shoot.","Good gravy!","Much obliged.","Well, butter my biscuits!","Ooooh, buddy!","Take it easy, noodle.","Ain't that something, pal?","You bet your scales."],
@@ -15,9 +16,7 @@ export function pickFreshVoice<T>(
   recentlyHeard: readonly T[],
   random: () => number,
 ): T | undefined {
-  const fresh = choices.filter((choice) => !recentlyHeard.includes(choice));
-  const pool = fresh.length > 0 ? fresh : choices;
-  return pool[Math.floor(random() * pool.length)] ?? pool[0];
+  return selectVoiceCandidate(choices, { key: (choice) => choice, recent: recentlyHeard, random });
 }
 
 /** Stable repertoire; the simulation RNG chooses when and which expression to use. */
