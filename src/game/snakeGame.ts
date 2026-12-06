@@ -6668,7 +6668,7 @@ export class SnakeGame implements QuestRuntime {
       (entrance.doorKind === 'guildGrateClosed'
         ? 'Inspect old grate'
         : entrance.doorKind === 'homeDoorClosed'
-          ? `Open ${displayName}`
+          ? `Inspect ${displayName} (locked)`
           : `Enter ${displayName}`);
     return {
       entranceId: entrance.id,
@@ -8148,7 +8148,7 @@ export class SnakeGame implements QuestRuntime {
       });
       if (witnesses.length > 0) this.emitWorldEvent({
         type: 'farm-raided', roomId: room.id, witnessActorIds: witnesses.map((actor) => actor.id),
-        severity: 22, loudness: 0, tags: ['farm', 'crime', 'theft', 'player', 'witnessed'],
+        severity: 22, loudness: 0, tags: ['farm', 'crime', 'theft', 'player', 'witnessed', 'village-crop-theft'],
         summary, createdAtRoomNumber: this.getRoomsVisitedCount(),
         data: { playerId: this.localPlayerId, cropId: previousCrop },
       });
