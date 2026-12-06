@@ -1379,6 +1379,7 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly baseActorStepIntervalMs = 100;
   private readonly baseBulletStepIntervalMs = 100;
   private readonly baseHazardStepIntervalMs = 100;
+  private townBannerEntranceId?: string;
   private bulletTrainPromptVisible = false;
   private bulletTrainStationActive = false;
   private rollercoasterPromptVisible = false;
@@ -13700,7 +13701,12 @@ export default class SnakeScene extends Phaser.Scene {
     } else {
       this.firstPersonInputFacing = null;
       this.firstPersonRenderer.hide();
+      const townDoorBanner = binocularsView
+        ? undefined
+        : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
+      this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
+        townDoorBanner,
         hiddenAppleTile,
         wallSenseRadius,
         snakeColor,
@@ -16879,12 +16885,13 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
     const door = this.snakeGame.getNearbyTownBuildingDoor();
     if (!door) return false;
-    const enter = async (optionId?: string) => {
+    const enter = async (doorAction: 'enter' | 'break-in' = 'enter') => {
       const result = await this.gameConnection.send({
         type: 'worldInteraction',
         action: 'town-door',
         playerId: this.snakeGame.getLocalPlayerId(),
-        ...(optionId ? { optionId } : {}),
+        optionId: door.entranceId,
+        doorAction,
       });
       this.showQuestHintPopup(
         result.message ?? result.reason ?? 'Action completed.',
@@ -16896,11 +16903,11 @@ export default class SnakeScene extends Phaser.Scene {
       this.villageShopPopup.show(
         door.displayName,
         [
-          { id: 'leave', title: 'Leave', description: 'Respect the resident’s property.' },
+          { id: 'leave', title: 'Leave', description: 'Respect the owner’s property.' },
           { id: 'break-in', title: 'Break in', description: 'Force entry. This is a crime.' },
         ],
         (id) => {
-          if (id === 'break-in') void enter(door.entranceId);
+          if (id === 'break-in') void enter('break-in');
         },
       );
       return true;

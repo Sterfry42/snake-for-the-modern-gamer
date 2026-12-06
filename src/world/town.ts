@@ -502,6 +502,26 @@ export const PHYSICAL_TOWN_DISTRICTS: readonly TownDistrictKind[] = [
 ] as const;
 
 const IMPORTANT_TOWN_TILES = new Set(['G', 'Y', 'v', 't', 'd', 'h', 'j', 'u', 'U', 'x', 'o']);
+/** The decorative shell of a separate interior is not walkable terrain. */
+export function isTownBuildingExterior(room: RoomSnapshot, x: number, y: number): boolean {
+  if (room.layer) return false;
+  const tile = room.layout[y]?.[x];
+  if (!tile || tile === '.' || tile === 'E') return false;
+  return Boolean(
+    room.town?.buildings?.some(
+      (building) =>
+        building.roomId === room.id &&
+        building.enterable &&
+        !building.hidden &&
+        building.kind !== 'guildAccess' &&
+        x >= building.bounds.left &&
+        x < building.bounds.left + building.bounds.width &&
+        y >= building.bounds.top &&
+        y < building.bounds.top + building.bounds.height,
+    ),
+  );
+}
+
 export function isBlockingTownTile(tile: string | undefined): boolean {
   return tileHasTag(tile, 'townBlocking');
 }

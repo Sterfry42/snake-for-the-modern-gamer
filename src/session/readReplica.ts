@@ -7,6 +7,7 @@ const EXTRA_QUERIES = new Set([
   'placedStructure',
   'effectiveCell',
   'resolveRoomPosition',
+  'resolveNearbyTownDoorAccess',
   'formatActorConversationPages',
   'snapshot',
   'get',

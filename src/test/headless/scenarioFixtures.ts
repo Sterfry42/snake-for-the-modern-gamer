@@ -1,6 +1,7 @@
 import type { Actor, ActorPresence } from '../../actors/actorTypes.js';
 import type { LayerEntrance } from '../../layers/layerTypes.js';
 import { isSolidTile } from '../../world/tiles.js';
+import { isTownBuildingExterior } from '../../world/town.js';
 import type { RoomSnapshot } from '../../world/types.js';
 import type { HeadlessScenario } from './headlessScenario.js';
 
@@ -149,7 +150,11 @@ export function adjacentWalkableTile(
     target,
   ]) {
     const tile = room.layout[candidate.y]?.[candidate.x];
-    if (tile !== undefined && !isSolidTile(tile)) {
+    if (
+      tile !== undefined &&
+      !isSolidTile(tile) &&
+      !isTownBuildingExterior(room, candidate.x, candidate.y)
+    ) {
       return candidate;
     }
   }
@@ -167,7 +172,12 @@ export function walkableTileAwayFrom(
     for (let x = 1; x < (room.layout[0]?.length ?? 0) - 1; x += 1) {
       const tile = room.layout[y]?.[x];
       const distance = Math.abs(x - target.x) + Math.abs(y - target.y);
-      if (tile !== undefined && !isSolidTile(tile) && distance >= minimumDistance) {
+      if (
+        tile !== undefined &&
+        !isSolidTile(tile) &&
+        !isTownBuildingExterior(room, x, y) &&
+        distance >= minimumDistance
+      ) {
         return { x, y };
       }
     }

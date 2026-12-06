@@ -1,4 +1,6 @@
 import { villageDressingAt, type VillageDressing } from '../world/village.js';
+import { getManualMovementBounds } from '../world/manualMovementPolicy.js';
+import type { TownBuildingKind } from '../world/town.js';
 import { roomRoads, townRoadCells } from '../world/townRoads.js';
 import type { ComputerLocation } from '../computers/computerWorld.js';
 import Phaser from 'phaser';
@@ -88,6 +90,51 @@ const MOSAIC_COAST_WALL_COLORS = {
 
 const EMPTY_ENEMIES: readonly EnemyInstance[] = [];
 
+const TOWN_SIGN_STYLES: Partial<
+  Record<TownBuildingKind, { palette: [number, number]; ink: number; icon: readonly string[] }>
+> = {
+  generalStore: {
+    palette: [0x607a4b, 0xe1d3a5],
+    ink: 0x79502e,
+    icon: ['..XXX..', '.XXXXX.', 'XX.X.XX', 'XXXXXXX', 'XX.X.XX', '.XXXXX.', '..XXX..'],
+  },
+  butcherShop: {
+    palette: [0xa84c42, 0xf0d5ae],
+    ink: 0x555e62,
+    icon: ['XXXXXX.', 'XXXXXX.', 'XXXXXX.', '..XX...', '..XX...', '..XX...', '..XX...'],
+  },
+  potionMaker: {
+    palette: [0x795d91, 0xd6bbd8],
+    ink: 0x76489a,
+    icon: ['..XXX..', '...X...', '..XXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX', '.XXXXX.'],
+  },
+  mapper: {
+    palette: [0x9b7e4a, 0xe2d0a3],
+    ink: 0x855e31,
+    icon: ['XX.XX.X', 'XXXXXXX', 'X.X.X.X', 'X.XXX.X', 'X.X.X.X', 'XXXXXXX', 'X.XX.XX'],
+  },
+  wizardShop: {
+    palette: [0x4c628b, 0xb3bdd2],
+    ink: 0x5e478b,
+    icon: ['...X...', '..XX...', '..XXX..', '.XXXX..', '.XXXXX.', 'XXXXXXX', 'XXXXXXX'],
+  },
+  tavern: {
+    palette: [0x945834, 0xe3c08a],
+    ink: 0x895321,
+    icon: ['.XXXX..', 'XXXXXX.', 'X.XX.XX', 'X.XX.XX', 'X.XX.X.', 'XXXXX..', '.XXX...'],
+  },
+  inn: {
+    palette: [0x945834, 0xe3c08a],
+    ink: 0x79502e,
+    icon: ['X......', 'X.XX...', 'XXXXXX.', 'XXXXXXX', 'XXXXXXX', 'X.....X', 'X.....X'],
+  },
+  townHall: {
+    palette: [0x647279, 0xe6d7b5],
+    ink: 0x55636c,
+    icon: ['...X...', '..XXX..', '.XXXXX.', 'XXXXXXX', '.X.X.X.', '.X.X.X.', 'XXXXXXX'],
+  },
+};
+
 interface SnakeRenderOptions {
   wallSenseRadius?: number;
   snakeColor?: number;
@@ -135,6 +182,14 @@ interface SnakeRenderOptions {
     phase: 'warning' | 'strike';
   } | null;
   renderTimeMs?: number;
+  townDoorBanner?: {
+    x: number;
+    y: number;
+    label: string;
+    detail: string;
+    alpha: number;
+    closed: boolean;
+  };
   renderRooms?: readonly RoomRenderEntry[];
   renderScale?: number;
   presentationScene?: WorldRenderScene;
@@ -238,6 +293,7 @@ export class SnakeRenderer {
   private cachedSnakePalette: SnakeSpritePalette | null = null;
   private cachedSnakePaletteSource: string | null = null;
   private lastRenderScale = -1;
+  private townDoorBannerText?: Phaser.GameObjects.Text;
   private readonly retainedPresentationTargets = new Map<string, RetainedPresentationTarget[]>();
   // Tracks masonry block creation timestamps for crumbling animation
   private readonly masonryExpiry = new MasonryExpiry();
@@ -434,6 +490,7 @@ export class SnakeRenderer {
     this.animalSprites.forEach((sprite) => sprite.setVisible(false));
     this.powerupSprites.forEach((sprite) => sprite.setVisible(false));
 
+    this.drawTownDoorBanner(opts.townDoorBanner);
     this.drawAtmosphereBaseTint(opts.atmosphere);
     let furnitureIndex = 0;
     let vegetationIndex = 0;
@@ -562,6 +619,7 @@ export class SnakeRenderer {
   }
 
   hide(): void {
+    this.townDoorBannerText?.setVisible(false);
     for (const label of this.playerNameplates.values()) label.setVisible(false);
     this.baseTintGraphics.clear();
     for (const layer of this.staticRoomLayers.values()) {
@@ -1059,6 +1117,12 @@ export class SnakeRenderer {
       '|' +
       (room.town ? '1' : '0') +
       '|' +
+      (room.village?.archetype ?? '') +
+      '|' +
+      (room.village?.safeArea ?? room.goblinCamp?.safeArea
+        ? JSON.stringify(room.village?.safeArea ?? room.goblinCamp?.safeArea)
+        : '') +
+      '|' +
       (room.layer?.kind ?? '') +
       '|' +
       paletteConfig.grid.color +
@@ -1120,7 +1184,9 @@ export class SnakeRenderer {
         // The grid is static per room; bake it into the floor layer instead of
         // reissuing ~2*(cols+rows) lineBetween calls on every draw.
         this.drawGrid(room);
+        this.drawManualMovementBoundary(room);
         this.drawRoomWalls(room);
+        this.drawTownBuildingSigns(room);
         floors.draw(floorCommands);
         walls.draw(wallCommands);
       } finally {
@@ -1340,7 +1406,18 @@ export class SnakeRenderer {
               .lineStyle(1, outline, 0.5)
               .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
           } else {
-            this.drawMarketCanopyTile(rectX, rectY, x, y);
+            const building =
+              !room.layer &&
+              room.town?.buildings.find(
+                (entry) =>
+                  entry.roomId === room.id &&
+                  entry.enterable &&
+                  x >= entry.bounds.left &&
+                  x < entry.bounds.left + entry.bounds.width &&
+                  y >= entry.bounds.top &&
+                  y < entry.bounds.top + entry.bounds.height,
+              );
+            this.drawMarketCanopyTile(rectX, rectY, x, y, building ? building.kind : undefined);
           }
         } else if (tile === 'A') {
           this.drawMarketCounterTile(rectX, rectY, x, y);
@@ -1441,8 +1518,8 @@ export class SnakeRenderer {
               .lineStyle(1, outline, 0.3)
               .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
           } else {
-            const color = 0x8ea1ff;
-            const outline = darkenColor(color, 0.45);
+            const color = room.id === '0,-1,0' ? 0x6d5845 : 0xb7ab96;
+            const outline = darkenColor(color, 0.35);
             this.graphics
               .fillStyle(color, 0.75)
               .fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
@@ -1491,6 +1568,86 @@ export class SnakeRenderer {
           this.graphics.fillStyle(room.backgroundColor, 1);
           this.graphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
           this.drawBiomeAccent(biome.id, biome.accentColor, x, y, rectX, rectY);
+        }
+      }
+    }
+  }
+
+  private drawTownDoorBanner(banner: SnakeRenderOptions['townDoorBanner']): void {
+    if (!banner) {
+      this.townDoorBannerText?.setVisible(false);
+      return;
+    }
+    const label =
+      this.townDoorBannerText ??
+      (this.townDoorBannerText = this.scene.add
+        .text(0, 0, '', {
+          fontFamily: 'monospace',
+          fontSize: '11px',
+          color: '#fff1d7',
+          backgroundColor: '#252b25',
+          align: 'center',
+          padding: { x: 5, y: 3 },
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(40));
+    const cell = this.grid.cell;
+    const x = (banner.x + 0.5) * cell * this.renderScale;
+    const y = banner.y * cell * this.renderScale - 3;
+    label
+      .setText(`${banner.label}\n${banner.detail}`)
+      .setColor(banner.closed ? '#f2c59a' : '#e1efcd')
+      .setPosition(x, Math.max(label.height + 2, y))
+      .setAlpha(banner.alpha)
+      .setVisible(true);
+    if (banner.closed) {
+      this.wallGraphics
+        .fillStyle(0x302820, 0.95)
+        .fillRect((banner.x + 0.18) * cell, (banner.y + 0.46) * cell, cell * 0.64, cell * 0.17);
+    }
+  }
+
+  private drawManualMovementBoundary(room: RoomSnapshot): void {
+    const bounds = getManualMovementBounds(room, this.grid);
+    if (!bounds) return;
+    const { cell, cols, rows } = this.grid;
+    const left = Math.max(0, bounds.left) * cell;
+    const top = Math.max(0, bounds.top) * cell;
+    const right = Math.min(cols, bounds.left + bounds.width) * cell;
+    const bottom = Math.min(rows, bounds.top + bounds.height) * cell;
+    if (right <= left || bottom <= top) return;
+    const fullRoom = left === 0 && top === 0 && right === cols * cell && bottom === rows * cell;
+    if (fullRoom) return;
+    for (const [width, alpha] of [
+      [6, 0.08],
+      [3, 0.2],
+      [1, 0.8],
+    ]) {
+      this.graphics
+        .lineStyle(width, 0xb9edff, alpha)
+        .strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1);
+    }
+  }
+
+  private drawTownBuildingSigns(room: RoomSnapshot): void {
+    if (room.layer || !room.town) return;
+    const cell = this.grid.cell;
+    for (const building of room.town.buildings) {
+      const style = TOWN_SIGN_STYLES[building.kind];
+      if (!style || building.roomId !== room.id || !building.enterable || building.hidden) continue;
+      const size = Math.max(1, Math.floor(cell / 7));
+      const signSize = size * 7;
+      const x = Math.floor((building.bounds.left + building.bounds.width / 2) * cell - signSize / 2);
+      const y = Math.floor((building.bounds.top + building.bounds.height / 2) * cell - signSize / 2);
+      this.wallGraphics.fillStyle(0x3e3026, 1).fillRect(x - 3, y - 3, signSize + 6, signSize + 6);
+      this.wallGraphics.fillStyle(0xe4c996, 1).fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
+      for (let row = 0; row < style.icon.length; row++) {
+        for (let col = 0; col < style.icon[row].length; col++) {
+          if (style.icon[row][col] === 'X') {
+            this.wallGraphics
+              .fillStyle(style.ink, 1)
+              .fillRect(x + col * size, y + row * size, size, size);
+          }
         }
       }
     }
@@ -1895,8 +2052,16 @@ export class SnakeRenderer {
       .fillCircle(cx + cell * 0.05, rectY + cell * 0.42, cell * 0.035);
   }
 
-  private drawMarketCanopyTile(rectX: number, rectY: number, tileX: number, tileY: number): void {
-    const stripe = (tileX + tileY) % 2 === 0 ? 0xc7433d : 0xffe0a3;
+  private drawMarketCanopyTile(
+    rectX: number,
+    rectY: number,
+    tileX: number,
+    tileY: number,
+    kind?: TownBuildingKind,
+  ): void {
+    const palette = kind ? TOWN_SIGN_STYLES[kind]?.palette : undefined;
+    const stripe =
+      (tileX + tileY) % 2 === 0 ? (palette?.[0] ?? 0xc7433d) : (palette?.[1] ?? 0xffe0a3);
     const shadow = darkenColor(stripe, 0.32);
     this.graphics.fillStyle(stripe, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
     this.graphics

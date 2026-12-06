@@ -98,8 +98,14 @@ export type SceneActionCommand = { playerId: PlayerId } & (
     }
   | {
       type: 'worldInteraction';
-      action: 'alchemy' | 'quest-target' | 'town-door';
+      action: 'alchemy' | 'quest-target';
       optionId?: string;
+    }
+  | {
+      type: 'worldInteraction';
+      action: 'town-door';
+      optionId?: string;
+      doorAction?: 'enter' | 'break-in';
     }
   | { type: 'worldInteraction'; action: 'alchemy-place'; target: Vector2Like }
   | { type: 'worldInteraction'; action: 'alchemy-cancel' }
