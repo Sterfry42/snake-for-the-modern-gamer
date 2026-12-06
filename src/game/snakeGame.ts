@@ -4640,7 +4640,7 @@ export class SnakeGame implements QuestRuntime {
     );
     if (!entrance || previousRoom !== room.id) return;
     const access = this.resolveTownDoorAccess(entrance);
-    if (access.access !== 'open' || entrance.locked) {
+    if (access.access !== 'open' || entrance.locked || entrance.crimeOnEntry) {
       this.recordLayerTraversal(
         'enter',
         'movement',
@@ -6768,7 +6768,7 @@ export class SnakeGame implements QuestRuntime {
     return isTownBusinessOpenForPhase(policy, phase);
   }
 
-  enterNearbyTownBuildingDoor(): { ok: boolean; message: string } {
+  enterNearbyTownBuildingDoor(confirmedEntranceId?: string): { ok: boolean; message: string } {
     const hit = this.getNearbyTownBuildingDoor();
     if (!hit) {
       return { ok: false, message: 'There is no town door close enough.' };
@@ -6777,6 +6777,9 @@ export class SnakeGame implements QuestRuntime {
     const entrance = room.layerEntrances?.find((entry) => entry.id === hit.entranceId);
     if (!entrance) {
       return { ok: false, message: 'That town door has lost its hinges.' };
+    }
+    if (confirmedEntranceId !== undefined && confirmedEntranceId !== entrance.id) {
+      return { ok: false, message: 'The selected door is no longer nearby.' };
     }
     if (entrance.doorKind === 'guildGrateClosed') {
       const guildResult = this.investigateCurrentTownGuildGrate();
@@ -6795,11 +6798,14 @@ export class SnakeGame implements QuestRuntime {
     }
     if (entrance.locked && entrance.doorKind !== 'homeDoorClosed')
       return { ok: false, message: 'The entrance is locked.' };
+    const requiresConsent = entrance.doorKind === 'homeDoorClosed' || Boolean(entrance.crimeOnEntry);
+    if (requiresConsent && confirmedEntranceId !== entrance.id)
+      return { ok: false, message: 'Private property. Choose Break in to enter deliberately.' };
     const result = this.enterLayer(entrance, new Set(), 'interaction');
-    if (result.ok && entrance.crimeOnEntry && entrance.doorKind === 'homeDoorClosed')
+    if (result.ok && requiresConsent)
       return {
         ok: true,
-        message: `You force open ${entrance.displayName ?? 'the residence'}. That is a crime, fuhgeddaboudit.`,
+        message: `You force open ${entrance.displayName ?? 'the residence'}. That is a crime.`,
       };
     return result;
   }
