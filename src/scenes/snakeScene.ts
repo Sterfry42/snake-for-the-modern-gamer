@@ -115,6 +115,7 @@ import type { OwnedSkillState } from '../systems/skillTypes.js';
 import { QuestHud } from '../ui/questHud.js';
 import { QuestPopup } from '../ui/questPopup.js';
 import { ChoicePopup } from '../ui/choicePopup.js';
+import { isVillageFarmPlot } from '../world/village.js';
 import type { NormalizedChoiceOption } from '../ui/choicePopupModel.js';
 import { FarmingMenu } from '../ui/farmingMenu.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
@@ -3917,6 +3918,27 @@ export default class SnakeScene extends Phaser.Scene {
     )
       action = 'toggleGate';
     if (!action) return false;
+    const room = this.snakeGame.getCurrentRoom();
+    if (action === 'harvest' && cell?.crop &&
+        isVillageFarmPlot(room, cell.x, cell.y)) {
+      const cropInstanceId = cell.crop.instanceId;
+      const contextToken = this.snakeGame.getFarmContextToken();
+      this.villageShopPopup.show(`${room.village?.name ?? 'Village'} — private field`, [
+        { id: 'leave', title: 'Leave', description: 'The crop belongs to the villagers.' },
+        { id: 'steal', title: 'Steal harvest', description: 'Take the produce. Anyone nearby may witness the theft.' },
+      ], (id) => {
+        if (id !== 'steal') return;
+        if (this.snakeGame.getFarmContextToken() !== contextToken) {
+          this.showQuestHintPopup('You moved. Select the crop again.', '#ffd166');
+          return;
+        }
+        void this.farmingMenu.perform('harvest', target, undefined, cropInstanceId).then((result) => {
+          this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
+          this.isDirty = true;
+        });
+      });
+      return true;
+    }
     const result = await this.farmingMenu.perform(action, target, seed);
     this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
     this.isDirty = true;
