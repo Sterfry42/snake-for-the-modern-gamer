@@ -829,7 +829,7 @@ export type QuestInteraction =
       options: Array<{ id: string; title: string; description: string }>;
     };
 
-export type DoorAction = 'enter' | 'knock' | 'use-key' | 'pick-lock' | 'inspect' | 'leave';
+export type DoorAction = 'enter' | 'knock' | 'use-key' | 'pick-lock' | 'inspect' | 'leave' | 'break-in';
 
 export interface DoorAccessResolution {
   access: 'open' | 'closed' | 'locked';
@@ -4640,7 +4640,7 @@ export class SnakeGame implements QuestRuntime {
     );
     if (!entrance || previousRoom !== room.id) return;
     const access = this.resolveTownDoorAccess(entrance);
-    if (access.access !== 'open' || entrance.locked || entrance.crimeOnEntry) {
+    if (!access.autoEnter || entrance.locked) {
       this.recordLayerTraversal(
         'enter',
         'movement',
@@ -4690,7 +4690,8 @@ export class SnakeGame implements QuestRuntime {
         return { ok: false, message };
       }
     }
-    if (entrance.crimeOnEntry) this.applyCurrentTownCrime('theft', true, 1);
+    if (entrance.crimeOnEntry || entrance.doorKind === 'homeDoorClosed')
+      this.applyCurrentTownCrime('theft', true, 1);
     this.snake.teleportTo(instance.id, position, direction);
     this.visitedRooms.add(instance.id);
     const runtime: LayerRuntimeState = {
@@ -6717,7 +6718,7 @@ export class SnakeGame implements QuestRuntime {
         buildingId,
         displayName,
         closureReason: 'Private residence',
-        actions: ['knock', 'use-key', 'pick-lock', 'leave'],
+        actions: ['leave', 'break-in'],
       };
     }
     if (entrance.doorKind === 'guildGrateClosed') {
@@ -6753,13 +6754,13 @@ export class SnakeGame implements QuestRuntime {
       };
     }
     return {
-      access: 'open',
-      autoEnter: true,
+      access: entrance.locked ? 'locked' : 'open',
+      autoEnter: !entrance.locked && !entrance.crimeOnEntry,
       entranceId: entrance.id,
       buildingId,
       displayName,
       serviceId: buildingId,
-      actions: ['enter', 'leave'],
+      actions: entrance.crimeOnEntry ? ['leave', 'break-in'] : entrance.locked ? ['leave'] : ['enter', 'leave'],
     };
   }
 
@@ -6788,7 +6789,8 @@ export class SnakeGame implements QuestRuntime {
         : { ok: false, message: entrance.doorLabel ?? guildResult.message };
     }
     const access = this.resolveTownDoorAccess(entrance);
-    if (access.access !== 'open' && entrance.doorKind !== 'homeDoorClosed') {
+    const requiresConsent = access.actions.includes('break-in');
+    if (access.access !== 'open' && !requiresConsent) {
       return {
         ok: false,
         message: access.closureReason
@@ -6796,9 +6798,8 @@ export class SnakeGame implements QuestRuntime {
           : `${access.displayName} is closed.`,
       };
     }
-    if (entrance.locked && entrance.doorKind !== 'homeDoorClosed')
+    if (entrance.locked && !requiresConsent)
       return { ok: false, message: 'The entrance is locked.' };
-    const requiresConsent = entrance.doorKind === 'homeDoorClosed' || Boolean(entrance.crimeOnEntry);
     if (requiresConsent && confirmedEntranceId !== entrance.id)
       return { ok: false, message: 'Private property. Choose Break in to enter deliberately.' };
     const result = this.enterLayer(entrance, new Set(), 'interaction');
@@ -16470,6 +16471,7 @@ export class SnakeGame implements QuestRuntime {
     room.layout = this.layoutFrom2D(layout2d);
     room.questGiver = result.questGiver;
     room.village = result.village;
+    this.farming.tendVillage(room, this.atmosphere.getState().season);
     return true;
   }
 
