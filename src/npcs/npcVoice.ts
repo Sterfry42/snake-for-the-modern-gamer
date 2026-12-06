@@ -1,3 +1,4 @@
+import { selectVoiceCandidate } from '../actors/voice/voiceSelection.js';
 import type { BiomeId } from '../world/biomes.js';
 
 export type NpcVoiceCondition =
@@ -130,10 +131,11 @@ export function selectNpcVoiceLine(context: NpcVoiceContext): NpcVoiceLine {
   if (valid.length === 0) {
     return fallback;
   }
-  const highestPriority = Math.max(...valid.map((line) => line.priority));
-  const best = valid.filter((line) => line.priority === highestPriority);
-  const random = context.random ?? Math.random;
-  return best[Math.floor(random() * best.length)] ?? best[0] ?? fallback;
+  return selectVoiceCandidate(valid, {
+    key: (line) => line.id,
+    score: (line) => line.priority,
+    random: context.random ?? Math.random,
+  }) ?? fallback;
 }
 
 function isLineValid(line: NpcVoiceLine, context: NpcVoiceContext): boolean {
