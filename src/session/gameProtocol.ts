@@ -168,7 +168,6 @@ export function isClientCommand(value: unknown): value is ClientCommand {
       return (
         [
           'garden',
-          'town-door',
           'town-grate',
           'open-gate',
           'quest-giver',
@@ -177,7 +176,7 @@ export function isClientCommand(value: unknown): value is ClientCommand {
           'trainer-equip',
           'trainer-learn',
         ].some((action) => action === value.action) ||
-        ((value.action === 'alchemy' || value.action === 'quest-target') &&
+        ((value.action === 'alchemy' || value.action === 'quest-target' || value.action === 'town-door') &&
           (value.optionId === undefined || validIdentifier(value.optionId)))
       );
     case 'datingAction':
