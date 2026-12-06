@@ -269,7 +269,7 @@ import {
   townBusinessPolicyForRole,
   townBusinessPolicyForTemplate,
 } from '../world/townBusinessPolicy.js';
-import { tryPlaceVillage } from '../world/village.js';
+import { tryPlaceVillage, villageArchetypeAt } from '../world/village.js';
 import { tryPlaceGoblinCamp } from '../world/goblinCamp.js';
 import { tryPlaceQuestHouse } from '../world/questHouse.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
@@ -9810,6 +9810,8 @@ export class SnakeGame implements QuestRuntime {
       rumors: this.getConversationRumorsForActor(currentActor),
       factionEvents: this.getConversationFactionEvents(currentActor),
       civic: this.getActorCivicConversationContext(currentActor),
+      villageArchetype: villageArchetypeAt(room.village,
+        currentActor.presence?.roomId === room.id ? currentActor.presence.position : undefined),
       town: room.town
         ? {
             id: room.town.id,
@@ -14765,6 +14767,7 @@ export class SnakeGame implements QuestRuntime {
       roomNumber: this.getRoomsVisitedCount(),
       atmosphere,
       settlement,
+      villageArchetype: villageArchetypeAt(room.village, actorPosition),
       recentLines: recent,
       civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
       nowMs,
@@ -23330,6 +23333,8 @@ export class SnakeGame implements QuestRuntime {
         flags: this.snake.flags,
         recentEvents,
         civic: this.getActorCivicConversationContext(actor),
+        villageArchetype: villageArchetypeAt(room.village,
+          actor.presence?.roomId === room.id ? actor.presence.position : undefined),
         random: this._rng,
       });
       this.setFlag(`actor.voice.last.${actor.id}`, line.id);
