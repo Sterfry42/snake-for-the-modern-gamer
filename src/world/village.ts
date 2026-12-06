@@ -106,6 +106,19 @@ const SAFE_AREA_PADDING = 5;
 
 export type VillageArchetype = NonNullable<NonNullable<RoomSnapshot['village']>['archetype']>;
 
+/** Treat old village snapshots as normal, and do not assume a village context outside its bounds. */
+export function villageArchetypeAt(
+  village: RoomSnapshot['village'],
+  position: { x: number; y: number } | undefined,
+): VillageArchetype | undefined {
+  if (!village || !position) return undefined;
+  const area = village.safeArea;
+  return position.x >= area.left && position.x < area.left + area.width &&
+    position.y >= area.top && position.y < area.top + area.height
+    ? village.archetype ?? 'normal'
+    : undefined;
+}
+
 export function selectVillageArchetype(
   biomeId: BiomeId,
   nearWater: boolean,
