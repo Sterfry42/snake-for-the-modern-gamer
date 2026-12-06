@@ -269,7 +269,7 @@ import {
   townBusinessPolicyForRole,
   townBusinessPolicyForTemplate,
 } from '../world/townBusinessPolicy.js';
-import { tryPlaceVillage, villageArchetypeAt } from '../world/village.js';
+import { tryPlaceVillage, villageArchetypeAt, isVillageFarmPlot } from '../world/village.js';
 import { tryPlaceGoblinCamp } from '../world/goblinCamp.js';
 import { tryPlaceQuestHouse } from '../world/questHouse.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
@@ -8096,11 +8096,12 @@ export class SnakeGame implements QuestRuntime {
       this.addScore(-50);
       return { ok: true, message: 'Greenhouse reinforced: durability 200.' };
     }
-    const previousCrop = this.farming.get(
-      room.id,
-      local.x + (action.target?.dx ?? 0),
-      local.y + (action.target?.dy ?? 0),
-    )?.crop?.cropId;
+    const x = local.x + (action.target?.dx ?? 0);
+    const y = local.y + (action.target?.dy ?? 0);
+    const crop = this.farming.get(room.id, x, y)?.crop;
+    const previousCrop = crop?.cropId;
+    const villageTheft = action.action === 'harvest' && isVillageFarmPlot(room, x, y);
+    const incidentId = crop && `village-harvest:${crop.instanceId}:${crop.regrowCount}`;
     const result = executeFarmAction(
       {
         playerId: this.localPlayerId,
@@ -8123,6 +8124,35 @@ export class SnakeGame implements QuestRuntime {
       },
       action,
     );
+    if (result.ok && villageTheft && incidentId && previousCrop) {
+      const summary = `The player stole ${previousCrop} from ${room.village?.name ?? 'the village'}.`;
+      this.recordFarmIncident({
+        id: incidentId, roomId: room.id, x, y,
+        worldDay: this.atmosphere.getState().worldDay, kind: 'stolen',
+        actorId: this.localPlayerId, cropId: previousCrop, summary,
+      });
+      const witnesses = this.actors.getActorsInRoom(room.id).filter((actor) => {
+        const presence = actor.presence;
+        if (!presence?.materialized || presence.roomId !== room.id ||
+            actor.health?.state === 'dead' || !actorCanSpeakNow(actor) ||
+            (actor.species !== 'human' && actor.species !== 'goblin' && actor.species !== 'moleman'))
+          return false;
+        const p = presence.position;
+        if (Math.abs(p.x - x) + Math.abs(p.y - y) > 5) return false;
+        const steps = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+        for (let i = 1; i < steps; i++) {
+          if (this.isEffectivelySolidCell(room, Math.round(p.x + (x - p.x) * i / steps),
+            Math.round(p.y + (y - p.y) * i / steps))) return false;
+        }
+        return true;
+      });
+      if (witnesses.length > 0) this.emitWorldEvent({
+        type: 'farm-raided', roomId: room.id, witnessActorIds: witnesses.map((actor) => actor.id),
+        severity: 22, loudness: 0, tags: ['farm', 'crime', 'theft', 'player', 'witnessed'],
+        summary, createdAtRoomNumber: this.getRoomsVisitedCount(),
+        data: { playerId: this.localPlayerId, cropId: previousCrop },
+      });
+    }
     if (
       result.ok &&
       (action.seedItemId === 'seed-cannabis' ||
@@ -8316,9 +8346,11 @@ export class SnakeGame implements QuestRuntime {
   private tickFarmDawn(day: number): void {
     this.farming.dawn(day, () => {
       const before = new Set(this.farming.incidents().map((event) => event.id));
-      for (const roomId of this.farming.roomIds())
+      for (const roomId of this.farming.roomIds()) {
+        const room = this.world.getRoom(roomId);
+        this.farming.tendVillage(room, this.atmosphere.getState().season, true);
         processFarmDawn({
-          room: this.world.getRoom(roomId),
+          room,
           construction: this.construction,
           farms: this.farming,
           worldDay: day,
@@ -8334,6 +8366,7 @@ export class SnakeGame implements QuestRuntime {
             (player) => isPlayerInWorld(player) && player.snake.currentRoomId === roomId,
           ),
         });
+      }
       for (const event of this.farming.incidents())
         if (!before.has(event.id)) this.announceFarmAlarm(event);
     });
@@ -12048,6 +12081,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
+    if (this.runtimeMode === 'authority' && includeRelationships && room.village?.archetype === 'farming')
+      this.farming.tendVillage(room, this.atmosphere.getState().season);
     const roomNumber = this.getRoomsVisitedCount();
     const mutationsBefore = this.actors.registry.getMutationCount();
     this.actors.ensureActorsFromRoomContent({
