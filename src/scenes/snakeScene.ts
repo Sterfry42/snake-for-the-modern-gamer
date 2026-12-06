@@ -3878,7 +3878,8 @@ export default class SnakeScene extends Phaser.Scene {
     const tool = this.snakeGame.getFarmTool();
     const head = this.snakeGame.getSnakeBody()[0];
     const pos = head && this.snakeGame.resolveRoomPosition(head);
-    if (!pos || !head || !this.farmingMenu) return false;
+    const farmingMenu = this.farmingMenu;
+    if (!pos || !head || !farmingMenu) return false;
     const facing = this.snakeGame.getFarmToolTarget();
     const target = { dx: facing.x, dy: facing.y };
     const cell = this.snakeGame
@@ -3932,14 +3933,14 @@ export default class SnakeScene extends Phaser.Scene {
           this.showQuestHintPopup('You moved. Select the crop again.', '#ffd166');
           return;
         }
-        void this.farmingMenu.perform('harvest', target, undefined, cropInstanceId).then((result) => {
+        void farmingMenu.perform('harvest', target, undefined, cropInstanceId).then((result) => {
           this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
           this.isDirty = true;
         });
       });
       return true;
     }
-    const result = await this.farmingMenu.perform(action, target, seed);
+    const result = await farmingMenu.perform(action, target, seed);
     this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
     this.isDirty = true;
     if (result.ok && seed && this.snakeGame.getInventory().getItemCount(seed) === 0) {
@@ -16429,6 +16430,14 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const room = this.snakeGame.getCurrentRoom();
     const interact = this.getInteractPromptText();
+    const head = this.getHeadLocalPosition();
+    if (head && room.village?.archetype === 'farming' && !this.snakeGame.getFarmTool()) {
+      const direction = this.snakeGame.getFarmToolTarget();
+      const x = head.x + direction.x, y = head.y + direction.y;
+      if (isVillageFarmPlot(room, x, y) && this.snakeGame.getFarmCells()
+          .some((cell) => cell.x === x && cell.y === y && cell.crop?.stage === 'ready'))
+        return { text: `Inspect village harvest (${interact})` };
+    }
     const shopkeeper = room.village?.shopkeeper;
     if (shopkeeper && this.distanceFromHeadToLocal(shopkeeper) <= 1) {
       return { text: `Shop with ${shopkeeper.name ?? 'shopkeeper'} (${interact})` };
@@ -16872,7 +16881,6 @@ export default class SnakeScene extends Phaser.Scene {
         { id: 'leave', title: 'Leave', description: 'Respect the resident’s property.' },
         { id: 'break-in', title: 'Break in', description: 'Force entry. This is a crime.' },
       ], (id) => {
-        this.villageShopPopup.hide();
         if (id === 'break-in') void enter(door.entranceId);
       });
       return true;
