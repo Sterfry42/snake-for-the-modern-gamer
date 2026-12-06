@@ -144,6 +144,8 @@ export interface RoomSnapshot {
   };
   questGiver?: WorldHumanoidSpawn;
   village?: {
+    /** Missing on older saves: treat as normal. */
+    archetype?: 'normal' | 'crossroads' | 'farming' | 'fishing' | 'forest';
     name: string;
     center: Vector2Like;
     safeArea: RoomArea;
