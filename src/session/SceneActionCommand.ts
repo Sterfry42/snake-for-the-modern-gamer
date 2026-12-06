@@ -88,7 +88,6 @@ export type SceneActionCommand = { playerId: PlayerId } & (
       type: 'worldInteraction';
       action:
         | 'garden'
-        | 'town-door'
         | 'town-grate'
         | 'open-gate'
         | 'quest-giver'
@@ -97,7 +96,7 @@ export type SceneActionCommand = { playerId: PlayerId } & (
         | 'trainer-equip'
         | 'trainer-learn';
     }
-  | { type: 'worldInteraction'; action: 'alchemy' | 'quest-target'; optionId?: string }
+  | { type: 'worldInteraction'; action: 'alchemy' | 'quest-target' | 'town-door'; optionId?: string }
   | { type: 'worldInteraction'; action: 'alchemy-place'; target: Vector2Like }
   | { type: 'worldInteraction'; action: 'alchemy-cancel' }
   | {
