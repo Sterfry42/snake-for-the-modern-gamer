@@ -73,4 +73,6 @@ export interface FarmAction {
   seedItemId?: string;
   target?: { dx: number; dy: number };
   confirmed?: boolean;
+  /** Exact crop offered by the private-harvest confirmation. */
+  cropInstanceId?: string;
 }
