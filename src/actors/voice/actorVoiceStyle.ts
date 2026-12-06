@@ -3,11 +3,11 @@ import { i18n } from '../../i18n/i18nManager.js';
 import type { Actor } from '../actorTypes.js';
 
 const MANNERISMS = {
-  folksy: ['Howdy, partner.', 'Well, shoot.', 'Good gravy!', 'Much obliged.'],
-  dramatic: ['Huzzah!', 'Good heavens!', 'Behold!', 'By the King!'],
-  goblin: ['By the Ledger!', 'Heh-heh.', 'Mark my words, scales.', 'Well, well.'],
-  sharp: ['Eh.', 'Figures.', 'Right, then.', 'Well, well.'],
-  nervous: ['Er...', 'Oh dear.', 'Goodness.', 'Well, um...'],
+  folksy: ["Howdy, partner.","Well, shoot.","Good gravy!","Much obliged.","Well, butter my biscuits!","Ooooh, buddy!","Take it easy, noodle.","Ain't that something, pal?","You bet your scales."],
+  dramatic: ["Huzzah!","Good heavens!","Behold!","By the King!","Oh, glorious day!","Hear me, noble coil!","Merciful stars!","Fare thee well, traveler.","A thousand trumpets!"],
+  goblin: ["By the Ledger!","Heh-heh.","Mark my words, scales.","Well, well.","Ka-ching!","No refunds, noodle.","Between us and the receipts...","Sweet compound interest!","Stay solvent, scales."],
+  sharp: ["Eh.","Figures.","Right, then.","Well, well.","Naturally.","Color me unsurprised.","Listen, scales.","Sure. Of course.","Don't spend it all in one coil."],
+  nervous: ["Er...","Oh dear.","Goodness.","Well, um...","I-I mean...","Ohhh boy.","Easy now, little coil.","If that's all right with you.","Not to alarm you..."],
 } as const;
 
 export function pickFreshVoice<T>(
@@ -23,7 +23,6 @@ export function pickFreshVoice<T>(
 /** Stable repertoire; the simulation RNG chooses when and which expression to use. */
 export function applyActorVoiceStyle(actor: Actor, line: string, random: () => number): string {
   if (
-    i18n.getCurrentLanguage() !== 'en' ||
     !line ||
     actor.hostility === 'hostile' ||
     actor.hostility === 'surrendering'
@@ -47,9 +46,10 @@ export function applyActorVoiceStyle(actor: Actor, line: string, random: () => n
           : 'folksy';
   const repertoire = MANNERISMS[style];
   const start = Math.floor(seed / 100) % repertoire.length;
-  const expression = repertoire[(start + Math.floor(random() * 2)) % repertoire.length];
+  const index = (start + Math.floor(random() * 3)) % repertoire.length;
+  const expression = i18n.getActorVoice(`mannerism-${style}-${index}`, 'line') ?? repertoire[index];
   if (!expression || line.includes(expression)) return line;
-  return random() < 0.35 && /[.!?]$/.test(line)
+  return !expression.endsWith('...') && random() < 0.35 && /[.!?]$/.test(line)
     ? `${line} ${expression}`
     : `${expression} ${line}`;
 }
