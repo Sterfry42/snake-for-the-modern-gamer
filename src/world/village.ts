@@ -113,9 +113,11 @@ export function villageArchetypeAt(
 ): VillageArchetype | undefined {
   if (!village || !position) return undefined;
   const area = village.safeArea;
-  return position.x >= area.left && position.x < area.left + area.width &&
-    position.y >= area.top && position.y < area.top + area.height
-    ? village.archetype ?? 'normal'
+  return position.x >= area.left &&
+    position.x < area.left + area.width &&
+    position.y >= area.top &&
+    position.y < area.top + area.height
+    ? (village.archetype ?? 'normal')
     : undefined;
 }
 
@@ -126,18 +128,39 @@ export function selectVillageArchetype(
 ): VillageArchetype {
   if (biomeIsFamily(biomeId, 'forest') && rng() < 0.7) return 'forest';
   if ((nearWater || biomeHasTag(biomeId, 'shore')) && rng() < 0.65) return 'fishing';
-  if ((biomeIsFamily(biomeId, 'grassland') || biomeId === 'provence-valley' ||
-      biomeId === 'verdigris-basin') && rng() < 0.55) return 'farming';
+  if (
+    (biomeIsFamily(biomeId, 'grassland') ||
+      biomeId === 'provence-valley' ||
+      biomeId === 'verdigris-basin') &&
+    rng() < 0.55
+  )
+    return 'farming';
   return rng() < 0.4 ? 'crossroads' : 'normal';
 }
 
 type House = readonly [number, number, number, number, 'north' | 'south'];
 const SPECIAL_HOUSES: Record<Exclude<VillageArchetype, 'normal'>, readonly House[]> = {
-  crossroads: [[1, 1, 5, 4, 'south'], [12, 1, 5, 4, 'south'],
-    [1, 9, 5, 4, 'north'], [12, 9, 5, 4, 'north']],
-  farming: [[1, 1, 5, 4, 'south'], [12, 1, 5, 4, 'south'], [1, 9, 5, 4, 'north']],
-  fishing: [[1, 1, 5, 4, 'south'], [12, 1, 5, 4, 'south'], [1, 9, 5, 4, 'north']],
-  forest: [[1, 1, 5, 4, 'south'], [12, 3, 5, 4, 'south'], [3, 9, 5, 4, 'north']],
+  crossroads: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+    [12, 9, 5, 4, 'north'],
+  ],
+  farming: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+  ],
+  fishing: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+  ],
+  forest: [
+    [1, 1, 5, 4, 'south'],
+    [12, 3, 5, 4, 'south'],
+    [3, 9, 5, 4, 'north'],
+  ],
 };
 
 export type VillageDressing = 'lane' | 'field' | 'grass' | 'boardwalk';
@@ -159,10 +182,12 @@ const VILLAGE_DRESSING: Record<VillageArchetype, readonly VillageDressingPatch[]
     { x: 6, y: 5, width: 6, height: 4, tile: 'E' },
   ],
   farming: [
-    ...[9, 11, 13].map((y): VillageDressingPatch =>
-      ({ x: 11, y, width: 6, height: 1, tile: 'W', art: 'field' })),
-    ...[10, 12].map((y): VillageDressingPatch =>
-      ({ x: 11, y, width: 6, height: 1, tile: 'E', art: 'grass' })),
+    ...[9, 11, 13].map(
+      (y): VillageDressingPatch => ({ x: 11, y, width: 6, height: 1, tile: 'W', art: 'field' }),
+    ),
+    ...[10, 12].map(
+      (y): VillageDressingPatch => ({ x: 11, y, width: 6, height: 1, tile: 'E', art: 'grass' }),
+    ),
   ],
   fishing: [
     { x: 11, y: 9, width: 7, height: 5, tile: 'W', art: 'boardwalk' },
@@ -172,8 +197,13 @@ const VILLAGE_DRESSING: Record<VillageArchetype, readonly VillageDressingPatch[]
   forest: [
     { x: 0, y: 5, width: 5, height: 4, tile: 'E', art: 'grass' },
     { x: 12, y: 8, width: 6, height: 6, tile: 'E', art: 'grass' },
-    ...[[1, 6], [3, 8], [13, 10], [16, 12], [11, 11]].map(([x, y]): VillageDressingPatch =>
-      ({ x, y, width: 1, height: 1, tile: '#' })),
+    ...[
+      [1, 6],
+      [3, 8],
+      [13, 10],
+      [16, 12],
+      [11, 11],
+    ].map(([x, y]): VillageDressingPatch => ({ x, y, width: 1, height: 1, tile: '#' })),
   ],
 };
 
@@ -190,8 +220,12 @@ export function villageDressingAt(
   const patches = VILLAGE_DRESSING[village.archetype];
   for (let index = patches.length - 1; index >= 0; index--) {
     const patch = patches[index];
-    if (localX >= patch.x && localX < patch.x + patch.width &&
-        localY >= patch.y && localY < patch.y + patch.height) {
+    if (
+      localX >= patch.x &&
+      localX < patch.x + patch.width &&
+      localY >= patch.y &&
+      localY < patch.y + patch.height
+    ) {
       return tile === patch.tile ? patch.art : undefined;
     }
   }
@@ -249,11 +283,22 @@ function findForestVillageClearing(
   const margin = options.margin ?? VILLAGE_MARGIN;
   const centerX = Math.floor((grid.cols - width) / 2);
   const centerY = Math.floor((grid.rows - height) / 2);
-  for (const [dx, dy] of [[0, 0], [-2, 0], [2, 0], [0, -2], [0, 2]]) {
+  for (const [dx, dy] of [
+    [0, 0],
+    [-2, 0],
+    [2, 0],
+    [0, -2],
+    [0, 2],
+  ]) {
     const left = centerX + dx;
     const top = centerY + dy;
-    if (left < margin || top < margin || left + width > grid.cols - margin ||
-        top + height > grid.rows - margin) continue;
+    if (
+      left < margin ||
+      top < margin ||
+      left + width > grid.cols - margin ||
+      top + height > grid.rows - margin
+    )
+      continue;
     let valid = true;
     let touchesPath = false;
     for (let y = top; y < top + height; y++) {
@@ -262,8 +307,11 @@ function findForestVillageClearing(
         if ((tile !== '.' && tile !== '#') || options.forbiddenCells?.has(vectorKey({ x, y }))) {
           valid = false;
         }
-        if (tile === '.' && (x === left || x === left + width - 1 ||
-            y === top || y === top + height - 1)) touchesPath = true;
+        if (
+          tile === '.' &&
+          (x === left || x === left + width - 1 || y === top || y === top + height - 1)
+        )
+          touchesPath = true;
       }
     }
     if (valid && touchesPath) return { left, top, width, height };
@@ -290,18 +338,24 @@ export function tryPlaceVillage(
   const footprint = options.forestClearing
     ? findForestVillageClearing(layout, grid, footprintWidth, footprintHeight, options)
     : findRandomRectPlacement(layout, grid, rng, {
-    width: footprintWidth,
-    height: footprintHeight,
-    margin: options.margin ?? VILLAGE_MARGIN,
-    attempts: VILLAGE_ATTEMPTS,
-    forbiddenCells: options.forbiddenCells,
-  });
+        width: footprintWidth,
+        height: footprintHeight,
+        margin: options.margin ?? VILLAGE_MARGIN,
+        attempts: VILLAGE_ATTEMPTS,
+        forbiddenCells: options.forbiddenCells,
+      });
   if (!footprint) return null;
 
-  const nearWater = layout.slice(Math.max(0, footprint.top - 5), footprint.top + footprint.height + 5)
-    .some((row) => row.slice(Math.max(0, footprint.left - 5), footprint.left + footprint.width + 5)
-      .some((tile) => tile === '~' || tile === 'O'));
-  const archetype = options.forestClearing ? 'forest' : selectVillageArchetype(biomeId, nearWater, rng);
+  const nearWater = layout
+    .slice(Math.max(0, footprint.top - 5), footprint.top + footprint.height + 5)
+    .some((row) =>
+      row
+        .slice(Math.max(0, footprint.left - 5), footprint.left + footprint.width + 5)
+        .some((tile) => tile === '~' || tile === 'O'),
+    );
+  const archetype = options.forestClearing
+    ? 'forest'
+    : selectVillageArchetype(biomeId, nearWater, rng);
   const plaza = {
     left: footprint.left + 6,
     top: footprint.top + SAFE_AREA_PADDING,
@@ -314,8 +368,14 @@ export function tryPlaceVillage(
 
   // Use existing safe-floor and water glyphs; decoration changes art, not collision or farming rules.
   for (const patch of VILLAGE_DRESSING[archetype]) {
-    fillRect(layout, footprint.left + patch.x, footprint.top + patch.y,
-      patch.width, patch.height, patch.tile);
+    fillRect(
+      layout,
+      footprint.left + patch.x,
+      footprint.top + patch.y,
+      patch.width,
+      patch.height,
+      patch.tile,
+    );
   }
 
   const lanterns = [
@@ -350,9 +410,10 @@ export function tryPlaceVillage(
     ],
   ] as const;
   const favored = biomeId === 'provence-valley' || biomeId === 'verdigris-basin' ? 2 : 0;
-  const pattern = archetype === 'normal'
-    ? (patterns[rng() < 0.4 ? favored : Math.floor(rng() * patterns.length)] ?? patterns[0])
-    : SPECIAL_HOUSES[archetype];
+  const pattern =
+    archetype === 'normal'
+      ? (patterns[rng() < 0.4 ? favored : Math.floor(rng() * patterns.length)] ?? patterns[0])
+      : SPECIAL_HOUSES[archetype];
   for (const [x, y, width, height, door] of pattern) {
     drawHouse(layout, footprint.left + x, footprint.top + y, width, height, door);
   }

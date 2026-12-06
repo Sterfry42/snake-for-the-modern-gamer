@@ -365,48 +365,60 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     tags: ['generic'],
     portraitId: 'villager-neutral',
   },
-  ...LIVING_WORLD_VOICE.filter((entry) => entry.tags.includes('opening')).map((entry): ActorVoiceLine => ({
-    id: entry.id,
-    text: entry.text,
-    priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
-    tags: entry.tags,
-    actorRoles: entry.roles,
-    personalityTags: entry.personalityTags,
-    villageArchetypes: entry.villageArchetypes,
-    portraitId: entry.tags.includes('guard') ? 'guard-neutral' :
-      entry.tags.includes('shop') ? 'shopkeeper-neutral' : 'villager-neutral',
-  })),
+  ...LIVING_WORLD_VOICE.filter((entry) => entry.tags.includes('opening')).map(
+    (entry): ActorVoiceLine => ({
+      id: entry.id,
+      text: entry.text,
+      priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
+      tags: entry.tags,
+      actorRoles: entry.roles,
+      personalityTags: entry.personalityTags,
+      villageArchetypes: entry.villageArchetypes,
+      portraitId: entry.tags.includes('guard')
+        ? 'guard-neutral'
+        : entry.tags.includes('shop')
+          ? 'shopkeeper-neutral'
+          : 'villager-neutral',
+    }),
+  ),
 ];
 
 export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLineResult {
   const valid = ACTOR_VOICE_LINES.filter((line) => isActorLineValid(line, context));
-  const fallback = ACTOR_VOICE_LINES.find((line) => line.id === 'actor-resident-default') ?? ACTOR_VOICE_LINES[0];
+  const fallback =
+    ACTOR_VOICE_LINES.find((line) => line.id === 'actor-resident-default') ?? ACTOR_VOICE_LINES[0];
   if (valid.length === 0) {
     return fallback;
   }
   const lastId = context.flags[`actor.voice.last.${context.actor.id}`];
   const random = context.random ?? Math.random;
-  const selected = selectVoiceCandidate(valid, {
-    key: (line) => line.id,
-    score: (line) => line.priority + moodPriorityBonus(line, context),
-    recent: typeof lastId === 'string' ? [lastId] : [],
-    random,
-  }) ?? fallback;
+  const selected =
+    selectVoiceCandidate(valid, {
+      key: (line) => line.id,
+      score: (line) => line.priority + moodPriorityBonus(line, context),
+      recent: typeof lastId === 'string' ? [lastId] : [],
+      random,
+    }) ?? fallback;
   const translated = i18n.getActorVoice(selected.id, 'line');
   const text = fillActorVoiceSlots(translated ?? selected.text, context);
   return {
     ...selected,
-    text: selected.priority <= 10 || selected.tags?.includes('opening')
-      ? applyActorVoiceStyle(context.actor, text, random, {
-          localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
-        }) : text,
+    text:
+      selected.priority <= 10 || selected.tags?.includes('opening')
+        ? applyActorVoiceStyle(context.actor, text, random, {
+            localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+          })
+        : text,
   };
 }
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
-  if (line.villageArchetypes && (!context.villageArchetype ||
-      !line.villageArchetypes.includes(context.villageArchetype))) return false;
+  if (
+    line.villageArchetypes &&
+    (!context.villageArchetype || !line.villageArchetypes.includes(context.villageArchetype))
+  )
+    return false;
   if (line.actorRoles && !line.actorRoles.includes(actor.role)) {
     return false;
   }

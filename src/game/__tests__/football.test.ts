@@ -862,9 +862,11 @@ describe('actor conversations', () => {
     room.village = {
       name: 'Test Village',
       center: { x: 8, y: 8 },
+      safeArea: { left: 5, top: 5, width: 8, height: 8 },
+      lanterns: [],
       residents: [{ id: 'marta', name: 'Marta', x: 7, y: 7, portraitId: 'sage-1' }],
       shopkeeper: { id: 'shop', name: 'Rook', x: 10, y: 7, portraitId: 'sage-2' },
-    } as unknown as never;
+    };
     (game as unknown as SnakeGamePrivate).ensureActorsFromRoomContent(room);
     (game as unknown as SnakeGamePrivate).materializeActorsForRoom(room);
     const actorId = actorIdForTownResident(`village:${room.id}`, 'marta', 'resident');

@@ -504,8 +504,7 @@ export function createActorFromEnemy(args: EnsureEnemyActorArgs): Actor {
   const isGoblin = args.encounterKind === 'goblin';
   const isShark = args.encounterKind === 'shark';
   const isDuelist = args.encounterKind === 'duelist';
-  const isSnake =
-    args.encounterKind === 'rival-snake' || args.encounterKind === 'roaming-snake';
+  const isSnake = args.encounterKind === 'rival-snake' || args.encounterKind === 'roaming-snake';
   const isCreature = isSnake || isShark;
   const humanoidWeapons = isGoblin
     ? [CIVILIAN_FIREARM, STANDARD_SWORD]

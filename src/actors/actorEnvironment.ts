@@ -2,7 +2,10 @@ import type { AtmosphereEffectTag, AtmosphereState, SkyEvent } from '../world/at
 import { isTownShopRole } from '../world/townRoles.js';
 import type { VillageArchetype } from '../world/village.js';
 import { i18n } from '../i18n/i18nManager.js';
-import { LIVING_WORLD_VOICE, livingWorldAmbientLines } from './voice/voicePacks/livingWorldVoice.js';
+import {
+  LIVING_WORLD_VOICE,
+  livingWorldAmbientLines,
+} from './voice/voicePacks/livingWorldVoice.js';
 import type { Actor, ActorActivity, ActorGoal, ActorSpeechBubble } from './actorTypes.js';
 import { actorCanSpeakNow } from './actorSpeech.js';
 import { applyActorVoiceStyle, pickFreshVoice } from './voice/actorVoiceStyle.js';
@@ -187,10 +190,12 @@ export function selectActorRadiantBark(
   const base = civic ?? radiantBarkText(actor, context);
   const entry = LIVING_WORLD_VOICE.find((candidate) => candidate.text === base);
   const translated = entry ? i18n.getActorVoice(entry.id, 'line') : undefined;
-  const text = civic ? base : applyActorVoiceStyle(actor, translated ?? base, context.random, {
-    addressed: false,
-    localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
-  });
+  const text = civic
+    ? base
+    : applyActorVoiceStyle(actor, translated ?? base, context.random, {
+        addressed: false,
+        localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+      });
   return {
     text,
     baseText: base,

@@ -133,8 +133,9 @@ export class FarmingState {
   tendVillage(room: RoomSnapshot, season: AtmosphereState['season'], dawn = false): void {
     if (room.village?.archetype !== 'farming') return;
     const area = room.village.safeArea;
-    const seasonal = CROPS.filter((crop) => !crop.contraband && !crop.specialty &&
-      crop.seasons.includes(season));
+    const seasonal = CROPS.filter(
+      (crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(season),
+    );
     if (!seasonal.length) return;
     for (let y = area.top; y < area.top + area.height; y++) {
       for (let x = area.left; x < area.left + area.width; x++) {

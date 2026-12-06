@@ -66,15 +66,17 @@ export function selectActorConversation(
   const pool =
     repeatSafe.length > 0 ? repeatSafe : valid.length > 0 ? valid : fallback ? [fallback] : [];
   const recentIds = recentConversationIds(context);
-  const selected = selectVoiceCandidate(pool, {
-    key: (entry) => entry.id,
-    score: (entry) => entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
-    recent: recentIds,
-    nearTop: recentIds.length === 0 ? 0 : 10,
-    expandFreshBy: 40,
-    canExpand: (entry) => !entryUsesRecentlySelectedRumor(entry, context),
-    random: context.random ?? Math.random,
-  }) ?? fallback!;
+  const selected =
+    selectVoiceCandidate(pool, {
+      key: (entry) => entry.id,
+      score: (entry) =>
+        entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
+      recent: recentIds,
+      nearTop: recentIds.length === 0 ? 0 : 10,
+      expandFreshBy: 40,
+      canExpand: (entry) => !entryUsesRecentlySelectedRumor(entry, context),
+      random: context.random ?? Math.random,
+    }) ?? fallback!;
   return materialize(selected, context);
 }
 
@@ -131,8 +133,11 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
   if (entry.kinds && !entry.kinds.includes(actor.kind)) return false;
   if (entry.species && !entry.species.includes(actor.species)) return false;
   if (entry.biomeIds && !entry.biomeIds.includes(context.biomeId)) return false;
-  if (entry.villageArchetypes && (!context.villageArchetype ||
-      !entry.villageArchetypes.includes(context.villageArchetype))) return false;
+  if (
+    entry.villageArchetypes &&
+    (!context.villageArchetype || !entry.villageArchetypes.includes(context.villageArchetype))
+  )
+    return false;
   if (entry.minDangerLevel !== undefined && context.dangerLevel < entry.minDangerLevel)
     return false;
   if (entry.maxDangerLevel !== undefined && context.dangerLevel > entry.maxDangerLevel)
@@ -271,7 +276,9 @@ function materialize(
   const base = fillSlots(translated ?? entry.text, context, entry);
   const line =
     entry.bucket === 'talk' &&
-    (entry.topic === 'talk.introduction' || entry.topic === 'talk.generic' || entry.topic === 'talk.local.village')
+    (entry.topic === 'talk.introduction' ||
+      entry.topic === 'talk.generic' ||
+      entry.topic === 'talk.local.village')
       ? applyActorVoiceStyle(context.actor, base, context.random ?? Math.random, {
           localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
         })

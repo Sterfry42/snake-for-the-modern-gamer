@@ -829,7 +829,14 @@ export type QuestInteraction =
       options: Array<{ id: string; title: string; description: string }>;
     };
 
-export type DoorAction = 'enter' | 'knock' | 'use-key' | 'pick-lock' | 'inspect' | 'leave' | 'break-in';
+export type DoorAction =
+  | 'enter'
+  | 'knock'
+  | 'use-key'
+  | 'pick-lock'
+  | 'inspect'
+  | 'leave'
+  | 'break-in';
 
 export interface DoorAccessResolution {
   access: 'open' | 'closed' | 'locked';
@@ -6665,12 +6672,12 @@ export class SnakeGame implements QuestRuntime {
     const publicAccess = entrance.publicAccess !== false;
     const displayName = entrance.displayName ?? entrance.label ?? 'Town Interior';
     const prompt =
-      entrance.doorLabel ??
-      (entrance.doorKind === 'guildGrateClosed'
-        ? 'Inspect old grate'
-        : entrance.doorKind === 'homeDoorClosed'
-          ? `Inspect ${displayName} (locked)`
-          : `Enter ${displayName}`);
+      entrance.doorKind === 'homeDoorClosed'
+        ? `Inspect ${displayName} (locked)`
+        : (entrance.doorLabel ??
+          (entrance.doorKind === 'guildGrateClosed'
+            ? 'Inspect old grate'
+            : `Enter ${displayName}`));
     return {
       entranceId: entrance.id,
       buildingId: entrance.townBuildingId,
@@ -6760,7 +6767,11 @@ export class SnakeGame implements QuestRuntime {
       buildingId,
       displayName,
       serviceId: buildingId,
-      actions: entrance.crimeOnEntry ? ['leave', 'break-in'] : entrance.locked ? ['leave'] : ['enter', 'leave'],
+      actions: entrance.crimeOnEntry
+        ? ['leave', 'break-in']
+        : entrance.locked
+          ? ['leave']
+          : ['enter', 'leave'],
     };
   }
 
@@ -8128,31 +8139,53 @@ export class SnakeGame implements QuestRuntime {
     if (result.ok && villageTheft && incidentId && previousCrop) {
       const summary = `The player stole ${previousCrop} from ${room.village?.name ?? 'the village'}.`;
       this.recordFarmIncident({
-        id: incidentId, roomId: room.id, x, y,
-        worldDay: this.atmosphere.getState().worldDay, kind: 'stolen',
-        actorId: this.localPlayerId, cropId: previousCrop, summary,
+        id: incidentId,
+        roomId: room.id,
+        x,
+        y,
+        worldDay: this.atmosphere.getState().worldDay,
+        kind: 'stolen',
+        actorId: this.localPlayerId,
+        cropId: previousCrop,
+        summary,
       });
       const witnesses = this.actors.getActorsInRoom(room.id).filter((actor) => {
         const presence = actor.presence;
-        if (!presence?.materialized || presence.roomId !== room.id ||
-            actor.health?.state === 'dead' || !actorCanSpeakNow(actor) ||
-            (actor.species !== 'human' && actor.species !== 'goblin' && actor.species !== 'moleman'))
+        if (
+          !presence?.materialized ||
+          presence.roomId !== room.id ||
+          actor.health?.state === 'dead' ||
+          !actorCanSpeakNow(actor) ||
+          (actor.species !== 'human' && actor.species !== 'goblin' && actor.species !== 'moleman')
+        )
           return false;
         const p = presence.position;
         if (Math.abs(p.x - x) + Math.abs(p.y - y) > 5) return false;
         const steps = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
         for (let i = 1; i < steps; i++) {
-          if (this.isEffectivelySolidCell(room, Math.round(p.x + (x - p.x) * i / steps),
-            Math.round(p.y + (y - p.y) * i / steps))) return false;
+          if (
+            this.isEffectivelySolidCell(
+              room,
+              Math.round(p.x + ((x - p.x) * i) / steps),
+              Math.round(p.y + ((y - p.y) * i) / steps),
+            )
+          )
+            return false;
         }
         return true;
       });
-      if (witnesses.length > 0) this.emitWorldEvent({
-        type: 'farm-raided', roomId: room.id, witnessActorIds: witnesses.map((actor) => actor.id),
-        severity: 22, loudness: 0, tags: ['farm', 'crime', 'theft', 'player', 'witnessed', 'village-crop-theft'],
-        summary, createdAtRoomNumber: this.getRoomsVisitedCount(),
-        data: { playerId: this.localPlayerId, cropId: previousCrop },
-      });
+      if (witnesses.length > 0)
+        this.emitWorldEvent({
+          type: 'farm-raided',
+          roomId: room.id,
+          witnessActorIds: witnesses.map((actor) => actor.id),
+          severity: 22,
+          loudness: 0,
+          tags: ['farm', 'crime', 'theft', 'player', 'witnessed', 'village-crop-theft'],
+          summary,
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+          data: { playerId: this.localPlayerId, cropId: previousCrop },
+        });
     }
     if (
       result.ok &&
@@ -9850,8 +9883,10 @@ export class SnakeGame implements QuestRuntime {
       rumors: this.getConversationRumorsForActor(currentActor),
       factionEvents: this.getConversationFactionEvents(currentActor),
       civic: this.getActorCivicConversationContext(currentActor),
-      villageArchetype: villageArchetypeAt(room.village,
-        currentActor.presence?.roomId === room.id ? currentActor.presence.position : undefined),
+      villageArchetype: villageArchetypeAt(
+        room.village,
+        currentActor.presence?.roomId === room.id ? currentActor.presence.position : undefined,
+      ),
       town: room.town
         ? {
             id: room.town.id,
@@ -12082,7 +12117,11 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
-    if (this.runtimeMode === 'authority' && includeRelationships && room.village?.archetype === 'farming')
+    if (
+      this.runtimeMode === 'authority' &&
+      includeRelationships &&
+      room.village?.archetype === 'farming'
+    )
       this.farming.tendVillage(room, this.atmosphere.getState().season);
     const roomNumber = this.getRoomsVisitedCount();
     const mutationsBefore = this.actors.registry.getMutationCount();
@@ -14799,10 +14838,10 @@ export class SnakeGame implements QuestRuntime {
       Boolean(room.town && !room.townPerimeter) ||
       Boolean(
         area &&
-          actorPosition.x >= area.left &&
-          actorPosition.x < area.left + area.width &&
-          actorPosition.y >= area.top &&
-          actorPosition.y < area.top + area.height,
+        actorPosition.x >= area.left &&
+        actorPosition.x < area.left + area.width &&
+        actorPosition.y >= area.top &&
+        actorPosition.y < area.top + area.height,
       );
     const recent = this.getFlag<string[]>('actors.ambientRecentLines') ?? [];
     const bark = selectActorRadiantBark(actor, {
@@ -14825,7 +14864,10 @@ export class SnakeGame implements QuestRuntime {
       },
     }));
     if (bark) {
-      this.setFlag('actors.ambientRecentLines', [bark.baseText ?? bark.text, ...recent].slice(0, 12));
+      this.setFlag(
+        'actors.ambientRecentLines',
+        [bark.baseText ?? bark.text, ...recent].slice(0, 12),
+      );
       this.setFlag(`actors.ambientBarkCooldown.${roomId}`, nowMs + 6_000);
     }
   }
@@ -23376,8 +23418,10 @@ export class SnakeGame implements QuestRuntime {
         flags: this.snake.flags,
         recentEvents,
         civic: this.getActorCivicConversationContext(actor),
-        villageArchetype: villageArchetypeAt(room.village,
-          actor.presence?.roomId === room.id ? actor.presence.position : undefined),
+        villageArchetype: villageArchetypeAt(
+          room.village,
+          actor.presence?.roomId === room.id ? actor.presence.position : undefined,
+        ),
         random: this._rng,
       });
       this.setFlag(`actor.voice.last.${actor.id}`, line.id);

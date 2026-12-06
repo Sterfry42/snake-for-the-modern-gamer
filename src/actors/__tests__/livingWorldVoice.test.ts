@@ -5,11 +5,15 @@ import { createActorFromEnemy } from '../actorFactory.js';
 import type { Actor } from '../actorTypes.js';
 import { applyActorVoiceStyle } from '../voice/actorVoiceStyle.js';
 import { selectVoiceCandidate } from '../voice/voiceSelection.js';
-import { LIVING_WORLD_VOICE, livingWorldAmbientLines } from '../voice/voicePacks/livingWorldVoice.js';
+import {
+  LIVING_WORLD_VOICE,
+  livingWorldAmbientLines,
+} from '../voice/voicePacks/livingWorldVoice.js';
 
 function expressiveActor(): Actor {
-  const id = Array.from({ length: 100 }, (_, index) => `expressive-test-${index}`)
-    .find((candidate) => stableStringHashPositive(candidate + ':voice') % 100 >= 30);
+  const id = Array.from({ length: 100 }, (_, index) => `expressive-test-${index}`).find(
+    (candidate) => stableStringHashPositive(candidate + ':voice') % 100 >= 30,
+  );
   if (!id) throw new Error('Expected expressive test identity');
   return {
     ...createActorFromEnemy({ enemyId: id, roomId: '1,0,0', encounterKind: 'rival-snake' }),
@@ -22,13 +26,22 @@ function expressiveActor(): Actor {
 
 describe('shared living-world voice selection', () => {
   it('preserves priority, recent-line avoidance and opt-in expansion', () => {
-    const choices = [{ id: 'critical', score: 100 }, { id: 'ordinary', score: 15 },
-      { id: 'alternate', score: 75 }];
-    const options = { key: (entry: typeof choices[number]) => entry.id,
-      score: (entry: typeof choices[number]) => entry.score, random: () => 0 };
-    expect(selectVoiceCandidate(choices, { ...options, recent: ['critical'] })?.id).toBe('critical');
-    expect(selectVoiceCandidate(choices, { ...options, recent: ['critical'], expandFreshBy: 40 })?.id)
-      .toBe('alternate');
+    const choices = [
+      { id: 'critical', score: 100 },
+      { id: 'ordinary', score: 15 },
+      { id: 'alternate', score: 75 },
+    ];
+    const options = {
+      key: (entry: (typeof choices)[number]) => entry.id,
+      score: (entry: (typeof choices)[number]) => entry.score,
+      random: () => 0,
+    };
+    expect(selectVoiceCandidate(choices, { ...options, recent: ['critical'] })?.id).toBe(
+      'critical',
+    );
+    expect(
+      selectVoiceCandidate(choices, { ...options, recent: ['critical'], expandFreshBy: 40 })?.id,
+    ).toBe('alternate');
     expect(selectVoiceCandidate([], options)).toBeUndefined();
   });
 
@@ -57,10 +70,13 @@ describe('shared living-world voice selection', () => {
         const localized = i18n.getActorVoice(`nickname-folksy-${index}`, 'line');
         expect(localized).toBeTruthy();
         expect(applyActorVoiceStyle(actor, 'Test.', () => 0)).toBe(`${localized} Test.`);
-        for (const entry of LIVING_WORLD_VOICE) expect(i18n.getActorVoice(entry.id, 'line')).toBeTruthy();
+        for (const entry of LIVING_WORLD_VOICE)
+          expect(i18n.getActorVoice(entry.id, 'line')).toBeTruthy();
         for (const style of ['folksy', 'dramatic', 'goblin', 'sharp', 'nervous']) {
-          for (let i = 0; i < 9; i++) expect(i18n.getActorVoice(`mannerism-${style}-${i}`, 'line')).toBeTruthy();
-          for (let i = 0; i < 3; i++) expect(i18n.getActorVoice(`nickname-${style}-${i}`, 'line')).toBeTruthy();
+          for (let i = 0; i < 9; i++)
+            expect(i18n.getActorVoice(`mannerism-${style}-${i}`, 'line')).toBeTruthy();
+          for (let i = 0; i < 3; i++)
+            expect(i18n.getActorVoice(`nickname-${style}-${i}`, 'line')).toBeTruthy();
         }
       }
     } finally {

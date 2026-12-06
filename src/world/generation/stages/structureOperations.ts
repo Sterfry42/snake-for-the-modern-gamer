@@ -126,13 +126,29 @@ export class StructureOperations {
       !context.isOcean && !context.isDenseForest && !this.isStartingArea(context.roomId);
     const entranceRunups = this.createEntranceRunupCells(context.grid, 5);
     // Dense forest has its own rare settlement path; do not enable the ordinary structures.
-    if (context.isDenseForest && !context.townAdjacency && !context.village &&
-        !context.questGiver && !this.isOriginRoom(context.roomId) && this.rng() < 0.07) {
-      const clearing = tryPlaceVillage(context.layout, context.grid, this.rng, context.palette.biomeId, {
-        forbiddenCells: mergeProtectedCells(entranceRunups, context.protectedCells, context.spawnGuard?.protected),
-        margin: 5,
-        forestClearing: true,
-      });
+    if (
+      context.isDenseForest &&
+      !context.townAdjacency &&
+      !context.village &&
+      !context.questGiver &&
+      !this.isOriginRoom(context.roomId) &&
+      this.rng() < 0.07
+    ) {
+      const clearing = tryPlaceVillage(
+        context.layout,
+        context.grid,
+        this.rng,
+        context.palette.biomeId,
+        {
+          forbiddenCells: mergeProtectedCells(
+            entranceRunups,
+            context.protectedCells,
+            context.spawnGuard?.protected,
+          ),
+          margin: 5,
+          forestClearing: true,
+        },
+      );
       if (clearing) {
         context.village = clearing.village;
         context.questGiver = clearing.questGiver;
@@ -470,7 +486,11 @@ export class StructureOperations {
           this.rng,
           context.palette.biomeId,
           {
-            forbiddenCells: mergeProtectedCells(forbiddenCells, context.protectedCells, context.spawnGuard?.protected),
+            forbiddenCells: mergeProtectedCells(
+              forbiddenCells,
+              context.protectedCells,
+              context.spawnGuard?.protected,
+            ),
             margin: 5,
           },
         );

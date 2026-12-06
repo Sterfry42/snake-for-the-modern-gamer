@@ -73,34 +73,75 @@ describe('agriculture real authoritative session transactions', () => {
     if (!cell?.crop) throw new Error('Expected ripe village crop');
     const cropInstanceId = cell.crop.instanceId;
     const cropId = cell.crop.cropId;
-    game.runForPlayer(alice, () => game.placeSnakeBodyAtLocal(room.id, { x: cell.x, y: cell.y }, { x: 1, y: 0 }));
+    game.runForPlayer(alice, () =>
+      game.placeSnakeBodyAtLocal(room.id, { x: cell.x, y: cell.y }, { x: 1, y: 0 }),
+    );
     const command = {
-      type: 'farmingAction' as const, action: 'harvest' as const, playerId: alice,
-      target: { dx: 0, dy: 0 }, contextToken: contextToken(alice),
+      type: 'farmingAction' as const,
+      action: 'harvest' as const,
+      playerId: alice,
+      target: { dx: 0, dy: 0 },
+      contextToken: contextToken(alice),
     };
     expect((await session.executeCommand({ ...command, nonce: 1 })).ok).toBe(false);
-    expect((await session.executeCommand({ ...command, nonce: 2, confirmed: true, cropInstanceId: 'stale' })).ok).toBe(false);
-    expect((await session.executeCommand({ ...command, nonce: 3, confirmed: true, cropInstanceId })).ok).toBe(true);
-    expect((await session.executeCommand({ ...command, nonce: 4, confirmed: true, cropInstanceId })).ok).toBe(false);
-    expect(game.getFarmingState().incidents.filter((incident) => incident.kind === 'stolen' && incident.cropId === cropId)).toHaveLength(1);
+    expect(
+      (
+        await session.executeCommand({
+          ...command,
+          nonce: 2,
+          confirmed: true,
+          cropInstanceId: 'stale',
+        })
+      ).ok,
+    ).toBe(false);
+    expect(
+      (await session.executeCommand({ ...command, nonce: 3, confirmed: true, cropInstanceId })).ok,
+    ).toBe(true);
+    expect(
+      (await session.executeCommand({ ...command, nonce: 4, confirmed: true, cropInstanceId })).ok,
+    ).toBe(false);
+    expect(
+      game
+        .getFarmingState()
+        .incidents.filter((incident) => incident.kind === 'stolen' && incident.cropId === cropId),
+    ).toHaveLength(1);
     game.runForPlayer(alice, () => game.moveToRoom(room.id, { x: 5, y: 5 }));
-    expect(game.getFarmCells(room.id).find((entry) => entry.x === cell.x && entry.y === cell.y)?.crop?.stage).not.toBe('ready');
+    expect(
+      game.getFarmCells(room.id).find((entry) => entry.x === cell.x && entry.y === cell.y)?.crop
+        ?.stage,
+    ).not.toBe('ready');
   });
 
   it('opening a locked residence without its deliberate choice cannot enter or commit a crime', async () => {
     const { game, session, room, alice } = fixture();
     room.town = generateHumanTown({ biomeId: room.biomeId, seed: 2, roomNumber: 1 });
-    room.layerEntrances = [{
-      id: 'private-door', layerId: 'private-door-layer', parentRoomId: room.id,
-      x: 6, y: 5, kind: 'townInterior', templateId: 'residentialHome',
-      doorKind: 'homeDoorClosed', locked: true, crimeOnEntry: true,
-      publicAccess: false, returnPosition: { x: 5, y: 5 },
-    }];
+    room.layerEntrances = [
+      {
+        id: 'private-door',
+        layerId: 'private-door-layer',
+        parentRoomId: room.id,
+        x: 6,
+        y: 5,
+        kind: 'townInterior',
+        templateId: 'residentialHome',
+        doorKind: 'homeDoorClosed',
+        locked: true,
+        crimeOnEntry: true,
+        publicAccess: false,
+        returnPosition: { x: 5, y: 5 },
+      },
+    ];
     const before = game.getCurrentTown()?.wantedLevel;
     expect(game.resolveNearbyTownDoorAccess()?.actions).toEqual(['leave', 'break-in']);
-    const command = { type: 'worldInteraction' as const, action: 'town-door' as const, playerId: alice };
+    const command = {
+      type: 'worldInteraction' as const,
+      action: 'town-door' as const,
+      playerId: alice,
+    };
     expect((await session.executeCommand(command)).ok).toBe(false);
-    expect((await session.executeCommand({ ...command, optionId: 'different-door' })).ok).toBe(false);
+    expect((await session.executeCommand({ ...command, optionId: 'different-door' })).ok).toBe(
+      false,
+    );
     expect(game.getCurrentRoom().id).toBe(room.id);
     expect(game.getCurrentTown()?.wantedLevel).toBe(before);
   });

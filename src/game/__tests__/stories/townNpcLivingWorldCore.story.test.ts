@@ -212,6 +212,7 @@ describe('Town NPC living-world core stories', () => {
       entranceId: entrance.id,
       locked: true,
       publicAccess: false,
+      prompt: expect.stringMatching(/^Inspect /),
     });
 
     const reloaded = HeadlessScenario.fromSave(scenario.game.getSaveData());
@@ -219,6 +220,7 @@ describe('Town NPC living-world core stories', () => {
       entranceId: entrance.id,
       locked: true,
       publicAccess: false,
+      prompt: expect.stringMatching(/^Inspect /),
     });
     reloaded.assertWorldIntegrity();
   });
@@ -601,7 +603,7 @@ describe('Town NPC living-world core stories', () => {
     for (const { room, entrance } of homes) {
       scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
 
-      const entered = scenario.game.enterNearbyTownBuildingDoor();
+      const entered = scenario.game.enterNearbyTownBuildingDoor(entrance.id);
 
       expect(entered.ok).toBe(true);
       const interior = scenario.currentRoom();
@@ -628,7 +630,7 @@ describe('Town NPC living-world core stories', () => {
     const scenario = createHeadlessScenario({ seed: 'town-life-027-residence-save-load-exit' });
     const { room, entrance } = generatedTownEntrances(scenario, 'residentialHome')[0]!;
     scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-    expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+    expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id).ok).toBe(true);
 
     const reloaded = HeadlessScenario.fromSave(scenario.game.getSaveData());
     const activeLayer = reloaded.game.getFlag<{
@@ -719,7 +721,9 @@ describe('Town NPC living-world core stories', () => {
               continue;
             }
             scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-            const entered = scenario.game.enterNearbyTownBuildingDoor();
+            const entered = scenario.game.enterNearbyTownBuildingDoor(
+              entrance.templateId === 'residentialHome' ? entrance.id : undefined,
+            );
 
             expect(entered.ok, `${entrance.templateId} failed to enter from ${room.id}`).toBe(true);
             const interior = scenario.currentRoom();

@@ -22,16 +22,19 @@ export function selectVoiceCandidate<T, K>(
     .map((item) => item.choice);
   const fresh = best.filter((choice) => !recent.includes(options.key(choice)));
   const expandFreshBy = options.expandFreshBy;
-  const expanded = fresh.length > 0 || expandFreshBy === undefined
-    ? fresh
-    : scored.filter((item) =>
-        item.score >= highest - expandFreshBy &&
-        !recent.includes(options.key(item.choice)) &&
-        (options.canExpand?.(item.choice) ?? true),
-      ).map((item) => item.choice);
-  const rotation = expanded.length > 0
-    ? expanded
-    : best.filter((choice) => options.key(choice) !== recent[0]);
+  const expanded =
+    fresh.length > 0 || expandFreshBy === undefined
+      ? fresh
+      : scored
+          .filter(
+            (item) =>
+              item.score >= highest - expandFreshBy &&
+              !recent.includes(options.key(item.choice)) &&
+              (options.canExpand?.(item.choice) ?? true),
+          )
+          .map((item) => item.choice);
+  const rotation =
+    expanded.length > 0 ? expanded : best.filter((choice) => options.key(choice) !== recent[0]);
   const pool = rotation.length > 0 ? rotation : best;
   return pool[Math.floor(options.random() * pool.length)] ?? pool[0];
 }

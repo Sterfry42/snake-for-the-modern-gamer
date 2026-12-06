@@ -1057,7 +1057,7 @@ function createTownBuildings(
     displayName: `Locked Residence ${index + 1}`,
     shortLabel: 'Residence',
     interiorTitle: `Town Home ${index + 1}`,
-    doorLabel: 'Open Locked Residence',
+    doorLabel: 'Inspect Locked Residence',
     doorKind: 'homeDoorClosed',
     door,
     bounds,

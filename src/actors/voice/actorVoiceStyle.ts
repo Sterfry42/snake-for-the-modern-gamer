@@ -4,11 +4,61 @@ import type { Actor } from '../actorTypes.js';
 import { selectVoiceCandidate } from './voiceSelection.js';
 
 const MANNERISMS = {
-  folksy: ["Howdy, partner.","Well, shoot.","Good gravy!","Much obliged.","Well, butter my biscuits!","Ooooh, buddy!","Take it easy, noodle.","Ain't that something, pal?","You bet your scales."],
-  dramatic: ["Huzzah!","Good heavens!","Behold!","By the King!","Oh, glorious day!","Hear me, noble coil!","Merciful stars!","Fare thee well, traveler.","A thousand trumpets!"],
-  goblin: ["By the Ledger!","Heh-heh.","Mark my words, scales.","Well, well.","Ka-ching!","No refunds, noodle.","Between us and the receipts...","Sweet compound interest!","Stay solvent, scales."],
-  sharp: ["Eh.","Figures.","Right, then.","Well, well.","Naturally.","Color me unsurprised.","Listen, scales.","Sure. Of course.","Don't spend it all in one coil."],
-  nervous: ["Er...","Oh dear.","Goodness.","Well, um...","I-I mean...","Ohhh boy.","Easy now, little coil.","If that's all right with you.","Not to alarm you..."],
+  folksy: [
+    'Howdy, partner.',
+    'Well, shoot.',
+    'Good gravy!',
+    'Much obliged.',
+    'Well, butter my biscuits!',
+    'Ooooh, buddy!',
+    'Take it easy, noodle.',
+    "Ain't that something, pal?",
+    'You bet your scales.',
+  ],
+  dramatic: [
+    'Huzzah!',
+    'Good heavens!',
+    'Behold!',
+    'By the King!',
+    'Oh, glorious day!',
+    'Hear me, noble coil!',
+    'Merciful stars!',
+    'Fare thee well, traveler.',
+    'A thousand trumpets!',
+  ],
+  goblin: [
+    'By the Ledger!',
+    'Heh-heh.',
+    'Mark my words, scales.',
+    'Well, well.',
+    'Ka-ching!',
+    'No refunds, noodle.',
+    'Between us and the receipts...',
+    'Sweet compound interest!',
+    'Stay solvent, scales.',
+  ],
+  sharp: [
+    'Eh.',
+    'Figures.',
+    'Right, then.',
+    'Well, well.',
+    'Naturally.',
+    'Color me unsurprised.',
+    'Listen, scales.',
+    'Sure. Of course.',
+    "Don't spend it all in one coil.",
+  ],
+  nervous: [
+    'Er...',
+    'Oh dear.',
+    'Goodness.',
+    'Well, um...',
+    'I-I mean...',
+    'Ohhh boy.',
+    'Easy now, little coil.',
+    "If that's all right with you.",
+    'Not to alarm you...',
+  ],
 } as const;
 
 const NICKNAMES: Record<keyof typeof MANNERISMS, readonly string[]> = {
@@ -49,11 +99,7 @@ export function applyActorVoiceStyle(
   random: () => number,
   options: VoiceStyleOptions = {},
 ): string {
-  if (
-    !line ||
-    actor.hostility === 'hostile' ||
-    actor.hostility === 'surrendering'
-  ) {
+  if (!line || actor.hostility === 'hostile' || actor.hostility === 'surrendering') {
     return line;
   }
   const seed = stableStringHashPositive(actor.id + ':voice');
@@ -81,15 +127,17 @@ export function applyActorVoiceStyle(
     if (nickname && !line.includes(nickname)) return `${nickname} ${line}`;
   }
   const repertoire = MANNERISMS[style];
-  const indices = repertoire.map((_, index) => index).filter((index) =>
-    options.addressed !== false || !DIRECT_ONLY[style].includes(index),
-  );
+  const indices = repertoire
+    .map((_, index) => index)
+    .filter((index) => options.addressed !== false || !DIRECT_ONLY[style].includes(index));
   const start = Math.floor(seed / 100) % indices.length;
   const index = indices[(start + Math.floor(random() * 3)) % indices.length] ?? 0;
   const expression = translate(`mannerism-${style}-${index}`, repertoire[index]);
   if (!expression || line.includes(expression)) return line;
-  const signoff = (style === 'folksy' && index === 6) ||
-    (style === 'dramatic' && index === 7) || (style === 'goblin' && index === 8);
+  const signoff =
+    (style === 'folksy' && index === 6) ||
+    (style === 'dramatic' && index === 7) ||
+    (style === 'goblin' && index === 8);
   if (signoff) return `${line} ${expression}`;
   const prefixOnly = DIRECT_ONLY[style].includes(index) || expression.endsWith('...');
   return !prefixOnly && random() < 0.35 && /[.!?]$/.test(line)

@@ -1092,8 +1092,11 @@ function applyEventConsequences(
     }
   }
 
-  if (isWitness && (event.type === 'town-crime' ||
-      (event.type === 'farm-raided' && event.tags.includes('village-crop-theft')))) {
+  if (
+    isWitness &&
+    (event.type === 'town-crime' ||
+      (event.type === 'farm-raided' && event.tags.includes('village-crop-theft')))
+  ) {
     const hostile = event.severity >= 45 || actor.kind === 'guard';
     return {
       ...actor,

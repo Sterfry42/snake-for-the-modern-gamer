@@ -228,12 +228,13 @@ describe('actor presence simulation', () => {
       roomNumber: 12,
       atmosphere: atmosphere({ dayPhase: 'dawn', globalWeather: 'clear' }),
       nowMs: 500,
-      random: () => 0,
+      random: randomSequence(0, 0, 0.99),
     });
 
     expect(bark).toMatchObject({
       category: 'ambient',
       text: 'Dawn makes everybody look innocent.',
+      baseText: 'Dawn makes everybody look innocent.',
       createdAtMs: 500,
     });
     expect(bark?.expiresAtMs).toBeGreaterThan(2_000);

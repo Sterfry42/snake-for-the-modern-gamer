@@ -443,10 +443,7 @@ export class ActorRegistry {
       }
       const kind = actor.flags.encounterKind;
       let restored = actor;
-      if (
-        actor.flags.source === 'enemy' &&
-        (kind === 'rival-snake' || kind === 'roaming-snake')
-      ) {
+      if (actor.flags.source === 'enemy' && (kind === 'rival-snake' || kind === 'roaming-snake')) {
         const canonical = createActorFromEnemy({
           actorId: id,
           enemyId: String(actor.flags.enemyId ?? id),

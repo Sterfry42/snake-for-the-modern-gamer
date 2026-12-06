@@ -166,28 +166,29 @@ export function buildActorFacePixels(
   return pixels;
 }
 
-export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant, ActorFacePalette> = {
-  id: 'actor-face',
-  variants: ['idle', 'blink'],
-  getPaletteKey(palette) {
-    return [
-      palette.robeColor,
-      palette.trimColor,
-      palette.outlineColor,
-      palette.eyeColor,
-      palette.hat,
-      palette.ears,
-      palette.hatColor,
-    ].join('-');
-  },
-  draw(context, variant, size, palette) {
-    const pixelSize = Math.max(1, Math.floor(size / CANVAS));
-    context.save();
-    context.imageSmoothingEnabled = false;
-    for (const [key, color] of buildActorFacePixels(palette, variant)) {
-      const [x, y] = key.split(',').map(Number);
-      fillPixel(context, x + OFFSET, y + OFFSET, pixelSize, color);
-    }
-    context.restore();
-  },
-};
+export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant, ActorFacePalette> =
+  {
+    id: 'actor-face',
+    variants: ['idle', 'blink'],
+    getPaletteKey(palette) {
+      return [
+        palette.robeColor,
+        palette.trimColor,
+        palette.outlineColor,
+        palette.eyeColor,
+        palette.hat,
+        palette.ears,
+        palette.hatColor,
+      ].join('-');
+    },
+    draw(context, variant, size, palette) {
+      const pixelSize = Math.max(1, Math.floor(size / CANVAS));
+      context.save();
+      context.imageSmoothingEnabled = false;
+      for (const [key, color] of buildActorFacePixels(palette, variant)) {
+        const [x, y] = key.split(',').map(Number);
+        fillPixel(context, x + OFFSET, y + OFFSET, pixelSize, color);
+      }
+      context.restore();
+    },
+  };

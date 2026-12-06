@@ -96,7 +96,11 @@ export type SceneActionCommand = { playerId: PlayerId } & (
         | 'trainer-equip'
         | 'trainer-learn';
     }
-  | { type: 'worldInteraction'; action: 'alchemy' | 'quest-target' | 'town-door'; optionId?: string }
+  | {
+      type: 'worldInteraction';
+      action: 'alchemy' | 'quest-target' | 'town-door';
+      optionId?: string;
+    }
   | { type: 'worldInteraction'; action: 'alchemy-place'; target: Vector2Like }
   | { type: 'worldInteraction'; action: 'alchemy-cancel' }
   | {

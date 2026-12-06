@@ -1173,27 +1173,32 @@ export class SnakeRenderer {
     const pixel = Math.max(1, Math.floor(cell / 8));
     const alternate = (x + y) % 2 === 0;
     if (dressing === 'lane') {
-      this.graphics.fillStyle(alternate ? 0x9b9984 : 0x8b8b79, 1)
+      this.graphics
+        .fillStyle(alternate ? 0x9b9984 : 0x8b8b79, 1)
         .fillRect(rectX, rectY, cell, cell);
-      this.graphics.lineStyle(1, 0x66685f, 0.5)
+      this.graphics
+        .lineStyle(1, 0x66685f, 0.5)
         .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
     } else if (dressing === 'field') {
       this.graphics.fillStyle(0x795336, 1).fillRect(rectX, rectY, cell, cell);
       for (const offset of [0.2, 0.65]) {
         const cropX = rectX + cell * offset;
-        this.graphics.fillStyle(0x503522, 1)
-          .fillRect(cropX - pixel, rectY, pixel, cell);
+        this.graphics.fillStyle(0x503522, 1).fillRect(cropX - pixel, rectY, pixel, cell);
       }
     } else if (dressing === 'boardwalk') {
-      this.graphics.fillStyle(alternate ? 0xa27c51 : 0x987149, 1)
+      this.graphics
+        .fillStyle(alternate ? 0xa27c51 : 0x987149, 1)
         .fillRect(rectX, rectY, cell, cell);
-      this.graphics.fillStyle(0x694b34, 0.8)
+      this.graphics
+        .fillStyle(0x694b34, 0.8)
         .fillRect(rectX, rectY + cell / 2, cell, pixel)
         .fillRect(rectX, rectY + cell - pixel, cell, pixel);
     } else {
-      this.graphics.fillStyle(alternate ? 0x526c42 : 0x5c7849, 1)
+      this.graphics
+        .fillStyle(alternate ? 0x526c42 : 0x5c7849, 1)
         .fillRect(rectX, rectY, cell, cell);
-      this.graphics.fillStyle(0x84a65e, 0.65)
+      this.graphics
+        .fillStyle(0x84a65e, 0.65)
         .fillRect(rectX + cell * 0.25, rectY + cell * 0.3, pixel, pixel * 2)
         .fillRect(rectX + cell * 0.7, rectY + cell * 0.7, pixel, pixel);
     }

@@ -83,10 +83,11 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
   if (ctx.room.goblinCamp || (ctx.room.village && !villagePlot))
     return fail('Settlement permission required.');
   if (villagePlot) {
-    if (action.action !== 'inspect' && !harvest)
-      return fail('This field belongs to the village.');
-    if (harvest && (action.confirmed !== true || !cell?.crop ||
-        action.cropInstanceId !== cell.crop.instanceId))
+    if (action.action !== 'inspect' && !harvest) return fail('This field belongs to the village.');
+    if (
+      harvest &&
+      (action.confirmed !== true || !cell?.crop || action.cropInstanceId !== cell.crop.instanceId)
+    )
       return fail('Village property: explicitly choose Steal harvest on the current crop.');
   }
   const structure = ctx.construction.getStructureAt(ctx.room.id, x, y);
@@ -108,13 +109,19 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
     return fail('This special room is not farmland.');
   if (structure && !greenhouse) return fail('Cannot farm through a structure.');
   if (ctx.occupied(x, y)) return fail('Target is occupied by another actor.');
-  if (!greenhouse && !annex && !villagePlot && resolveSoilSubstrate(ctx.room, x, y, Boolean(cell)) === undefined)
+  if (
+    !greenhouse &&
+    !annex &&
+    !villagePlot &&
+    resolveSoilSubstrate(ctx.room, x, y, Boolean(cell)) === undefined
+  )
     return fail('Unsuitable or protected terrain.');
   if (action.action === 'inspect')
     return {
       ok: true,
       message: cell
-        ? (villagePlot ? 'Village-owned field. Harvesting is theft. ' : '') + describeFarmCell(cell, greenhouse || annex)
+        ? (villagePlot ? 'Village-owned field. Harvesting is theft. ' : '') +
+          describeFarmCell(cell, greenhouse || annex)
         : 'Untilled natural ground. Till with a hoe; no deed required.',
     };
   if (action.action === 'till') {
