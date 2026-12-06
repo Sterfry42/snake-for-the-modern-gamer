@@ -1,5 +1,8 @@
 import type { AtmosphereEffectTag, AtmosphereState, SkyEvent } from '../world/atmosphereTypes.js';
 import { isTownShopRole } from '../world/townRoles.js';
+import type { VillageArchetype } from '../world/village.js';
+import { i18n } from '../i18n/i18nManager.js';
+import { LIVING_WORLD_VOICE, livingWorldAmbientLines } from './voice/voicePacks/livingWorldVoice.js';
 import type { Actor, ActorActivity, ActorGoal, ActorSpeechBubble } from './actorTypes.js';
 import { actorCanSpeakNow } from './actorSpeech.js';
 import { applyActorVoiceStyle, pickFreshVoice } from './voice/actorVoiceStyle.js';
@@ -37,6 +40,7 @@ interface ActorRadiantBarkContext {
   civic?: ActorCivicConversationContext;
   nowMs?: number;
   settlement?: boolean;
+  villageArchetype?: VillageArchetype;
   recentLines?: readonly string[];
   random(): number;
 }
@@ -181,7 +185,12 @@ export function selectActorRadiantBark(
   }
   const civic = civicRadiantBarkText(actor, context.civic, context.random);
   const base = civic ?? radiantBarkText(actor, context);
-  const text = civic ? base : applyActorVoiceStyle(actor, base, context.random);
+  const entry = LIVING_WORLD_VOICE.find((candidate) => candidate.text === base);
+  const translated = entry ? i18n.getActorVoice(entry.id, 'line') : undefined;
+  const text = civic ? base : applyActorVoiceStyle(actor, translated ?? base, context.random, {
+    addressed: false,
+    localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+  });
   return {
     text,
     baseText: base,
@@ -356,6 +365,7 @@ function radiantBarkText(actor: Actor, context: ActorRadiantBarkContext): string
               'Never know what you will find.',
               'Could use a little rest.',
             ];
+        choices.push(...livingWorldAmbientLines(actor, context.villageArchetype));
         if (tags.includes('greedy')) {
           choices.push('Anything interesting worth trading?', 'There must be a bargain somewhere.');
         }
