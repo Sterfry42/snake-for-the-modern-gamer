@@ -3,6 +3,7 @@ import type { InventorySystem } from '../inventory/inventory.js';
 import type { ConstructionState } from '../building/constructionState.js';
 import { getStructureBlueprint } from '../building/structureBlueprint.js';
 import type { RoomSnapshot } from '../world/types.js';
+import { isVillageFarmPlot } from '../world/village.js';
 import type { AtmosphereState } from '../world/atmosphereTypes.js';
 import { CROPS, produceItem } from './cropCatalog.js';
 import { FarmingState } from './farmingState.js';
@@ -77,8 +78,18 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
   const municipal = Boolean(ctx.room.town || ctx.room.townPerimeter);
   if (municipal && !ctx.canFarmMunicipal(x, y, harvest))
     return fail('Cannot farm: this is town land; mayor or community-bed permission required.');
-  if (ctx.room.village || ctx.room.goblinCamp) return fail('Settlement permission required.');
   const cell = ctx.farms.get(ctx.room.id, x, y);
+  const villagePlot = isVillageFarmPlot(ctx.room, x, y);
+  if (ctx.room.goblinCamp || (ctx.room.village && !villagePlot))
+    return fail('Settlement permission required.');
+  if (villagePlot) {
+    if (action.action !== 'inspect' && !harvest) return fail('This field belongs to the village.');
+    if (
+      harvest &&
+      (action.confirmed !== true || !cell?.crop || action.cropInstanceId !== cell.crop.instanceId)
+    )
+      return fail('Village property: explicitly choose Steal harvest on the current crop.');
+  }
   const structure = ctx.construction.getStructureAt(ctx.room.id, x, y);
   const greenhouse = farmShelter(ctx.construction, ctx.room.id, {
     x,
@@ -94,17 +105,23 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
     ctx.farms.hasAnnex(ctx.playerId) &&
     cell?.substrate === 'artificial' &&
     cell.annexOwnerId === ctx.playerId;
-  if (!isWildernessRoom(ctx.room) && !municipal && !annex)
+  if (!isWildernessRoom(ctx.room) && !municipal && !annex && !villagePlot)
     return fail('This special room is not farmland.');
   if (structure && !greenhouse) return fail('Cannot farm through a structure.');
   if (ctx.occupied(x, y)) return fail('Target is occupied by another actor.');
-  if (!greenhouse && !annex && resolveSoilSubstrate(ctx.room, x, y, Boolean(cell)) === undefined)
+  if (
+    !greenhouse &&
+    !annex &&
+    !villagePlot &&
+    resolveSoilSubstrate(ctx.room, x, y, Boolean(cell)) === undefined
+  )
     return fail('Unsuitable or protected terrain.');
   if (action.action === 'inspect')
     return {
       ok: true,
       message: cell
-        ? describeFarmCell(cell, greenhouse || annex)
+        ? (villagePlot ? 'Village-owned field. Harvesting is theft. ' : '') +
+          describeFarmCell(cell, greenhouse || annex)
         : 'Untilled natural ground. Till with a hoe; no deed required.',
     };
   if (action.action === 'till') {

@@ -305,9 +305,28 @@ export class ActorRegistry {
           existing.health?.max === incoming.health?.max &&
           existing.health?.state === incoming.health?.state &&
           existing.flags.enemyId === incoming.flags.enemyId &&
-          existing.schedule))
+          existing.species === incoming.species &&
+          (existing.schedule ||
+            (incoming.species === 'snake' && existing.currentRoomId === incoming.currentRoomId))))
     ) {
       return existing;
+    }
+    if (existing && incoming.species === 'snake') {
+      return this.upsert({
+        ...existing,
+        species: incoming.species,
+        role: incoming.role,
+        factionId: incoming.factionId,
+        health: incoming.health,
+        hostility: incoming.hostility,
+        combat: incoming.combat,
+        brainId: incoming.brainId,
+        currentRoomId: incoming.currentRoomId,
+        schedule: undefined,
+        scheduleGoal: undefined,
+        goal: undefined,
+        presence: undefined,
+      });
     }
     return this.upsert(incoming);
   }
@@ -422,8 +441,33 @@ export class ActorRegistry {
       if (!actor || actor.id !== id) {
         continue;
       }
-      this.actors.set(id, actor);
-      this.reindexActor(undefined, actor);
+      const kind = actor.flags.encounterKind;
+      let restored = actor;
+      if (actor.flags.source === 'enemy' && (kind === 'rival-snake' || kind === 'roaming-snake')) {
+        const canonical = createActorFromEnemy({
+          actorId: id,
+          enemyId: String(actor.flags.enemyId ?? id),
+          roomId: actor.currentRoomId ?? actor.presence?.roomId ?? '0,0,0',
+          name: actor.displayName,
+          encounterKind: kind,
+          currentHearts: actor.health?.current,
+          maxHearts: actor.health?.max,
+        });
+        restored = {
+          ...actor,
+          species: canonical.species,
+          role: canonical.role,
+          factionId: canonical.factionId,
+          combat: canonical.combat,
+          brainId: canonical.brainId,
+          schedule: undefined,
+          scheduleGoal: undefined,
+          goal: undefined,
+          presence: undefined,
+        };
+      }
+      this.actors.set(id, restored);
+      this.reindexActor(undefined, restored);
     }
     for (const id of data.promotedActorIds ?? []) {
       this.promotedActorIds.add(id);

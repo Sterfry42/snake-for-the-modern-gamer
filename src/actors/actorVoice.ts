@@ -1,5 +1,10 @@
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
+import type { VillageArchetype } from '../world/village.js';
+import { i18n } from '../i18n/i18nManager.js';
+import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
+import { selectVoiceCandidate } from './voice/voiceSelection.js';
+import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
 interface ActorVoiceLineResult {
@@ -20,11 +25,13 @@ export interface ActorVoiceContext {
   flags: Record<string, unknown>;
   recentEvents: string[];
   civic?: ActorCivicConversationContext;
+  villageArchetype?: VillageArchetype;
   random?(): number;
 }
 
 interface ActorVoiceLine extends ActorVoiceLineResult {
   actorRoles?: ActorRole[];
+  villageArchetypes?: VillageArchetype[];
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
   memoryTags?: string[];
@@ -35,6 +42,22 @@ interface ActorVoiceLine extends ActorVoiceLineResult {
 }
 
 const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
+  {
+    id: 'actor-village-theft-witness',
+    text: 'Those crops were not yours to take. We worked for them.',
+    priority: 89,
+    memoryTags: ['village-crop-theft'],
+    tags: ['memory', 'farm'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-village-theft-witness-alt',
+    text: 'I saw what happened in the fields. I hope you needed it more than we did.',
+    priority: 89,
+    memoryTags: ['village-crop-theft'],
+    tags: ['memory', 'farm'],
+    portraitId: 'villager-neutral',
+  },
   {
     id: 'actor-civic-mayor-introduction',
     text: 'Welcome to town hall. I am {{name}}, Mayor of {{town}}, and paperwork has already survived worse than a talking snake.',
@@ -254,6 +277,38 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     portraitId: 'guard-neutral',
   },
   {
+    id: 'actor-shop-greeting-1',
+    text: 'Take a look. Might have something you need.',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-2',
+    text: 'Welcome! Looking for anything particular?',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-3',
+    text: 'Come on in. Plenty to browse.',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
+    id: 'actor-shop-greeting-4',
+    text: 'What can I get for you today?',
+    priority: 10,
+    actorRoles: ['shopkeeper', 'bartender'],
+    tags: ['shop'],
+    portraitId: 'shopkeeper-neutral',
+  },
+  {
     id: 'actor-shopkeeper-default',
     text: 'Local danger, local prices. That is what makes it culture.',
     priority: 10,
@@ -262,39 +317,108 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     portraitId: 'shopkeeper-neutral',
   },
   {
+    id: 'actor-resident-greeting-1',
+    text: 'Hey, traveler. How are things?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-2',
+    text: 'Hello there. What brings you this way?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-3',
+    text: 'Oh, hello! Did not see you coming.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-4',
+    text: 'Good to meet you, snake.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-5',
+    text: 'Fancy seeing you here.',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-resident-greeting-6',
+    text: 'Well, what is on your mind?',
+    priority: 1,
+    tags: ['generic'],
+    portraitId: 'villager-neutral',
+  },
+  {
     id: 'actor-resident-default',
     text: 'Roads are safer after someone else tests them.',
     priority: 1,
     tags: ['generic'],
     portraitId: 'villager-neutral',
   },
+  ...LIVING_WORLD_VOICE.filter((entry) => entry.tags.includes('opening')).map(
+    (entry): ActorVoiceLine => ({
+      id: entry.id,
+      text: entry.text,
+      priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
+      tags: entry.tags,
+      actorRoles: entry.roles,
+      personalityTags: entry.personalityTags,
+      villageArchetypes: entry.villageArchetypes,
+      portraitId: entry.tags.includes('guard')
+        ? 'guard-neutral'
+        : entry.tags.includes('shop')
+          ? 'shopkeeper-neutral'
+          : 'villager-neutral',
+    }),
+  ),
 ];
 
 export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLineResult {
   const valid = ACTOR_VOICE_LINES.filter((line) => isActorLineValid(line, context));
-  const fallback = ACTOR_VOICE_LINES[ACTOR_VOICE_LINES.length - 1];
+  const fallback =
+    ACTOR_VOICE_LINES.find((line) => line.id === 'actor-resident-default') ?? ACTOR_VOICE_LINES[0];
   if (valid.length === 0) {
     return fallback;
   }
-  const highestPriority = Math.max(
-    ...valid.map((line) => line.priority + moodPriorityBonus(line, context)),
-  );
-  const best = valid.filter(
-    (line) => line.priority + moodPriorityBonus(line, context) === highestPriority,
-  );
   const lastId = context.flags[`actor.voice.last.${context.actor.id}`];
-  const freshBest =
-    best.length > 1 && typeof lastId === 'string'
-      ? best.filter((line) => line.id !== lastId)
-      : best;
   const random = context.random ?? Math.random;
   const selected =
-    freshBest[Math.floor(random() * freshBest.length)] ?? freshBest[0] ?? best[0] ?? fallback;
-  return { ...selected, text: fillActorVoiceSlots(selected.text, context) };
+    selectVoiceCandidate(valid, {
+      key: (line) => line.id,
+      score: (line) => line.priority + moodPriorityBonus(line, context),
+      recent: typeof lastId === 'string' ? [lastId] : [],
+      random,
+    }) ?? fallback;
+  const translated = i18n.getActorVoice(selected.id, 'line');
+  const text = fillActorVoiceSlots(translated ?? selected.text, context);
+  return {
+    ...selected,
+    text:
+      selected.priority <= 10 || selected.tags?.includes('opening')
+        ? applyActorVoiceStyle(context.actor, text, random, {
+            localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+          })
+        : text,
+  };
 }
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
+  if (
+    line.villageArchetypes &&
+    (!context.villageArchetype || !line.villageArchetypes.includes(context.villageArchetype))
+  )
+    return false;
   if (line.actorRoles && !line.actorRoles.includes(actor.role)) {
     return false;
   }

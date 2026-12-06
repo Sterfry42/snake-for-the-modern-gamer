@@ -31,6 +31,7 @@ export interface SnakeStepOutcome {
     | 'temperature'
     | 'predator-collision';
   appleEaten?: boolean;
+  traversal?: 'blocked' | 'transitioned';
 }
 
 export interface SnakeStepDependencies {
@@ -38,6 +39,8 @@ export interface SnakeStepDependencies {
   ensureApple(roomId: string, snake: readonly Vector2Like[], score: number): void;
   prepareRoomForCollision?: (roomId: string) => void;
   isSolidCell?: (room: RoomSnapshot, x: number, y: number) => boolean;
+  isTraversalBoundary?: (room: RoomSnapshot, x: number, y: number) => boolean;
+  resolveTraversal?: (room: RoomSnapshot, x: number, y: number) => SnakeStepOutcome['traversal'];
   getBossManager(): BossManager;
   skipSelfCollision?: boolean;
   onJasonDamage?: (bossId: string, defeated: boolean, scoreBonus: number) => void;
@@ -357,6 +360,7 @@ export class SnakeState {
           return false;
         const tile = currentRoom.layout[localY]?.[localX];
         if (!tile) return true;
+        if (deps.isTraversalBoundary?.(currentRoom, localX, localY)) return false;
         if (deps.isSolidCell?.(currentRoom, localX, localY) ?? isSolidTile(tile)) return true;
         // Avoid stepping into own body if possible
         return this.body.some((seg) => seg.x === candidate.x && seg.y === candidate.y);
@@ -408,6 +412,12 @@ export class SnakeState {
         this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
         return { status: 'dead', reason: 'wall' };
       }
+    }
+    // A failed entrance must never commit a head or tail movement.
+    const traversal = deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
+    if (traversal) {
+      if (traversal === 'blocked') this.commitQueuedDirectionWithoutMoving();
+      return { status: 'alive', appleEaten: false, traversal };
     }
     const portal = currentRoom.layer
       ? undefined

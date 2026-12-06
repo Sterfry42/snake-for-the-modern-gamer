@@ -68,10 +68,31 @@ describe('Town NPC living-world core stories', () => {
       nextOpen: { dayPhase: 'day' },
     });
     expect(access?.closureReason).toContain('day');
-    expect(access?.actions).toEqual(['knock', 'leave']);
+    expect(access?.actions).toEqual(['knock', 'leave', 'break-in']);
     expect(entered.ok).toBe(false);
     expect(entered.message).toContain('closed');
     scenario.assertWorldIntegrity();
+  });
+
+  it('TOWN-LIFE - closed doors preserve the entire snake and require deliberate entry', () => {
+    const scenario = createHeadlessScenario({ seed: 'closed-door-atomic-movement' });
+    scenario.setDayPhase('night');
+    const { room, entrance } = generatedTownEntrances(scenario, 'mapper')[0]!;
+    const approach = adjacentWalkableTile(room, entrance);
+    scenario.enterRoom(room.id, approach);
+    const before = scenario.game.getSnakeBody().map((segment) => ({ ...segment }));
+    scenario.game.forceDirection(entrance.x - approach.x, entrance.y - approach.y);
+    scenario.advanceActionTicks(2);
+    expect(scenario.game.getSnakeBody()).toEqual(before);
+    expect(scenario.currentRoom().id).toBe(room.id);
+    expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id, 'enter').ok).toBe(false);
+    scenario.setDayPhase('day');
+    expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id, 'break-in').ok).toBe(false);
+    scenario.setDayPhase('night');
+    const beforeSuspicion = scenario.game.getCurrentTown()?.suspicion ?? 0;
+    expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id, 'break-in').ok).toBe(true);
+    expect(scenario.currentRoom().layer?.templateId).toBe('mapper');
+    expect(scenario.game.getRoom(room.id).town?.suspicion).toBeGreaterThan(beforeSuspicion);
   });
 
   it('TOWN-LIFE-003 - Open hours unlock physical access', () => {
@@ -212,6 +233,7 @@ describe('Town NPC living-world core stories', () => {
       entranceId: entrance.id,
       locked: true,
       publicAccess: false,
+      prompt: expect.stringMatching(/^Inspect /),
     });
 
     const reloaded = HeadlessScenario.fromSave(scenario.game.getSaveData());
@@ -219,6 +241,7 @@ describe('Town NPC living-world core stories', () => {
       entranceId: entrance.id,
       locked: true,
       publicAccess: false,
+      prompt: expect.stringMatching(/^Inspect /),
     });
     reloaded.assertWorldIntegrity();
   });
@@ -601,7 +624,7 @@ describe('Town NPC living-world core stories', () => {
     for (const { room, entrance } of homes) {
       scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
 
-      const entered = scenario.game.enterNearbyTownBuildingDoor();
+      const entered = scenario.game.enterNearbyTownBuildingDoor(entrance.id);
 
       expect(entered.ok).toBe(true);
       const interior = scenario.currentRoom();
@@ -628,7 +651,7 @@ describe('Town NPC living-world core stories', () => {
     const scenario = createHeadlessScenario({ seed: 'town-life-027-residence-save-load-exit' });
     const { room, entrance } = generatedTownEntrances(scenario, 'residentialHome')[0]!;
     scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-    expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+    expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id).ok).toBe(true);
 
     const reloaded = HeadlessScenario.fromSave(scenario.game.getSaveData());
     const activeLayer = reloaded.game.getFlag<{
@@ -719,7 +742,9 @@ describe('Town NPC living-world core stories', () => {
               continue;
             }
             scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-            const entered = scenario.game.enterNearbyTownBuildingDoor();
+            const entered = scenario.game.enterNearbyTownBuildingDoor(
+              entrance.templateId === 'residentialHome' ? entrance.id : undefined,
+            );
 
             expect(entered.ok, `${entrance.templateId} failed to enter from ${room.id}`).toBe(true);
             const interior = scenario.currentRoom();

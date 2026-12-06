@@ -1,3 +1,6 @@
+import { i18n } from '../i18n/i18nManager.js';
+import { LIVING_WORLD_VOICE } from '../actors/voice/voicePacks/livingWorldVoice.js';
+import { selectVoiceCandidate } from '../actors/voice/voiceSelection.js';
 import type { BiomeId } from '../world/biomes.js';
 
 export type NpcVoiceCondition =
@@ -32,6 +35,22 @@ export interface NpcVoiceContext {
 
 // Legacy fallback for the village shop popup. Actor-backed NPCs use actorVoice instead.
 const SHOPKEEPER_FALLBACK_LINES: readonly NpcVoiceLine[] = [
+  ...LIVING_WORLD_VOICE.filter(
+    (entry) => entry.tags.includes('opening') && !entry.personalityTags && !entry.villageArchetypes,
+  ).map(
+    (entry): NpcVoiceLine => ({
+      id: entry.id,
+      text: entry.text,
+      priority: 1,
+      roles: entry.roles,
+      tags: entry.tags,
+      portraitId: entry.tags.includes('shop')
+        ? 'shopkeeper-neutral'
+        : entry.tags.includes('guard')
+          ? 'guard-neutral'
+          : 'villager-neutral',
+    }),
+  ),
   {
     id: 'low-health-shop',
     text: 'Looking fragile. We sell solutions and deniability.',
@@ -130,10 +149,13 @@ export function selectNpcVoiceLine(context: NpcVoiceContext): NpcVoiceLine {
   if (valid.length === 0) {
     return fallback;
   }
-  const highestPriority = Math.max(...valid.map((line) => line.priority));
-  const best = valid.filter((line) => line.priority === highestPriority);
-  const random = context.random ?? Math.random;
-  return best[Math.floor(random() * best.length)] ?? best[0] ?? fallback;
+  const selected =
+    selectVoiceCandidate(valid, {
+      key: (line) => line.id,
+      score: (line) => line.priority,
+      random: context.random ?? Math.random,
+    }) ?? fallback;
+  return { ...selected, text: i18n.getActorVoice(selected.id, 'line') ?? selected.text };
 }
 
 function isLineValid(line: NpcVoiceLine, context: NpcVoiceContext): boolean {

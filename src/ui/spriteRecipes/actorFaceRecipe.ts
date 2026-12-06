@@ -1,0 +1,194 @@
+import { stableStringHashPositive } from '../../core/math.js';
+import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
+import type { QuestGiverSpritePalette, QuestGiverSpriteVariant } from './questGiverRecipe.js';
+import { fillPixel } from './spriteGeometry.js';
+
+interface ActorFacePalette extends QuestGiverSpritePalette {
+  hat: number;
+  ears: number;
+  hatColor: string;
+}
+
+const CANVAS = 14;
+const OFFSET = 3;
+const HATS = [
+  [],
+  [
+    [2, 0],
+    [3, 0],
+    [4, 0],
+    [5, 0],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+    [4, 1],
+    [5, 1],
+    [6, 1],
+  ],
+  [
+    [3, -2],
+    [3, -1],
+    [4, -1],
+    [2, 0],
+    [3, 0],
+    [4, 0],
+    [5, 0],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+    [4, 1],
+    [5, 1],
+    [6, 1],
+  ],
+  [
+    [2, -1],
+    [3, -1],
+    [4, -1],
+    [5, -1],
+    [2, 0],
+    [3, 0],
+    [4, 0],
+    [5, 0],
+    [1, 1],
+    [2, 1],
+    [3, 1],
+    [4, 1],
+    [5, 1],
+    [6, 1],
+  ],
+] as const;
+const EARS = [
+  [],
+  [
+    [-1, 2],
+    [0, 2],
+    [1, 2],
+    [0, 3],
+    [1, 3],
+    [6, 2],
+    [7, 2],
+    [8, 2],
+    [6, 3],
+    [7, 3],
+  ],
+  [
+    [-1, 0],
+    [-1, 1],
+    [0, 1],
+    [0, 2],
+    [1, 2],
+    [1, 3],
+    [8, 0],
+    [7, 1],
+    [8, 1],
+    [6, 2],
+    [7, 2],
+    [6, 3],
+  ],
+  [
+    [0, 2],
+    [1, 2],
+    [-1, 3],
+    [0, 3],
+    [1, 3],
+    [-1, 4],
+    [6, 2],
+    [7, 2],
+    [6, 3],
+    [7, 3],
+    [8, 4],
+  ],
+  [
+    [-1, 0],
+    [-1, 1],
+    [0, 1],
+    [0, 2],
+    [1, 2],
+    [1, 3],
+    [6, 2],
+    [7, 2],
+    [6, 3],
+  ],
+] as const;
+
+export function actorFacePalette(
+  id: string,
+  base: QuestGiverSpritePalette,
+  goblin: boolean,
+): ActorFacePalette {
+  const seed = stableStringHashPositive(id + ':face');
+  const colors = ['#3d7a2f', '#73964c', '#487d57', '#879a46'];
+  const hats = ['#ac874f', '#8461a1', '#a85b4d', '#596572'];
+  return {
+    ...base,
+    robeColor: goblin ? colors[seed % colors.length] : base.robeColor,
+    hat: Math.floor(seed / 16) % HATS.length,
+    ears: goblin ? 1 + (Math.floor(seed / 4) % (EARS.length - 1)) : 0,
+    hatColor: hats[Math.floor(seed / 64) % hats.length],
+  };
+}
+
+/** Expand the canvas, never reduce the original eight-pixel face scale. */
+export function actorFaceTextureSize(baseSize: number): number {
+  return Math.max(1, Math.floor(baseSize / 8)) * CANVAS;
+}
+
+export function buildActorFacePixels(
+  palette: ActorFacePalette,
+  variant: QuestGiverSpriteVariant,
+): Map<string, string> {
+  const colors = new Map<string, string>();
+  const put = (x: number, y: number, color: string) => colors.set(`${x},${y}`, color);
+  for (let y = 2; y <= 5; y += 1) {
+    for (let x = 2; x <= 5; x += 1) put(x, y, palette.robeColor);
+  }
+  for (const [x, y] of EARS[palette.ears] ?? []) put(x, y, palette.robeColor);
+  for (const [x, y] of HATS[palette.hat] ?? []) put(x, y, palette.hatColor);
+
+  const pixels = new Map<string, string>();
+  for (const key of colors.keys()) {
+    const [x, y] = key.split(',').map(Number);
+    for (const [dx, dy] of [
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ]) {
+      pixels.set(`${x + dx},${y + dy}`, palette.outlineColor);
+    }
+  }
+  for (const [key, color] of colors) pixels.set(key, color);
+  // The face is sacred: accessory layers cannot overwrite these landmarks.
+  for (const x of [2, 5]) {
+    pixels.set(`${x},3`, variant === 'blink' ? palette.outlineColor : palette.eyeColor);
+  }
+  for (const x of [3, 4]) pixels.set(`${x},5`, palette.trimColor);
+  return pixels;
+}
+
+export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant, ActorFacePalette> =
+  {
+    id: 'actor-face',
+    variants: ['idle', 'blink'],
+    getPaletteKey(palette) {
+      return [
+        palette.robeColor,
+        palette.trimColor,
+        palette.outlineColor,
+        palette.eyeColor,
+        palette.hat,
+        palette.ears,
+        palette.hatColor,
+      ].join('-');
+    },
+    draw(context, variant, size, palette) {
+      const pixelSize = Math.max(1, Math.floor(size / CANVAS));
+      context.save();
+      context.imageSmoothingEnabled = false;
+      for (const [key, color] of buildActorFacePixels(palette, variant)) {
+        const [x, y] = key.split(',').map(Number);
+        fillPixel(context, x + OFFSET, y + OFFSET, pixelSize, color);
+      }
+      context.restore();
+    },
+  };

@@ -1,6 +1,7 @@
 import type { GridConfig } from '../config/gameConfig.js';
+import { vectorKey } from '../core/math.js';
 import type { RandomGenerator } from '../core/rng.js';
-import type { BiomeId } from './biomes.js';
+import { biomeHasTag, biomeIsFamily, type BiomeId } from './biomes.js';
 import { createHumanoidSpawn } from './humanoidSpawn.js';
 import {
   fillRect,
@@ -103,6 +104,139 @@ const VILLAGE_ATTEMPTS = 28;
 const VILLAGE_MARGIN = 5;
 const SAFE_AREA_PADDING = 5;
 
+export type VillageArchetype = NonNullable<NonNullable<RoomSnapshot['village']>['archetype']>;
+
+/** Treat old village snapshots as normal, and do not assume a village context outside its bounds. */
+export function villageArchetypeAt(
+  village: RoomSnapshot['village'],
+  position: { x: number; y: number } | undefined,
+): VillageArchetype | undefined {
+  if (!village || !position) return undefined;
+  const area = village.safeArea;
+  return position.x >= area.left &&
+    position.x < area.left + area.width &&
+    position.y >= area.top &&
+    position.y < area.top + area.height
+    ? (village.archetype ?? 'normal')
+    : undefined;
+}
+
+export function selectVillageArchetype(
+  biomeId: BiomeId,
+  nearWater: boolean,
+  rng: RandomGenerator,
+): VillageArchetype {
+  if (biomeIsFamily(biomeId, 'forest') && rng() < 0.7) return 'forest';
+  if ((nearWater || biomeHasTag(biomeId, 'shore')) && rng() < 0.65) return 'fishing';
+  if (
+    (biomeIsFamily(biomeId, 'grassland') ||
+      biomeId === 'provence-valley' ||
+      biomeId === 'verdigris-basin') &&
+    rng() < 0.55
+  )
+    return 'farming';
+  return rng() < 0.4 ? 'crossroads' : 'normal';
+}
+
+type House = readonly [number, number, number, number, 'north' | 'south'];
+const SPECIAL_HOUSES: Record<Exclude<VillageArchetype, 'normal'>, readonly House[]> = {
+  crossroads: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+    [12, 9, 5, 4, 'north'],
+  ],
+  farming: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+  ],
+  fishing: [
+    [1, 1, 5, 4, 'south'],
+    [12, 1, 5, 4, 'south'],
+    [1, 9, 5, 4, 'north'],
+  ],
+  forest: [
+    [1, 1, 5, 4, 'south'],
+    [12, 3, 5, 4, 'south'],
+    [3, 9, 5, 4, 'north'],
+  ],
+};
+
+export type VillageDressing = 'lane' | 'field' | 'grass' | 'boardwalk';
+
+interface VillageDressingPatch {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tile: string;
+  art?: VillageDressing;
+}
+
+const VILLAGE_DRESSING: Record<VillageArchetype, readonly VillageDressingPatch[]> = {
+  normal: [],
+  crossroads: [
+    { x: 0, y: 5, width: 18, height: 4, tile: 'W', art: 'lane' },
+    { x: 8, y: 0, width: 2, height: 14, tile: 'W', art: 'lane' },
+    { x: 6, y: 5, width: 6, height: 4, tile: 'E' },
+  ],
+  farming: [
+    ...[9, 11, 13].map(
+      (y): VillageDressingPatch => ({ x: 11, y, width: 6, height: 1, tile: 'W', art: 'field' }),
+    ),
+    ...[10, 12].map(
+      (y): VillageDressingPatch => ({ x: 11, y, width: 6, height: 1, tile: 'E', art: 'grass' }),
+    ),
+  ],
+  fishing: [
+    { x: 11, y: 9, width: 7, height: 5, tile: 'W', art: 'boardwalk' },
+    { x: 12, y: 10, width: 6, height: 4, tile: '~' },
+    { x: 14, y: 10, width: 2, height: 2, tile: 'W', art: 'boardwalk' },
+  ],
+  forest: [
+    { x: 0, y: 5, width: 5, height: 4, tile: 'E', art: 'grass' },
+    { x: 12, y: 8, width: 6, height: 6, tile: 'E', art: 'grass' },
+    ...[
+      [1, 6],
+      [3, 8],
+      [13, 10],
+      [16, 12],
+      [11, 11],
+    ].map(([x, y]): VillageDressingPatch => ({ x, y, width: 1, height: 1, tile: '#' })),
+  ],
+};
+
+/** Decoration is derived from the same patches used by generation; the current tile remains authoritative. */
+export function villageDressingAt(
+  village: RoomSnapshot['village'],
+  x: number,
+  y: number,
+  tile: string,
+): VillageDressing | undefined {
+  if (!village || !village.archetype) return undefined;
+  const localX = x - village.safeArea.left;
+  const localY = y - village.safeArea.top;
+  const patches = VILLAGE_DRESSING[village.archetype];
+  for (let index = patches.length - 1; index >= 0; index--) {
+    const patch = patches[index];
+    if (
+      localX >= patch.x &&
+      localX < patch.x + patch.width &&
+      localY >= patch.y &&
+      localY < patch.y + patch.height
+    ) {
+      return tile === patch.tile ? patch.art : undefined;
+    }
+  }
+  return undefined;
+}
+
+/** The generator's field patches are also the authoritative village crop boundaries. */
+export function isVillageFarmPlot(room: RoomSnapshot, x: number, y: number): boolean {
+  return villageDressingAt(room.village, x, y, room.layout[y]?.[x] ?? '') === 'field';
+}
+
 function drawHouse(
   layout: string[][],
   left: number,
@@ -138,12 +272,59 @@ function drawMarketStall(layout: string[][], left: number, top: number): void {
   setTile(layout, left + 4, top + 2, 'L');
 }
 
+/** Only carve terrain, never structures or protected cells; keep a walkable ring around houses. */
+function findForestVillageClearing(
+  layout: string[][],
+  grid: GridConfig,
+  width: number,
+  height: number,
+  options: StructurePlacementOptions,
+) {
+  const margin = options.margin ?? VILLAGE_MARGIN;
+  const centerX = Math.floor((grid.cols - width) / 2);
+  const centerY = Math.floor((grid.rows - height) / 2);
+  for (const [dx, dy] of [
+    [0, 0],
+    [-2, 0],
+    [2, 0],
+    [0, -2],
+    [0, 2],
+  ]) {
+    const left = centerX + dx;
+    const top = centerY + dy;
+    if (
+      left < margin ||
+      top < margin ||
+      left + width > grid.cols - margin ||
+      top + height > grid.rows - margin
+    )
+      continue;
+    let valid = true;
+    let touchesPath = false;
+    for (let y = top; y < top + height; y++) {
+      for (let x = left; x < left + width; x++) {
+        const tile = layout[y]?.[x];
+        if ((tile !== '.' && tile !== '#') || options.forbiddenCells?.has(vectorKey({ x, y }))) {
+          valid = false;
+        }
+        if (
+          tile === '.' &&
+          (x === left || x === left + width - 1 || y === top || y === top + height - 1)
+        )
+          touchesPath = true;
+      }
+    }
+    if (valid && touchesPath) return { left, top, width, height };
+  }
+  return null;
+}
+
 export function tryPlaceVillage(
   layout: string[][],
   grid: GridConfig,
   rng: RandomGenerator,
   biomeId: BiomeId,
-  options: StructurePlacementOptions = {},
+  options: StructurePlacementOptions & { forestClearing?: boolean } = {},
 ): {
   questGiver: RoomSnapshot['questGiver'];
   village: NonNullable<RoomSnapshot['village']>;
@@ -154,29 +335,48 @@ export function tryPlaceVillage(
   const plazaHeight = 4;
   const footprintWidth = 18;
   const footprintHeight = plazaHeight + SAFE_AREA_PADDING * 2;
-  const footprint = findRandomRectPlacement(layout, grid, rng, {
-    width: footprintWidth,
-    height: footprintHeight,
-    margin: options.margin ?? VILLAGE_MARGIN,
-    attempts: VILLAGE_ATTEMPTS,
-    forbiddenCells: options.forbiddenCells,
-  });
+  const footprint = options.forestClearing
+    ? findForestVillageClearing(layout, grid, footprintWidth, footprintHeight, options)
+    : findRandomRectPlacement(layout, grid, rng, {
+        width: footprintWidth,
+        height: footprintHeight,
+        margin: options.margin ?? VILLAGE_MARGIN,
+        attempts: VILLAGE_ATTEMPTS,
+        forbiddenCells: options.forbiddenCells,
+      });
   if (!footprint) return null;
 
+  const nearWater = layout
+    .slice(Math.max(0, footprint.top - 5), footprint.top + footprint.height + 5)
+    .some((row) =>
+      row
+        .slice(Math.max(0, footprint.left - 5), footprint.left + footprint.width + 5)
+        .some((tile) => tile === '~' || tile === 'O'),
+    );
+  const archetype = options.forestClearing
+    ? 'forest'
+    : selectVillageArchetype(biomeId, nearWater, rng);
   const plaza = {
     left: footprint.left + 6,
     top: footprint.top + SAFE_AREA_PADDING,
     width: plazaWidth,
     height: plazaHeight,
   };
-  const safeArea = {
-    left: plaza.left - SAFE_AREA_PADDING,
-    top: plaza.top - SAFE_AREA_PADDING,
-    width: plaza.width + SAFE_AREA_PADDING * 2,
-    height: plaza.height + SAFE_AREA_PADDING * 2,
-  };
+  const safeArea = { ...footprint };
   fillRect(layout, safeArea.left, safeArea.top, safeArea.width, safeArea.height, 'E');
   fillRect(layout, plaza.left, plaza.top, plaza.width, plaza.height, 'E');
+
+  // Use existing safe-floor and water glyphs; decoration changes art, not collision or farming rules.
+  for (const patch of VILLAGE_DRESSING[archetype]) {
+    fillRect(
+      layout,
+      footprint.left + patch.x,
+      footprint.top + patch.y,
+      patch.width,
+      patch.height,
+      patch.tile,
+    );
+  }
 
   const lanterns = [
     { x: plaza.left + 1, y: plaza.top + 1 },
@@ -186,9 +386,37 @@ export function tryPlaceVillage(
   ];
   lanterns.forEach((spot) => setTile(layout, spot.x, spot.y, 'L'));
 
-  drawHouse(layout, plaza.left - 6, plaza.top - 1, 5, 4, 'south');
-  drawHouse(layout, plaza.left + plaza.width + 1, plaza.top - 1, 5, 4, 'south');
-  drawHouse(layout, plaza.left + 1, plaza.top + plaza.height + 1, 6, 4, 'north');
+  const patterns = [
+    [
+      [0, 4, 5, 4, 'south'],
+      [13, 4, 5, 4, 'south'],
+      [7, 10, 6, 4, 'north'],
+    ],
+    [
+      [1, 1, 5, 4, 'south'],
+      [12, 1, 5, 4, 'south'],
+      [1, 9, 5, 4, 'north'],
+      [12, 9, 5, 4, 'north'],
+    ],
+    [
+      [0, 1, 5, 4, 'south'],
+      [0, 7, 5, 4, 'north'],
+      [12, 9, 5, 4, 'north'],
+    ],
+    [
+      [1, 1, 5, 4, 'south'],
+      [12, 2, 5, 4, 'south'],
+      [1, 9, 5, 4, 'north'],
+    ],
+  ] as const;
+  const favored = biomeId === 'provence-valley' || biomeId === 'verdigris-basin' ? 2 : 0;
+  const pattern =
+    archetype === 'normal'
+      ? (patterns[rng() < 0.4 ? favored : Math.floor(rng() * patterns.length)] ?? patterns[0])
+      : SPECIAL_HOUSES[archetype];
+  for (const [x, y, width, height, door] of pattern) {
+    drawHouse(layout, footprint.left + x, footprint.top + y, width, height, door);
+  }
 
   const questSpot = {
     x: plaza.left + Math.floor(plaza.width / 2),
@@ -226,6 +454,7 @@ export function tryPlaceVillage(
   return {
     questGiver: createHumanoidSpawn(villagerName, questSpot.x, questSpot.y, portraitId),
     village: {
+      archetype,
       name: villageName,
       center: { x: questSpot.x, y: questSpot.y },
       safeArea,

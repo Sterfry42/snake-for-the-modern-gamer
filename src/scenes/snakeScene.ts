@@ -116,6 +116,7 @@ import type { OwnedSkillState } from '../systems/skillTypes.js';
 import { QuestHud } from '../ui/questHud.js';
 import { QuestPopup } from '../ui/questPopup.js';
 import { ChoicePopup } from '../ui/choicePopup.js';
+import { isVillageFarmPlot } from '../world/village.js';
 import type { NormalizedChoiceOption } from '../ui/choicePopupModel.js';
 import { FarmingMenu } from '../ui/farmingMenu.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
@@ -163,6 +164,11 @@ import {
   type DatingSceneButton,
 } from '../ui/datingScenePopup.js';
 import { RuntimeSpriteFactory } from '../ui/runtimeSpriteFactory.js';
+import {
+  actorFacePalette,
+  actorFaceSpriteRecipe,
+  actorFaceTextureSize,
+} from '../ui/spriteRecipes/actorFaceRecipe.js';
 import {
   questGiverSpriteRecipe,
   type QuestGiverSpritePalette,
@@ -1246,6 +1252,8 @@ const SIMULATION_MODE_RULES: Record<GameMode, Record<string, ClockRule>> = {
 
 interface VillageResidentRetainedTarget {
   sprite: Phaser.GameObjects.Image;
+  textures: { idle: string; blink: string };
+  blinkOffset: number;
   indicator: Phaser.GameObjects.Text;
   speechText: Phaser.GameObjects.Text;
   sleepText: Phaser.GameObjects.Text;
@@ -1375,6 +1383,7 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly baseActorStepIntervalMs = 100;
   private readonly baseBulletStepIntervalMs = 100;
   private readonly baseHazardStepIntervalMs = 100;
+  private townBannerEntranceId?: string;
   private bulletTrainPromptVisible = false;
   private bulletTrainStationActive = false;
   private rollercoasterPromptVisible = false;
@@ -1386,6 +1395,7 @@ export default class SnakeScene extends Phaser.Scene {
   private hazardStepIntervalMs = this.baseHazardStepIntervalMs;
   private lastEnemySnakeNearFxAtMs = 0;
   private drivingCar: DrivingCarState | null = null;
+  private vehicleMovementReconciliations = 0;
   private carThrottle = 0;
   private carSteering = 0;
   private carInputHeld: CarHeldInputState = createCarHeldInputState();
@@ -1747,6 +1757,12 @@ export default class SnakeScene extends Phaser.Scene {
       generatedRooms: this.snakeGame?.getGeneratedRoomCount() ?? 0,
       renderCallsPerFrame: this.renderCallsThisFrame,
       mode: this.getGameMode(),
+      movement: {
+        sceneVehicle: Boolean(this.drivingCar),
+        activeVehicle: Boolean(this.snakeGame?.getFlag('vehicle.active')),
+        manualResumePending: Boolean(this.snakeGame?.getFlag('traversal.manualResumePending')),
+        vehicleReconciliations: this.vehicleMovementReconciliations,
+      },
     };
   }
 
@@ -3869,7 +3885,8 @@ export default class SnakeScene extends Phaser.Scene {
     const tool = this.snakeGame.getFarmTool();
     const head = this.snakeGame.getSnakeBody()[0];
     const pos = head && this.snakeGame.resolveRoomPosition(head);
-    if (!pos || !head || !this.farmingMenu) return false;
+    const farmingMenu = this.farmingMenu;
+    if (!pos || !head || !farmingMenu) return false;
     const facing = this.snakeGame.getFarmToolTarget();
     const target = { dx: facing.x, dy: facing.y };
     const cell = this.snakeGame
@@ -3909,7 +3926,35 @@ export default class SnakeScene extends Phaser.Scene {
     )
       action = 'toggleGate';
     if (!action) return false;
-    const result = await this.farmingMenu.perform(action, target, seed);
+    const room = this.snakeGame.getCurrentRoom();
+    if (action === 'harvest' && cell?.crop && isVillageFarmPlot(room, cell.x, cell.y)) {
+      const cropInstanceId = cell.crop.instanceId;
+      const contextToken = this.snakeGame.getFarmContextToken();
+      this.villageShopPopup.show(
+        `${room.village?.name ?? 'Village'} — private field`,
+        [
+          { id: 'leave', title: 'Leave', description: 'The crop belongs to the villagers.' },
+          {
+            id: 'steal',
+            title: 'Steal harvest',
+            description: 'Take the produce. Anyone nearby may witness the theft.',
+          },
+        ],
+        (id) => {
+          if (id !== 'steal') return;
+          if (this.snakeGame.getFarmContextToken() !== contextToken) {
+            this.showQuestHintPopup('You moved. Select the crop again.', '#ffd166');
+            return;
+          }
+          void farmingMenu.perform('harvest', target, undefined, cropInstanceId).then((result) => {
+            this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
+            this.isDirty = true;
+          });
+        },
+      );
+      return true;
+    }
+    const result = await farmingMenu.perform(action, target, seed);
     this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ffd166');
     this.isDirty = true;
     if (result.ok && seed && this.snakeGame.getInventory().getItemCount(seed) === 0) {
@@ -12199,6 +12244,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.atmosphereAudioManager.refresh();
       return;
     }
+    this.reconcileLocalVehicleMovement();
     const mode = this.getGameMode();
     if (this.shouldAdvanceAtmosphereForMode(mode)) {
       const before = Math.floor(Number(this.getFlag<number>('timeMs') ?? 0) / 50);
@@ -12221,6 +12267,15 @@ export default class SnakeScene extends Phaser.Scene {
     } finally {
       this.gameSession.endSnapshotBatch();
     }
+  }
+
+  private reconcileLocalVehicleMovement(): void {
+    const active = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
+    if (Boolean(active) === Boolean(this.drivingCar)) return;
+    this.drivingCar = active;
+    this.vehicleMovementReconciliations += 1;
+    this.resetCarControls();
+    this.isDirty = true;
   }
 
   private shouldAdvanceAtmosphereForMode(mode: GameMode): boolean {
@@ -13673,7 +13728,12 @@ export default class SnakeScene extends Phaser.Scene {
     } else {
       this.firstPersonInputFacing = null;
       this.firstPersonRenderer.hide();
+      const townDoorBanner = binocularsView
+        ? undefined
+        : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
+      this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
+        townDoorBanner,
         hiddenAppleTile,
         wallSenseRadius,
         snakeColor,
@@ -16412,6 +16472,19 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const room = this.snakeGame.getCurrentRoom();
     const interact = this.getInteractPromptText();
+    const head = this.getHeadLocalPosition();
+    if (head && room.village?.archetype === 'farming' && !this.snakeGame.getFarmTool()) {
+      const direction = this.snakeGame.getFarmToolTarget();
+      const x = head.x + direction.x,
+        y = head.y + direction.y;
+      if (
+        isVillageFarmPlot(room, x, y) &&
+        this.snakeGame
+          .getFarmCells()
+          .some((cell) => cell.x === x && cell.y === y && cell.crop?.stage === 'ready')
+      )
+        return { text: `Inspect village harvest (${interact})` };
+    }
     const shopkeeper = room.village?.shopkeeper;
     if (shopkeeper && this.distanceFromHeadToLocal(shopkeeper) <= 1) {
       return { text: `Shop with ${shopkeeper.name ?? 'shopkeeper'} (${interact})` };
@@ -16836,23 +16909,37 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private async tryInteractTownBuildingDoor(): Promise<boolean> {
-    if (this.paused || this.offeredQuest || this.choicePopupVisible) {
-      return false;
-    }
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
     const door = this.snakeGame.getNearbyTownBuildingDoor();
-    if (!door) {
-      return false;
+    if (!door) return false;
+    const enter = async (doorAction: 'enter' | 'break-in' = 'enter') => {
+      const result = await this.gameConnection.send({
+        type: 'worldInteraction',
+        action: 'town-door',
+        playerId: this.snakeGame.getLocalPlayerId(),
+        optionId: door.entranceId,
+        doorAction,
+      });
+      this.showQuestHintPopup(
+        result.message ?? result.reason ?? 'Action completed.',
+        result.ok ? '#b6ff6a' : '#ff6b6b',
+      );
+      this.isDirty = this.isDirty || result.ok;
+    };
+    if (this.snakeGame.resolveNearbyTownDoorAccess()?.actions.includes('break-in')) {
+      this.villageShopPopup.show(
+        door.displayName,
+        [
+          { id: 'leave', title: 'Leave', description: 'Respect the owner’s property.' },
+          { id: 'break-in', title: 'Break in', description: 'Force entry. This is a crime.' },
+        ],
+        (id) => {
+          if (id === 'break-in') void enter('break-in');
+        },
+      );
+      return true;
     }
-    const result = await this.gameConnection.send({
-      type: 'worldInteraction',
-      action: 'town-door',
-      playerId: this.snakeGame.getLocalPlayerId(),
-    });
-    this.showQuestHintPopup(
-      result.message ?? result.reason ?? 'Action completed.',
-      result.ok ? '#b6ff6a' : '#ff6b6b',
-    );
-    this.isDirty = this.isDirty || result.ok;
+    await enter();
     return true;
   }
 
@@ -24545,28 +24632,22 @@ export default class SnakeScene extends Phaser.Scene {
         badgeText.setVisible(false);
         return;
       }
-      const palette = isGoblin
-        ? this.paletteForGoblinResident(goblinStanding)
+      const base = isGoblin
+        ? this.paletteForGoblinResident('neutral')
         : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
+      const palette = actorFacePalette(resident.actorId, base, isGoblin);
       const textures = this.runtimeSpriteFactory.ensureRecipe(
-        questGiverSpriteRecipe,
-        Math.max(16, Math.floor(this.grid.cell * 0.84)),
+        actorFaceSpriteRecipe,
+        actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
         palette,
       );
-      const animKey = `village-resident-${resident.actorId}-${index}`;
-      if (!this.anims.exists(animKey)) {
-        this.anims.create({
-          key: animKey,
-          frames: [{ key: textures.idle }, { key: textures.blink }],
-          frameRate: 2,
-          repeat: -1,
-        });
-      }
+      const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
+      const blinking = (this.time.now + blinkOffset) % 4_500 < 180;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
       sprite
-        .setTexture(textures.idle)
+        .setTexture(blinking ? textures.blink : textures.idle)
         .setPosition(world.x, world.y - 2 + bobOffset)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
@@ -24616,11 +24697,10 @@ export default class SnakeScene extends Phaser.Scene {
       } else {
         activityPropSprite.setVisible(false);
       }
-      if (sprite.anims.currentAnim?.key !== animKey) {
-        sprite.play(animKey);
-      }
       this.villageResidentRetainedTargets.set(`actor-npc:${actor.id}`, {
         sprite,
+        textures,
+        blinkOffset,
         indicator,
         speechText,
         sleepText,
@@ -24640,6 +24720,9 @@ export default class SnakeScene extends Phaser.Scene {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
       if (!target.sprite.visible || actor?.presence?.roomId !== this.currentRoomId) continue;
+      const blinking = (this.time.now + target.blinkOffset) % 4_500 < 180;
+      const texture = blinking ? target.textures.blink : target.textures.idle;
+      if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
       const world = this.tileToWorldLocalInRoom(actor.presence.position);
       if (updatePositions) {
         const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8;
@@ -24713,13 +24796,13 @@ export default class SnakeScene extends Phaser.Scene {
           return [];
         }
         const isGoblin = profile.factionId === 'goblin-camps' || profile.species === 'goblin';
-        const palette = isGoblin
-          ? this.paletteForGoblinResident(goblinStanding)
+        const base = isGoblin
+          ? this.paletteForGoblinResident('neutral')
           : this.paletteForResident(profile.actorId);
         const textures = this.runtimeSpriteFactory.ensureRecipe(
-          questGiverSpriteRecipe,
-          Math.max(16, Math.floor(this.grid.cell * 0.84)),
-          palette,
+          actorFaceSpriteRecipe,
+          actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+          actorFacePalette(profile.actorId, base, isGoblin),
         );
         return [
           {

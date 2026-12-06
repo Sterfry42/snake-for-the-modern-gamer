@@ -117,7 +117,7 @@ export function executeSceneGameplayAction(
           };
         }
         case 'town-door': {
-          const result = game.enterNearbyTownBuildingDoor();
+          const result = game.enterNearbyTownBuildingDoor(command.optionId, command.doorAction);
           return result.ok ? result : { ...result, reason: result.message };
         }
         case 'town-grate':

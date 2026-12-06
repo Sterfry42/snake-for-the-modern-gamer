@@ -1,4 +1,5 @@
 import type { FactionRelationState } from '../../factions/factionTypes.js';
+import type { VillageArchetype } from '../../world/village.js';
 import type { BiomeId } from '../../world/biomes.js';
 import type { WorldEventType } from '../../events/worldEventTypes.js';
 import type { RelationshipStage } from '../../relationships/relationshipTypes.js';
@@ -25,6 +26,7 @@ export type ActorVoiceTopic =
   | 'talk.player.wanted'
   | 'talk.introduction'
   | 'talk.local.biome'
+  | 'talk.local.village'
   | 'talk.local.town'
   | 'talk.local.civic'
   | 'talk.generic'
@@ -104,6 +106,7 @@ export interface ActorConversationContext {
   recentEvents: string[];
   rumors: ActorConversationRumor[];
   factionEvents: ActorFactionConversationState[];
+  villageArchetype?: VillageArchetype;
   town?: {
     id: string;
     name: string;
@@ -136,6 +139,7 @@ export interface ActorVoiceEntry {
   kinds?: ActorKind[];
   species?: ActorSpecies[];
   biomeIds?: BiomeId[];
+  villageArchetypes?: VillageArchetype[];
   minDangerLevel?: number;
   maxDangerLevel?: number;
   factions?: string[];

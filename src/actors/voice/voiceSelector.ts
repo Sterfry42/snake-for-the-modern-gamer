@@ -1,3 +1,5 @@
+import { selectVoiceCandidate } from './voiceSelection.js';
+import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
 import {
@@ -21,6 +23,7 @@ import {
   ROLE_CONTEXT_TALK_VOICE,
 } from './voicePacks/roleContextVoice.js';
 import { TALK_VOICE } from './voicePacks/talkVoice.js';
+import { LIVING_WORLD_VOICE } from './voicePacks/livingWorldVoice.js';
 import type {
   ActorConversationContext,
   ActorConversationResult,
@@ -34,6 +37,7 @@ import { i18n } from '../../i18n/i18nManager.js';
 
 const ALL_VOICE_ENTRIES: readonly ActorVoiceEntry[] = [
   ...TALK_VOICE,
+  ...LIVING_WORLD_VOICE,
   ...EXPANDED_TALK_VOICE,
   ...DEEP_TALK_VOICE,
   ...ASK_AROUND_VOICE,
@@ -62,34 +66,17 @@ export function selectActorConversation(
   const pool =
     repeatSafe.length > 0 ? repeatSafe : valid.length > 0 ? valid : fallback ? [fallback] : [];
   const recentIds = recentConversationIds(context);
-  const scored = pool.map((entry) => ({
-    entry,
-    score:
-      entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
-  }));
-  const highest = Math.max(...scored.map((item) => item.score));
-  const closeEnough = recentIds.length === 0 ? 0 : context.bucket === 'ask-around' ? 10 : 10;
-  const best = scored
-    .filter((item) => item.score >= highest - closeEnough)
-    .map((item) => item.entry);
-  const fresh = best.filter((entry) => !recentIds.includes(entry.id));
-  const expandedFresh =
-    fresh.length > 0
-      ? fresh
-      : scored
-          .filter(
-            (item) =>
-              !recentIds.includes(item.entry.id) &&
-              !entryUsesRecentlySelectedRumor(item.entry, context) &&
-              item.score >= highest - 40,
-          )
-          .map((item) => item.entry);
-  const rotationPool =
-    expandedFresh.length > 0 ? expandedFresh : best.filter((entry) => entry.id !== recentIds[0]);
-  const candidates = rotationPool.length > 0 ? rotationPool : best;
-  const random = context.random ?? Math.random;
   const selected =
-    candidates[Math.floor(random() * candidates.length)] ?? candidates[0] ?? best[0] ?? fallback!;
+    selectVoiceCandidate(pool, {
+      key: (entry) => entry.id,
+      score: (entry) =>
+        entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
+      recent: recentIds,
+      nearTop: recentIds.length === 0 ? 0 : 10,
+      expandFreshBy: 40,
+      canExpand: (entry) => !entryUsesRecentlySelectedRumor(entry, context),
+      random: context.random ?? Math.random,
+    }) ?? fallback!;
   return materialize(selected, context);
 }
 
@@ -140,11 +127,17 @@ function recentConversationIds(context: ActorConversationContext): string[] {
 function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext): boolean {
   const { actor } = context;
   if (entry.bucket !== context.bucket) return false;
+  if (entry.topic === 'talk.local.town' && !context.town) return false;
   if (entry.tags.includes('introduction') && healthBand(context) !== 'steady') return false;
   if (entry.roles && !entry.roles.includes(actor.role)) return false;
   if (entry.kinds && !entry.kinds.includes(actor.kind)) return false;
   if (entry.species && !entry.species.includes(actor.species)) return false;
   if (entry.biomeIds && !entry.biomeIds.includes(context.biomeId)) return false;
+  if (
+    entry.villageArchetypes &&
+    (!context.villageArchetype || !entry.villageArchetypes.includes(context.villageArchetype))
+  )
+    return false;
   if (entry.minDangerLevel !== undefined && context.dangerLevel < entry.minDangerLevel)
     return false;
   if (entry.maxDangerLevel !== undefined && context.dangerLevel > entry.maxDangerLevel)
@@ -279,7 +272,17 @@ function materialize(
 ): ActorConversationResult {
   const source = entry.source ?? inferSource(entry);
   const rumor = chooseRumorForEntry(entry, context);
-  const line = fillSlots(i18n.getActorVoice(entry.id, 'line') ?? entry.text, context, entry);
+  const translated = i18n.getActorVoice(entry.id, 'line');
+  const base = fillSlots(translated ?? entry.text, context, entry);
+  const line =
+    entry.bucket === 'talk' &&
+    (entry.topic === 'talk.introduction' ||
+      entry.topic === 'talk.generic' ||
+      entry.topic === 'talk.local.village')
+      ? applyActorVoiceStyle(context.actor, base, context.random ?? Math.random, {
+          localized: translated !== undefined || i18n.getCurrentLanguage() === 'en',
+        })
+      : base;
   const translatedBeat = i18n.getActorVoice(entry.id, 'beat');
   const beat = translatedBeat
     ? fillSlots(translatedBeat, context, entry)

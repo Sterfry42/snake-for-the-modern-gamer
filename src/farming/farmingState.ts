@@ -4,7 +4,9 @@ import { resolveBiomeAtmosphere } from '../world/atmosphereResolver.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import type { AtmosphereState } from '../world/atmosphereTypes.js';
 import type { BiomeId } from '../world/biomes.js';
-import { getCrop } from './cropCatalog.js';
+import { CROPS, getCrop } from './cropCatalog.js';
+import type { RoomSnapshot } from '../world/types.js';
+import { isVillageFarmPlot } from '../world/village.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type {
   FarmCell,
@@ -127,6 +129,38 @@ export class FarmingState {
     };
     return cell.crop;
   }
+  /** Initial discovery establishes real plots once. Dawn tends/replants them, never room reentry. */
+  tendVillage(room: RoomSnapshot, season: AtmosphereState['season'], dawn = false): void {
+    if (room.village?.archetype !== 'farming') return;
+    const area = room.village.safeArea;
+    const seasonal = CROPS.filter(
+      (crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(season),
+    );
+    if (!seasonal.length) return;
+    for (let y = area.top; y < area.top + area.height; y++) {
+      for (let x = area.left; x < area.left + area.width; x++) {
+        if (!isVillageFarmPlot(room, x, y)) continue;
+        const existing = this.get(room.id, x, y);
+        if (existing && !dawn) continue;
+        const cell = existing ?? this.till(room.id, room.biomeId, x, y, 'loam');
+        if (!cell) continue;
+        const hash = stableStringHashUnsigned(`${room.id}:${y}:village-crop`);
+        const def = seasonal[hash % seasonal.length];
+        if (!cell.crop || cell.crop.stage === 'withered') {
+          const crop = this.plant(cell, def.id, `village:${room.id}`);
+          if (!existing) {
+            crop.progress = (x + hash) % 3 === 0 ? 0.65 : 1;
+            crop.stage = stageFor(crop);
+          }
+        }
+        cell.moisture = Math.max(cell.moisture, 65);
+        cell.fertility = Math.max(cell.fertility, 65);
+        cell.weeds = 0;
+        this.touch(room.id, cell);
+      }
+    }
+  }
+
   dawn(day: number, execute: () => void): void {
     if (day <= (this.data.lastDawn ?? -1)) return;
     this.data.lastDawn = day;

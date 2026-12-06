@@ -66,7 +66,6 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         [
           'till',
           'water',
-          'harvest',
           'weed',
           'compost',
           'inspect',
@@ -75,6 +74,9 @@ export function isClientCommand(value: unknown): value is ClientCommand {
           'toggleGate',
           'reinforce',
         ].includes(String(value.action)) ||
+        (value.action === 'harvest' &&
+          (value.confirmed === undefined || typeof value.confirmed === 'boolean') &&
+          (value.cropInstanceId === undefined || validIdentifier(value.cropInstanceId))) ||
         (value.action === 'clear' &&
           (value.confirmed === undefined || typeof value.confirmed === 'boolean')) ||
         (value.action === 'plant' && validIdentifier(value.seedItemId))
@@ -168,7 +170,6 @@ export function isClientCommand(value: unknown): value is ClientCommand {
       return (
         [
           'garden',
-          'town-door',
           'town-grate',
           'open-gate',
           'quest-giver',
@@ -178,7 +179,12 @@ export function isClientCommand(value: unknown): value is ClientCommand {
           'trainer-learn',
         ].some((action) => action === value.action) ||
         ((value.action === 'alchemy' || value.action === 'quest-target') &&
-          (value.optionId === undefined || validIdentifier(value.optionId)))
+          (value.optionId === undefined || validIdentifier(value.optionId))) ||
+        (value.action === 'town-door' &&
+          (value.optionId === undefined || validIdentifier(value.optionId)) &&
+          (value.doorAction === undefined ||
+            value.doorAction === 'enter' ||
+            value.doorAction === 'break-in'))
       );
     case 'datingAction':
       if (

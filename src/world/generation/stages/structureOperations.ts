@@ -125,6 +125,35 @@ export class StructureOperations {
     const canPlaceOptionalLake =
       !context.isOcean && !context.isDenseForest && !this.isStartingArea(context.roomId);
     const entranceRunups = this.createEntranceRunupCells(context.grid, 5);
+    // Dense forest has its own rare settlement path; do not enable the ordinary structures.
+    if (
+      context.isDenseForest &&
+      !context.townAdjacency &&
+      !context.village &&
+      !context.questGiver &&
+      !this.isOriginRoom(context.roomId) &&
+      this.rng() < 0.07
+    ) {
+      const clearing = tryPlaceVillage(
+        context.layout,
+        context.grid,
+        this.rng,
+        context.palette.biomeId,
+        {
+          forbiddenCells: mergeProtectedCells(
+            entranceRunups,
+            context.protectedCells,
+            context.spawnGuard?.protected,
+          ),
+          margin: 5,
+          forestClearing: true,
+        },
+      );
+      if (clearing) {
+        context.village = clearing.village;
+        context.questGiver = clearing.questGiver;
+      }
+    }
     const libertyStructureFriendly =
       context.isLibertyBadlands &&
       (context.archetype?.id === 'monument-plaza' ||
@@ -155,6 +184,17 @@ export class StructureOperations {
       !this.hasLibertyStructure(context)
     ) {
       this.placeSettlement(context, entranceRunups, shouldGuaranteeStructure);
+    }
+
+    if (context.village) {
+      const area = context.village.safeArea;
+      const villageCells = new Set<string>();
+      for (let y = area.top; y < area.top + area.height; y++) {
+        for (let x = area.left; x < area.left + area.width; x++) {
+          villageCells.add(vectorKey({ x, y }));
+        }
+      }
+      context.protectedCells = mergeProtectedCells(context.protectedCells, villageCells);
     }
 
     if (
@@ -446,7 +486,11 @@ export class StructureOperations {
           this.rng,
           context.palette.biomeId,
           {
-            forbiddenCells,
+            forbiddenCells: mergeProtectedCells(
+              forbiddenCells,
+              context.protectedCells,
+              context.spawnGuard?.protected,
+            ),
             margin: 5,
           },
         );

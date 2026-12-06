@@ -258,6 +258,7 @@ import {
   cloneTown,
   discoverThievesGuild,
   isBlockingTownTile,
+  isTownBuildingExterior,
   reduceWantedViaGuild,
   resolveGuildJob,
   townGateFootprintCells,
@@ -281,7 +282,7 @@ import {
   townBusinessPolicyForRole,
   townBusinessPolicyForTemplate,
 } from '../world/townBusinessPolicy.js';
-import { tryPlaceVillage } from '../world/village.js';
+import { tryPlaceVillage, villageArchetypeAt, isVillageFarmPlot } from '../world/village.js';
 import { tryPlaceGoblinCamp } from '../world/goblinCamp.js';
 import { tryPlaceQuestHouse } from '../world/questHouse.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
@@ -841,7 +842,14 @@ export type QuestInteraction =
       options: Array<{ id: string; title: string; description: string }>;
     };
 
-export type DoorAction = 'enter' | 'knock' | 'use-key' | 'pick-lock' | 'inspect' | 'leave';
+export type DoorAction =
+  | 'enter'
+  | 'knock'
+  | 'use-key'
+  | 'pick-lock'
+  | 'inspect'
+  | 'leave'
+  | 'break-in';
 
 export interface DoorAccessResolution {
   access: 'open' | 'closed' | 'locked';
@@ -3069,6 +3077,9 @@ export class SnakeGame implements QuestRuntime {
     }
 
     let outcome = this.snakeStep(roomsChanged);
+    if (outcome.traversal === 'blocked') {
+      return this.createNoopActionStepResult(appleBeforeStep, roomsChanged);
+    }
     const steppedHead = this.snake.bodySegments[0];
     if (outcome.status === 'alive' && previousHead && steppedHead) {
       getDebugBus()?.emit({
@@ -3087,9 +3098,8 @@ export class SnakeGame implements QuestRuntime {
         },
       });
     }
-    if (outcome.status === 'alive') {
+    if (outcome.status === 'alive' && !outcome.traversal) {
       this.cavesRuntime.handleHeadTransition(previousRoom, roomsChanged);
-      this.handleLayerTransitionAtHead(previousRoom, roomsChanged);
     }
 
     const roomHasChanged = previousRoom !== this.snake.currentRoomId;
@@ -4215,6 +4225,8 @@ export class SnakeGame implements QuestRuntime {
         this.applyTownRuntimeToRoom(room);
       },
       isSolidCell: (room, x, y) => this.isEffectivelySolidCell(room, x, y),
+      isTraversalBoundary: (room, x, y) => this.isLayerStepBoundary(room, x, y),
+      resolveTraversal: (room, x, y) => this.resolveLayerStep(room, x, y, roomsChanged),
       ensureApple: (roomId: string, snake, score) => {
         const room = this.world.getRoom(roomId);
         const policy = getSpawnPolicy(room);
@@ -4372,7 +4384,12 @@ export class SnakeGame implements QuestRuntime {
       }
       const room = this.world.getRoom(info.roomId);
       const tile = room.layout[info.localY]?.[info.localX];
-      if (tile === undefined || this.isSolidTile(tile) || isBlockingTownTile(tile)) {
+      if (
+        tile === undefined ||
+        this.isLayerStepBoundary(room, info.localX, info.localY) ||
+        this.isSolidTile(tile) ||
+        isBlockingTownTile(tile)
+      ) {
         return { ok: false, reason: 'blocked', message: 'Maneuver lane is blocked.' };
       }
       path.push(point);
@@ -4487,6 +4504,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const room = this.world.getRoom(info.roomId);
     const tile = room.layout[info.localY]?.[info.localX];
+    if (this.isLayerStepBoundary(room, info.localX, info.localY)) return null;
     if (tileHasTag(tile, 'liquid') && !this.canSurviveWaterStep()) {
       return {
         key: `water:${target.x},${target.y}:${direction.x},${direction.y}`,
@@ -4646,24 +4664,40 @@ export class SnakeGame implements QuestRuntime {
     return false;
   }
 
-  private handleLayerTransitionAtHead(previousRoom: string, roomsChanged: Set<string>): void {
-    const head = this.snake.bodySegments[0];
-    if (!head) {
-      return;
+  private readonly lastBlockedTraversal = new Map<PlayerId, string>();
+
+  private showTraversalRejection(message: string, source: 'movement' | 'interaction'): void {
+    if (source === 'movement') {
+      if (this.lastBlockedTraversal.get(this.localPlayerId) === message) return;
+      this.lastBlockedTraversal.set(this.localPlayerId, message);
     }
-    const room = this.world.getRoom(this.snake.currentRoomId);
-    const local = this.worldToLocal(room.id, head);
-    const tile = room.layout[local.y]?.[local.x];
-    if (room.layer && tile === LAYER_EXIT_TILE && previousRoom === room.id) {
-      this.exitCurrentLayer(roomsChanged, 'movement');
-      return;
-    }
-    const entrance = room.layerEntrances?.find(
-      (entry) => entry.x === local.x && entry.y === local.y,
+    this.setFlag('ui.questInteraction', { message });
+  }
+
+  private isLayerStepBoundary(room: RoomSnapshot, x: number, y: number): boolean {
+    return (
+      Boolean(room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) ||
+      Boolean(room.layerEntrances?.some((entry) => entry.x === x && entry.y === y)) ||
+      isTownBuildingExterior(room, x, y)
     );
-    if (!entrance || previousRoom !== room.id) return;
+  }
+
+  private resolveLayerStep(
+    room: RoomSnapshot,
+    x: number,
+    y: number,
+    roomsChanged: Set<string>,
+  ): SnakeStepOutcome['traversal'] {
+    if (room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) {
+      return this.exitCurrentLayer(roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
+    }
+    const entrance = room.layerEntrances?.find((entry) => entry.x === x && entry.y === y);
+    if (!entrance) {
+      this.lastBlockedTraversal.delete(this.localPlayerId);
+      return isTownBuildingExterior(room, x, y) ? 'blocked' : undefined;
+    }
     const access = this.resolveTownDoorAccess(entrance);
-    if (access.access !== 'open' || entrance.locked) {
+    if (!access.autoEnter || entrance.locked) {
       this.recordLayerTraversal(
         'enter',
         'movement',
@@ -4672,20 +4706,22 @@ export class SnakeGame implements QuestRuntime {
         entrance.id,
         access.access,
       );
-      this.setFlag('ui.questInteraction', {
-        message: access.closureReason
+      this.showTraversalRejection(
+        access.closureReason
           ? `${access.displayName} is closed: ${access.closureReason}.`
           : `${access.displayName} is closed.`,
-      });
-      return;
+        'movement',
+      );
+      return 'blocked';
     }
-    this.enterLayer(entrance, roomsChanged, 'movement');
+    return this.enterLayer(entrance, roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
   }
 
   private enterLayer(
     entrance: LayerEntrance,
     roomsChanged: Set<string>,
     source: 'movement' | 'interaction',
+    forcedEntry = false,
   ): { ok: boolean; message: string } {
     this.recordLayerTraversal('enter', source, 'attempt', entrance.layerId, entrance.id);
     const instance = this.world.ensureLayerInstance(entrance);
@@ -4709,11 +4745,13 @@ export class SnakeGame implements QuestRuntime {
         if (!(error instanceof SpawnAreaUnavailable)) throw error;
         const message = 'The entrance is crowded. Wait for someone to move.';
         this.recordLayerTraversal('enter', source, 'rejected', instance.id, entrance.id, 'crowded');
-        this.setFlag('ui.questInteraction', { message });
+        this.showTraversalRejection(message, source);
         return { ok: false, message };
       }
     }
-    if (entrance.crimeOnEntry) this.applyCurrentTownCrime('theft', true, 1);
+    this.lastBlockedTraversal.delete(this.localPlayerId);
+    if (forcedEntry || entrance.crimeOnEntry || entrance.doorKind === 'homeDoorClosed')
+      this.applyCurrentTownCrime('theft', true, 1);
     this.snake.teleportTo(instance.id, position, direction);
     this.visitedRooms.add(instance.id);
     const runtime: LayerRuntimeState = {
@@ -4752,7 +4790,7 @@ export class SnakeGame implements QuestRuntime {
     this.recordLayerTraversal('exit', source, 'attempt', roomId, runtime?.entranceId);
     const reject = (reason: string) => {
       this.recordLayerTraversal('exit', source, 'rejected', roomId, runtime?.entranceId, reason);
-      this.setFlag('ui.questInteraction', { message: reason });
+      this.showTraversalRejection(reason, source);
       return { ok: false, reason };
     };
     if (!runtime || runtime.layerId !== roomId)
@@ -4767,6 +4805,7 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('traversal.manualResumePending', true);
       return reject('Someone is blocking the exit outside.');
     }
+    this.lastBlockedTraversal.delete(this.localPlayerId);
     const direction = { x: 0, y: 1 };
     this.snake.teleportTo(runtime.parentRoomId, runtime.returnPosition, direction);
     this.setFlag('layers.active', undefined);
@@ -5293,6 +5332,7 @@ export class SnakeGame implements QuestRuntime {
     localHead: Vector2Like,
     reason: 'ran-into-player' | 'apple',
   ): void {
+    this.markEnemyActorDefeated(enemy);
     const world = this.localToWorld(enemy.roomId, localHead);
     this.setFlag('ui.enemySnakeDefeated', {
       x: world.x,
@@ -6686,16 +6726,17 @@ export class SnakeGame implements QuestRuntime {
       .sort((a, b) => a.distance - b.distance)[0]?.entry;
     if (!entrance) return null;
     const discovered = entrance.discovered !== false;
-    const locked = Boolean(entrance.locked);
+    const access = this.resolveTownDoorAccess(entrance);
+    const locked = access.access === 'locked';
     const publicAccess = entrance.publicAccess !== false;
     const displayName = entrance.displayName ?? entrance.label ?? 'Town Interior';
     const prompt =
-      entrance.doorLabel ??
-      (entrance.doorKind === 'guildGrateClosed'
-        ? 'Inspect old grate'
-        : entrance.doorKind === 'homeDoorClosed'
-          ? `Open ${displayName}`
-          : `Enter ${displayName}`);
+      entrance.doorKind !== 'guildGrateClosed' && access.access !== 'open'
+        ? `Inspect ${displayName} (${access.access})`
+        : (entrance.doorLabel ??
+          (entrance.doorKind === 'guildGrateClosed'
+            ? 'Inspect old grate'
+            : `Enter ${displayName}`));
     return {
       entranceId: entrance.id,
       buildingId: entrance.townBuildingId,
@@ -6719,6 +6760,54 @@ export class SnakeGame implements QuestRuntime {
     return entrance ? this.resolveTownDoorAccess(entrance) : null;
   }
 
+  getTownDoorBanner(preferredEntranceId?: string):
+    | {
+        entranceId: string;
+        x: number;
+        y: number;
+        label: string;
+        detail: string;
+        alpha: number;
+        closed: boolean;
+      }
+    | undefined {
+    const room = this.getCurrentRoom();
+    const head = this.snake.bodySegments[0];
+    if (!head || !room.town || room.layer) return undefined;
+    const local = this.worldToLocal(room.id, head);
+    const candidates = (room.layerEntrances ?? [])
+      .filter((entry) => entry.discovered !== false && entry.publicAccess === true)
+      .map((entry) => ({
+        entry,
+        distance: Math.abs(entry.x - local.x) + Math.abs(entry.y - local.y),
+      }))
+      .filter(({ distance }) => distance <= 4)
+      .sort((a, b) => a.distance - b.distance || a.entry.id.localeCompare(b.entry.id));
+    const nearest = candidates[0];
+    if (!nearest) return undefined;
+    const maximumDistance = nearest.distance + (nearest.distance > 1 ? 1 : 0);
+    const retained = candidates.find(
+      (candidate) =>
+        candidate.entry.id === preferredEntranceId && candidate.distance <= maximumDistance,
+    );
+    const { entry, distance } = retained ?? nearest;
+    const access = this.resolveTownDoorAccess(entry);
+    const buildingId = entry.townBuildingId;
+    const building = room.town.buildings.find((candidate) => candidate.id === buildingId);
+    const closed = access.access !== 'open';
+    const label = building?.shortLabel ?? access.displayName;
+    const openDetail = building?.kind === 'tavern' ? 'Tavern & Inn · Open' : 'Open';
+    return {
+      entranceId: entry.id,
+      x: entry.x,
+      y: entry.y,
+      label: building?.kind === 'tavern' ? building.displayName : label,
+      detail: closed ? (access.closureReason ?? 'Closed') : openDetail,
+      alpha: distance === 4 ? 0.55 : distance === 3 ? 0.85 : 1,
+      closed,
+    };
+  }
+
   private resolveTownDoorAccess(entrance: LayerEntrance): DoorAccessResolution {
     const displayName = entrance.displayName ?? entrance.label ?? 'Town Interior';
     const buildingId = entrance.townBuildingId;
@@ -6732,7 +6821,7 @@ export class SnakeGame implements QuestRuntime {
         displayName,
         serviceId: buildingId,
         closureReason: closureFlag,
-        actions: ['leave'],
+        actions: entrance.doorKind === 'shopDoorClosed' ? ['leave', 'break-in'] : ['leave'],
       };
     }
     if (entrance.doorKind === 'homeDoorClosed') {
@@ -6743,7 +6832,7 @@ export class SnakeGame implements QuestRuntime {
         buildingId,
         displayName,
         closureReason: 'Private residence',
-        actions: ['knock', 'use-key', 'pick-lock', 'leave'],
+        actions: ['leave', 'break-in'],
       };
     }
     if (entrance.doorKind === 'guildGrateClosed') {
@@ -6775,17 +6864,21 @@ export class SnakeGame implements QuestRuntime {
         publicHours,
         nextOpen: serviceOpen ? undefined : { dayPhase: 'day', label: 'day' },
         closureReason: serviceOpen ? undefined : `Closed until ${publicHours.opens}`,
-        actions: serviceOpen ? ['enter', 'leave'] : ['knock', 'leave'],
+        actions: serviceOpen ? ['enter', 'leave'] : ['knock', 'leave', 'break-in'],
       };
     }
     return {
-      access: 'open',
-      autoEnter: true,
+      access: entrance.locked ? 'locked' : 'open',
+      autoEnter: !entrance.locked && !entrance.crimeOnEntry,
       entranceId: entrance.id,
       buildingId,
       displayName,
       serviceId: buildingId,
-      actions: ['enter', 'leave'],
+      actions: entrance.crimeOnEntry
+        ? ['leave', 'break-in']
+        : entrance.locked
+          ? ['leave']
+          : ['enter', 'leave'],
     };
   }
 
@@ -6794,7 +6887,10 @@ export class SnakeGame implements QuestRuntime {
     return isTownBusinessOpenForPhase(policy, phase);
   }
 
-  enterNearbyTownBuildingDoor(): { ok: boolean; message: string } {
+  enterNearbyTownBuildingDoor(
+    confirmedEntranceId?: string,
+    action?: 'enter' | 'break-in',
+  ): { ok: boolean; message: string } {
     const hit = this.getNearbyTownBuildingDoor();
     if (!hit) {
       return { ok: false, message: 'There is no town door close enough.' };
@@ -6804,6 +6900,9 @@ export class SnakeGame implements QuestRuntime {
     if (!entrance) {
       return { ok: false, message: 'That town door has lost its hinges.' };
     }
+    if (confirmedEntranceId !== undefined && confirmedEntranceId !== entrance.id) {
+      return { ok: false, message: 'The selected door is no longer nearby.' };
+    }
     if (entrance.doorKind === 'guildGrateClosed') {
       const guildResult = this.investigateCurrentTownGuildGrate();
       return guildResult.ok
@@ -6811,22 +6910,28 @@ export class SnakeGame implements QuestRuntime {
         : { ok: false, message: entrance.doorLabel ?? guildResult.message };
     }
     const access = this.resolveTownDoorAccess(entrance);
-    if (access.access !== 'open' && entrance.doorKind !== 'homeDoorClosed') {
+    // Legacy residence confirmations used only an entrance ID.
+    const legacyBreakIn = confirmedEntranceId && entrance.doorKind === 'homeDoorClosed';
+    const chosen = action ?? (legacyBreakIn ? 'break-in' : 'enter');
+    if (chosen === 'break-in') {
+      if (confirmedEntranceId !== entrance.id || !access.actions.includes('break-in')) {
+        return { ok: false, message: 'This door no longer permits that action.' };
+      }
+    } else if (!access.actions.includes('enter') || entrance.locked) {
       return {
         ok: false,
         message: access.closureReason
           ? `${access.displayName} is closed: ${access.closureReason}.`
-          : `${access.displayName} is closed.`,
+          : 'Private property. Choose Break in to enter deliberately.',
       };
     }
-    if (entrance.locked && entrance.doorKind !== 'homeDoorClosed')
-      return { ok: false, message: 'The entrance is locked.' };
-    const result = this.enterLayer(entrance, new Set(), 'interaction');
-    if (result.ok && entrance.crimeOnEntry && entrance.doorKind === 'homeDoorClosed')
+    const result = this.enterLayer(entrance, new Set(), 'interaction', chosen === 'break-in');
+    if (result.ok && chosen === 'break-in') {
       return {
         ok: true,
-        message: `You force open ${entrance.displayName ?? 'the residence'}. That is a crime, fuhgeddaboudit.`,
+        message: `You force open ${entrance.displayName ?? 'the building'}. That is a crime.`,
       };
+    }
     return result;
   }
 
@@ -8116,11 +8221,12 @@ export class SnakeGame implements QuestRuntime {
       this.addScore(-50);
       return { ok: true, message: 'Greenhouse reinforced: durability 200.' };
     }
-    const previousCrop = this.farming.get(
-      room.id,
-      local.x + (action.target?.dx ?? 0),
-      local.y + (action.target?.dy ?? 0),
-    )?.crop?.cropId;
+    const x = local.x + (action.target?.dx ?? 0);
+    const y = local.y + (action.target?.dy ?? 0);
+    const crop = this.farming.get(room.id, x, y)?.crop;
+    const previousCrop = crop?.cropId;
+    const villageTheft = action.action === 'harvest' && isVillageFarmPlot(room, x, y);
+    const incidentId = crop && `village-harvest:${crop.instanceId}:${crop.regrowCount}`;
     const result = executeFarmAction(
       {
         playerId: this.localPlayerId,
@@ -8143,6 +8249,57 @@ export class SnakeGame implements QuestRuntime {
       },
       action,
     );
+    if (result.ok && villageTheft && incidentId && previousCrop) {
+      const summary = `The player stole ${previousCrop} from ${room.village?.name ?? 'the village'}.`;
+      this.recordFarmIncident({
+        id: incidentId,
+        roomId: room.id,
+        x,
+        y,
+        worldDay: this.atmosphere.getState().worldDay,
+        kind: 'stolen',
+        actorId: this.localPlayerId,
+        cropId: previousCrop,
+        summary,
+      });
+      const witnesses = this.actors.getActorsInRoom(room.id).filter((actor) => {
+        const presence = actor.presence;
+        if (
+          !presence?.materialized ||
+          presence.roomId !== room.id ||
+          actor.health?.state === 'dead' ||
+          !actorCanSpeakNow(actor) ||
+          (actor.species !== 'human' && actor.species !== 'goblin' && actor.species !== 'moleman')
+        )
+          return false;
+        const p = presence.position;
+        if (Math.abs(p.x - x) + Math.abs(p.y - y) > 5) return false;
+        const steps = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+        for (let i = 1; i < steps; i++) {
+          if (
+            this.isEffectivelySolidCell(
+              room,
+              Math.round(p.x + ((x - p.x) * i) / steps),
+              Math.round(p.y + ((y - p.y) * i) / steps),
+            )
+          )
+            return false;
+        }
+        return true;
+      });
+      if (witnesses.length > 0)
+        this.emitWorldEvent({
+          type: 'farm-raided',
+          roomId: room.id,
+          witnessActorIds: witnesses.map((actor) => actor.id),
+          severity: 22,
+          loudness: 0,
+          tags: ['farm', 'crime', 'theft', 'player', 'witnessed', 'village-crop-theft'],
+          summary,
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+          data: { playerId: this.localPlayerId, cropId: previousCrop },
+        });
+    }
     if (
       result.ok &&
       (action.seedItemId === 'seed-cannabis' ||
@@ -8336,9 +8493,11 @@ export class SnakeGame implements QuestRuntime {
   private tickFarmDawn(day: number): void {
     this.farming.dawn(day, () => {
       const before = new Set(this.farming.incidents().map((event) => event.id));
-      for (const roomId of this.farming.roomIds())
+      for (const roomId of this.farming.roomIds()) {
+        const room = this.world.getRoom(roomId);
+        this.farming.tendVillage(room, this.atmosphere.getState().season, true);
         processFarmDawn({
-          room: this.world.getRoom(roomId),
+          room,
           construction: this.construction,
           farms: this.farming,
           worldDay: day,
@@ -8354,6 +8513,7 @@ export class SnakeGame implements QuestRuntime {
             (player) => isPlayerInWorld(player) && player.snake.currentRoomId === roomId,
           ),
         });
+      }
       for (const event of this.farming.incidents())
         if (!before.has(event.id)) this.announceFarmAlarm(event);
     });
@@ -9836,6 +9996,10 @@ export class SnakeGame implements QuestRuntime {
       rumors: this.getConversationRumorsForActor(currentActor),
       factionEvents: this.getConversationFactionEvents(currentActor),
       civic: this.getActorCivicConversationContext(currentActor),
+      villageArchetype: villageArchetypeAt(
+        room.village,
+        currentActor.presence?.roomId === room.id ? currentActor.presence.position : undefined,
+      ),
       town: room.town
         ? {
             id: room.town.id,
@@ -12066,6 +12230,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
+    if (
+      this.runtimeMode === 'authority' &&
+      includeRelationships &&
+      room.village?.archetype === 'farming'
+    )
+      this.farming.tendVillage(room, this.atmosphere.getState().season);
     const roomNumber = this.getRoomsVisitedCount();
     const mutationsBefore = this.actors.registry.getMutationCount();
     this.actors.ensureActorsFromRoomContent({
@@ -12408,6 +12578,8 @@ export class SnakeGame implements QuestRuntime {
   private shouldMaterializeActorInRoom(actor: Actor, roomId: string): boolean {
     return Boolean(
       (actor.presence?.roomId === roomId || (!actor.presence && actor.currentRoomId === roomId)) &&
+      actor.flags.encounterKind !== 'rival-snake' &&
+      actor.flags.encounterKind !== 'roaming-snake' &&
       (actor.species === 'human' || actor.species === 'goblin' || actor.species === 'moleman') &&
       actor.health?.state !== 'dead' &&
       actor.hostility !== 'dead' &&
@@ -14773,10 +14945,25 @@ export class SnakeGame implements QuestRuntime {
       }));
       return;
     }
+    const room = this.world.getRoom(roomId);
+    const area = room.village?.safeArea ?? room.goblinCamp?.safeArea;
+    const settlement =
+      Boolean(room.town && !room.townPerimeter) ||
+      Boolean(
+        area &&
+        actorPosition.x >= area.left &&
+        actorPosition.x < area.left + area.width &&
+        actorPosition.y >= area.top &&
+        actorPosition.y < area.top + area.height,
+      );
+    const recent = this.getFlag<string[]>('actors.ambientRecentLines') ?? [];
     const bark = selectActorRadiantBark(actor, {
       roomNumber: this.getRoomsVisitedCount(),
       atmosphere,
-      civic: this.getActorCivicConversationContext(actor),
+      settlement,
+      villageArchetype: villageArchetypeAt(room.village, actorPosition),
+      recentLines: recent,
+      civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
       nowMs,
       random: this._rng,
     });
@@ -14790,6 +14977,10 @@ export class SnakeGame implements QuestRuntime {
       },
     }));
     if (bark) {
+      this.setFlag(
+        'actors.ambientRecentLines',
+        [bark.baseText ?? bark.text, ...recent].slice(0, 12),
+      );
       this.setFlag(`actors.ambientBarkCooldown.${roomId}`, nowMs + 6_000);
     }
   }
@@ -16435,6 +16626,7 @@ export class SnakeGame implements QuestRuntime {
     room.layout = this.layoutFrom2D(layout2d);
     room.questGiver = result.questGiver;
     room.village = result.village;
+    this.farming.tendVillage(room, this.atmosphere.getState().season);
     return true;
   }
 
@@ -23339,6 +23531,10 @@ export class SnakeGame implements QuestRuntime {
         flags: this.snake.flags,
         recentEvents,
         civic: this.getActorCivicConversationContext(actor),
+        villageArchetype: villageArchetypeAt(
+          room.village,
+          actor.presence?.roomId === room.id ? actor.presence.position : undefined,
+        ),
         random: this._rng,
       });
       this.setFlag(`actor.voice.last.${actor.id}`, line.id);

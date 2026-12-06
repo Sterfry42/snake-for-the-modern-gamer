@@ -370,6 +370,7 @@ export interface ActorPresence {
 
 export interface ActorSpeechBubble {
   text: string;
+  baseText?: string;
   category?: 'ambient' | 'reactive' | 'social';
   targetActorId?: string;
   createdAtRoomNumber?: number;

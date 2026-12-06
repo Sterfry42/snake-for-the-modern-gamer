@@ -504,6 +504,8 @@ export function createActorFromEnemy(args: EnsureEnemyActorArgs): Actor {
   const isGoblin = args.encounterKind === 'goblin';
   const isShark = args.encounterKind === 'shark';
   const isDuelist = args.encounterKind === 'duelist';
+  const isSnake = args.encounterKind === 'rival-snake' || args.encounterKind === 'roaming-snake';
+  const isCreature = isSnake || isShark;
   const humanoidWeapons = isGoblin
     ? [CIVILIAN_FIREARM, STANDARD_SWORD]
     : [BANDIT_FIREARM, STANDARD_SWORD];
@@ -517,14 +519,14 @@ export function createActorFromEnemy(args: EnsureEnemyActorArgs): Actor {
       ? 'duelist'
       : isGoblin
         ? 'goblinMerchant'
-        : isShark
+        : isCreature
           ? 'animalPredator'
           : 'bandit',
-    species: isShark ? 'shark' : isGoblin ? 'goblin' : 'human',
+    species: isSnake ? 'snake' : isShark ? 'shark' : isGoblin ? 'goblin' : 'human',
     thickness: isDuelist || args.encounterKind === 'npc-hostile' ? 'medium' : 'thin',
     displayName,
     personality: isGoblin ? ['goblin', 'sharp', 'greedy'] : ['violent', 'hungry'],
-    factionId: isGoblin ? 'goblin-camps' : isShark ? 'predators' : 'bandits',
+    factionId: isGoblin ? 'goblin-camps' : isCreature ? 'predators' : 'bandits',
     currentRoomId: args.roomId,
     health: {
       current: currentHealth,
@@ -532,17 +534,23 @@ export function createActorFromEnemy(args: EnsureEnemyActorArgs): Actor {
       state: currentHealth <= 0 ? 'dead' : currentHealth < maxHealth ? 'wounded' : 'healthy',
     },
     combat: {
-      armed: !isShark,
-      ranged: !isShark && humanoidWeapons.some((weapon) => weapon.kind === 'firearm'),
-      melee: isShark || humanoidWeapons.some((weapon) => weapon.kind === 'sword'),
+      armed: !isCreature,
+      ranged: !isCreature && humanoidWeapons.some((weapon) => weapon.kind === 'firearm'),
+      melee: !isSnake && (isShark || humanoidWeapons.some((weapon) => weapon.kind === 'sword')),
       canBeEatenWhenHostile: !isShark,
-      weapons: isShark ? [] : humanoidWeapons,
+      weapons: isCreature ? [] : humanoidWeapons,
       slashCooldown: 0,
-      surrenderChance: isGoblin ? 0.2 : 0.1,
+      surrenderChance: isCreature ? 0 : isGoblin ? 0.2 : 0.1,
     },
     hostility: currentHealth <= 0 ? 'dead' : 'hostile',
-    brainId: isShark ? 'animalPredator' : 'enemyRanged',
-    schedule: isGoblin ? GOBLIN_SCHEDULE : isShark ? PREDATOR_SCHEDULE : BANDIT_SCHEDULE,
+    brainId: isSnake ? 'none' : isShark ? 'animalPredator' : 'enemyRanged',
+    schedule: isSnake
+      ? undefined
+      : isGoblin
+        ? GOBLIN_SCHEDULE
+        : isShark
+          ? PREDATOR_SCHEDULE
+          : BANDIT_SCHEDULE,
     flags: { source: 'enemy', enemyId: args.enemyId, encounterKind: args.encounterKind },
     createdAtRoomNumber: args.createdAtRoomNumber,
   });

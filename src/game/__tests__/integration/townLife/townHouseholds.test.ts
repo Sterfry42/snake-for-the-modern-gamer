@@ -46,7 +46,7 @@ describe('Town life household integration hardening', () => {
       }
 
       scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-      expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+      expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id).ok).toBe(true);
       await scenario.advanceActorTicks(3);
       expect(scenario.currentRoom().id).toBe(interiorRoomId);
       expect(scenario.game.getActorsInCurrentRoom().map((actor) => actor.id)).toEqual(
@@ -69,7 +69,7 @@ describe('Town life household integration hardening', () => {
 
     for (const entrance of entrances) {
       scenario.enterRoom(residentialRoom.id, adjacentWalkableTile(residentialRoom, entrance));
-      const entered = scenario.game.enterNearbyTownBuildingDoor();
+      const entered = scenario.game.enterNearbyTownBuildingDoor(entrance.id);
 
       expect(entered.ok, entrance.id).toBe(true);
       expect(scenario.currentRoom().layer).toMatchObject({
@@ -90,7 +90,7 @@ describe('Town life household integration hardening', () => {
     const reloaded = HeadlessScenario.fromSave(scenario.game.getSaveData());
     for (const entrance of entrances) {
       reloaded.enterRoom(residentialRoom.id, adjacentWalkableTile(residentialRoom, entrance));
-      expect(reloaded.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+      expect(reloaded.game.enterNearbyTownBuildingDoor(entrance.id).ok).toBe(true);
       expect(reloaded.currentRoom().id).toBe(enteredLayerIds.get(entrance.id));
       exitCurrentLayerThroughDoor(reloaded);
     }
@@ -122,7 +122,7 @@ function findResidentialInteriorWithActor(scenario: HeadlessScenario):
   for (const room of generatedTownRooms(scenario)) {
     for (const entrance of residentialEntrances(room)) {
       scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-      expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+      expect(scenario.game.enterNearbyTownBuildingDoor(entrance.id).ok).toBe(true);
       const actors = scenario.game.getActorsInCurrentRoom();
       if (actors.length > 0) {
         return {
