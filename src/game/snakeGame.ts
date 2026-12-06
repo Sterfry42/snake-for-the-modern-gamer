@@ -6733,15 +6733,17 @@ export class SnakeGame implements QuestRuntime {
     return entrance ? this.resolveTownDoorAccess(entrance) : null;
   }
 
-  getTownDoorBanner(preferredEntranceId?: string): {
-    entranceId: string;
-    x: number;
-    y: number;
-    label: string;
-    detail: string;
-    alpha: number;
-    closed: boolean;
-  } | undefined {
+  getTownDoorBanner(preferredEntranceId?: string):
+    | {
+        entranceId: string;
+        x: number;
+        y: number;
+        label: string;
+        detail: string;
+        alpha: number;
+        closed: boolean;
+      }
+    | undefined {
     const room = this.getCurrentRoom();
     const head = this.snake.bodySegments[0];
     if (!head || !room.town || room.layer) return undefined;
