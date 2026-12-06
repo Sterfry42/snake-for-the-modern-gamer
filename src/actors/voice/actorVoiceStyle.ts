@@ -11,6 +11,29 @@ const MANNERISMS = {
   nervous: ["Er...","Oh dear.","Goodness.","Well, um...","I-I mean...","Ohhh boy.","Easy now, little coil.","If that's all right with you.","Not to alarm you..."],
 } as const;
 
+const NICKNAMES: Record<keyof typeof MANNERISMS, readonly string[]> = {
+  folksy: ['Hey, Noodle!', 'Well, Longfella!', 'Hey there, Applebug.'],
+  dramatic: ['Noble Coil!', 'My dear Serpent!', 'Greetings, Scaleheart!'],
+  goblin: ['Hey, Scalecoin!', 'Ah, Noodle Ledger.', "What's the word, Coincoil?"],
+  sharp: ['Listen, Scales.', 'All right, Slither.', 'Well, Noodle.'],
+  nervous: ['Oh! Little Coil.', 'Er, hello, Slinky.', 'Easy there, Snakeling.'],
+};
+
+const DIRECT_ONLY: Record<keyof typeof MANNERISMS, readonly number[]> = {
+  folksy: [0, 3, 5, 6, 7, 8],
+  dramatic: [5, 7],
+  goblin: [2, 5, 8],
+  sharp: [6, 8],
+  nervous: [6, 7, 8],
+};
+
+interface VoiceStyleOptions {
+  /** Ambient self-talk should not use player-directed nicknames. */
+  addressed?: boolean;
+  /** Keep English fallback lines and their expressions in the same language. */
+  localized?: boolean;
+}
+
 export function pickFreshVoice<T>(
   choices: readonly T[],
   recentlyHeard: readonly T[],
@@ -20,7 +43,12 @@ export function pickFreshVoice<T>(
 }
 
 /** Stable repertoire; the simulation RNG chooses when and which expression to use. */
-export function applyActorVoiceStyle(actor: Actor, line: string, random: () => number): string {
+export function applyActorVoiceStyle(
+  actor: Actor,
+  line: string,
+  random: () => number,
+  options: VoiceStyleOptions = {},
+): string {
   if (
     !line ||
     actor.hostility === 'hostile' ||
@@ -43,12 +71,28 @@ export function applyActorVoiceStyle(actor: Actor, line: string, random: () => n
         : tags.includes('deadpan') || tags.includes('cynical') || tags.includes('sharp')
           ? 'sharp'
           : 'folksy';
+  const translate = (id: string, fallback: string | undefined) =>
+    (options.localized !== false ? i18n.getActorVoice(id, 'line') : undefined) ?? fallback;
+  if (options.addressed !== false && actor.hostility !== 'afraid' && random() < 0.25) {
+    // An identity has one nickname for the player, independent of locale and simulation RNG.
+    const names = NICKNAMES[style];
+    const nicknameIndex = stableStringHashPositive(actor.id + ':nickname') % names.length;
+    const nickname = translate(`nickname-${style}-${nicknameIndex}`, names[nicknameIndex]);
+    if (nickname && !line.includes(nickname)) return `${nickname} ${line}`;
+  }
   const repertoire = MANNERISMS[style];
-  const start = Math.floor(seed / 100) % repertoire.length;
-  const index = (start + Math.floor(random() * 3)) % repertoire.length;
-  const expression = i18n.getActorVoice(`mannerism-${style}-${index}`, 'line') ?? repertoire[index];
+  const indices = repertoire.map((_, index) => index).filter((index) =>
+    options.addressed !== false || !DIRECT_ONLY[style].includes(index),
+  );
+  const start = Math.floor(seed / 100) % indices.length;
+  const index = indices[(start + Math.floor(random() * 3)) % indices.length] ?? 0;
+  const expression = translate(`mannerism-${style}-${index}`, repertoire[index]);
   if (!expression || line.includes(expression)) return line;
-  return !expression.endsWith('...') && random() < 0.35 && /[.!?]$/.test(line)
+  const signoff = (style === 'folksy' && index === 6) ||
+    (style === 'dramatic' && index === 7) || (style === 'goblin' && index === 8);
+  if (signoff) return `${line} ${expression}`;
+  const prefixOnly = DIRECT_ONLY[style].includes(index) || expression.endsWith('...');
+  return !prefixOnly && random() < 0.35 && /[.!?]$/.test(line)
     ? `${line} ${expression}`
     : `${expression} ${line}`;
 }
