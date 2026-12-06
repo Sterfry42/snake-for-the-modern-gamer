@@ -16831,23 +16831,31 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private async tryInteractTownBuildingDoor(): Promise<boolean> {
-    if (this.paused || this.offeredQuest || this.choicePopupVisible) {
-      return false;
-    }
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
     const door = this.snakeGame.getNearbyTownBuildingDoor();
-    if (!door) {
-      return false;
+    if (!door) return false;
+    const enter = async (optionId?: string) => {
+      const result = await this.gameConnection.send({
+        type: 'worldInteraction',
+        action: 'town-door',
+        playerId: this.snakeGame.getLocalPlayerId(),
+        ...(optionId ? { optionId } : {}),
+      });
+      this.showQuestHintPopup(result.message ?? result.reason ?? 'Action completed.',
+        result.ok ? '#b6ff6a' : '#ff6b6b');
+      this.isDirty = this.isDirty || result.ok;
+    };
+    if (door.doorKind === 'homeDoorClosed' || door.crimeOnEntry) {
+      this.villageShopPopup.show(door.displayName, [
+        { id: 'leave', title: 'Leave', description: 'Respect the resident’s property.' },
+        { id: 'break-in', title: 'Break in', description: 'Force entry. This is a crime.' },
+      ], (id) => {
+        this.villageShopPopup.hide();
+        if (id === 'break-in') void enter(door.entranceId);
+      });
+      return true;
     }
-    const result = await this.gameConnection.send({
-      type: 'worldInteraction',
-      action: 'town-door',
-      playerId: this.snakeGame.getLocalPlayerId(),
-    });
-    this.showQuestHintPopup(
-      result.message ?? result.reason ?? 'Action completed.',
-      result.ok ? '#b6ff6a' : '#ff6b6b',
-    );
-    this.isDirty = this.isDirty || result.ok;
+    await enter();
     return true;
   }
 
