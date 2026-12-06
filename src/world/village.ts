@@ -140,6 +140,64 @@ const SPECIAL_HOUSES: Record<Exclude<VillageArchetype, 'normal'>, readonly House
   forest: [[1, 1, 5, 4, 'south'], [12, 3, 5, 4, 'south'], [3, 9, 5, 4, 'north']],
 };
 
+export type VillageDressing = 'lane' | 'field' | 'grass' | 'boardwalk';
+
+interface VillageDressingPatch {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tile: string;
+  art?: VillageDressing;
+}
+
+const VILLAGE_DRESSING: Record<VillageArchetype, readonly VillageDressingPatch[]> = {
+  normal: [],
+  crossroads: [
+    { x: 0, y: 5, width: 18, height: 4, tile: 'W', art: 'lane' },
+    { x: 8, y: 0, width: 2, height: 14, tile: 'W', art: 'lane' },
+    { x: 6, y: 5, width: 6, height: 4, tile: 'E' },
+  ],
+  farming: [
+    ...[9, 11, 13].map((y): VillageDressingPatch =>
+      ({ x: 11, y, width: 6, height: 1, tile: 'W', art: 'field' })),
+    ...[10, 12].map((y): VillageDressingPatch =>
+      ({ x: 11, y, width: 6, height: 1, tile: 'E', art: 'grass' })),
+  ],
+  fishing: [
+    { x: 11, y: 9, width: 7, height: 5, tile: 'W', art: 'boardwalk' },
+    { x: 12, y: 10, width: 6, height: 4, tile: '~' },
+    { x: 14, y: 10, width: 2, height: 2, tile: 'W', art: 'boardwalk' },
+  ],
+  forest: [
+    { x: 0, y: 5, width: 5, height: 4, tile: 'E', art: 'grass' },
+    { x: 12, y: 8, width: 6, height: 6, tile: 'E', art: 'grass' },
+    ...[[1, 6], [3, 8], [13, 10], [16, 12], [11, 11]].map(([x, y]): VillageDressingPatch =>
+      ({ x, y, width: 1, height: 1, tile: '#' })),
+  ],
+};
+
+/** Decoration is derived from the same patches used by generation; the current tile remains authoritative. */
+export function villageDressingAt(
+  village: RoomSnapshot['village'],
+  x: number,
+  y: number,
+  tile: string,
+): VillageDressing | undefined {
+  if (!village || !village.archetype) return undefined;
+  const localX = x - village.safeArea.left;
+  const localY = y - village.safeArea.top;
+  const patches = VILLAGE_DRESSING[village.archetype];
+  for (let index = patches.length - 1; index >= 0; index--) {
+    const patch = patches[index];
+    if (localX >= patch.x && localX < patch.x + patch.width &&
+        localY >= patch.y && localY < patch.y + patch.height) {
+      return tile === patch.tile ? patch.art : undefined;
+    }
+  }
+  return undefined;
+}
+
 function drawHouse(
   layout: string[][],
   left: number,
@@ -249,31 +307,10 @@ export function tryPlaceVillage(
   fillRect(layout, safeArea.left, safeArea.top, safeArea.width, safeArea.height, 'E');
   fillRect(layout, plaza.left, plaza.top, plaza.width, plaza.height, 'E');
 
-  const stamp = (x: number, y: number, width: number, height: number, tile: string) =>
-    fillRect(layout, footprint.left + x, footprint.top + y, width, height, tile);
-
-  // All special dressing stays within the already reserved rectangle.
-  if (archetype === 'crossroads') {
-    stamp(0, 5, 18, 4, 'W');
-    stamp(8, 0, 2, 14, 'W');
-    stamp(6, 5, 6, 4, 'E');
-  } else if (archetype === 'farming') {
-    // Decorative tilled rows; not player-owned crop plots.
-    for (const y of [9, 11, 13]) stamp(11, y, 6, 1, 'W');
-    stamp(11, 10, 6, 1, '.');
-    stamp(11, 12, 6, 1, '.');
-  } else if (archetype === 'fishing') {
-    // A sheltered fishing pool with a wooden bank and short pier.
-    stamp(11, 9, 7, 5, 'W');
-    stamp(12, 10, 6, 4, '~');
-    stamp(14, 10, 2, 2, 'W');
-  } else if (archetype === 'forest') {
-    // Keep the central gathering space open; natural ground and trunks break up its outline.
-    stamp(0, 5, 5, 4, '.');
-    stamp(12, 8, 6, 6, '.');
-    for (const [x, y] of [[1, 6], [3, 8], [13, 10], [16, 12], [11, 11]]) {
-      stamp(x, y, 1, 1, '#');
-    }
+  // Use existing safe-floor and water glyphs; decoration changes art, not collision or farming rules.
+  for (const patch of VILLAGE_DRESSING[archetype]) {
+    fillRect(layout, footprint.left + patch.x, footprint.top + patch.y,
+      patch.width, patch.height, patch.tile);
   }
 
   const lanterns = [
