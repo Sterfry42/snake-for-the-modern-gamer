@@ -3054,8 +3054,9 @@ export class SnakeGame implements QuestRuntime {
     }
 
     let outcome = this.snakeStep(roomsChanged);
-    if (outcome.traversal === 'blocked')
+    if (outcome.traversal === 'blocked') {
       return this.createNoopActionStepResult(appleBeforeStep, roomsChanged);
+    }
     const steppedHead = this.snake.bodySegments[0];
     if (outcome.status === 'alive' && previousHead && steppedHead) {
       getDebugBus()?.emit({
@@ -6755,28 +6756,24 @@ export class SnakeGame implements QuestRuntime {
       .sort((a, b) => a.distance - b.distance || a.entry.id.localeCompare(b.entry.id));
     const nearest = candidates[0];
     if (!nearest) return undefined;
+    const maximumDistance = nearest.distance + (nearest.distance > 1 ? 1 : 0);
     const retained = candidates.find(
       (candidate) =>
-        candidate.entry.id === preferredEntranceId &&
-        candidate.distance <= nearest.distance + (nearest.distance > 1 ? 1 : 0),
+        candidate.entry.id === preferredEntranceId && candidate.distance <= maximumDistance,
     );
     const { entry, distance } = retained ?? nearest;
     const access = this.resolveTownDoorAccess(entry);
-    const building = room.town.buildings.find((candidate) => candidate.id === entry.townBuildingId);
+    const buildingId = entry.townBuildingId;
+    const building = room.town.buildings.find((candidate) => candidate.id === buildingId);
     const closed = access.access !== 'open';
+    const label = building?.shortLabel ?? access.displayName;
+    const openDetail = building?.kind === 'tavern' ? 'Tavern & Inn · Open' : 'Open';
     return {
       entranceId: entry.id,
       x: entry.x,
       y: entry.y,
-      label:
-        building?.kind === 'tavern'
-          ? building.displayName
-          : (building?.shortLabel ?? access.displayName),
-      detail: closed
-        ? (access.closureReason ?? 'Closed')
-        : building?.kind === 'tavern'
-          ? 'Tavern & Inn · Open'
-          : 'Open',
+      label: building?.kind === 'tavern' ? building.displayName : label,
+      detail: closed ? (access.closureReason ?? 'Closed') : openDetail,
       alpha: distance === 4 ? 0.55 : distance === 3 ? 0.85 : 1,
       closed,
     };
@@ -6885,12 +6882,12 @@ export class SnakeGame implements QuestRuntime {
     }
     const access = this.resolveTownDoorAccess(entrance);
     // Legacy residence confirmations used only an entrance ID.
-    const chosen =
-      action ??
-      (confirmedEntranceId && entrance.doorKind === 'homeDoorClosed' ? 'break-in' : 'enter');
+    const legacyBreakIn = confirmedEntranceId && entrance.doorKind === 'homeDoorClosed';
+    const chosen = action ?? (legacyBreakIn ? 'break-in' : 'enter');
     if (chosen === 'break-in') {
-      if (confirmedEntranceId !== entrance.id || !access.actions.includes('break-in'))
+      if (confirmedEntranceId !== entrance.id || !access.actions.includes('break-in')) {
         return { ok: false, message: 'This door no longer permits that action.' };
+      }
     } else if (!access.actions.includes('enter') || entrance.locked) {
       return {
         ok: false,
@@ -6900,11 +6897,12 @@ export class SnakeGame implements QuestRuntime {
       };
     }
     const result = this.enterLayer(entrance, new Set(), 'interaction', chosen === 'break-in');
-    if (result.ok && chosen === 'break-in')
+    if (result.ok && chosen === 'break-in') {
       return {
         ok: true,
         message: `You force open ${entrance.displayName ?? 'the building'}. That is a crime.`,
       };
+    }
     return result;
   }
 

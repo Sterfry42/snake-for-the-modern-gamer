@@ -13,7 +13,9 @@ function boundsForPoints(points: readonly Vector2Like[]): Rect | undefined {
   const ys = points.map((point) => point.y);
   const left = Math.min(...xs);
   const top = Math.min(...ys);
-  return { left, top, width: Math.max(...xs) - left + 1, height: Math.max(...ys) - top + 1 };
+  const width = Math.max(...xs) - left + 1;
+  const height = Math.max(...ys) - top + 1;
+  return { left, top, width, height };
 }
 
 /** Canonical movement region in room-local coordinates. Walls are excluded by the predicate. */
@@ -67,11 +69,10 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
             ? 'WETCKBPLDRZ'
             : '';
   if (!tags) return undefined;
-  return boundsForPoints(
-    room.layout.flatMap((row, y) =>
-      [...row].flatMap((value, x) => (tags.includes(value) ? [{ x, y }] : [])),
-    ),
+  const points = room.layout.flatMap((row, y) =>
+    [...row].flatMap((value, x) => (tags.includes(value) ? [{ x, y }] : [])),
   );
+  return boundsForPoints(points);
 }
 
 /** Shared player movement policy. This never decides whether world clocks run. */
@@ -88,11 +89,11 @@ export function isManualMovementArea(
   const tile = room.layout[local.y]?.[local.x];
   if (!tile || tile === '#') return false;
   const bounds = getManualMovementBounds(room, grid);
-  return Boolean(
-    bounds &&
-      local.x >= bounds.left &&
-      local.y >= bounds.top &&
-      local.x < bounds.left + bounds.width &&
-      local.y < bounds.top + bounds.height,
+  if (!bounds) return false;
+  return (
+    local.x >= bounds.left &&
+    local.y >= bounds.top &&
+    local.x < bounds.left + bounds.width &&
+    local.y < bounds.top + bounds.height
   );
 }

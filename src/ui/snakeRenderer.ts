@@ -1093,6 +1093,7 @@ export class SnakeRenderer {
    * grid inputs are included because drawGrid is baked into the floor layer.
    */
   private staticRoomSignature(room: RoomSnapshot): string {
+    const safeArea = room.village?.safeArea ?? room.goblinCamp?.safeArea;
     return (
       room.biomeId +
       '|' +
@@ -1119,9 +1120,7 @@ export class SnakeRenderer {
       '|' +
       (room.village?.archetype ?? '') +
       '|' +
-      (room.village?.safeArea ?? room.goblinCamp?.safeArea
-        ? JSON.stringify(room.village?.safeArea ?? room.goblinCamp?.safeArea)
-        : '') +
+      (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
       (room.layer?.kind ?? '') +
       '|' +
@@ -1578,9 +1577,8 @@ export class SnakeRenderer {
       this.townDoorBannerText?.setVisible(false);
       return;
     }
-    const label =
-      this.townDoorBannerText ??
-      (this.townDoorBannerText = this.scene.add
+    if (!this.townDoorBannerText) {
+      this.townDoorBannerText = this.scene.add
         .text(0, 0, '', {
           fontFamily: 'monospace',
           fontSize: '11px',
@@ -1590,7 +1588,9 @@ export class SnakeRenderer {
           padding: { x: 5, y: 3 },
         })
         .setOrigin(0.5, 1)
-        .setDepth(40));
+        .setDepth(40);
+    }
+    const label = this.townDoorBannerText;
     const cell = this.grid.cell;
     const x = (banner.x + 0.5) * cell * this.renderScale;
     const y = banner.y * cell * this.renderScale - 3;
@@ -1618,13 +1618,11 @@ export class SnakeRenderer {
     if (right <= left || bottom <= top) return;
     const fullRoom = left === 0 && top === 0 && right === cols * cell && bottom === rows * cell;
     if (fullRoom) return;
-    for (const [width, alpha] of [
-      [6, 0.08],
-      [3, 0.2],
-      [1, 0.8],
-    ]) {
+    const widths = [6, 3, 1];
+    const alphas = [0.08, 0.2, 0.8];
+    for (let i = 0; i < widths.length; i++) {
       this.graphics
-        .lineStyle(width, 0xb9edff, alpha)
+        .lineStyle(widths[i], 0xb9edff, alphas[i])
         .strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1);
     }
   }
@@ -1634,11 +1632,14 @@ export class SnakeRenderer {
     const cell = this.grid.cell;
     for (const building of room.town.buildings) {
       const style = TOWN_SIGN_STYLES[building.kind];
-      if (!style || building.roomId !== room.id || !building.enterable || building.hidden) continue;
+      if (!style || building.roomId !== room.id || !building.enterable || building.hidden) {
+        continue;
+      }
       const size = Math.max(1, Math.floor(cell / 7));
       const signSize = size * 7;
-      const x = Math.floor((building.bounds.left + building.bounds.width / 2) * cell - signSize / 2);
-      const y = Math.floor((building.bounds.top + building.bounds.height / 2) * cell - signSize / 2);
+      const bounds = building.bounds;
+      const x = Math.floor((bounds.left + bounds.width / 2) * cell - signSize / 2);
+      const y = Math.floor((bounds.top + bounds.height / 2) * cell - signSize / 2);
       this.wallGraphics.fillStyle(0x3e3026, 1).fillRect(x - 3, y - 3, signSize + 6, signSize + 6);
       this.wallGraphics.fillStyle(0xe4c996, 1).fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
       for (let row = 0; row < style.icon.length; row++) {
@@ -2060,8 +2061,9 @@ export class SnakeRenderer {
     kind?: TownBuildingKind,
   ): void {
     const palette = kind ? TOWN_SIGN_STYLES[kind]?.palette : undefined;
-    const stripe =
-      (tileX + tileY) % 2 === 0 ? (palette?.[0] ?? 0xc7433d) : (palette?.[1] ?? 0xffe0a3);
+    const primary = palette?.[0] ?? 0xc7433d;
+    const secondary = palette?.[1] ?? 0xffe0a3;
+    const stripe = (tileX + tileY) % 2 === 0 ? primary : secondary;
     const shadow = darkenColor(stripe, 0.32);
     this.graphics.fillStyle(stripe, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
     this.graphics
