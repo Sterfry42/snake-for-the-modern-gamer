@@ -66,7 +66,6 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         [
           'till',
           'water',
-          'harvest',
           'weed',
           'compost',
           'inspect',
@@ -75,6 +74,9 @@ export function isClientCommand(value: unknown): value is ClientCommand {
           'toggleGate',
           'reinforce',
         ].includes(String(value.action)) ||
+        (value.action === 'harvest' &&
+          (value.confirmed === undefined || typeof value.confirmed === 'boolean') &&
+          (value.cropInstanceId === undefined || validIdentifier(value.cropInstanceId))) ||
         (value.action === 'clear' &&
           (value.confirmed === undefined || typeof value.confirmed === 'boolean')) ||
         (value.action === 'plant' && validIdentifier(value.seedItemId))
