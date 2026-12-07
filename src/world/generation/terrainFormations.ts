@@ -35,6 +35,8 @@ export interface TerrainFormationMetadata {
   rockiness: number;
   geography?: GeographySample;
   landscapeId?: string;
+  /** Actual claimed rooms; bounds are only the enclosing rectangle. */
+  roomIds?: readonly string[];
 }
 
 export interface TerrainFormationRoomPlan {
@@ -155,9 +157,20 @@ export class TerrainFormationResolver {
     const baseX = rx * size;
     const baseY = ry * size;
     let primary: RegionalPlan | null = null;
+    let provisional: { plan: RegionalPlan; kind: TerrainFormationKind; footprint: string; fallback: number } | undefined;
+    const accept = (kind: TerrainFormationKind, footprint: string, fallback: number) => {
+      increment(diagnostics.accepted, kind);
+      increment(diagnostics.acceptedFootprints, footprint);
+      if (fallback > 0) diagnostics.fallbackAccepted += 1;
+    };
     let secondaryCount = 0;
     let secondaryAttempts = 0;
     for (let attempt = 0; attempt < (this.modern ? 48 : 12); attempt += 1) {
+      if (this.modern && !primary && provisional && attempt >= 24) {
+        primary = provisional.plan;
+        accept(provisional.kind, provisional.footprint, provisional.fallback);
+        provisional = undefined;
+      }
       const h = (label: string) => hashString(`${seed}:${attempt}:${label}`);
       if (primary && ++secondaryAttempts > 24) break;
       const first = primary?.metadata.bounds;
@@ -191,6 +204,13 @@ export class TerrainFormationResolver {
         width = length;
         height = 3 + h('depth') % 2;
       }
+      if (this.modern && !primary) {
+        if (kind === 'mountain') { width = 5 + h('w') % 3; height = 3 + h('depth') % 3; }
+        else if (['ridge', 'canyon', 'ravine', 'valley', 'escarpment', 'basin-network'].includes(kind)) {
+          width = Math.max(width, 5 + h('major-length') % 4);
+          height = Math.max(height, 3);
+        }
+      }
       if (primary) {
         width = 2 + h('secondary-width') % 2;
         height = 2 + h('secondary-height') % 2;
@@ -215,9 +235,10 @@ export class TerrainFormationResolver {
           const dy = Math.max(0, top - first.top - first.height, first.top - top - height);
           if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) { increment(diagnostics.rejected, `${kind}:cluster-budget`); continue; }
         }
-        const ids: string[] = [];
+        let ids: string[] = [];
         let rejection: string | undefined;
-        for (let y = top; y < top + height && !rejection; y += 1) {
+        const irregular = this.modern && !primary && Math.max(width, height) >= 4;
+        for (let y = top; y < top + height && (!rejection || irregular); y += 1) {
           for (let x = left; x < left + width; x += 1) {
             const id = formatRoomId({ x, y, z });
             const neighborBiome = this.biomeMap.getBiomeForRoomId(id);
@@ -230,6 +251,7 @@ export class TerrainFormationResolver {
               !this.canClaimRoom(id)
             ) {
               rejection = !compatible ? 'biome' : primary?.rooms.has(id) ? 'overlap' : 'reserved-room';
+              if (irregular) continue;
               break;
             }
             // Forest threshold strips are generated separately; leave their surroundings alone.
@@ -237,10 +259,29 @@ export class TerrainFormationResolver {
               this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id === 'elderwood-maze'
             )) {
               rejection = 'forest-threshold';
+              if (irregular) continue;
               break;
             }
             ids.push(id);
           }
+        }
+        if (irregular) {
+          ids = largestCompatibleComponent(ids, this.biomeMap, ax, ay, z);
+          const coords = ids.map((id) => parseCoordinateRoomId(id)!);
+          const span = coords.length ? Math.max(
+            Math.max(...coords.map((c) => c.x)) - Math.min(...coords.map((c) => c.x)) + 1,
+            Math.max(...coords.map((c) => c.y)) - Math.min(...coords.map((c) => c.y)) + 1,
+          ) : 0;
+          const minimum = ['mountain', 'basin-network', 'caldera'].includes(kind) ? 8 : 6;
+          if (ids.length < minimum || span < 4 || ids.length < width * height * 0.4) {
+            increment(diagnostics.rejected, `${kind}:${rejection ?? 'fragmented-footprint'}`);
+            continue;
+          }
+          rejection = undefined;
+          bounds.left = Math.min(...coords.map((c) => c.x));
+          bounds.top = Math.min(...coords.map((c) => c.y));
+          bounds.width = Math.max(...coords.map((c) => c.x)) - bounds.left + 1;
+          bounds.height = Math.max(...coords.map((c) => c.y)) - bounds.top + 1;
         }
         if (rejection) { increment(diagnostics.rejected, `${kind}:${rejection}`); continue; }
         if (this.modern) {
@@ -259,16 +300,32 @@ export class TerrainFormationResolver {
           })) { increment(diagnostics.rejected, `${kind}:transition`); continue; }
         }
         const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
-          ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
+          ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}`, roomIds: ids } : {}),
         };
         const started = performance.now();
         const plan = this.buildPlan(metadata, ids, h, rotate, (reason) => increment(diagnostics.rejected, `${kind}:${reason}`));
         diagnostics.geometryMs += performance.now() - started;
         if (!plan) continue;
-        increment(diagnostics.accepted, kind);
-        increment(diagnostics.acceptedFootprints, footprint);
-        if (fallback > 0) diagnostics.fallbackAccepted += 1;
-        if (!this.modern) return plan;
+        if (!this.modern) { accept(kind, footprint, fallback); return plan; }
+        if (!primary && plan.rooms.size < 10 && attempt < 24) {
+          if (!provisional || plan.rooms.size > provisional.plan.rooms.size) {
+            if (provisional) increment(diagnostics.rejected, `${provisional.kind}:superseded`);
+            provisional = { plan, kind, footprint, fallback };
+          } else increment(diagnostics.rejected, `${kind}:superseded`);
+          break;
+        }
+        if (!primary && provisional) {
+          if (provisional.plan.rooms.size > plan.rooms.size) {
+            increment(diagnostics.rejected, `${kind}:superseded`);
+            primary = provisional.plan;
+            accept(provisional.kind, provisional.footprint, provisional.fallback);
+            provisional = undefined;
+            break;
+          }
+          increment(diagnostics.rejected, `${provisional.kind}:superseded`);
+          provisional = undefined;
+        }
+        accept(kind, footprint, fallback);
         if (primary) {
           for (const [id, room] of plan.rooms) primary.rooms.set(id, room);
           secondaryCount += 1;
@@ -278,6 +335,10 @@ export class TerrainFormationResolver {
         primary = plan;
         break;
       }
+    }
+    if (!primary && provisional) {
+      accept(provisional.kind, provisional.footprint, provisional.fallback);
+      return provisional.plan;
     }
     return primary;
   }
@@ -294,6 +355,8 @@ export class TerrainFormationResolver {
     const w = bounds.width * cols;
     const h = bounds.height * rows;
     const mask = new Uint8Array(w * h);
+    const members = new Set(ids);
+    const memberAt = (x: number, y: number) => members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
     // A stepped contour is made from chunky rectangular blocks, never diagonal collision.
     const step = metadata.geography ? 3 + Math.floor((100 - metadata.geography.ruggedness) / 25) : 4 + hash('step') % 3;
     const uSize = rotate ? h : w;
@@ -394,6 +457,31 @@ export class TerrainFormationResolver {
     // so perpendicular crossings at a four-room corner cannot contradict each other.
     if (metadata.geography) {
       normalizeLandscapeSeams(mask, w, h, cols, rows);
+      if (ids.length !== bounds.width * bounds.height) {
+        // A missing room never owns rock or a seam. Open the complete corner
+        // block when any of its four owners is absent, then clear exposed rims.
+        const clear = (left: number, top: number, width: number, height: number) => {
+          for (let y = top; y < top + height; y += 1) mask.fill(0, y * w + left, y * w + left + width);
+        };
+        for (let ry = 0; ry < bounds.height; ry += 1) {
+          for (let rx = 0; rx < bounds.width; rx += 1) {
+            const x = rx * cols;
+            const y = ry * rows;
+            if (!memberAt(rx, ry)) { clear(x, y, cols, rows); continue; }
+            if (!memberAt(rx - 1, ry)) clear(x, y, RUNUP, rows);
+            if (!memberAt(rx + 1, ry)) clear(x + cols - RUNUP, y, RUNUP, rows);
+            if (!memberAt(rx, ry - 1)) clear(x, y, cols, RUNUP);
+            if (!memberAt(rx, ry + 1)) clear(x, y + rows - RUNUP, cols, RUNUP);
+          }
+        }
+        for (let ry = 1; ry < bounds.height; ry += 1) {
+          for (let rx = 1; rx < bounds.width; rx += 1) {
+            if (![memberAt(rx, ry), memberAt(rx - 1, ry), memberAt(rx, ry - 1), memberAt(rx - 1, ry - 1)].every(Boolean)) {
+              clear(rx * cols - RUNUP, ry * rows - RUNUP, RUNUP * 2, RUNUP * 2);
+            }
+          }
+        }
+      }
     } else {
     let changed = true;
     while (changed) {
@@ -420,11 +508,21 @@ export class TerrainFormationResolver {
     }
     }
     // Reject disconnected hollows, excessive occupancy and featureless candidates.
-    const openCount = mask.reduce((count, value) => count + (value === 0 ? 1 : 0), 0);
-    if (openCount < w * h * 0.48 || openCount > w * h * 0.94) { reject('occupancy'); return null; }
+    const claimed = new Uint8Array(w * h);
+    for (const id of ids) {
+      const c = parseCoordinateRoomId(id)!;
+      const x = (c.x - bounds.left) * cols;
+      const y = (c.y - bounds.top) * rows;
+      for (let row = y; row < y + rows; row += 1) claimed.fill(1, row * w + x, row * w + x + cols);
+    }
+    const area = ids.length * cols * rows;
+    const openCount = mask.reduce((count, value, index) => count + (claimed[index] && value === 0 ? 1 : 0), 0);
+    if (openCount < area * 0.48 || openCount > area * 0.94) { reject('occupancy'); return null; }
     const seen = new Uint8Array(w * h);
-    const queue = [0];
-    seen[0] = 1;
+    const start = claimed.findIndex((value, index) => value === 1 && !mask[index]);
+    if (start < 0) { reject('occupancy'); return null; }
+    const queue = [start];
+    seen[start] = 1;
     for (let i = 0; i < queue.length; i += 1) {
       const index = queue[i]!;
       const x = index % w;
@@ -433,7 +531,7 @@ export class TerrainFormationResolver {
         const nx = x + dx;
         const ny = y + dy;
         const next = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || seen[next] || mask[next]) continue;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !claimed[next] || seen[next] || mask[next]) continue;
         seen[next] = 1;
         queue.push(next);
       }
@@ -446,10 +544,12 @@ export class TerrainFormationResolver {
       const ox = (coord.x - bounds.left) * cols;
       const oy = (coord.y - bounds.top) * rows;
       const internalSides = new Set<EdgeSide>();
-      if (ox > 0) internalSides.add('west');
-      if (ox + cols < w) internalSides.add('east');
-      if (oy > 0) internalSides.add('north');
-      if (oy + rows < h) internalSides.add('south');
+      const rx = coord.x - bounds.left;
+      const ry = coord.y - bounds.top;
+      if (memberAt(rx - 1, ry)) internalSides.add('west');
+      if (memberAt(rx + 1, ry)) internalSides.add('east');
+      if (memberAt(rx, ry - 1)) internalSides.add('north');
+      if (memberAt(rx, ry + 1)) internalSides.add('south');
       const solidCells = new Set<string>();
       const protectedCells = new Set<string>();
       const local = (x: number, y: number) => mask[(oy + y) * w + ox + x] === 1;
@@ -626,6 +726,31 @@ export class TerrainFormationResolver {
     }
     return true;
   }
+}
+
+/** Select one orthogonally connected component without claiming incompatible transitions. */
+function largestCompatibleComponent(ids: readonly string[], biomeMap: Pick<BiomeMap, 'getBiomeForRoomId'>, ax: number, ay: number, z: number): string[] {
+  const remaining = new Set(ids);
+  let best: string[] = [];
+  for (const id of ids) {
+    if (!remaining.delete(id)) continue;
+    const component = [id];
+    for (let i = 0; i < component.length; i += 1) {
+      const current = component[i]!;
+      const c = parseCoordinateRoomId(current)!;
+      const biome = biomeMap.getBiomeForRoomId(current);
+      for (const [dx, dy] of NEIGHBORS) {
+        const next = formatRoomId({ x: c.x + dx, y: c.y + dy, z });
+        if (!remaining.has(next)) continue;
+        const compatibility = areBiomesCompatible(biome, biomeMap.getBiomeForRoomId(next));
+        if (!compatibility.compatible || compatibility.requiresTransition) continue;
+        remaining.delete(next);
+        component.push(next);
+      }
+    }
+    if (component.length > best.length || (component.length === best.length && component.includes(formatRoomId({ x: ax, y: ay, z })))) best = component;
+  }
+  return best;
 }
 
 // Compose a bounded mass with open-space primitives. All sampling takes place
