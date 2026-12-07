@@ -22847,8 +22847,8 @@ export default class SnakeScene extends Phaser.Scene {
           this.paused = false;
           return;
         }
-        if (id.startsWith('pay-fine:')) {
-          const response = await this.actorIntent('pay-fine');
+        if (id.startsWith('pay-fine:') || id === 'refuse-fine') {
+          const response = await this.actorIntent(id === 'refuse-fine' ? 'refuse-fine' : 'pay-fine');
           this.showQuestHintPopup(
             response.message ?? response.reason ?? 'Unavailable.',
             response.ok ? '#b6ff6a' : '#ff6b6b',
@@ -23011,6 +23011,23 @@ export default class SnakeScene extends Phaser.Scene {
     profile: RelationshipCandidateProfile,
     canPickpocket: boolean,
   ): Array<{ id: string; title: string; description: string }> {
+    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
+    if (fine?.pursuing) {
+      return [
+        {
+          id: `pay-fine:${fine.cost}`,
+          title: `Pay Fine - ${fine.cost} score`,
+          description: 'Lower the issuing town’s wanted level by one.',
+        },
+        {
+          id: 'refuse-fine',
+          title: 'Refuse',
+          description: fine.refusalEscalates
+            ? 'Refusal will raise your wanted level and trigger the alarm.'
+            : 'The fine remains outstanding.',
+        },
+      ];
+    }
     const actorMenu = profile.actorId
       ? this.snakeGame.getActorInteractionMenu(profile.actorId)
       : null;
@@ -23107,15 +23124,11 @@ export default class SnakeScene extends Phaser.Scene {
         });
       }
     }
-    if (
-      town &&
-      town.wantedLevel > 0 &&
-      (actorRole === 'guard' || actorRole === 'gateGuard' || actorRole === 'resident')
-    ) {
-      const fine = 8 + town.wantedLevel * 7;
+    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
+    if (fine) {
       options.push({
-        id: `pay-fine:${fine}`,
-        title: `Pay Fine - ${fine} score`,
+        id: `pay-fine:${fine.cost}`,
+        title: `Pay Fine - ${fine.cost} score`,
         description: 'Lower wanted by one and give paperwork a brief victory.',
       });
     }
@@ -24103,12 +24116,51 @@ export default class SnakeScene extends Phaser.Scene {
 
   private lastPresentedEncounterToken: number | null = null;
   private encounterDecisionPending = false;
+  private lastLawPromptKey = '';
+  private lastLawPromptAtMs = -Infinity;
+
+  private maybePresentLawEncounter(): void {
+    const pursuit = this.snakeGame.getFlag<import('../world/regionalLaw.js').RegionalPursuit>(
+      'law.pursuit',
+    );
+    if (!pursuit || pursuit.responseLevel >= 3) {
+      this.lastLawPromptKey = '';
+      this.lastLawPromptAtMs = -Infinity;
+      return;
+    }
+    if (
+      this.paused ||
+      this.offeredQuest ||
+      this.choicePopupVisible ||
+      this.questPopup.isVisible() ||
+      this.villageShopPopup.isVisible()
+    ) {
+      return;
+    }
+    const profile = this.snakeGame
+      .getPresentRelationshipProfilesForRoom()
+      .find(
+        (candidate) =>
+          pursuit.officerIds.includes(candidate.actorId) &&
+          this.distanceFromHeadToLocal(candidate) <= 1 &&
+          this.snakeGame.canInteractWithActor(candidate.actorId) &&
+          this.snakeGame.getActorFineOffer(candidate.actorId)?.pursuing,
+      );
+    if (!profile) return;
+    const key = `${pursuit.originTownId}:${pursuit.responseLevel}`;
+    if (key === this.lastLawPromptKey && this.time.now - this.lastLawPromptAtMs < 10_000) return;
+    this.lastLawPromptKey = key;
+    this.lastLawPromptAtMs = this.time.now;
+    void this.showRelationshipRoot(profile);
+  }
+
   private maybePresentRandomEncounter(): void {
     const forced = this.sceneClient
       ? this.sceneClient.getSnapshot().forcedEncounter
       : this.snakeGame.beginAdjacentRandomEncounter();
     if (!forced) {
       this.lastPresentedEncounterToken = null;
+      this.maybePresentLawEncounter();
       return;
     }
     if (

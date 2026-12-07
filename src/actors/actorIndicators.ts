@@ -1,6 +1,8 @@
 import type { Actor } from './actorTypes.js';
+import { lawEnforcementMode } from '../world/regionalLaw.js';
 
 type ActorIndicatorKind =
+  | 'alert'
   | 'quest'
   | 'romance'
   | 'spouse'
@@ -19,8 +21,17 @@ export interface ActorIndicator {
 export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const indicators: ActorIndicator[] = [];
 
-  if (actor.hostility === 'hostile' || actor.hostility === 'surrendering') {
+  const lawMode = actor.flags.regionalLawPlayerId
+    ? lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0))
+    : 'none';
+  if (
+    actor.hostility === 'hostile' ||
+    actor.hostility === 'surrendering' ||
+    lawMode === 'combat'
+  ) {
     indicators.push({ kind: 'hostile', glyph: '!', priority: 100, label: 'Hostile' });
+  } else if (lawMode === 'fine' || actor.flags.actorPlayerDetected === true) {
+    indicators.push({ kind: 'alert', glyph: '!', priority: 95, label: 'Alerted' });
   }
   if (actor.hostility === 'suspicious' || actor.hostility === 'afraid') {
     indicators.push({ kind: 'suspicious', glyph: '?', priority: 90, label: 'Suspicious' });

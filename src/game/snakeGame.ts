@@ -321,6 +321,8 @@ import {
 import {
   formatWantedStars,
   getLawTier,
+  lawEnforcementMode,
+  lawFineCost,
   resolveRegionalLawResponse,
   type RegionalLawResponse,
   type RegionalPursuit,
@@ -433,6 +435,11 @@ import {
   ROAD_RESTITUTION_SCORE,
 } from '../actors/roadDriver.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
+import {
+  canDetectActorTarget,
+  encounterSightRadius,
+  trackActorTarget,
+} from '../actors/actorPerception.js';
 import {
   ActorOccupancyResolver,
   actorsAreAdjacent,
@@ -6981,6 +6988,108 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
+  /** Fine quotes are read-only and use the issuing town, even on regional roads. */
+  getActorFineOffer(actorId: string): {
+    townId: string;
+    cost: number;
+    wantedLevel: number;
+    pursuing: boolean;
+    refusalEscalates: boolean;
+  } | null {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.health?.state === 'dead' || actor.hostility === 'dead') return null;
+    const pursuit = this.getRegionalPursuit();
+    if (
+      pursuit &&
+      actor.flags.regionalLawPlayerId === this.localPlayerId &&
+      pursuit.officerIds.includes(actorId)
+    ) {
+      if (lawEnforcementMode(pursuit.responseLevel) !== 'fine') return null;
+      return {
+        townId: pursuit.originTownId,
+        cost: lawFineCost(pursuit.wantedLevel),
+        wantedLevel: pursuit.wantedLevel,
+        pursuing: true,
+        refusalEscalates: pursuit.responseLevel === 2,
+      };
+    }
+    const town = this.getCurrentTown();
+    if (
+      !town ||
+      town.wantedLevel <= 0 ||
+      actor.townId !== town.id ||
+      (!isTownGuardRole(actor.role) && actor.role !== 'resident')
+    ) {
+      return null;
+    }
+    return {
+      townId: town.id,
+      cost: lawFineCost(town.wantedLevel),
+      wantedLevel: town.wantedLevel,
+      pursuing: false,
+      refusalEscalates: false,
+    };
+  }
+
+  resolveActorFine(
+    actorId: string,
+    action: 'pay' | 'refuse',
+  ): { ok: boolean; message: string } {
+    const offer = this.getActorFineOffer(actorId);
+    if (
+      !offer ||
+      !this.canInteractWithActor(actorId) ||
+      (action === 'refuse' && !offer.pursuing)
+    ) {
+      return { ok: false, message: 'No fine is payable here.' };
+    }
+    let town = this.findTownById(offer.townId);
+    if (!town) {
+      return { ok: false, message: 'The issuing town must register this warrant first.' };
+    }
+    const room = this.getCurrentRoom();
+    const pending = this.getPendingRoadCrimes();
+    for (const { driverId, kind } of pending[town.id] ?? []) {
+      town = applyTownCrime(town, {
+        kind,
+        witnessed: true,
+        severity: kind === 'policeVehicleTheft' ? 2 : 1,
+        roomId: room.id,
+        targetNpcId: driverId,
+      });
+    }
+    if (town.wantedLevel !== offer.wantedLevel) {
+      return { ok: false, message: 'The warrant has changed. Ask the officer again.' };
+    }
+    if (action === 'refuse' && !offer.refusalEscalates) {
+      return { ok: true, message: 'The officer warns you that the fine remains outstanding.' };
+    }
+    if (action === 'pay' && this.getScore() < offer.cost) {
+      return { ok: false, message: `The fine is ${offer.cost} score.` };
+    }
+    const next = {
+      ...town,
+      wantedLevel: clampWanted(town.wantedLevel + (action === 'pay' ? -1 : 1)),
+    };
+    delete pending[town.id];
+    this.setFlag('custom.roadCrimeReports', pending);
+    if (action === 'pay') this.setScore(this.getScore() - offer.cost);
+    if (room.town?.id === next.id) {
+      this.updateCurrentTown(next);
+    } else {
+      this.saveTownRuntimeState(next);
+      this.world.updateTown(next);
+      this.tickRegionalLawPursuit(room);
+    }
+    return {
+      ok: true,
+      message:
+        action === 'pay'
+          ? 'Fine paid. Wanted level drops by one.'
+          : 'The officer radios your refusal. Wanted level rises by one.',
+    };
+  }
+
   private getRegionalPursuit(): RegionalPursuit | undefined {
     return this.getFlag<RegionalPursuit>('law.pursuit');
   }
@@ -8831,6 +8940,10 @@ export class SnakeGame implements QuestRuntime {
       actor &&
       presence &&
       actor.flags.questCrystalBound !== true &&
+      !(
+        actor.flags.regionalLawPlayerId === this.localPlayerId &&
+        lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0)) === 'combat'
+      ) &&
       this.getPlayer(this.localPlayerId)?.alive &&
       presence.materialized &&
       presence.roomId === this.snake.currentRoomId &&
@@ -12767,7 +12880,7 @@ export class SnakeGame implements QuestRuntime {
     for (const body of bodies) {
       const state = this.relationshipController.getState(body.relationshipId);
       const isHostile = state?.stage === 'hostile' || state?.stage === 'murderous';
-      const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+      let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
       const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
       const lawHead =
@@ -12779,11 +12892,41 @@ export class SnakeGame implements QuestRuntime {
       const canTrackLawPlayer =
         lawHeadLocal &&
         this.canLawSee(room, body.position, lawHeadLocal, getLawTier(lawLevel).sightRadius);
-      const trackedHead = lawPlayerId
+      const encounterSeeking =
+        actor?.goal?.kind === 'seekPlayer' &&
+        (actor.goal.reason === 'wanderer-encounter' ||
+          actor.goal.reason === 'relationship-encounter');
+      let trackedHead = lawPlayerId
         ? canTrackLawPlayer
           ? lawHeadLocal
           : undefined
         : playerHeadLocal;
+      if (actor && encounterSeeking && actor.goal) {
+        const track = trackActorTarget(
+          room,
+          body.position,
+          playerHeadLocal,
+          actor.goal.targetPosition,
+          encounterSightRadius(this.config.grid.cols),
+          (position) => this.isActorVisionBlocked(room, position),
+        );
+        trackedHead = track.visible ? playerHeadLocal : undefined;
+        const old = actor.goal.targetPosition;
+        const detected = Boolean(track.lastKnown);
+        if (
+          old?.x !== track.lastKnown?.x ||
+          old?.y !== track.lastKnown?.y ||
+          actor.flags.actorPlayerDetected !== detected
+        ) {
+          const goal = { ...actor.goal, targetPosition: track.lastKnown };
+          actor =
+            this.actors.registry.update(actor.id, (current) => ({
+              ...current,
+              goal,
+              flags: { ...current.flags, actorPlayerDetected: detected },
+            })) ?? actor;
+        }
+      }
       const actorConversation = actor ? this.getActorConversationRuntime(actor) : undefined;
       if (actor && actorConversation?.endsAtMs) {
         if (!this.canActorCasuallySocialize(actor)) {
@@ -12808,7 +12951,7 @@ export class SnakeGame implements QuestRuntime {
         );
         continue;
       }
-      if (actor && playerHeadLocal) {
+      if (actor && playerHeadLocal && !lawPlayerId && !encounterSeeking) {
         this.maybeTriggerRadiantActorBark(
           actor,
           room.id,
@@ -12847,20 +12990,25 @@ export class SnakeGame implements QuestRuntime {
         trackedHead &&
         manhattanDistance(body.position, trackedHead) <= 1
       ) {
-        if (lawPlayer && lawLevel >= 3 && this.isActorSwordReady(actor)) {
-          this.runForPlayer(lawPlayer.id, () =>
-            this.resolveActorSwordAttackAgainstPlayer(actor.id),
-          );
+        if (lawPlayer && lawEnforcementMode(lawLevel) === 'combat') {
+          if (this.isActorSwordReady(actor)) {
+            const officerId = actor.id;
+            this.runForPlayer(lawPlayer.id, () =>
+              this.resolveActorSwordAttackAgainstPlayer(officerId),
+            );
+          }
           continue;
         }
-        this.actors.registry.update(actor.id, (current) => ({
-          ...current,
-          speech: this.createActorSpeech(
-            lawPlayerId ? 'Hold it! We need to talk about that wanted poster.' : 'There you are.',
-            'reactive',
-            'player',
-          ),
-        }));
+        if (lawPlayerId && !actor.speech) {
+          this.actors.registry.update(actor.id, (current) => ({
+            ...current,
+            speech: this.createActorSpeech(
+              'Stop! You have an outstanding fine.',
+              'reactive',
+              'player',
+            ),
+          }));
+        }
         this.actors.setActivity(
           actor.id,
           inferActorActivity({
@@ -12879,6 +13027,8 @@ export class SnakeGame implements QuestRuntime {
       const targetAdjacent = actorsAreAdjacent(actor?.presence, targetActor?.presence);
       if (
         targetAdjacent &&
+        !encounterSeeking &&
+        !lawPlayerId &&
         actor &&
         targetActor &&
         decision.targetActorId &&
@@ -12897,7 +13047,10 @@ export class SnakeGame implements QuestRuntime {
         }
         continue;
       }
-      if (travelTarget && body.moveCooldown > ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS) {
+      const travelCooldown = encounterSeeking
+        ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 3))
+        : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
+      if (travelTarget && body.moveCooldown > travelCooldown) {
         body.moveCooldown = 0;
       }
       body.moveCooldown -= 1;
@@ -12912,7 +13065,7 @@ export class SnakeGame implements QuestRuntime {
         continue;
       }
       body.moveCooldown = travelTarget
-        ? ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS
+        ? travelCooldown
         : !isHostile && !roomDangerActive
           ? Math.max(15, decision.moveCooldown * 3)
           : decision.moveCooldown;
@@ -14576,7 +14729,13 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canActorCasuallySocialize(actor: Actor): boolean {
-    if (!actorCanSpeakNow(actor) || actor.flags.regionalLawPlayerId) {
+    if (
+      !actorCanSpeakNow(actor) ||
+      actor.flags.regionalLawPlayerId ||
+      (actor.goal?.kind === 'seekPlayer' &&
+        (actor.goal.reason === 'wanderer-encounter' ||
+          actor.goal.reason === 'relationship-encounter'))
+    ) {
       return false;
     }
     if (
@@ -17460,21 +17619,22 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** Grid visibility for both police and pedestrians: a nearby wall still breaks sight. */
+  private isActorVisionBlocked(room: RoomSnapshot, position: Vector2Like): boolean {
+    return (
+      this.construction.isCreatureSolid(room, position.x, position.y) ||
+      isTownBuildingExterior(room, position.x, position.y)
+    );
+  }
+
   private canLawSee(
     room: RoomSnapshot,
     from: Vector2Like,
     to: Vector2Like,
     radius: number,
   ): boolean {
-    if (manhattanDistance(from, to) > radius) return false;
-    const steps = Math.ceil(Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y)));
-    for (let i = 1; i < steps; i += 1) {
-      const x = Math.round(from.x + ((to.x - from.x) * i) / steps);
-      const y = Math.round(from.y + ((to.y - from.y) * i) / steps);
-      const tile = room.layout[y]?.[x];
-      if (!tile || this.isSolidTile(tile) || isBlockingTownTile(tile)) return false;
-    }
-    return true;
+    return canDetectActorTarget(room, from, to, radius, (position) =>
+      this.isActorVisionBlocked(room, position),
+    );
   }
 
   /** Recognition uses the officer's jurisdiction and the same sight and warrant policy as town law. */
@@ -23499,6 +23659,19 @@ export class SnakeGame implements QuestRuntime {
     const biome = getBiomeDefinition(room.biomeId);
     const health = this.getPlayerHealth();
     const actor = actorId ? this.actors.getActor(actorId) : undefined;
+    const fine = actorId ? this.getActorFineOffer(actorId) : null;
+    if (fine?.pursuing) {
+      return {
+        id: 'regional-law-fine-demand',
+        text: fine.refusalEscalates
+          ? `Stop! Pay ${fine.cost} score now. Refuse and I'll call in an alarm.`
+          : `Hold it. You're wanted. Pay ${fine.cost} score to clear one star.`,
+        priority: 100,
+        roles: [role],
+        tags: ['guard', 'crime'],
+        portraitId: actor?.portraitId,
+      };
+    }
     const recentEvents = ['recent.animalHunted', 'recent.deathReason'].filter(
       (key) => this.getFlag(key) !== undefined,
     );
