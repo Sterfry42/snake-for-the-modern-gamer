@@ -804,6 +804,7 @@ export class StructureOperations {
       rows = layout.map((row) => row.join(''));
     }
     this.replaceLayout(context, rows);
+    this.placeExteriorWallTowers(context, sides, corners);
     if (openingSide) {
       const plan = this.edgeAccessPlanForSide(
         openingSide,
@@ -815,6 +816,50 @@ export class StructureOperations {
         context.protectedCells,
         cellsForEdgeRunup(context.grid, plan),
       );
+    }
+  }
+
+  /** Two-tile walls remain the default. Terminal towers project two
+   * additional tiles outward, set back from the perpendicular room seam. */
+  private placeExteriorWallTowers(
+    context: RoomGenerationContext,
+    sides: readonly EdgeSide[],
+    corners: readonly ('northWest' | 'northEast' | 'southWest' | 'southEast')[],
+  ): void {
+    const { cols, rows } = context.grid;
+    const setback = 5;
+    const size = 4;
+    const endCorners = {
+      north: ['northWest', 'northEast'],
+      south: ['southWest', 'southEast'],
+      west: ['northWest', 'southWest'],
+      east: ['northEast', 'southEast'],
+    } as const;
+    for (const side of sides) {
+      const horizontal = side === 'north' || side === 'south';
+      const span = horizontal ? cols : rows;
+      for (const [end, corner] of endCorners[side].entries()) {
+        if (corners.includes(corner)) continue;
+        const start = end === 0 ? setback : span - setback - size;
+        if (start < setback || start + size > span - setback) continue;
+        const cells: Array<{ x: number; y: number }> = [];
+        for (let along = start; along < start + size; along += 1) {
+          for (let depth = 0; depth < size; depth += 1) {
+            const x = horizontal ? along : side === 'west' ? depth : cols - 1 - depth;
+            const y = horizontal ? side === 'north' ? depth : rows - 1 - depth : along;
+            cells.push({ x, y });
+          }
+        }
+        const safe = cells.every(({ x, y }) => {
+          const depth = side === 'north' ? y : side === 'south' ? rows - 1 - y :
+            side === 'west' ? x : cols - 1 - x;
+          const tile = context.canvas.get(x, y);
+          return depth < 2 ? tile === '#' :
+            (tile === '.' || tile === '#') && !context.protectedCells?.has(vectorKey({ x, y }));
+        });
+        if (!safe) continue;
+        for (const cell of cells) context.canvas.set(cell.x, cell.y, '#');
+      }
     }
   }
 

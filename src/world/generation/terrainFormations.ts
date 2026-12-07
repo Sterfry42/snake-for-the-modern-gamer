@@ -31,6 +31,7 @@ export interface TerrainFormationRoomPlan {
   solidCells: ReadonlySet<string>;
   protectedCells: ReadonlySet<string>;
   internalSides: ReadonlySet<EdgeSide>;
+  internalAccess: readonly EdgeAccessPlan[];
 }
 
 interface RegionalPlan {
@@ -39,6 +40,9 @@ interface RegionalPlan {
 }
 
 const REGION_SIZE = 8;
+// Workers construct a fresh RoomGenerator per job; reuse pure, bounded plans.
+const sharedPlans = new Map<string, RegionalPlan | null>();
+const MAX_SHARED_PLANS = 32;
 const RUNUP = 5;
 const SIDES = ['north', 'south', 'west', 'east'] as const;
 const LOW: readonly TerrainFormationKind[] = ['outcrops', 'peninsula', 'mesa', 'basin'];
@@ -66,6 +70,7 @@ export class TerrainFormationResolver {
     private readonly identity: WorldGenerationIdentity,
     private readonly canClaimRoom: (roomId: string) => boolean,
     private readonly edgeAccess: (roomId: string) => readonly EdgeAccessPlan[],
+    private readonly generationKey?: string,
   ) {}
 
   resolve(roomId: string): TerrainFormationRoomPlan | undefined {
@@ -75,11 +80,23 @@ export class TerrainFormationResolver {
     const ry = Math.floor(coord.y / REGION_SIZE);
     const key = formatRoomId({ x: rx, y: ry, z: coord.z });
     if (!this.cache.has(key)) {
-      if (this.cache.size >= 64) {
+      if (this.cache.size >= 24) {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) this.cache.delete(oldest);
       }
-      this.cache.set(key, this.planRegion(rx, ry, coord.z));
+      const sharedKey = this.generationKey === undefined ? undefined : `${this.generationKey}:${key}`;
+      let plan = sharedKey === undefined ? undefined : sharedPlans.get(sharedKey);
+      if (plan === undefined) {
+        plan = this.planRegion(rx, ry, coord.z);
+        if (sharedKey !== undefined) {
+          if (sharedPlans.size >= MAX_SHARED_PLANS) {
+            const oldest = sharedPlans.keys().next().value;
+            if (oldest !== undefined) sharedPlans.delete(oldest);
+          }
+          sharedPlans.set(sharedKey, plan);
+        }
+      }
+      this.cache.set(key, plan);
     }
     return this.cache.get(key)?.rooms.get(roomId);
   }
@@ -289,60 +306,92 @@ export class TerrainFormationResolver {
         }
       }
       if (solidCells.size > cols * rows * 0.74) return null;
-      const external = this.edgeAccess(roomId).filter((plan) => !internalSides.has(plan.side));
-      for (const plan of external) {
-        for (const key of cellsForEdgeRunup(this.grid, plan)) protectedCells.add(key);
+      const oldAccess = this.edgeAccess(roomId);
+      const external = oldAccess.filter((plan) => !internalSides.has(plan.side));
+      for (const plan of oldAccess) {
+        for (const key of cellsForEdgeRunup(this.grid, plan)) {
+          const [x = 0, y = 0] = key.split(',').map(Number);
+          const outsideRunup = (!internalSides.has('west') && x < RUNUP) ||
+            (!internalSides.has('east') && x >= cols - RUNUP) ||
+            (!internalSides.has('north') && y < RUNUP) ||
+            (!internalSides.has('south') && y >= rows - RUNUP);
+          if ((!internalSides.has(plan.side) || outsideRunup) && !solidCells.has(key)) {
+            protectedCells.add(key);
+          }
+        }
       }
-      if (!this.reserveRoutes(local, protectedCells, internalSides, external)) return null;
-      rooms.set(roomId, { metadata, solidCells, protectedCells, internalSides });
+      const internalAccess = this.internalOpenings(local, internalSides);
+      if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) return null;
+      rooms.set(roomId, { metadata, solidCells, protectedCells, internalSides, internalAccess });
     }
     return { metadata, rooms };
   }
 
-  /** Protect a three-tile-wide backbone between every usable entrance in each
-   * local component, without reserving all of the room's open floor. */
+  private internalOpenings(
+    solid: (x: number, y: number) => boolean,
+    internal: ReadonlySet<EdgeSide>,
+  ): EdgeAccessPlan[] {
+    const { cols, rows } = this.grid;
+    const access: EdgeAccessPlan[] = [];
+    for (const side of internal) {
+      const span = side === 'north' || side === 'south' ? cols : rows;
+      let start = -1;
+      for (let lane = 0; lane <= span; lane += 1) {
+        const x = side === 'west' ? 0 : side === 'east' ? cols - 1 : lane;
+        const y = side === 'north' ? 0 : side === 'south' ? rows - 1 : lane;
+        const open = lane < span && !solid(x, y);
+        if (open && start < 0) start = lane;
+        if (!open && start >= 0) {
+          const first = Math.max(start, RUNUP);
+          const end = Math.min(lane, span - RUNUP);
+          if (end - first >= 3) {
+            access.push({
+              side,
+              open: true,
+              openingCenter: first + Math.floor((end - first) / 2),
+              openingWidth: end - first,
+              runupDepth: RUNUP,
+              reason: 'normalExit',
+            });
+          }
+          start = -1;
+        }
+      }
+    }
+    return access;
+  }
+
+  /** Protect a wide, connected backbone between usable entrances in each
+   * component. Keep actual exterior edge cells under their original owner. */
   private reserveRoutes(
     solid: (x: number, y: number) => boolean,
     reserved: Set<string>,
-    internal: ReadonlySet<EdgeSide>,
-    external: readonly EdgeAccessPlan[],
+    access: readonly EdgeAccessPlan[],
   ): boolean {
     const { cols, rows } = this.grid;
     const visited = new Uint8Array(cols * rows);
     const parent = new Int32Array(cols * rows).fill(-1);
     const goals = new Set<number>();
-    const point = (side: EdgeSide, lane: number) => {
-      const x = side === 'west' ? RUNUP - 1 : side === 'east' ? cols - RUNUP : lane;
-      const y = side === 'north' ? RUNUP - 1 : side === 'south' ? rows - RUNUP : lane;
-      return { x, y };
-    };
-    for (const side of SIDES) {
-      const span = side === 'north' || side === 'south' ? cols : rows;
-      if (internal.has(side)) {
-        // One representative per open interval, not one path per tile.
-        let start = -1;
-        for (let lane = 0; lane <= span; lane += 1) {
-          const p = point(side, lane);
-          const open = lane < span && !solid(p.x, p.y);
-          if (open && start < 0) start = lane;
-          if (!open && start >= 0) {
-            const center = Math.max(start, RUNUP - 1, Math.min(lane - 1, span - RUNUP, Math.floor((start + lane - 1) / 2)));
-            const middle = point(side, center);
-            goals.add(middle.y * cols + middle.x);
-            start = -1;
-          }
-        }
-      } else {
-        for (const plan of external.filter((entry) => entry.side === side && entry.open)) {
-          const p = point(side, plan.openingCenter);
-          goals.add(p.y * cols + p.x);
+    const wide = (x: number, y: number) => {
+      if (x < 2 || y < 2 || x >= cols - 2 || y >= rows - 2) return false;
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (solid(x + dx, y + dy)) return false;
         }
       }
+      return true;
+    };
+    for (const plan of access) {
+      if (!plan.open) continue;
+      const side = plan.side;
+      const lane = plan.openingCenter;
+      const x = side === 'west' ? RUNUP - 2 : side === 'east' ? cols - RUNUP + 1 : lane;
+      const y = side === 'north' ? RUNUP - 2 : side === 'south' ? rows - RUNUP + 1 : lane;
+      if (!wide(x, y)) return false;
+      goals.add(y * cols + x);
     }
     for (let start = 0; start < cols * rows; start += 1) {
       if (visited[start] || solid(start % cols, Math.floor(start / cols))) continue;
-      // Find the local component first. Then grow a tree from an interior
-      // anchor so paths do not accidentally hug the unowned exterior seam.
       const component = [start];
       visited[start] = 1;
       for (let i = 0; i < component.length; i += 1) {
@@ -360,16 +409,7 @@ export class TerrainFormationResolver {
       }
       const targets = component.filter((index) => goals.has(index));
       if (!targets.length || component.length < 25) return false;
-      const inner = component.filter((index) => {
-        const x = index % cols;
-        const y = Math.floor(index / cols);
-        return x >= RUNUP && x < cols - RUNUP && y >= RUNUP && y < rows - RUNUP;
-      });
-      if (!inner.length) return false;
-      const root = inner.reduce((a, b) => {
-        const distance = (n: number) => Math.abs(n % cols - cols / 2) + Math.abs(Math.floor(n / cols) - rows / 2);
-        return distance(a) <= distance(b) ? a : b;
-      });
+      const root = targets[0]!;
       const route = [root];
       parent[root] = root;
       for (let i = 0; i < route.length; i += 1) {
@@ -380,14 +420,19 @@ export class TerrainFormationResolver {
           const nx = x + dx;
           const ny = y + dy;
           const next = ny * cols + nx;
-          // Keep the backbone away from external edge cells; the existing
-          // canonical entrance reservations own those lanes.
-          if (nx < RUNUP - 1 || ny < RUNUP - 1 || nx >= cols - RUNUP + 1 || ny >= rows - RUNUP + 1 ||
-              parent[next] !== -1 || solid(nx, ny)) continue;
+          if (!wide(nx, ny) || parent[next] !== -1) continue;
           parent[next] = index;
           route.push(next);
         }
       }
+      const interior = route.filter((index) => {
+        const x = index % cols;
+        const y = Math.floor(index / cols);
+        return x >= RUNUP && x < cols - RUNUP && y >= RUNUP && y < rows - RUNUP;
+      });
+      if (!interior.length) return false;
+      const distance = (n: number) => Math.abs(n % cols - cols / 2) + Math.abs(Math.floor(n / cols) - rows / 2);
+      targets.push(interior.reduce((a, b) => distance(a) <= distance(b) ? a : b));
       for (const target of targets) {
         if (parent[target] === -1) return false;
         let index = target;
@@ -396,11 +441,7 @@ export class TerrainFormationResolver {
           const y = Math.floor(index / cols);
           for (let dy = -1; dy <= 1; dy += 1) {
             for (let dx = -1; dx <= 1; dx += 1) {
-              const nx = x + dx;
-              const ny = y + dy;
-              if (nx >= RUNUP && nx < cols - RUNUP && ny >= RUNUP && ny < rows - RUNUP && !solid(nx, ny)) {
-                reserved.add(vectorKey({ x: nx, y: ny }));
-              }
+              reserved.add(vectorKey({ x: x + dx, y: y + dy }));
             }
           }
           const previous = parent[index]!;

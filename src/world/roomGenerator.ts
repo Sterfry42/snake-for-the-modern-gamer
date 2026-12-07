@@ -77,9 +77,10 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.grid,
       this.biomeMap,
       this.worldGenerationIdentity,
-      (id) => !this.structureResolver.getTownMembership(id) &&
+      (id) => id !== config.originRoomId && !this.structureResolver.getTownMembership(id) &&
         !this.structureResolver.getTownAdjacency(id) && !this.roadResolver.resolve(id),
       (id) => this.transitionResolver.resolveForRoom(id).map((contract) => this.transitionResolver.toEdgeAccessPlan(contract)),
+      JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows, config.originRoomId]),
     );
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
@@ -135,7 +136,10 @@ export class RoomGenerator implements RoomGenerationOperations {
       id: context.roomId,
       layout: context.canvas.toRows(),
       archetypeId: townRoom ? undefined : context.archetype?.id,
-      terrainFormation: context.terrainFormation?.metadata,
+      terrainFormation: context.terrainFormation ? {
+        ...context.terrainFormation.metadata,
+        bounds: { ...context.terrainFormation.metadata.bounds },
+      } : undefined,
       portals: context.portals,
       questGiver: context.questGiver,
       village: context.village,
@@ -177,7 +181,17 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   getVehicleTransitions(roomId: string) {
-    return this.transitionResolver.resolveForRoom(roomId);
+    const contracts = this.transitionResolver.resolveForRoom(roomId);
+    const formation = this.terrainFormationResolver.resolve(roomId);
+    if (!formation) return contracts;
+    return contracts.map((contract) => {
+      if (!formation.internalSides.has(contract.side)) return contract;
+      const opening = formation.internalAccess.filter((plan) => plan.side === contract.side)
+        .sort((a, b) => b.openingWidth - a.openingWidth || a.openingCenter - b.openingCenter)[0];
+      return { ...contract, kind: opening ? 'open' as const : 'blocked' as const,
+        passable: Boolean(opening), openingWidth: opening?.openingWidth ?? 0,
+        openingCenter: opening?.openingCenter ?? contract.openingCenter };
+    });
   }
 
   resolveBiomeMap(context: RoomGenerationContext): void {
@@ -206,7 +220,10 @@ export class RoomGenerator implements RoomGenerationOperations {
         context.terrainFormation = formation;
         // The formation owns its internal seams, rather than letting the old
         // biome-only default openings punch holes through coherent rock masses.
-        context.reservedEdgeAccess = context.reservedEdgeAccess?.filter((plan) => !formation.internalSides.has(plan.side));
+        context.reservedEdgeAccess = [
+          ...(context.reservedEdgeAccess ?? []).filter((plan) => !formation.internalSides.has(plan.side)),
+          ...formation.internalAccess,
+        ];
         context.protectedCells = mergeProtectedCells(formation.protectedCells,
           ...(context.reservedEdgeAccess ?? []).map((plan) => cellsForEdgeRunup(context.grid, plan)));
       }
@@ -285,7 +302,7 @@ export class RoomGenerator implements RoomGenerationOperations {
         context.layout,
         context.grid,
         context.roomId,
-        context.townRoad
+        context.townRoad || context.terrainFormation
           ? mergeProtectedCells(context.spawnGuard?.protected, context.protectedCells)
           : context.spawnGuard?.protected,
       );
