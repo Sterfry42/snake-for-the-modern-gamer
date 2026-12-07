@@ -12,6 +12,10 @@ export type SaveLoadBackend<Data extends SaveMetadata> = Pick<
   'listSessions' | 'deleteSession' | 'deleteSave' | 'deleteSessions' | 'deleteSaves'
 > & {
   listSessionSaves(sessionId: string): Promise<SaveEntry<Data>[]>;
+  renameSession?(sessionId: string, name: string): Promise<void>;
+  setSessionStarred?(sessionId: string, starred: boolean): Promise<void>;
+  loadLatestSave?(sessionId: string): Promise<Data | null>;
+  getStorageUsage?(): number | undefined;
 };
 
 interface EntryBox {
@@ -24,17 +28,23 @@ interface EntryBox {
 /**
  * Two-level Load Game menu. The top level lists every save session
  * (one per unique game run); opening a session shows its retained
- * saves in chronological order, any of which may be loaded.
+ * saves newest first, any of which may be loaded. Continue loads the newest directly.
  *
  * Entries can be multi-selected (click the body, or left/right with a
  * controller) and bulk-deleted via the "Delete Selected (n)" button.
- * The single Delete button on each entry always deletes just that one.
+ * Individual checkpoint deletion and whole-run management live in Details.
  */
 export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private container?: Phaser.GameObjects.Container;
   private background?: Phaser.GameObjects.Rectangle;
   private titleText?: Phaser.GameObjects.Text;
   private sectionTitle?: Phaser.GameObjects.Text;
+  private storageText?: Phaser.GameObjects.Text;
+  private statusText?: Phaser.GameObjects.Text;
+  private storageBar?: Phaser.GameObjects.Graphics;
+  private detailActions?: Phaser.GameObjects.Container;
+  private renameDialog?: HTMLDialogElement;
+  private busy = false;
   private emptyText?: Phaser.GameObjects.Text;
   private scrollContainer?: Phaser.GameObjects.Container;
   private scrollMask?: Phaser.Display.Masks.GeometryMask;
@@ -53,12 +63,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private scrollInput?: Phaser.GameObjects.Rectangle;
   private readonly width = 520;
   private readonly entryHeight = 82;
-  private readonly headerHeight = 78;
+  private get headerHeight(): number { return this.view === 'saves' ? 154 : 90; }
   private readonly footerHeight = 44;
   private view: 'sessions' | 'saves' = 'sessions';
   private sessions: SessionInfo[] = [];
   private activeSessionId: string | null = null;
-  private activeSessionLabel = '';
+  private activeSessionInfo(): SessionInfo | undefined { return this.sessions.find(run => run.sessionId === this.activeSessionId); }
   private saveEntries: SaveEntry<Data>[] = [];
   private currentOnLoad?: LoadGameHandler<Data>;
   private controllerLoadActions: Array<() => void> = [];
@@ -97,6 +107,9 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   hide(): void {
+    this.renameDialog?.close();
+    this.renameDialog?.remove();
+    this.renameDialog = undefined;
     this.confirmOverlay?.destroy();
     this.confirmOverlay = undefined;
     this.container?.setVisible(false);
@@ -135,6 +148,11 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
   handleControllerCommand(command: ControllerNavCommand): boolean {
     if (!this.isVisible()) return false;
+    if (this.renameDialog) {
+      if (command === 'cancel' || command === 'menu') this.renameDialog.close();
+      return true;
+    }
+    if (this.busy) return true;
     if (this.confirmOverlay) {
       if (command === 'left' || command === 'right') {
         this.confirmSelection = this.confirmSelection === 'yes' ? 'no' : 'yes';
@@ -181,6 +199,21 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       this.controllerLoadActions[this.selectedEntryIndex]?.();
       return true;
     }
+    if (command === 'map' && this.backend.setSessionStarred) {
+      const run = this.view === 'sessions' ? this.sessions[this.selectedEntryIndex] : this.activeSessionInfo();
+      if (run) void this.toggleStar(run);
+      return true;
+    }
+    if (this.view === 'saves' && command === 'primaryTabPrevious' && this.backend.renameSession) {
+      const run = this.activeSessionInfo();
+      if (run) this.renameRun(run);
+      return true;
+    }
+    if (this.view === 'saves' && command === 'primaryTabNext') {
+      const run = this.activeSessionInfo();
+      if (run) this.confirmDeleteRun(run);
+      return true;
+    }
     if (command === 'primary') {
       if (this.selectedKeys.size > 0) {
         void this.deleteSelected();
@@ -201,6 +234,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (this.view === 'saves') {
       this.view = 'sessions';
       this.activeSessionId = null;
+      this.scrollY = 0;
+      this.selectedEntryIndex = 0;
       this.selectedKeys.clear();
       this.titleText?.setText(i18n.getFeatureString('loadGameMenuTitle') || 'Load Game');
       this.buildEntries();
@@ -214,15 +249,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
   private async openSession(sessionId: string): Promise<void> {
     const saves = await this.backend.listSessionSaves(sessionId);
-    if (saves.length === 0) return;
+    if (!this.isVisible() || saves.length === 0) return;
     this.view = 'saves';
     this.activeSessionId = sessionId;
     this.selectedKeys.clear();
     this.saveEntries = saves;
     this.scrollY = 0;
     this.selectedEntryIndex = 0;
-    const info = this.sessions.find((s) => s.sessionId === sessionId);
-    this.activeSessionLabel = info ? saveManagerV2.getSessionLabel(info) : sessionId;
     this.titleText?.setText(i18n.getFeatureString('sessionSavesTitle') || 'Saves');
     this.buildEntries();
     this.layoutPopup();
@@ -245,18 +278,21 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
     let y = 4;
     this.emptyText?.setVisible(false);
+    this.statusText?.setText('');
+    this.refreshHeader();
     if (this.emptyText && !this.emptyText.scene) {
       this.scrollContainer?.add(this.emptyText);
     }
 
     if (this.view === 'sessions') {
-      this.sectionTitle?.setVisible(this.sessions.length > 0);
-      this.sectionTitle?.setText(i18n.getFeatureString('sessions') || 'Sessions');
+      this.sectionTitle?.setVisible(true);
       if (this.sessions.length === 0) {
         this.showEmpty(i18n.getFeatureString('noSaves') || 'No save files found.');
       }
       for (const session of this.sessions) {
-        const label = saveManagerV2.getSessionLabel(session);
+        const name = this.runName(session);
+        const label = [this.ellipsize(name, 30), `Saved ${this.shortTimestamp(session.lastSavedAt)} · ${session.saveCount} saves`,
+          `${session.latestScore === undefined ? '' : `Score ${session.latestScore.toLocaleString()}`}${session.starred ? ' · Protected' : ''}`].filter(Boolean).join('\n');
         const action = this.sessionEntryActions(session);
         const entryBox = this.createEntryBox(
           label,
@@ -266,6 +302,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
           buttonGap,
           padding,
           action,
+          session,
         );
         this.placeEntry(entryBox, scrollX, y);
         this.controllerLoadActions.push(action.load);
@@ -274,14 +311,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       }
     } else {
       this.sectionTitle?.setVisible(true);
-      this.sectionTitle?.setText(
-        this.activeSessionLabel || i18n.getFeatureString('sessions') || 'Sessions',
-      );
       if (this.saveEntries.length === 0) {
         this.showEmpty(i18n.getFeatureString('noSaves') || 'No save files found.');
       }
-      for (const entry of this.saveEntries) {
-        const label = saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score, entry.kind);
+      const newest = [...this.saveEntries].sort((a,b) => b.timestamp - a.timestamp);
+      for (const entry of newest) {
+        const latest = entry.timestamp === newest[0]?.timestamp;
+        const label = saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score, entry.kind) + (latest ? ` · Latest${this.activeSessionInfo()?.starred ? ' ★' : ''}` : '');
         const key = String(entry.timestamp);
         const action = this.saveEntryActions(entry);
         const entryBox = this.createEntryBox(
@@ -311,17 +347,119 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.refreshControllerSelection();
   }
 
-  /** Button + controller actions shared by the sessions view. */
-  private sessionEntryActions(session: SessionInfo): {
-    load: () => void;
-    delete: () => void;
-  } {
-    const message =
-      i18n.getFeatureString('confirmDeleteSession') || 'Delete this session and all of its saves?';
-    return {
-      load: () => void this.openSession(session.sessionId),
-      delete: () => this.showConfirmation(message, () => this.deleteSession(session.sessionId)),
-    };
+  private runName(run: SessionInfo): string {
+    return run.name || `Run · ${this.shortTimestamp(run.createdAt)}`;
+  }
+
+  private shortTimestamp(timestamp: number): string {
+    return new Date(timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  }
+
+  private ellipsize(value: string, limit: number): string {
+    return value.length > limit ? value.slice(0, limit - 1) + '…' : value;
+  }
+
+  private async perform(action: () => Promise<void>): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try { await action(); }
+    catch (error) {
+      console.warn('[SaveLoadMenu]', error);
+      if (this.isVisible()) this.statusText?.setText('Could not complete action. Try again or free storage.');
+    } finally { this.busy = false; }
+  }
+
+  private async continueRun(run: SessionInfo): Promise<void> {
+    await this.perform(async () => {
+      const data = this.backend.loadLatestSave
+        ? await this.backend.loadLatestSave(run.sessionId)
+        : [...await this.backend.listSessionSaves(run.sessionId)].sort((a,b) => b.timestamp - a.timestamp)[0]?.data;
+      if (!this.isVisible()) return;
+      if (!data) {
+        this.sessions = await this.backend.listSessions();
+        await this.refreshView();
+        this.statusText?.setText('Run is no longer available.');
+        return;
+      }
+      this.loadCheckpoint(run.sessionId, data);
+    });
+  }
+
+  private loadCheckpoint(sessionId: string, data: Data): void {
+    const load = () => this.currentOnLoad?.(sessionId, data);
+    if (this.scene.isMultiplayer) {
+      this.showConfirmation('Load this shared world checkpoint? Terrain and world progress will rewind. Attached guests keep their characters; current activities end.', async () => { load(); });
+    } else load();
+  }
+
+  private async toggleStar(run: SessionInfo): Promise<void> {
+    await this.perform(async () => {
+      if (!this.backend.setSessionStarred) return;
+      // Re-read the persisted value so rapid toggles never use stale rows.
+      const fresh = (await this.backend.listSessions()).find(item => item.sessionId === run.sessionId);
+      if (!fresh) throw new Error('Run is no longer available.');
+      await this.backend.setSessionStarred(run.sessionId, !fresh.starred);
+      this.sessions = await this.backend.listSessions();
+      if (this.isVisible()) await this.refreshView();
+    });
+  }
+
+  private confirmDeleteRun(run: SessionInfo): void {
+    this.showConfirmation(run.starred ? 'Delete this protected run and all checkpoints?' :
+      'Delete this run and all checkpoints?', () => this.deleteSession(run.sessionId));
+  }
+
+  private renameRun(run: SessionInfo): void {
+    if (!this.backend.renameSession || this.renameDialog || this.busy) return;
+    const commit = (value: string) => void this.perform(async () => {
+      await this.backend.renameSession?.(run.sessionId, value);
+      this.sessions = await this.backend.listSessions();
+      if (this.isVisible()) await this.refreshView();
+    });
+    // Use a native accessible text field for keyboard/IME/mobile input, without
+    // registering a second game keyboard handler or writing another save layer.
+    const dialog = document.createElement('dialog');
+    if (typeof dialog.showModal !== 'function') {
+      const name = window.prompt('Rename run (blank restores the default)', run.name ?? '');
+      if (name !== null) commit(name);
+      return;
+    }
+    dialog.setAttribute('aria-label', 'Rename run');
+    Object.assign(dialog.style, { color: '#e8f0f8', background: '#0a1622', border: '2px solid #4da3ff',
+      padding: '24px', fontFamily: 'monospace', width: 'min(440px, 80vw)', maxWidth: '100%' });
+    const form = document.createElement('form');
+    form.method = 'dialog';
+    const label = document.createElement('label');
+    label.textContent = 'Run name (blank restores default)';
+    const input = document.createElement('input');
+    input.type = 'text'; input.maxLength = 40; input.value = run.name ?? '';
+    Object.assign(input.style, { display: 'block', width: '100%', boxSizing: 'border-box', margin: '14px 0',
+      padding: '10px', background: '#132636', color: '#e8f0f8', border: '1px solid #4da3ff', font: 'inherit' });
+    label.append(input);
+    const save = document.createElement('button'); save.type = 'submit'; save.value = 'save'; save.textContent = 'Save name';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+    cancel.addEventListener('click', () => dialog.close());
+    Object.assign(save.style, { background: '#205c42', color: '#b2f2ce', padding: '8px 12px', marginRight: '12px' });
+    Object.assign(cancel.style, { background: '#243747', color: '#e8f0f8', padding: '8px 12px' });
+    form.append(label, save, cancel); dialog.append(form);
+    dialog.addEventListener('keydown', event => event.stopPropagation());
+    dialog.addEventListener('keyup', event => event.stopPropagation());
+    form.addEventListener('submit', event => { event.preventDefault(); dialog.close('save'); });
+    dialog.addEventListener('close', () => {
+      const name = input.value, confirmed = dialog.returnValue === 'save';
+      dialog.remove(); if (this.renameDialog === dialog) this.renameDialog = undefined;
+      if (confirmed && this.isVisible()) commit(name);
+    }, { once: true });
+    document.body.append(dialog);
+    this.renameDialog = dialog;
+    dialog.showModal(); input.focus(); input.select();
+  }
+
+  /** Confirm continues; primary opens history (or deletes selected runs). */
+  private sessionEntryActions(session: SessionInfo): { load: () => void; delete: () => void } {
+    return { load: () => void this.continueRun(session), delete: () => {
+      if (!this.busy) void this.perform(() => this.openSession(session.sessionId));
+    } };
   }
 
   /** Button + controller actions shared by the saves view. */
@@ -332,15 +470,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const message = i18n.getFeatureString('confirmDelete') || 'Delete this save?';
     return {
       load: () => {
-        const load = () => this.currentOnLoad?.(this.activeSessionId ?? '', entry.data);
-        if (this.scene.isMultiplayer) {
-          this.showConfirmation(
-            'Load this shared world checkpoint? Terrain and world progress will rewind. Attached guests keep their characters; current activities end.',
-            async () => {
-              load();
-            },
-          );
-        } else load();
+        if (this.activeSessionId && !this.busy) this.loadCheckpoint(this.activeSessionId, entry.data);
       },
       delete: () =>
         this.showConfirmation(message, () =>
@@ -363,6 +493,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private async deleteSession(sessionId: string): Promise<void> {
     await this.backend.deleteSession(sessionId);
     this.selectedKeys.delete(sessionId);
+    if (this.activeSessionId === sessionId) {
+      this.view = 'sessions'; this.activeSessionId = null; this.selectedKeys.clear();
+      this.scrollY = 0; this.selectedEntryIndex = 0;
+    }
     this.sessions = await this.backend.listSessions();
     await this.refreshView();
   }
@@ -400,8 +534,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (this.view === 'saves' && this.activeSessionId) {
       const sessions = await this.backend.listSessions();
       this.sessions = sessions;
-      const info = sessions.find((s) => s.sessionId === this.activeSessionId);
-      this.activeSessionLabel = info ? saveManagerV2.getSessionLabel(info) : '';
+      if (!sessions.some(run => run.sessionId === this.activeSessionId)) {
+        this.view = 'sessions'; this.activeSessionId = null; this.selectedKeys.clear();
+        this.scrollY = 0; this.selectedEntryIndex = 0;
+      }
     }
     this.titleText?.setText(
       this.view === 'saves'
@@ -470,21 +606,22 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     buttonGap: number,
     padding: number,
     actions: { load: () => void; delete: () => void },
+    run?: SessionInfo,
   ): EntryBox {
     const loadText =
       this.view === 'sessions'
-        ? i18n.getFeatureString('open') || 'Open'
+        ? 'Continue'
         : i18n.getFeatureString('load') || 'Load';
-    const deleteText = i18n.getFeatureString('delete') || 'Delete';
+    const deleteText = run ? 'Details ›' : i18n.getFeatureString('delete') || 'Delete';
 
     const entryBoxWidth = this.width - 32;
     const entryBoxHeight = this.entryHeight;
     const actionsWidth = buttonWidth * 2 + buttonGap;
-    const checkColumnWidth = 18;
-    const loadX = entryBoxWidth - padding - actionsWidth + buttonWidth / 2;
-    const deleteX = entryBoxWidth - padding - buttonWidth / 2;
+    const checkColumnWidth = run && this.backend.setSessionStarred ? 42 : 18;
+    const loadX = run ? entryBoxWidth - padding - 70 : entryBoxWidth - padding - actionsWidth + buttonWidth / 2;
+    const deleteX = run ? loadX : entryBoxWidth - padding - buttonWidth / 2;
     const labelX = padding + checkColumnWidth;
-    const labelWidth = Math.max(60, loadX - buttonWidth / 2 - labelX - padding);
+    const labelWidth = Math.max(60, loadX - (run ? 70 : buttonWidth / 2) - labelX - padding);
 
     const check = this.scene.add
       .text(padding, entryBoxHeight / 2, '✓', {
@@ -496,9 +633,9 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .setVisible(false);
 
     const labelTxt = this.scene.add
-      .text(padding + checkColumnWidth, entryBoxHeight / 2, label, {
+      .text(labelX, entryBoxHeight / 2, label, {
         fontFamily: 'monospace',
-        fontSize: '14px',
+        fontSize: '12px',
         color: '#e8f0f8',
         lineSpacing: 3,
         wordWrap: { width: labelWidth },
@@ -519,16 +656,16 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .on('pointerover', () => loadBtn.setTint(0x9ad1ff))
       .on('pointerout', () => loadBtn.clearTint())
       .on('pointerdown', () => actions.load());
-    loadBtn.setSize(buttonWidth, buttonHeight);
-    loadBtn.displayWidth = buttonWidth;
+    loadBtn.setSize(run ? 140 : buttonWidth, buttonHeight);
+    loadBtn.displayWidth = run ? 140 : buttonWidth;
     loadBtn.displayHeight = buttonHeight;
 
     const deleteBtn = this.scene.add
       .text(0, 0, deleteText, {
         fontFamily: 'monospace',
         fontSize: '13px',
-        color: '#ff9d9d',
-        backgroundColor: '#3a1f1f',
+        color: run ? '#9ad1ff' : '#ff9d9d',
+        backgroundColor: run ? '#203747' : '#3a1f1f',
         padding: { left: 12, right: 12, top: 4, bottom: 4 },
       })
       .setOrigin(0.5)
@@ -536,8 +673,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .on('pointerover', () => deleteBtn.setTint(0xffb0b0))
       .on('pointerout', () => deleteBtn.clearTint())
       .on('pointerdown', () => actions.delete());
-    deleteBtn.setSize(buttonWidth, buttonHeight);
-    deleteBtn.displayWidth = buttonWidth;
+    deleteBtn.setSize(run ? 140 : buttonWidth, buttonHeight);
+    deleteBtn.displayWidth = run ? 140 : buttonWidth;
     deleteBtn.displayHeight = buttonHeight;
 
     const bg = this.scene.add
@@ -552,8 +689,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .on('pointerdown', () => this.toggleSelection(key));
 
     const btnY = entryBoxHeight / 2;
-    loadBtn.setPosition(loadX, btnY);
-    deleteBtn.setPosition(deleteX, btnY);
+    loadBtn.setPosition(loadX, run ? 24 : btnY);
+    deleteBtn.setPosition(deleteX, run ? 58 : btnY);
 
     const container = this.scene.add.container(0, 0, [
       bg,
@@ -564,17 +701,19 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       deleteBtn,
     ]);
 
-    return {
-      container,
-      bg,
-      check,
-      key,
-    };
+    if (run && this.backend.setSessionStarred) {
+      const star = this.scene.add.text(26, btnY, run.starred ? '★' : '☆', {
+        fontFamily: 'monospace', fontSize: '23px', color: run.starred ? '#ffd166' : '#8299ab',
+      }).setOrigin(.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => void this.toggleStar(run));
+      container.add(star);
+      if (run.starred) bg.setFillStyle(0x32302a, .65);
+    }
+    return { container, bg, check, key };
   }
 
   private showConfirmation(message: string, onConfirm: () => Promise<void>): void {
     this.pendingConfirmationAction = () => {
-      void onConfirm();
+      void this.perform(onConfirm);
     };
     this.confirmSelection = 'no';
 
@@ -644,7 +783,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     // scene-level overlay at a fixed depth would hide underneath the title.
     this.confirmOverlay = this.scene.add
       .container(0, 0, [overlayBg, confirmTxt, yesBtn, noBtn])
-      .setPosition(0, this.headerHeight);
+      .setPosition(0, Math.max(0, ((this.background?.height ?? 260) - 100) / 2));
     this.container?.add(this.confirmOverlay);
     this.refreshConfirmSelection();
   }
@@ -689,6 +828,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       })
       .setOrigin(0.5);
 
+    const storageText = this.scene.add.text(244, 52, '', { fontFamily: 'monospace', fontSize: '11px', color: '#a4b7c8' }).setOrigin(1, .5);
+    const storageBar = this.scene.add.graphics();
+    const statusText = this.scene.add.text(0, 75, '', { fontFamily: 'monospace', fontSize: '10px', color: '#ffb0a0' }).setOrigin(.5);
+    const detailActions = this.scene.add.container(0, 0);
     const emptyText = this.scene.add
       .text(16, 16, i18n.getFeatureString('noSaves') || 'No save files found.', {
         fontFamily: 'monospace',
@@ -738,6 +881,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         background,
         titleText,
         sectionTitle,
+        storageText,
+        storageBar,
+        statusText,
+        detailActions,
         scrollInput,
         scrollContainer,
         scrollbarGraphics,
@@ -751,6 +898,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.background = background;
     this.titleText = titleText;
     this.sectionTitle = sectionTitle;
+    this.storageText = storageText;
+    this.storageBar = storageBar;
+    this.statusText = statusText;
+    this.detailActions = detailActions;
     this.emptyText = emptyText;
     this.scrollContainer = scrollContainer;
     this.scrollbarGraphics = scrollbarGraphics;
@@ -759,6 +910,39 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.deleteSelectedText = deleteSelectedText;
     this.contentHeight = 0;
     this.layoutPopup();
+  }
+
+  private refreshHeader(): void {
+    const run = this.activeSessionInfo();
+    const details = this.view === 'saves' && Boolean(run);
+    this.detailActions?.removeAll(true);
+    this.storageBar?.clear();
+    this.storageText?.setVisible(!details);
+    const usage = this.backend.getStorageUsage?.();
+    if (details && run) {
+      this.sectionTitle?.setFontSize(12).setOrigin(0, 0).setPosition(-244, 43)
+        .setText(`${this.ellipsize(this.runName(run), 40)}\nStarted ${saveManagerV2.formatTimestamp(run.createdAt)}\nSeed: ${run.seed ?? 'Unknown'}`)
+        .setWordWrapWidth(488);
+      const actions: Array<{ label: string; color: string; click: () => void }> = [];
+      if (this.backend.setSessionStarred) actions.push({ label: run.starred ? '★ Protected' : '☆ Protect run', color: '#ffd166', click: () => void this.toggleStar(run) });
+      if (this.backend.renameSession) actions.push({ label: 'Rename', color: '#9ad1ff', click: () => this.renameRun(run) });
+      actions.push({ label: 'Delete run', color: '#ff9d9d', click: () => this.confirmDeleteRun(run) });
+      actions.forEach((action, i) => {
+        const button = this.scene.add.text(-244 + (i + .5) * (488 / actions.length), 118, action.label,
+          { fontFamily: 'monospace', fontSize: '12px', color: action.color, backgroundColor: '#243747', padding: {x: 9, y: 5} })
+          .setOrigin(.5).setInteractive({useHandCursor: true}).on('pointerdown', action.click);
+        this.detailActions?.add(button);
+      });
+    } else {
+      this.sectionTitle?.setFontSize(13).setOrigin(0, .5).setPosition(-244, 52).setText('Your runs · ★ protects latest');
+      this.storageText?.setText(usage === undefined ? '' : `Storage ~${Math.round(usage * 100)}%`);
+      if (usage !== undefined && this.storageBar) {
+        const width = 116, x = 244 - width;
+        this.storageBar.fillStyle(0x263b4c).fillRect(x, 64, width, 3);
+        this.storageBar.fillStyle(usage >= .95 ? 0xe16b67 : usage >= .8 ? 0xd8b15c : 0x5dd6a2).fillRect(x, 64, width * Math.min(1, usage), 3);
+      }
+    }
+    this.statusText?.setPosition(0, this.headerHeight - 9);
   }
 
   private handleWheel(pointer: Phaser.Input.Pointer, _objects: unknown, _dx: number, dy: number): void {
@@ -781,19 +965,17 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const screen = this.scene.scale.gameSize;
     const maxEntries = Math.max(3, Math.min(10, this.entryBoxes.length || 3));
     const listHeight = maxEntries * (this.entryHeight + 6);
-    const popupHeight = Math.min(
-      this.headerHeight + listHeight + this.footerHeight,
-      (screen.height - 40) / Math.min(1, Math.max(0.1, (screen.width - 20) / this.width)),
-    );
+    const scale = Math.max(.05, Math.min(1, (screen.width - 20) / this.width,
+      (screen.height - 40) / (this.headerHeight + this.footerHeight + this.entryHeight + 12)));
+    const popupHeight = Math.min(this.headerHeight + listHeight + this.footerHeight, (screen.height - 40) / scale);
     const cx = screen.width / 2;
-    const cy = Math.max(10, (screen.height - popupHeight * Math.min(1, Math.max(0.1, (screen.width - 20) / this.width))) / 2);
-    const scale = Math.min(1, Math.max(0.1, (screen.width - 20) / this.width));
+    const cy = Math.max(10, (screen.height - popupHeight * scale) / 2);
     this.container?.setScale(scale).setPosition(cx, cy);
     this.background.setOrigin(0.5, 0);
 
     this.background.setSize(this.width, popupHeight);
     this.titleText?.setPosition(0, 26);
-    this.sectionTitle?.setPosition(0, this.headerHeight + 20);
+    this.refreshHeader();
 
     this.viewportHeight = popupHeight - this.headerHeight - this.footerHeight;
     this.scrollInput?.setPosition(0, this.headerHeight + this.viewportHeight / 2);
@@ -804,8 +986,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     );
     this.applyScroll(this.scrollY);
 
-    this.backText?.setPosition(0, popupHeight - 20);
-    this.deleteSelectedText?.setPosition(-120, popupHeight - 20);
+    this.backText?.setPosition(215, popupHeight - 20);
+    this.deleteSelectedText?.setPosition(-145, popupHeight - 20);
 
     this.updateMask();
   }
@@ -844,7 +1026,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     for (const entry of this.entryBoxes) {
       const visible = entry.container.y >= y && entry.container.y + this.entryHeight <= y + this.viewportHeight;
       for (const child of entry.container.list) {
-        if (child.input) child.input.enabled = visible;
+        if ('input' in child && child.input) child.input.enabled = visible;
       }
     }
   }

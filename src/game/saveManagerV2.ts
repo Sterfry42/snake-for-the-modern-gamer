@@ -198,7 +198,7 @@ export class SaveManagerV2 {
   }
 
   async renameSession(sessionId: string, name: string): Promise<void> {
-    return this.updateSessionMetadata(sessionId, { name: name.trim().replace(/\\s+/g, ' ').slice(0, 40) || undefined });
+    return this.updateSessionMetadata(sessionId, { name: name.trim().replace(/\s+/g, ' ').slice(0, 40) || undefined });
   }
 
   async setSessionStarred(sessionId: string, starred: boolean): Promise<void> {
