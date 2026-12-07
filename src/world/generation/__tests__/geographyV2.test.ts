@@ -17,6 +17,8 @@ import type { EdgeAccessPlan } from '../edgeAccess.js';
 import { auditTerrainAtlas, type TerrainRoomDiagnostics } from '../terrainDiagnostics.js';
 import { createWorldGenerationIdentity } from '../worldGenerationIdentity.js';
 import { CrossRoomFeatureOperations } from '../stages/crossRoomFeatureOperations.js';
+import { OceanOperations } from '../stages/oceanOperations.js';
+import { TerrainCanvas } from '../terrainCanvas.js';
 
 const grid = defaultGameConfig.grid;
 function flatBiome(seed: string) {
@@ -215,6 +217,34 @@ describe('geography version 2', () => {
     }
     expect(crossings).toBeGreaterThan(0);
   }, 60_000);
+
+  it('shares ocean shoreline corners independent of room generation order', () => {
+    const seed = 'canonical-shore-corner';
+    const map = {
+      ...flatBiome(seed),
+      getBiomeForRoomId: (id: string) => getBiomeDefinition(id === '40,40,0' ? 'jade-peak-province' : 'sunken-ocean'),
+    };
+    const ids = ['41,40,0', '40,41,0', '41,41,0'];
+    const collectOcean = (order: string[]) => {
+      const ocean = new OceanOperations(map, createRng(seed), true);
+      return new Map(order.map((id) => {
+        const canvas = new TerrainCanvas(grid);
+        ocean.fillRoom(canvas.layout, grid, id);
+        return [id, canvas.toRows()];
+      }));
+    };
+    const first = collectOcean(ids);
+    expect(collectOcean([...ids].reverse())).toEqual(first);
+    const southeast = first.get('41,41,0')!;
+    const northeast = first.get('41,40,0')!;
+    const southwest = first.get('40,41,0')!;
+    for (let x = 0; x < grid.cols; x += 1) {
+      expect(southeast[0]?.[x] === '~').toBe(northeast[grid.rows - 1]?.[x] === '~');
+    }
+    for (let y = 0; y < grid.rows; y += 1) {
+      expect(southeast[y]?.[0] === '~').toBe(southwest[y]?.[grid.cols - 1] === '~');
+    }
+  });
 
   it('keeps all four existing district modules connected in compact and linear footprints', () => {
     for (const layoutId of ['compact', 'linear-east-west', 'linear-north-south'] as const) {

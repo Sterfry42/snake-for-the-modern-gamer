@@ -85,3 +85,44 @@ Special-seam groups distinguish town gates, one-sided reservations,
 two-sided reservations and unreserved lanes; these are audit categories,
 not automatic exemptions. Modern rivers select seam lanes outside the
 canonical entrance reservation where possible and terminate in small pools.
+
+
+## Geography 2.2 — scale and continuity
+
+Version 2 now distinguishes the bounding rectangle from actual claimed rooms.
+Large primary candidates can retain a connected compatible subset of their
+rectangle; unclaimed rooms are never painted, and exposed five-tile rims and
+incomplete corner junctions remain open in the formation mask. Occupancy and
+connectivity are measured on claimed rooms. The planner searches for a larger
+primary before settling for a small provisional candidate, with family-specific
+minimum room counts for major landforms. Subordinate features retain the
+regional budget. No global presence-probability increase was made.
+
+Moist valley, ravine, canyon, meadow and basin-network candidates can contain
+a three-tile-wide regional channel spanning multiple claimed rooms. The wet
+mask is accepted only if it passes the same connectivity, seam and
+maneuverability checks as the dry mask. Failed wet candidates remain dry.
+Planned water is protected, audited separately and avoided by road placement;
+it is not yet connected into the external river network. A minority of ordinary
+river sources now produce longer, wider channels with expanded terminal pools.
+
+Road searches reuse invariant segment-fit and terrain results within a block,
+avoid re-searching failed endpoint pairs as the available graph shrinks, and
+prune states that cannot reach the destination within the existing room limit.
+Town internal seams use both district templates to retain mutually safe lanes,
+with a minimal three-wide fallback corridor where feasible. Closed gates and
+locked doors retain their existing authority. Modern ocean shore corners use
+a shared four-room land check and fixed five-tile shore width.
+
+The atlas `--formation-bounds` overlay traces actual claimed-room boundaries.
+Inspect `audit.footprintSizes`, `formationWaterCells`, `lostPlannedWater`,
+`specialSeamGroups` and regional timing. The existing detour probe still
+measures the enclosing rectangle, which can include unclaimed rooms.
+
+```sh
+npx vitest run src/world/generation/__tests__/geographyV2.test.ts src/world/generation/__tests__/terrainFormations.test.ts src/world/__tests__/worldGenerationFairness.test.ts src/world/__tests__/multiRoomStructureGeneration.test.ts
+npx tsx scripts/print-terrain-atlas.ts geography-preview -20 -20 40 40 0 --formation-bounds --audit --routes > geography-2.2.svg
+```
+
+Use a fresh version-2 world. These changes alter deterministic geometry for
+version-2 identities; version 0 and 1 remain on their legacy algorithms.
