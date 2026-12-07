@@ -9,7 +9,7 @@ import {
   type RoomCoordinate,
 } from '../roomAddress.js';
 import { roadPathLength, townRoadCells, type TownRoadSegment } from '../townRoads.js';
-import type { TerrainFormationRoomPlan } from './terrainFormations.js';
+import { formationTransition, type TerrainFormationRoomPlan } from './terrainFormations.js';
 import type { MultiRoomStructurePlacement } from './multiRoomStructures.js';
 import {
   getHumanTownEntranceRoomId,
@@ -74,6 +74,8 @@ interface CandidatePair {
 /** Deterministic gate-to-gate links within blocks and between neighboring blocks. */
 export class RegionalRoadResolver {
   private readonly cache = new Map<string, ReadonlyMap<string, TownRoadSegment>>();
+  private readonly geography?: (roomId: string) => TerrainFormationRoomPlan | undefined;
+  private readonly transitions: Pick<TransitionContractResolver, 'resolve'>;
 
   constructor(
     private readonly grid: GridConfig,
@@ -81,11 +83,14 @@ export class RegionalRoadResolver {
     private readonly towns: Pick<
       MultiRoomStructureResolver,
       'resolveRegionTown' | 'getTownMembership' | 'getTownAdjacency'
-    >,
-    private readonly transitions: Pick<TransitionContractResolver, 'resolve'>,
+    > & Partial<Pick<MultiRoomStructureResolver, 'usesGeography' | 'getTerrainPlan'>>,
+    transitions: Pick<TransitionContractResolver, 'resolve'>,
     private readonly generationKey?: string,
-    private readonly geography?: (roomId: string) => TerrainFormationRoomPlan | undefined,
-  ) {}
+    geography?: (roomId: string) => TerrainFormationRoomPlan | undefined,
+  ) {
+    this.geography = geography ?? (towns.usesGeography ? (id) => towns.getTerrainPlan?.(id) : undefined);
+    this.transitions = this.geography ? { resolve: (id, side) => formationTransition(transitions.resolve(id, side), this.geography?.(id)) } : transitions;
+  }
 
   resolve(roomId: string): TownRoadSegment | undefined {
     return this.resolveAll(roomId)[0];

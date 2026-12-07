@@ -196,6 +196,10 @@ export class MultiRoomStructureResolver {
     this.field = new GeographyField(identity, biomeMap);
   }
 
+  get usesGeography(): boolean { return this.geography !== null; }
+
+  getTerrainPlan(roomId: string) { return this.geography?.resolve(roomId); }
+
   getTownMembership(roomId: string): TownRoomMembership | null {
     return this.resolveTown(roomId, 'inside');
   }

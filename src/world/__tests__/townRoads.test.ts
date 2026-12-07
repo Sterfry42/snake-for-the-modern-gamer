@@ -20,7 +20,7 @@ import { createWorldGenerationIdentity } from '../generation/worldGenerationIden
 describe('regional town roads', () => {
   it('connects towns across the seeded surface biome seams near the starting region', () => {
     const grid = defaultGameConfig.grid;
-    const identity = createWorldGenerationIdentity();
+    const identity = createWorldGenerationIdentity(undefined, 1);
     const biomeMap = new SeededBiomeMap(identity);
     const towns = new MultiRoomStructureResolver(identity, biomeMap, grid);
     const transitions = new TransitionContractResolver(identity, biomeMap, grid);
@@ -31,7 +31,7 @@ describe('regional town roads', () => {
   });
   it('plans deterministic gate-to-gate links across room boundaries', () => {
     const grid = defaultGameConfig.grid;
-    const identity = createWorldGenerationIdentity('town-road-test');
+    const identity = createWorldGenerationIdentity('town-road-test', 1);
     const original = new SeededBiomeMap(identity);
     const biomeMap = {
       getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),
@@ -76,7 +76,7 @@ describe('regional town roads', () => {
     'serves all four reachable towns with connected gates for %s',
     (seed) => {
       const grid = defaultGameConfig.grid;
-      const identity = createWorldGenerationIdentity(seed);
+      const identity = createWorldGenerationIdentity(seed, 1);
       const original = new SeededBiomeMap(identity);
       const biomeMap = {
         getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),
@@ -121,7 +121,7 @@ describe('regional town roads', () => {
 
   it('connects adjacent blocks through a continuous seam and exposes junctions to regional law', () => {
     const grid = defaultGameConfig.grid;
-    const identity = createWorldGenerationIdentity('joined-blocks');
+    const identity = createWorldGenerationIdentity('joined-blocks', 1);
     const original = new SeededBiomeMap(identity);
     const biomeMap = {
       getBiomeForRoomId: () => getBiomeDefinition('verdigris-basin'),

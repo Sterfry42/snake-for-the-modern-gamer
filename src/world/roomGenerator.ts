@@ -78,7 +78,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.grid,
       this.biomeMap,
       this.structureResolver,
-      geography ? { resolve: (id, side) => formationTransition(this.transitionResolver.resolve(id, side), geography.resolve(id)) } : this.transitionResolver,
+      this.transitionResolver,
       JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows, config.originRoomId, Boolean(geography)]),
       geography ? (id) => geography.resolve(id) : undefined,
     );

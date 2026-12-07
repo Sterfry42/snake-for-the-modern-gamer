@@ -31,3 +31,19 @@ npx vitest run src/world/generation/__tests__/terrainFormations.test.ts src/worl
 ```
 
 The formation tests measure mask-level route detours and compare old/new town geometry, in addition to bidirectional seam and full-pipeline checks. Audit distribution and actual playability across seeds, especially river intersections, narrow hollows, perimeter approaches, long snakes, and hosted generation latency. Initial rockiness values, shape weights and footprint size ranges are tuning defaults, not final balance.
+
+## Geography 2.0 / 3.0
+
+New identities use `terrainVersion: 2`; version 1 remains the original bounded 8×8-region formation algorithm and version 0 omits formations and exterior towers. Version 2 samples rockiness, ruggedness, moisture and relief continuously with deterministic lattice interpolation. Biome palettes bias (but do not exclusively own) shape families. A 12×12 region can contain a primary compound landscape plus one nearby subordinate formation, with a common landscape ID. New open-space families include valleys, saddles, meadows, ravines, basin networks and calderas. The geometry remains grid-native ordinary walls. Seam strips use joint normalization rather than unconditionally extending every encountered rock tile. Specialized transitions remain excluded.
+
+The planning dependency is geography → eligible town sites → road segments → room projection. The existing four district modules can occupy compact 2×2 or linear 1×4 / 4×1 cores. The exterior ring participates in site rejection; the site score favors less rugged locations. Roads search entry-aware states with terrain cost and test the exact five-tile segment footprint against planned rock, never intentionally clearing formation walls. Existing smaller cross-room barriers yield coherently to the formation; rivers terminate before a formation and resume beyond it rather than stamping through rock. Local village, dig-site, camp and farm selection is modestly biased by nearby terrain.
+
+Atlas diagnostics observe actual RoomGenerator pipeline stages without changing gameplay snapshots. The audit reports shared seams, run-ups, retained classic obstacle cells, lost planned rock, blocked protected routes, connected components, enclosed ordinary floor candidates, 3×3 clearance fraction, sampled actual detour ratios and a midpoint-blocked alternative-route probe. These are static walking diagnostics, not proof that every long snake, actor, car, portal or post-generation WorldService feature can traverse the region.
+
+```sh
+npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --formation-bounds --audit --routes > geography.svg
+npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --protected --classic --rockiness > debug.svg
+npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --terrain-version=1 > geography-v1.svg
+```
+
+All outputs use the actual room pipeline. SVG overlays are opt-in and diagnostics go to stderr. `--no-formations` also disables geography-aware settlement/road planning for comparison. Use fresh runs to test V2; do not migrate existing cached room geometry mid-world. Ledges, cave shortcuts, player-facing geographic names and discovery remain deferred.

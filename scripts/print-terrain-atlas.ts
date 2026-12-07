@@ -3,6 +3,7 @@ import { createRng } from '../src/core/rng.js';
 import { RoomGenerator } from '../src/world/roomGenerator.js';
 import { createWorldGenerationIdentity } from '../src/world/generation/worldGenerationIdentity.js';
 import type { RoomSnapshot } from '../src/world/types.js';
+import { auditTerrainAtlas, type TerrainRoomDiagnostics } from '../src/world/generation/terrainDiagnostics.js';
 
 const args = process.argv.slice(2);
 const positional = args.filter((arg) => !arg.startsWith('--'));
@@ -16,7 +17,9 @@ if (![left, top, width, height, z].every(Number.isInteger) || width < 1 || heigh
     width > 40 || height > 40) {
   throw new Error('Usage: print-terrain-atlas <seed> [left top width height z] [--no-formations] [--no-random] [--ascii]');
 }
-const identity = createWorldGenerationIdentity(seed);
+const version = Number(args.find((arg) => arg.startsWith('--terrain-version='))?.split('=')[1] ?? 2);
+if (![0, 1, 2].includes(version)) throw new Error('Terrain version must be 0, 1, or 2');
+const identity = createWorldGenerationIdentity(seed, version);
 const config = {
   ...defaultGameConfig.world,
   terrainFormationsEnabled: !args.includes('--no-formations'),
@@ -28,13 +31,16 @@ const config = {
 const grid = defaultGameConfig.grid;
 const generator = new RoomGenerator(grid, config, createRng(seed), identity);
 const rooms: RoomSnapshot[][] = [];
+const traces = new Map<string, TerrainRoomDiagnostics>();
+const started = performance.now();
 const formations = new Map<string, NonNullable<RoomSnapshot['terrainFormation']>>();
 let solid = 0;
 let formedRooms = 0;
 for (let y = 0; y < height; y += 1) {
   const row: RoomSnapshot[] = [];
   for (let x = 0; x < width; x += 1) {
-    const room = generator.generate(`${left + x},${top + y},${z}`);
+    const { room, diagnostics } = generator.generateWithDiagnostics(`${left + x},${top + y},${z}`);
+    traces.set(room.id, diagnostics);
     row.push(room);
     if (room.terrainFormation) {
       formations.set(room.terrainFormation.id, room.terrainFormation);
@@ -44,11 +50,16 @@ for (let y = 0; y < height; y += 1) {
   }
   rooms.push(row);
 }
+const elapsedMs = performance.now() - started;
+const audit = auditTerrainAtlas(rooms, grid, traces);
+const { damagedPlanCells, enclosedCells, seamIssues, routes, ...metrics } = audit;
 console.error(JSON.stringify({
-  seed, left, top, width, height, z,
+  seed, terrainVersion: version, left, top, width, height, z, elapsedMs,
   formedRooms, totalRooms: width * height,
   solidFraction: solid / (width * height * grid.cols * grid.rows),
   formations: [...formations.values()],
+  audit: { ...metrics, seamIssues: seamIssues.slice(0, 100),
+    routes: routes.map(({ path, ...route }) => ({ ...route, pathCells: path.length })) },
 }, null, 2));
 
 if (args.includes('--ascii')) {
@@ -87,6 +98,37 @@ if (args.includes('--ascii')) {
     for (const formation of formations.values()) {
       const b = formation.bounds;
       lines.push(`<rect x="${(b.left - left) * grid.cols}" y="${(b.top - top) * grid.rows}" width="${b.width * grid.cols}" height="${b.height * grid.rows}" stroke="#e9ca82" stroke-width=".8" fill="none" stroke-dasharray="2 2"/>`);
+    }
+  }
+  if (args.includes('--protected') || args.includes('--classic') || args.includes('--rockiness')) {
+    rooms.forEach((row, ry) => row.forEach((room, rx) => {
+      const trace = traces.get(room.id);
+      if (!trace) return;
+      if (args.includes('--rockiness') && trace.geography) {
+        lines.push(`<rect x="${rx * grid.cols}" y="${ry * grid.rows}" width="${grid.cols}" height="${grid.rows}" fill="#e0b66b" opacity="${trace.geography.rockiness / 220}"/>`);
+      }
+      const cells = args.includes('--protected') ? trace.protectedOpen : [];
+      const classic = args.includes('--classic') ? trace.classicObstacleCells : [];
+      for (const [keys, color] of [[cells, '#8bd8b2'], [classic, '#e4c675']] as const) {
+        for (const key of keys) {
+          const [x = 0, y = 0] = key.split(',').map(Number);
+          lines.push(`<rect x="${rx * grid.cols + x}" y="${ry * grid.rows + y}" width="1" height="1" fill="${color}" opacity=".65"/>`);
+        }
+      }
+    }));
+  }
+  if (args.includes('--audit')) {
+    for (const cell of [...damagedPlanCells, ...enclosedCells]) {
+      lines.push(`<rect x="${cell.x}" y="${cell.y}" width="1" height="1" fill="#e4776d" opacity=".8"/>`);
+    }
+    for (const issue of seamIssues.filter((entry) => !entry.special || entry.sameFormation)) {
+      lines.push(`<circle cx="${issue.x}" cy="${issue.y}" r="1.4" fill="#ff726c"/>`);
+    }
+  }
+  if (args.includes('--routes')) {
+    for (const route of routes) {
+      if (!route.path.length) continue;
+      lines.push(`<polyline points="${route.path.map((p) => `${p.x + .5},${p.y + .5}`).join(' ')}" stroke="#f3d78f" stroke-width="1" fill="none"/>`);
     }
   }
   lines.push('</svg>');
