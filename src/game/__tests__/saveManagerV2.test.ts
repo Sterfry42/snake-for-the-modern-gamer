@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   MAX_AUTOSAVES_PER_SESSION,
+  MAX_SAVES_PER_SESSION,
   MAX_SAVE_SESSIONS,
   SaveManagerV2,
   type GameSaveData,
@@ -84,7 +85,7 @@ describe('SaveManagerV2', () => {
     expect((await limited.listSessionSaves('new')).map((entry) => entry.data.score)).toEqual([4]);
   });
 
-  it('refuses to evict whole runs when no redundant autosaves remain', async () => {
+  it('evicts oldest unstarred run at quota while preserving starred runs', async () => {
     const store = createMockStore(storage);
     const save = store.save.bind(store);
     store.save = async (key, record) => {
@@ -94,11 +95,12 @@ describe('SaveManagerV2', () => {
     };
     const limited = new SaveManagerV2(() => store);
     await limited.appendSave('a-old', makeSaveData({ score: 1 }));
+    await limited.setSessionStarred('a-old', true);
     await limited.appendSave('b-recent', makeSaveData({ score: 2 }));
-    await expect(limited.appendSave('c-new', makeSaveData({ score: 3 }))).rejects.toBeInstanceOf(LocalStorageQuotaExceededError);
+    await limited.appendSave('c-new', makeSaveData({ score: 3 }));
     expect(await limited.getSession('a-old')).not.toBeNull();
-    expect(await limited.getSession('b-recent')).not.toBeNull();
-    expect(await limited.getSession('c-new')).toBeNull();
+    expect(await limited.getSession('b-recent')).toBeNull();
+    expect(await limited.getSession('c-new')).not.toBeNull();
   });
 
   it('retains manual runs beyond the old session cap during concurrent writes', async () => {
@@ -166,6 +168,55 @@ describe('SaveManagerV2', () => {
     storage.set('sess:legacy', { sessionId: 'legacy', createdAt: 1, saves: [{ timestamp: 1, data: makeSaveData({ score: 42 }) }] });
     for (let score = 0; score < 4; score++) await manager.appendSave('legacy', makeSaveData({ score }), 'autosave');
     expect((await manager.listSessionSaves('legacy')).map(entry => entry.data.score)).toEqual([42, 2, 3]);
+  });
+
+  it('caps total history and keeps name/star metadata across appends and explicit checkpoint deletion', async () => {
+    const id = manager.createSessionId();
+    await manager.appendSave(id, makeSaveData({ score: 0 }));
+    await manager.renameSession(id, '  Western Expedition  ');
+    await manager.setSessionStarred(id, true);
+    for (let score = 1; score <= 8; score++) await manager.appendSave(id, makeSaveData({ score }));
+    expect((await manager.listSessionSaves(id)).map(entry => entry.data.score)).toEqual([4, 5, 6, 7, 8]);
+    expect((await manager.listSessionSaves(id))).toHaveLength(MAX_SAVES_PER_SESSION);
+    expect(await manager.loadLatestSave(id)).toMatchObject({ score: 8 });
+    const [first] = await manager.listSessionSaves(id);
+    await manager.deleteSave(id, first!.timestamp);
+    expect((await manager.listSessions())[0]).toMatchObject({ name: 'Western Expedition', starred: true, latestScore: 8 });
+    await manager.renameSession(id, '');
+    expect((await manager.getSession(id))?.name).toBeUndefined();
+  });
+
+  it('trims older manual checkpoints before evicting a run under quota', async () => {
+    const store = createMockStore(storage);
+    const save = store.save.bind(store);
+    store.save = async (key, record) => {
+      const count = [...storage.entries()].reduce((sum, [id, value]) => sum + (id === key ? 0 : value.saves.length), record.saves.length);
+      if (count > 3) throw new LocalStorageQuotaExceededError('full', key, 1000);
+      await save(key, record);
+    };
+    const limited = new SaveManagerV2(() => store);
+    await limited.appendSave('old', makeSaveData({ score: 1 }));
+    await limited.appendSave('old', makeSaveData({ score: 2 }));
+    await limited.appendSave('recent', makeSaveData({ score: 3 }));
+    await limited.appendSave('new', makeSaveData({ score: 4 }));
+    expect(await limited.loadLatestSave('old')).toMatchObject({ score: 2 });
+    expect(await limited.loadLatestSave('recent')).toMatchObject({ score: 3 });
+    expect(await limited.loadLatestSave('new')).toMatchObject({ score: 4 });
+    expect((await limited.listSessionSaves('old'))).toHaveLength(1);
+  });
+
+  it('does not automatically delete starred final checkpoints even when no new run fits', async () => {
+    const store = createMockStore(storage);
+    const save = store.save.bind(store);
+    store.save = async (key, record) => {
+      if (!storage.has(key) && storage.size >= 1) throw new LocalStorageQuotaExceededError('full', key, 1000);
+      await save(key, record);
+    };
+    const limited = new SaveManagerV2(() => store);
+    await limited.appendSave('star', makeSaveData({ score: 7 }));
+    await limited.setSessionStarred('star', true);
+    await expect(limited.appendSave('new', makeSaveData())).rejects.toBeInstanceOf(LocalStorageQuotaExceededError);
+    expect(await limited.loadLatestSave('star')).toMatchObject({ score: 7 });
   });
 
   it('keeps sessions independent and reports their latest metadata', async () => {

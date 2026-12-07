@@ -9,14 +9,15 @@ import { isVersionLessThan, migrateV1toV2, migrateV2toV3, type GameSaveData } fr
 
 const STORAGE_PREFIX = 'snake-save';
 const SESSION_KEY_PREFIX = 'sess:';
-/** Legacy limits retained for callers that display old save formats. */
+/** Rolling checkpoint cap. The old run-count constant remains for compatibility. */
 const MAX_SAVES_PER_SESSION = 5;
 const MAX_SAVE_SESSIONS = 20;
 export const MAX_AUTOSAVES_PER_SESSION = 2;
 export type SaveKind = 'manual' | 'autosave' | 'initial';
 // Conservative UTF-16 estimate: localStorage commonly allows about 5 MiB.
 // This is a heuristic, not a browser-reported quota; actual errors still drive recovery.
-const SOFT_STORAGE_CHARS = Math.floor(5 * 1024 * 1024 / 2 * .8);
+export const ESTIMATED_STORAGE_CHARS = 5 * 1024 * 1024 / 2;
+export const SAVE_PRESSURE = { autosaves: .8, history: .9, runs: .95 } as const;
 
 export { type GameSaveData } from './saveTypes.js';
 
@@ -26,7 +27,7 @@ export { MAX_SAVES_PER_SESSION, MAX_SAVE_SESSIONS };
 export interface SessionSaveEntry {
   /** Epoch ms of when this save was written. */
   timestamp: number;
-  /** Untagged legacy entries are protected, never guessed to be autosaves. */
+  /** Untagged legacy entries are treated as historical checkpoints, not autosaves. */
   kind?: SaveKind;
   data: GameSaveData;
 }
@@ -34,12 +35,14 @@ export interface SessionSaveEntry {
 /**
  * A save session: one unique game run. A "New Game" starts a brand-new
  * session; loading any save reuses the session that save belongs to.
- * Autosaves rotate independently; manual and legacy saves remain until explicitly deleted.
+ * Two autosaves, five total checkpoints; pressure may evict unstarred inactive runs.
  */
 export interface SessionRecord {
   sessionId: string;
   /** Epoch ms when the session (game run) was created. */
   createdAt: number;
+  name?: string;
+  starred?: boolean;
   /** Checkpoints, chronological. */
   saves: SessionSaveEntry[];
 }
@@ -52,6 +55,9 @@ export interface SessionInfo {
   lastSavedAt: number;
   saveCount: number;
   seed?: string;
+  name?: string;
+  starred?: boolean;
+  latestScore?: number;
 }
 
 export class SaveManagerV2 {
@@ -81,7 +87,7 @@ export class SaveManagerV2 {
 
   /**
    * Append a save to a session, creating the session on first write.
-   * Keeps the most recent two autosaves plus protected manual checkpoints.
+   * Keeps two autosaves and five total checkpoints, subject to storage pressure.
    */
   async appendSave(sessionId: string, data: GameSaveData, kind: SaveKind = 'manual'): Promise<void> {
     return this.enqueueWrite(() => this.appendSaveNow(sessionId, data, kind));
@@ -91,8 +97,7 @@ export class SaveManagerV2 {
     const existing = await this.getSession(sessionId);
     const record: SessionRecord = existing
       ? {
-          sessionId,
-          createdAt: existing.createdAt,
+          ...existing,
           saves: [...existing.saves],
         }
       : { sessionId, createdAt: Date.now(), saves: [] };
@@ -100,20 +105,22 @@ export class SaveManagerV2 {
     const previousTimestamp = record.saves[record.saves.length - 1]?.timestamp ?? 0;
     const timestamp = Math.max(Date.now(), previousTimestamp + 1);
     record.saves.push({ timestamp, kind, data });
-    // Manual and legacy checkpoints are never rotated automatically.
     const autos = record.saves.filter(entry => entry.kind === 'autosave');
     const expired = new Set(autos.slice(0, Math.max(0, autos.length - MAX_AUTOSAVES_PER_SESSION)).map(entry => entry.timestamp));
-    record.saves = record.saves.filter(entry => !expired.has(entry.timestamp));
-    const removeLocalAuto = () => {
-      const index = record.saves.findIndex(entry => entry.kind === 'autosave' && entry.timestamp !== timestamp);
-      if (index < 0) return false;
-      record.saves.splice(index, 1);
-      return true;
+    record.saves = record.saves.filter(entry => !expired.has(entry.timestamp)).slice(-MAX_SAVES_PER_SESSION);
+
+    // The active record is an in-memory draft. Never clear or shrink its
+    // durable key until the replacement write itself succeeds.
+    let others: SessionRecord[] | undefined;
+    const reclaim = async (tier: 'autosaves' | 'history' | 'runs') => {
+      others ??= await this.oldestOtherSessions(sessionId);
+      return this.reclaimOldSave(record, others, tier);
     };
     if (this.store instanceof LocalStorageSaveStore) {
-      while (this.store.estimateCharsAfterSave(this.sessionKey(sessionId), record) > SOFT_STORAGE_CHARS) {
-        if (removeLocalAuto()) continue;
-        if (!(await this.reclaimOldSave(sessionId))) break;
+      const projected = () => (this.store as LocalStorageSaveStore<SessionRecord>)
+        .estimateCharsAfterSave(this.sessionKey(sessionId), record) / ESTIMATED_STORAGE_CHARS;
+      for (const tier of ['autosaves', 'history', 'runs'] as const) {
+        while (projected() >= SAVE_PRESSURE[tier] && await reclaim(tier)) { /* stop once below threshold */ }
       }
     }
     while (true) {
@@ -123,8 +130,11 @@ export class SaveManagerV2 {
         return;
       } catch (error) {
         if (!(error instanceof LocalStorageQuotaExceededError)) throw error;
-        if (removeLocalAuto()) continue;
-        if (!(await this.reclaimOldSave(sessionId))) throw error;
+        if (await reclaim('autosaves')) continue;
+        if (await reclaim('history')) continue;
+        if (await reclaim('runs')) continue;
+        // All remaining records are protected or the new checkpoint alone is too large.
+        throw error;
       }
     }
   }
@@ -152,19 +162,60 @@ export class SaveManagerV2 {
     );
   }
 
-  private async reclaimOldSave(protectedSessionId: string): Promise<boolean> {
-    const records = await this.oldestOtherSessions(protectedSessionId);
-    const candidates = records.flatMap(record => record.saves.slice(0, -1)
-      .filter(entry => entry.kind === 'autosave')
-      .map(entry => ({ record, timestamp: entry.timestamp })))
-      .sort((a, b) => a.timestamp - b.timestamp || a.record.sessionId.localeCompare(b.record.sessionId));
+  private async reclaimOldSave(
+    active: SessionRecord, others: SessionRecord[], tier: 'autosaves' | 'history' | 'runs',
+  ): Promise<boolean> {
+    if (tier === 'runs') {
+      // Exhaust redundant history before touching any run's final checkpoint.
+      if (await this.reclaimOldSave(active, others, 'history')) return true;
+      const index = others.findIndex(record => !record.starred);
+      if (index < 0) return false;
+      const victim = others[index]!;
+      await this.store.clear(this.sessionKey(victim.sessionId));
+      this.knownSessions.delete(victim.sessionId);
+      others.splice(index, 1);
+      return true;
+    }
+    // Autosaves are always the first eligible historical checkpoints.
+    const candidates = [active, ...others].flatMap(record => record.saves.slice(0, -1)
+      .filter(entry => tier === 'history' || entry.kind === 'autosave')
+      .map(entry => ({ record, entry })))
+      .sort((a, b) => Number(a.entry.kind !== 'autosave') - Number(b.entry.kind !== 'autosave') ||
+        a.entry.timestamp - b.entry.timestamp || a.record.sessionId.localeCompare(b.record.sessionId));
     const candidate = candidates[0];
     if (!candidate) return false;
-    // Preserve each run's newest recovery point, even when it is an autosave.
-    // A failed replacement never clears the existing storage key.
-    const record = { ...candidate.record, saves: candidate.record.saves.filter(entry => entry.timestamp !== candidate.timestamp) };
-    await this.store.save(this.sessionKey(record.sessionId), record);
+    const record = candidate.record;
+    const saves = record.saves.filter(entry => entry.timestamp !== candidate.entry.timestamp);
+    if (record !== active) await this.store.save(this.sessionKey(record.sessionId), { ...record, saves });
+    record.saves = saves;
     return true;
+  }
+
+  /** Approximate whole-origin usage, not an exact browser quota reading. */
+  getStorageUsage(): number | undefined {
+    if (!(this.store instanceof LocalStorageSaveStore)) return undefined;
+    return this.store.estimateStoredChars() / ESTIMATED_STORAGE_CHARS;
+  }
+
+  async renameSession(sessionId: string, name: string): Promise<void> {
+    return this.updateSessionMetadata(sessionId, { name: name.trim().replace(/\\s+/g, ' ').slice(0, 40) || undefined });
+  }
+
+  async setSessionStarred(sessionId: string, starred: boolean): Promise<void> {
+    return this.updateSessionMetadata(sessionId, { starred });
+  }
+
+  private async updateSessionMetadata(sessionId: string, patch: Pick<SessionRecord, 'name' | 'starred'>): Promise<void> {
+    return this.enqueueWrite(async () => {
+      const record = await this.getSession(sessionId);
+      if (!record) throw new Error('Run is no longer available.');
+      await this.store.save(this.sessionKey(sessionId), { ...record, ...patch });
+    });
+  }
+
+  async loadLatestSave(sessionId: string): Promise<GameSaveData | null> {
+    const record = await this.getSession(sessionId);
+    return record?.saves.at(-1)?.data ?? null;
   }
 
   /**
@@ -184,6 +235,9 @@ export class SaveManagerV2 {
         lastSavedAt: newest.timestamp,
         saveCount: record.saves.length,
         seed: newest.data.worldGeneration?.seed,
+        name: record.name,
+        starred: record.starred ?? false,
+        latestScore: newest.data.score,
       });
     }
     infos.sort(
@@ -205,6 +259,8 @@ export class SaveManagerV2 {
     return {
       sessionId: raw.sessionId ?? sessionId,
       createdAt: raw.createdAt ?? Date.now(),
+      name: raw.name,
+      starred: raw.starred ?? false,
       saves: [...(raw.saves ?? [])].sort((a, b) => a.timestamp - b.timestamp),
     };
   }
@@ -268,7 +324,7 @@ export class SaveManagerV2 {
 
   /** Human-friendly label for a session in the load menu. */
   getSessionLabel(info: SessionInfo): string {
-    let label = `Started ${this.formatTimestamp(info.createdAt)}`;
+    let label = `${info.name ? `${info.name}\n` : ''}Started ${this.formatTimestamp(info.createdAt)}`;
     if (info.seed && info.seed !== 'default-world') {
       label += `\nSeed: ${info.seed}`;
     }

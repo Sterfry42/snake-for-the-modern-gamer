@@ -69,6 +69,17 @@ export class LocalStorageSaveStore<TSaveData> implements SaveStore<TSaveData> {
     return chars;
   }
 
+  estimateStoredChars(): number {
+    const storage = this.getStorage();
+    if (!storage) return 0;
+    let chars = 0;
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key !== null) chars += key.length + (storage.getItem(key)?.length ?? 0);
+    }
+    return chars;
+  }
+
   private keyFor(slotId: string): string {
     return `${this.keyPrefix}:${slotId}`;
   }
