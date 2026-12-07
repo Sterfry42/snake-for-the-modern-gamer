@@ -1,4 +1,5 @@
 import type { GridConfig } from '../../config/gameConfig.js';
+import { biomeCountsAs } from '../biomes.js';
 import { areBiomesCompatible } from './biomeCompatibility.js';
 import type { BiomeMap } from './biomeMap.js';
 import type { EdgeAccessPlan, EdgeSide } from './edgeAccess.js';
@@ -92,10 +93,14 @@ export class TransitionContractResolver {
       featureSalt: edge.orientation === 'vertical' ? 0xedd1 : 0xedd2,
     });
     const transition = transitionKind({ roomId, side, biomeMap: this.biomeMap });
+    const neighbor = neighborForSide(room, side);
+    const oceanPair = (this.identity.terrainVersion ?? 0) >= 2 &&
+      biomeCountsAs(this.biomeMap.getBiomeForRoomId(roomId).id, 'ocean') &&
+      biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${neighbor.x},${neighbor.y},${neighbor.z}`).id, 'ocean');
     return {
       side,
       kind: transition.kind,
-      passable: transition.passable,
+      passable: transition.passable && !oceanPair,
       openingCenter: openingCenter(side, this.grid, hash),
       openingWidth:
         transition.kind === 'shoreline' ? 9 : transition.kind === 'forest-threshold' ? 5 : 7,

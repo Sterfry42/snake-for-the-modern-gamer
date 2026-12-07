@@ -9,10 +9,16 @@ export class OceanOperations {
     private readonly biomeMap: BiomeMap,
     private readonly rng: RandomGenerator,
     private readonly canonicalShore = false,
+    private readonly worldSalt = 0,
   ) {}
 
   fillRoom(layout: string[][], grid: GridConfig, roomId: string): void {
-    const shoreWidth = this.canonicalShore ? 5 : this.randomIntInRange(4, 7);
+    if (this.canonicalShore) {
+      this.fillCoast(layout, grid, roomId);
+      this.placeOceanShips(layout, grid, roomId);
+      return;
+    }
+    const shoreWidth = this.randomIntInRange(4, 7);
     const shores = this.getOceanTransitionShores(roomId);
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
@@ -24,24 +30,44 @@ export class OceanOperations {
         layout[y][x] = onTransitionShore ? '.' : '~';
       }
     }
-    if (this.canonicalShore) {
-      const [rx = 0, ry = 0, z = 0] = roomId.split(',').map(Number);
-      // Every ocean room touching the same world corner derives the same
-      // shore cap, even when only one of the four rooms is land.
-      for (const dx of [-1, 1]) {
-        for (const dy of [-1, 1]) {
-          const land = [[rx, ry], [rx + dx, ry], [rx, ry + dy], [rx + dx, ry + dy]]
-            .some(([x, y]) => !biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
-          if (!land) continue;
-          const left = dx < 0 ? 0 : grid.cols - shoreWidth;
-          const top = dy < 0 ? 0 : grid.rows - shoreWidth;
-          for (let y = top; y < top + shoreWidth; y += 1) {
-            for (let x = left; x < left + shoreWidth; x += 1) layout[y][x] = '.';
-          }
-        }
+    this.placeOceanShips(layout, grid, roomId);
+  }
+
+  /** Variable shore depth, with the shared corner strips held constant.
+   * No land is introduced into deep water by generic room entrances. */
+  private fillCoast(layout: string[][], grid: GridConfig, roomId: string): void {
+    const [rx = 0, ry = 0, z = 0] = roomId.split(',').map(Number);
+    const shores = this.getOceanTransitionShores(roomId);
+    const corner = (vx: number, vy: number) => {
+      const land = [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]]
+        .some(([x, y]) => !biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
+      return land ? 5 + hashRoomCoordinates(vx, vy, z, 0x51a, this.worldSalt) % 3 : 0;
+    };
+    const nw = corner(rx, ry), ne = corner(rx + 1, ry);
+    const sw = corner(rx, ry + 1), se = corner(rx + 1, ry + 1);
+    const depth = (lane: number, span: number, first: number, last: number, salt: number) => {
+      // Full corner squares agree even if the adjacent room is all ocean.
+      if (lane < first) return first;
+      if (lane >= span - last) return last;
+      const noise = hashRoomCoordinates(rx, ry, z, salt + Math.floor(lane / 4), this.worldSalt) % 6;
+      const target = 5 + noise;
+      const blend = Math.min(1, (lane - first + 1) / 5, (span - last - lane) / 5);
+      const edge = lane < span / 2 ? first : last;
+      return Math.max(5, Math.round(edge + (target - edge) * blend));
+    };
+    const north = Array.from({ length: grid.cols }, (_, x) => depth(x, grid.cols, nw, ne, 0x601));
+    const south = Array.from({ length: grid.cols }, (_, x) => depth(x, grid.cols, sw, se, 0x621));
+    const west = Array.from({ length: grid.rows }, (_, y) => depth(y, grid.rows, nw, sw, 0x641));
+    const east = Array.from({ length: grid.rows }, (_, y) => depth(y, grid.rows, ne, se, 0x661));
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) {
+        const land = (x < nw && y < nw) || (x >= grid.cols - ne && y < ne) ||
+          (x < sw && y >= grid.rows - sw) || (x >= grid.cols - se && y >= grid.rows - se) ||
+          (shores.north && y < north[x]!) || (shores.south && y >= grid.rows - south[x]!) ||
+          (shores.west && x < west[y]!) || (shores.east && x >= grid.cols - east[y]!);
+        layout[y]![x] = land ? '.' : '~';
       }
     }
-    this.placeOceanShips(layout, grid, roomId);
   }
 
   private getOceanTransitionShores(roomId: string): {
