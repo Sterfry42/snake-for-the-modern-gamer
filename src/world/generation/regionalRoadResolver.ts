@@ -402,9 +402,9 @@ export class RegionalRoadResolver {
       const cached = fitCache.get(key);
       if (cached !== undefined) return cached;
       const plan = terrainAt(id);
-      if (!plan?.solidCells.size) { fitCache.set(key, true); return true; }
+      if (!plan || (!plan.solidCells.size && !plan.waterCells?.size)) { fitCache.set(key, true); return true; }
       const points = this.segmentPoints(id, entry, exit, entryGate, exitGate, connector);
-      const result = [...townRoadCells({ points }, this.grid)].every((cell) => !plan.solidCells.has(cell));
+      const result = [...townRoadCells({ points }, this.grid)].every((cell) => !plan.solidCells.has(cell) && !plan.waterCells?.has(cell));
       fitCache.set(key, result);
       return result;
     };

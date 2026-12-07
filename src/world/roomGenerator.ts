@@ -121,7 +121,8 @@ export class RoomGenerator implements RoomGenerationOperations {
       if (stage === 'multi-room-structures') {
         const formation = context.terrainFormation;
         diagnostics.plannedSolid = [...(formation?.solidCells ?? [])];
-        diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter((key) => !formation?.solidCells.has(key));
+        diagnostics.plannedWater = [...(formation?.waterCells ?? [])];
+        diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter((key) => !formation?.solidCells.has(key) && !formation?.waterCells?.has(key));
         diagnostics.geography = context.geography;
         diagnostics.geographySite = context.geographySite;
         diagnostics.regionalStageMs = context.regionalStageMs;
@@ -361,13 +362,17 @@ export class RoomGenerator implements RoomGenerationOperations {
         const [x = 0, y = 0] = key.split(',').map(Number);
         context.canvas.set(x, y, '#');
       }
+      for (const key of formation.waterCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '~');
+      }
       // The outer boundary is still governed by existing edge contracts.
       // Interior seam lanes use the shared mask, including lanes near corners
       // where the regional projection meets an ordinary neighboring room.
       for (let y = 0; y < context.grid.rows; y += 1) {
         for (let x = 0; x < context.grid.cols; x += 1) {
           const key = vectorKey({ x, y });
-          if (!formation.protectedCells.has(key) || formation.solidCells.has(key)) continue;
+          if (!formation.protectedCells.has(key) || formation.solidCells.has(key) || formation.waterCells?.has(key)) continue;
           const tile = context.canvas.get(x, y);
           if (tile === '#' || tile === '~') context.canvas.set(x, y, '.');
         }

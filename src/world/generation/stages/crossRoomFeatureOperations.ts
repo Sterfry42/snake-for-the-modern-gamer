@@ -13,7 +13,7 @@ import { TransitionContractResolver } from '../transitionContracts.js';
 interface RiverPoint { x: number; y: number }
 interface RiverPath { points: RiverPoint[]; width: number; salt: number }
 const RIVER_SPACING = 4;
-const RIVER_REACH = 12;
+const RIVER_REACH = 18;
 
 export class CrossRoomFeatureOperations {
   private readonly worldSalt: number;
@@ -217,7 +217,8 @@ export class CrossRoomFeatureOperations {
         const dy = (salt & 8) === 0 ? 1 : -1;
         const alongX = (roomX - x) * dx;
         const alongY = (roomY - y) * dy;
-        if (alongX < 0 || alongY < 0 || alongX + alongY >= RIVER_REACH) continue;
+        const major = salt % 9 === 0;
+        if (alongX < 0 || alongY < 0 || alongX + alongY >= (major ? RIVER_REACH : 12)) continue;
         paths.push(...this.resolveMeanderingSource(x, y, z, salt, dx, dy));
       }
     }
@@ -252,7 +253,7 @@ export class CrossRoomFeatureOperations {
         draw(x, Math.min(a, b), width, Math.abs(a - b) + width);
       if (index === 0 || index === points.length - 1) {
         // A spring or terminal pool gives bounded channels a geographic end.
-        const radius = index === 0 ? 2 : 3;
+        const radius = index === 0 ? 2 : width >= 5 ? 4 : 3;
         draw(centerX - radius, centerY - 1, width + radius * 2, width + 2);
         draw(centerX - 1, centerY - radius, width + 2, width + radius * 2);
       }
@@ -301,7 +302,8 @@ export class CrossRoomFeatureOperations {
     };
     if (eligible({ x, y })) {
       const points: RiverPoint[] = [{ x, y }];
-      const length = 5 + salt % 8;
+      const major = salt % 9 === 0;
+      const length = major ? 12 + salt % 7 : 5 + salt % 8;
       const eastward = salt % 2 === 0;
       for (let i = 1; i < length; i += 1) {
         const last = points[points.length - 1]!;
@@ -317,7 +319,7 @@ export class CrossRoomFeatureOperations {
         if (!next) break;
         points.push(next);
       }
-      paths.push({ points, width: 3 + salt % 3, salt });
+      paths.push({ points, width: major ? 5 + salt % 2 : 3 + salt % 3, salt });
       if (salt % 5 === 0 && points.length >= 5) {
         const start = points[2]!;
         const next = points[3]!;

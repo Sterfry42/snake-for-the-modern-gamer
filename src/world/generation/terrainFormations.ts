@@ -37,11 +37,13 @@ export interface TerrainFormationMetadata {
   landscapeId?: string;
   /** Actual claimed rooms; bounds are only the enclosing rectangle. */
   roomIds?: readonly string[];
+  watercourse?: boolean;
 }
 
 export interface TerrainFormationRoomPlan {
   metadata: TerrainFormationMetadata;
   solidCells: ReadonlySet<string>;
+  waterCells?: ReadonlySet<string>;
   protectedCells: ReadonlySet<string>;
   internalSides: ReadonlySet<EdgeSide>;
   internalAccess: readonly EdgeAccessPlan[];
@@ -507,6 +509,77 @@ export class TerrainFormationResolver {
       }
     }
     }
+    const dry = this.projectMask(metadata, ids, mask, reject);
+    if (!dry || !metadata.geography || metadata.geography.moisture < 30 || ids.length < 6 ||
+      !['valley', 'ravine', 'canyon', 'basin-network', 'meadow'].includes(kind)) return dry;
+    // Optional valley hydrology is validated by the same full regional and
+    // per-room route checks as rock. An unsafe wet candidate stays dry.
+    const wet = this.valleyChannel(mask, bounds, memberAt, rotate, hash('watercourse'));
+    return wet ? this.projectMask({ ...metadata, watercourse: true }, ids, wet, () => undefined) ?? dry : dry;
+  }
+
+  private valleyChannel(
+    rock: Uint8Array, bounds: TerrainFormationMetadata['bounds'],
+    memberAt: (x: number, y: number) => boolean, rotate: boolean, salt: number,
+  ): Uint8Array | undefined {
+    const { cols, rows } = this.grid;
+    const w = bounds.width * cols;
+    const h = bounds.height * rows;
+    const length = rotate ? h : w;
+    const span = rotate ? w : h;
+    const alongRoom = rotate ? rows : cols;
+    const acrossRoom = rotate ? cols : rows;
+    const cell = (u: number, v: number) => rotate ? { x: v, y: u } : { x: u, y: v };
+    const valid = (u: number, v: number) => {
+      const { x, y } = cell(u, v);
+      if (x < 0 || y < 0 || x >= w || y >= h || rock[y * w + x]) return false;
+      const rx = Math.floor(x / cols);
+      const ry = Math.floor(y / rows);
+      if (!memberAt(rx, ry)) return false;
+      return (x % cols >= RUNUP || memberAt(rx - 1, ry)) &&
+        (x % cols < cols - RUNUP || memberAt(rx + 1, ry)) &&
+        (y % rows >= RUNUP || memberAt(rx, ry - 1)) &&
+        (y % rows < rows - RUNUP || memberAt(rx, ry + 1));
+    };
+    const lanes = Array.from({ length: span - 2 * (RUNUP + 1) }, (_, n) => n + RUNUP + 1)
+      .filter((v) => v % acrossRoom >= RUNUP + 1 && v % acrossRoom < acrossRoom - RUNUP - 1)
+      .sort((a, b) => Math.abs(a - span / 2) - Math.abs(b - span / 2) || (salt % 2 ? a - b : b - a));
+    let best: { lane: number; start: number; end: number } | undefined;
+    for (const lane of lanes) {
+      let start = -1;
+      for (let u = RUNUP + 1; u < length - RUNUP; u += 1) {
+        const clear = u < length - RUNUP - 1 && [-1, 0, 1].every((dv) => valid(u, lane + dv));
+        if (clear && start < 0) start = u;
+        if (clear || start < 0) continue;
+        let a = start;
+        let b = u - 1;
+        while (a <= b && (a % alongRoom < RUNUP + 1 || a % alongRoom >= alongRoom - RUNUP - 1)) a += 1;
+        while (b >= a && (b % alongRoom < RUNUP + 1 || b % alongRoom >= alongRoom - RUNUP - 1)) b -= 1;
+        if (b - a >= alongRoom && (!best || b - a > best.end - best.start)) best = { lane, start: a, end: b };
+        start = -1;
+      }
+    }
+    if (!best) return undefined;
+    const wet = rock.slice();
+    for (let u = best.start; u <= best.end; u += 1) {
+      for (let dv = -1; dv <= 1; dv += 1) {
+        const { x, y } = cell(u, best.lane + dv);
+        wet[y * w + x] = 2;
+      }
+    }
+    return wet;
+  }
+
+  private projectMask(
+    metadata: TerrainFormationMetadata, ids: readonly string[], mask: Uint8Array,
+    reject: (reason: string) => void,
+  ): RegionalPlan | null {
+    const { bounds } = metadata;
+    const { cols, rows } = this.grid;
+    const w = bounds.width * cols;
+    const h = bounds.height * rows;
+    const members = new Set(ids);
+    const memberAt = (x: number, y: number) => members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
     // Reject disconnected hollows, excessive occupancy and featureless candidates.
     const claimed = new Uint8Array(w * h);
     for (const id of ids) {
@@ -551,13 +624,16 @@ export class TerrainFormationResolver {
       if (memberAt(rx, ry - 1)) internalSides.add('north');
       if (memberAt(rx, ry + 1)) internalSides.add('south');
       const solidCells = new Set<string>();
+      const waterCells = new Set<string>();
       const protectedCells = new Set<string>();
-      const local = (x: number, y: number) => mask[(oy + y) * w + ox + x] === 1;
+      const tileAt = (x: number, y: number) => mask[(oy + y) * w + ox + x];
+      const local = (x: number, y: number) => tileAt(x, y) !== 0;
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const key = vectorKey({ x, y });
           if (local(x, y)) {
-            solidCells.add(key);
+            if (tileAt(x, y) === 2) waterCells.add(key);
+            else solidCells.add(key);
             protectedCells.add(key);
           }
           const internalRunup = (internalSides.has('west') && x < RUNUP) ||
@@ -572,7 +648,7 @@ export class TerrainFormationResolver {
           if (internalRunup && (metadata.geography || !outsideRunup)) protectedCells.add(key);
         }
       }
-      if (solidCells.size > cols * rows * 0.74) { reject('room-occupancy'); return null; }
+      if (solidCells.size + waterCells.size > cols * rows * 0.74) { reject('room-occupancy'); return null; }
       const oldAccess = this.edgeAccess(roomId);
       const external = oldAccess.filter((plan) => !internalSides.has(plan.side));
       for (const plan of oldAccess) {
@@ -582,14 +658,14 @@ export class TerrainFormationResolver {
             (!internalSides.has('east') && x >= cols - RUNUP) ||
             (!internalSides.has('north') && y < RUNUP) ||
             (!internalSides.has('south') && y >= rows - RUNUP);
-          if ((!internalSides.has(plan.side) || outsideRunup) && !solidCells.has(key)) {
+          if ((!internalSides.has(plan.side) || outsideRunup) && !solidCells.has(key) && !waterCells.has(key)) {
             protectedCells.add(key);
           }
         }
       }
       const internalAccess = this.internalOpenings(local, internalSides);
       if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) { reject('maneuverability'); return null; }
-      rooms.set(roomId, { metadata, solidCells, protectedCells, internalSides, internalAccess });
+      rooms.set(roomId, { metadata, solidCells, ...(waterCells.size ? { waterCells } : {}), protectedCells, internalSides, internalAccess });
     }
     return { metadata, rooms };
   }

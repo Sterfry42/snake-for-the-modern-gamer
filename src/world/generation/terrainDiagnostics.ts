@@ -8,6 +8,7 @@ import type { FormationPlanningDiagnostics, TerrainFormationMetadata } from './t
 export interface TerrainRoomDiagnostics {
   roomId: string;
   plannedSolid: string[];
+  plannedWater?: string[];
   protectedOpen: string[];
   classicObstacleCells: string[];
   stageMs: Record<string, number>;
@@ -117,6 +118,8 @@ export function auditTerrainAtlas(
   let classicObstacleCells = 0;
   let formationClassicCells = 0;
   let lostPlannedSolid = 0;
+  let lostPlannedWater = 0;
+  let formationWaterCells = 0;
   let blockedProtectedOpen = 0;
   const damagedPlanCells: Array<{ x: number; y: number }> = [];
   for (let ry = 0; ry < roomHeight; ry += 1) {
@@ -157,6 +160,13 @@ export function auditTerrainAtlas(
         for (const key of trace.plannedSolid) {
           if (tileAt(key) === '#') continue;
           lostPlannedSolid += 1;
+          const [x = 0, y = 0] = key.split(',').map(Number);
+          damagedPlanCells.push({ x: rx * cols + x, y: ry * rows + y });
+        }
+        for (const key of trace.plannedWater ?? []) {
+          formationWaterCells += 1;
+          if (tileAt(key) === '~') continue;
+          lostPlannedWater += 1;
           const [x = 0, y = 0] = key.split(',').map(Number);
           damagedPlanCells.push({ x: rx * cols + x, y: ry * rows + y });
         }
@@ -300,7 +310,7 @@ export function auditTerrainAtlas(
     roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
     landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,
     classicObstacleCells, formationClassicCells, formationRoomsWithClassic,
-    lostPlannedSolid, blockedProtectedOpen, damagedPlanCells,
+    lostPlannedSolid, lostPlannedWater, formationWaterCells, blockedProtectedOpen, damagedPlanCells,
     seamIssues, formationSeamIssues: seamIssues.filter((issue) => issue.sameFormation).length,
     ordinarySeamIssues: seamIssues.filter((issue) => !issue.special).length,
     specialSeamIssues: seamIssues.filter((issue) => issue.special).length,
