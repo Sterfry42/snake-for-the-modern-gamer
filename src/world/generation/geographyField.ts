@@ -41,9 +41,6 @@ export class GeographyField {
       return mix(mix(at(lx, ly), at(lx + 1, ly), tx),
         mix(at(lx, ly + 1), at(lx + 1, ly + 1), tx), ty);
     };
-    const climate = sampleClimateForRegion({
-      regionX: Math.floor(x / 8), regionY: Math.floor(y / 8), z, identity: this.identity,
-    });
     const rockiness = clamp100(lattice('rock', 6, (lx, ly) =>
       this.biomeMap.getBiomeForRoomId(`${lx * 6},${ly * 6},${z}`).rockiness ?? 25));
     const sample = {
@@ -52,7 +49,7 @@ export class GeographyField {
       moisture: clamp100(lattice('moisture', 10, (lx, ly) => 50 + 35 * sampleClimateForRegion({
         regionX: lx, regionY: ly, z, identity: this.identity,
       }).moisture)),
-      relief: clamp100(lattice('relief', 12, () => 30 + rockiness * 0.35 + climate.weirdness * 5)),
+      relief: clamp100(lattice('relief', 12, (lx, ly) => 30 + rockiness * 0.35 + 5 * sampleClimateForRegion({ regionX: lx, regionY: ly, z, identity: this.identity }).weirdness)),
     };
     if (this.cache.size >= 8192) this.cache.clear();
     this.cache.set(key, sample);

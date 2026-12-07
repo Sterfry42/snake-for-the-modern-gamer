@@ -25,7 +25,7 @@ import { TransitionContractResolver } from './generation/transitionContracts.js'
 import { cellsForEdgeRunup, mergeProtectedCells } from './generation/edgeAccess.js';
 import { RegionalRoadResolver } from './generation/regionalRoadResolver.js';
 import { townRoadCells } from './townRoads.js';
-import { TerrainFormationResolver } from './generation/terrainFormations.js';
+import { TerrainFormationResolver, createLandscapeResolver, formationTransition } from './generation/terrainFormations.js';
 import { vectorKey } from '../core/math.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
@@ -61,19 +61,22 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.biomeMap,
       this.grid,
     );
+    const geography = this.geographyFirst ? createLandscapeResolver(this.grid, this.biomeMap, this.worldGenerationIdentity, config.originRoomId) : null;
     this.structureResolver = new MultiRoomStructureResolver(
       this.worldGenerationIdentity,
       this.biomeMap,
       this.grid,
+      geography,
     );
     this.roadResolver = new RegionalRoadResolver(
       this.grid,
       this.biomeMap,
       this.structureResolver,
-      this.transitionResolver,
-      JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows]),
+      geography ? { resolve: (id, side) => formationTransition(this.transitionResolver.resolve(id, side), geography.resolve(id)) } : this.transitionResolver,
+      JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows, config.originRoomId, Boolean(geography)]),
+      geography ? (id) => geography.resolve(id) : undefined,
     );
-    this.terrainFormationResolver = new TerrainFormationResolver(
+    this.terrainFormationResolver = geography ?? new TerrainFormationResolver(
       this.grid,
       this.biomeMap,
       this.worldGenerationIdentity,
@@ -140,6 +143,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       terrainFormation: context.terrainFormation ? {
         ...context.terrainFormation.metadata,
         bounds: { ...context.terrainFormation.metadata.bounds },
+        ...(context.terrainFormation.metadata.geography ? { geography: { ...context.terrainFormation.metadata.geography } } : {}),
       } : undefined,
       portals: context.portals,
       questGiver: context.questGiver,
@@ -181,6 +185,10 @@ export class RoomGenerator implements RoomGenerationOperations {
     };
   }
 
+  private get geographyFirst(): boolean {
+    return (this.worldGenerationIdentity.terrainVersion ?? 0) >= 2 && this.terrainFormationsEnabled;
+  }
+
   private get terrainFormationsEnabled(): boolean {
     return (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1 && this.config.terrainFormationsEnabled !== false;
   }
@@ -189,14 +197,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     const contracts = this.transitionResolver.resolveForRoom(roomId);
     const formation = this.terrainFormationsEnabled ? this.terrainFormationResolver.resolve(roomId) : undefined;
     if (!formation) return contracts;
-    return contracts.map((contract) => {
-      if (!formation.internalSides.has(contract.side)) return contract;
-      const opening = formation.internalAccess.filter((plan) => plan.side === contract.side)
-        .sort((a, b) => b.openingWidth - a.openingWidth || a.openingCenter - b.openingCenter)[0];
-      return { ...contract, kind: opening ? 'open' as const : 'blocked' as const,
-        passable: Boolean(opening), openingWidth: opening?.openingWidth ?? 0,
-        openingCenter: opening?.openingCenter ?? contract.openingCenter };
-    });
+    return contracts.map((contract) => formationTransition(contract, formation));
   }
 
   resolveBiomeMap(context: RoomGenerationContext): void {
@@ -219,7 +220,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     const roads = this.roadResolver.resolveAll(context.roomId);
     context.townRoads = roads.length ? roads : undefined;
     context.townRoad = roads[0];
-    if (this.terrainFormationsEnabled && !context.townMembership && !context.townAdjacency && !context.townRoad && !context.spawnGuard) {
+    if (this.terrainFormationsEnabled && !context.townMembership && !context.townAdjacency && (this.geographyFirst || !context.townRoad) && !context.spawnGuard) {
       const formation = this.terrainFormationResolver.resolve(context.roomId);
       if (formation) {
         context.terrainFormation = formation;

@@ -9,6 +9,7 @@ import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
 import { hashChance, hashString } from './worldHash.js';
 import { GeographyField, formationPalette, type GeographySample } from './geographyField.js';
 import { areBiomesCompatible } from './biomeCompatibility.js';
+import { TransitionContractResolver, type TransitionContract } from './transitionContracts.js';
 
 export type TerrainFormationKind =
   | 'outcrops'
@@ -522,4 +523,28 @@ function composedLandscape(
     case 'caldera': return inMass && along < 0.37 && !chamber && !(saddle && b >= center);
     default: return false;
   }
+}
+
+// Geography-first plans are independent of civilization. All consumers share
+// this exact resolver and transition projection, with no recursive road lookup.
+export function createLandscapeResolver(
+  grid: GridConfig, biomeMap: BiomeMap, identity: WorldGenerationIdentity, origin = '0,0,0',
+): TerrainFormationResolver {
+  const transitions = new TransitionContractResolver(identity, biomeMap, grid);
+  return new TerrainFormationResolver(
+    grid, biomeMap, identity, (id) => id !== origin,
+    (id) => transitions.resolveForRoom(id).map((contract) => transitions.toEdgeAccessPlan(contract)),
+    JSON.stringify(['landscape', identity, grid.cols, grid.rows, origin]),
+  );
+}
+
+export function formationTransition(
+  contract: TransitionContract, plan: TerrainFormationRoomPlan | undefined,
+): TransitionContract {
+  if (!plan?.internalSides.has(contract.side)) return contract;
+  const opening = plan.internalAccess.filter((edge) => edge.side === contract.side)
+    .sort((a, b) => b.openingWidth - a.openingWidth || a.openingCenter - b.openingCenter)[0];
+  return { ...contract, kind: opening ? 'open' : 'blocked',
+    passable: Boolean(opening), openingWidth: opening?.openingWidth ?? 0,
+    openingCenter: opening?.openingCenter ?? contract.openingCenter };
 }

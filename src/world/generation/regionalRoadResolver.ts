@@ -8,7 +8,8 @@ import {
   parseRoomId,
   type RoomCoordinate,
 } from '../roomAddress.js';
-import { roadPathLength, type TownRoadSegment } from '../townRoads.js';
+import { roadPathLength, townRoadCells, type TownRoadSegment } from '../townRoads.js';
+import type { TerrainFormationRoomPlan } from './terrainFormations.js';
 import type { MultiRoomStructurePlacement } from './multiRoomStructures.js';
 import {
   getHumanTownEntranceRoomId,
@@ -83,6 +84,7 @@ export class RegionalRoadResolver {
     >,
     private readonly transitions: Pick<TransitionContractResolver, 'resolve'>,
     private readonly generationKey?: string,
+    private readonly geography?: (roomId: string) => TerrainFormationRoomPlan | undefined,
   ) {}
 
   resolve(roomId: string): TownRoadSegment | undefined {
@@ -230,7 +232,7 @@ export class RegionalRoadResolver {
         .sort((a, b) => unservedCount(b) - unservedCount(a));
       let added = false;
       for (const pair of candidates) {
-        const path = this.findPath(pair, canUseRoom, canUseEdge);
+        const path = this.geography ? this.findGeographicPath(pair, canUseRoom, canUseEdge, Boolean(dx || dy)) : this.findPath(pair, canUseRoom, canUseEdge);
         if (!path) continue;
         for (const [roomId, segment] of this.buildSegments(pair, path, Boolean(dx || dy))) {
           segments.set(roomId, segment);
@@ -317,24 +319,13 @@ export class RegionalRoadResolver {
     return { x: this.grid.cols, y: center + 0.5 };
   }
 
-  private buildSegments(
-    pair: CandidatePair,
-    path: readonly string[],
-    connector: boolean,
-  ): ReadonlyMap<string, TownRoadSegment> {
-    const segments = new Map<string, TownRoadSegment>();
-    const id = `town-road:${pair.a.townId}:${pair.b.townId}`;
+  private segmentPoints(roomId: string, entry: EdgeSide, exit: EdgeSide, entryGate: boolean, exitGate: boolean, connector: boolean): Vector2Like[] {
     const center = {
       x: Math.floor(this.grid.cols / 2) + 0.5,
       y: Math.floor(this.grid.rows / 2) + 0.5,
     };
-    let offset = 0;
-    for (let index = 0; index < path.length; index += 1) {
-      const roomId = path[index];
-      const entry = index === 0 ? pair.a.side : sideToward(roomId, path[index - 1]);
-      const exit = index === path.length - 1 ? pair.b.side : sideToward(roomId, path[index + 1]);
-      const a = this.edgePoint(roomId, entry, index === 0);
-      const b = this.edgePoint(roomId, exit, index === path.length - 1);
+      const a = this.edgePoint(roomId, entry, entryGate);
+      const b = this.edgePoint(roomId, exit, exitGate);
       const vertical = entry === 'north' || entry === 'south';
       const bends = connector
         ? [
@@ -355,9 +346,73 @@ export class RegionalRoadResolver {
                 { x: center.x, y: b.y },
               ]
           : [vertical ? { x: a.x, y: b.y } : { x: b.x, y: a.y }];
-      const points = [a, ...bends, b].filter(
+      return [a, ...bends, b].filter(
         (point, i, all) => i === 0 || point.x !== all[i - 1].x || point.y !== all[i - 1].y,
       );
+  }
+
+  /** Entry direction is part of the state: a pass that accepts one road
+   * approach may not accept a turn through the same room. */
+  private findGeographicPath(
+    pair: CandidatePair,
+    canUseRoom: (id: string) => boolean,
+    canUseEdge: (id: string, side: EdgeSide) => boolean,
+    connector: boolean,
+  ): string[] | null {
+    const start = pair.a.roomId;
+    const end = pair.b.roomId;
+    if (start === end) return null;
+    type State = { id: string; entry: EdgeSide; depth: number; cost: number; path: string[] };
+    const queue: State[] = [{ id: start, entry: pair.a.side, depth: 1, cost: 0, path: [start] }];
+    const best = new Map<string, number>();
+    const fits = (id: string, entry: EdgeSide, exit: EdgeSide, entryGate: boolean, exitGate: boolean) => {
+      const plan = this.geography?.(id);
+      if (!plan?.solidCells.size) return true;
+      const points = this.segmentPoints(id, entry, exit, entryGate, exitGate, connector);
+      return [...townRoadCells({ points }, this.grid)].every((key) => !plan.solidCells.has(key));
+    };
+    // The graph is bounded to the existing road block and 24-room budget.
+    // Costs favor open valley floor over rugged rooms, without carving rock.
+    while (queue.length) {
+      queue.sort((a, b) => b.cost - a.cost || b.depth - a.depth || b.id.localeCompare(a.id) || b.entry.localeCompare(a.entry));
+      const state = queue.pop()!;
+      const key = `${state.id}:${state.entry}:${state.depth}`;
+      if (best.has(key) && best.get(key)! <= state.cost) continue;
+      best.set(key, state.cost);
+      if (state.id === end) {
+        if (state.entry !== pair.b.side && fits(end, state.entry, pair.b.side, false, true)) return state.path;
+        continue;
+      }
+      if (state.depth >= MAX_ROUTE_ROOMS) continue;
+      for (const side of SIDES) {
+        if (side === state.entry || !canUseEdge(state.id, side)) continue;
+        const id = formatRoomId(neighbor(parseRoomId(state.id), side));
+        if (state.path.includes(id) || (id !== end && !canUseRoom(id))) continue;
+        if (id === end && opposite(side) === pair.b.side) continue;
+        if (!fits(state.id, state.entry, side, state.id === start, false)) continue;
+        const terrain = this.geography?.(id);
+        const cost = state.cost + 10 + Math.round((terrain?.solidCells.size ?? 0) * 15 / (this.grid.cols * this.grid.rows));
+        const nextKey = `${id}:${opposite(side)}:${state.depth + 1}`;
+        if ((best.get(nextKey) ?? Infinity) <= cost) continue;
+        queue.push({ id, entry: opposite(side), depth: state.depth + 1, cost, path: [...state.path, id] });
+      }
+    }
+    return null;
+  }
+
+  private buildSegments(
+    pair: CandidatePair,
+    path: readonly string[],
+    connector: boolean,
+  ): ReadonlyMap<string, TownRoadSegment> {
+    const segments = new Map<string, TownRoadSegment>();
+    const id = `town-road:${pair.a.townId}:${pair.b.townId}`;
+    let offset = 0;
+    for (let index = 0; index < path.length; index += 1) {
+      const roomId = path[index];
+      const entry = index === 0 ? pair.a.side : sideToward(roomId, path[index - 1]);
+      const exit = index === path.length - 1 ? pair.b.side : sideToward(roomId, path[index + 1]);
+      const points = this.segmentPoints(roomId, entry, exit, index === 0, index === path.length - 1, connector);
       segments.set(roomId, {
         id,
         townIds: [pair.a.townId, pair.b.townId],
