@@ -8,6 +8,7 @@ import { hashRoomCoordinates } from '../worldHash.js';
 import { mergeProtectedCells } from '../edgeAccess.js';
 import { GeographyField } from '../geographyField.js';
 import { areBiomesCompatible } from '../biomeCompatibility.js';
+import { TransitionContractResolver } from '../transitionContracts.js';
 
 interface RiverPoint { x: number; y: number }
 interface RiverPath { points: RiverPoint[]; width: number; salt: number }
@@ -22,7 +23,7 @@ export class CrossRoomFeatureOperations {
 
   constructor(
     private readonly biomeMap: BiomeMap,
-    identity: WorldGenerationIdentity,
+    private readonly identity: WorldGenerationIdentity,
     private readonly formationAt?: (roomId: string) => boolean,
   ) {
     this.worldSalt = identity.barrierSalt ^ identity.riverSalt;
@@ -220,6 +221,7 @@ export class CrossRoomFeatureOperations {
         paths.push(...this.resolveMeanderingSource(x, y, z, salt, dx, dy));
       }
     }
+    const transitions = new TransitionContractResolver(this.identity, this.biomeMap, grid);
     const bridges: Array<{ left: number; top: number; width: number; height: number }> = [];
     for (const { points, width, salt } of paths) {
       const index = points.findIndex((point) => point.x === roomX && point.y === roomY);
@@ -228,14 +230,32 @@ export class CrossRoomFeatureOperations {
       const centerY = Math.floor(grid.rows / 2);
       const left = roomX * grid.cols;
       const top = roomY * grid.rows;
-      const lane = (x: number, y: number, span: number, axis: number) =>
-        7 + hashRoomCoordinates(x, y, z, axis, salt) % Math.max(1, span - width - 13);
+      // Reserve the existing five-tile entrance lane, rather than allowing
+      // the safety stage to cut an entire river crossing out of the seam.
+      const lane = (x: number, y: number, span: number, axis: number) => {
+        const contract = transitions.resolve(`${x},${y},${z}`, axis === 0x751 ? 'east' : 'south');
+        const start = contract.openingCenter - Math.floor(contract.openingWidth / 2);
+        const end = start + contract.openingWidth;
+        const candidates: number[] = [];
+        for (let offset = 5; offset + width <= span - 5; offset += 1) {
+          if (!contract.passable || offset + width <= start || offset >= end) candidates.push(offset);
+        }
+        const hash = hashRoomCoordinates(x, y, z, axis, salt);
+        return candidates.length ? candidates[hash % candidates.length]! :
+          5 + hash % Math.max(1, span - width - 9);
+      };
       const draw = (x: number, y: number, w: number, h: number) =>
         this.drawGlobalRect(layout, grid, roomX, roomY, { left: left + x, top: top + y, width: w, height: h }, '~', protectedCells);
       const horizontal = (a: number, b: number, y: number) =>
         draw(Math.min(a, b), y, Math.abs(a - b) + width, width);
       const vertical = (a: number, b: number, x: number) =>
         draw(x, Math.min(a, b), width, Math.abs(a - b) + width);
+      if (index === 0 || index === points.length - 1) {
+        // A spring or terminal pool gives bounded channels a geographic end.
+        const radius = index === 0 ? 2 : 3;
+        draw(centerX - radius, centerY - 1, width + radius * 2, width + 2);
+        draw(centerX - 1, centerY - radius, width + 2, width + radius * 2);
+      }
       for (const neighbor of [points[index - 1], points[index + 1]]) {
         if (!neighbor) continue;
         if (neighbor.x !== roomX) {

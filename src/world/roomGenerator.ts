@@ -125,6 +125,8 @@ export class RoomGenerator implements RoomGenerationOperations {
         diagnostics.geography = context.geography;
         diagnostics.geographySite = context.geographySite;
         diagnostics.regionalStageMs = context.regionalStageMs;
+      } else if (stage === 'safety-validation') {
+        diagnostics.edgeAccess = context.reservedEdgeAccess;
       } else if (stage === 'room-structures') {
         prior = context.canvas.toRows();
       } else if (stage === 'random-obstacles') {

@@ -2,6 +2,7 @@ import type { GridConfig } from '../../config/gameConfig.js';
 import type { RoomSnapshot } from '../types.js';
 import { isSolidTile } from '../tiles.js';
 import type { GeographySample } from './geographyField.js';
+import type { EdgeAccessPlan } from './edgeAccess.js';
 import type { FormationPlanningDiagnostics, TerrainFormationMetadata } from './terrainFormations.js';
 
 export interface TerrainRoomDiagnostics {
@@ -13,6 +14,7 @@ export interface TerrainRoomDiagnostics {
   regionalStageMs?: Record<string, number>;
   geography?: GeographySample;
   formationPlanning?: FormationPlanningDiagnostics;
+  edgeAccess?: readonly EdgeAccessPlan[];
   geographySite?: 'open' | 'valley' | 'rock-edge' | 'rocky';
 }
 
@@ -27,6 +29,8 @@ export interface TerrainSeamIssue {
   roomBiome?: string;
   neighborBiome?: string;
   edgeTiles?: [string | undefined, string | undefined];
+  contractExpectation?: 'both-reserved' | 'one-reserved' | 'unreserved' | 'gate';
+  specialOwners?: string[];
   x: number;
   y: number;
 }
@@ -43,9 +47,16 @@ export interface TerrainRouteAudit {
 
 const DELTAS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 const passable = (tile: string | undefined) => tile !== undefined && !isSolidTile(tile) && tile !== '~';
-const specialRoom = (room: RoomSnapshot) => Boolean(room.town || room.townPerimeter || room.cave || room.layer ||
-  room.biomeId === 'home-hearth' || room.biomeId === 'elderwood-maze' ||
-  room.biomeId === 'mosaic-coast' || room.biomeId === 'sunken-ocean' || room.biomeId === 'frozen-sea');
+const specialOwner = (room: RoomSnapshot): string | undefined => {
+  if (room.town) return 'town';
+  if (room.townPerimeter) return 'town-perimeter';
+  if (room.cave) return 'cave';
+  if (room.layer) return 'layer';
+  if (room.biomeId === 'home-hearth' || room.biomeId === 'elderwood-maze' ||
+      room.biomeId === 'mosaic-coast' || room.biomeId === 'sunken-ocean' || room.biomeId === 'frozen-sea') return room.biomeId;
+  return undefined;
+};
+const specialRoom = (room: RoomSnapshot) => Boolean(specialOwner(room));
 
 function shortestPath(mask: Uint8Array, w: number, h: number, start: number, end: number, excluded = -1): number[] | null {
   if (!mask[start] || !mask[end] || start === excluded || end === excluded) return null;
@@ -97,6 +108,10 @@ export function auditTerrainAtlas(
   const planningRegions = new Map<string, FormationPlanningDiagnostics>();
   let rockyRooms = 0;
   let rockyFormationRooms = 0;
+  let riverRooms = 0;
+  let waterCells = 0;
+  let sharedWaterLanes = 0;
+  let mismatchedWaterLanes = 0;
   let formationRooms = 0;
   let formationRoomsWithClassic = 0;
   let classicObstacleCells = 0;
@@ -118,10 +133,12 @@ export function auditTerrainAtlas(
         formations.set(room.terrainFormation.id, room.terrainFormation);
         formationRooms += 1;
       }
+      if (room.layout.some((line) => line.includes('~'))) riverRooms += 1;
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const n = (ry * rows + y) * w + rx * cols + x;
           const tile = room.layout[y]?.[x];
+          if (tile === '~') waterCells += 1;
           mask[n] = passable(tile) ? 1 : 0;
           ordinaryFloor[n] = tile === '.' && !specialRoom(room) && !room.village && !room.goblinCamp && !room.questGiver ? 1 : 0;
         }
@@ -167,11 +184,23 @@ export function auditTerrainAtlas(
         for (let lane = 0; lane < span; lane += 1) {
           const a = (depth: number) => side === 'east' ? room.layout[lane]?.[cols - 1 - depth] : room.layout[rows - 1 - depth]?.[lane];
           const b = (depth: number) => side === 'east' ? other.layout[lane]?.[depth] : other.layout[depth]?.[lane];
+          if (a(0) === '~' && b(0) === '~') sharedWaterLanes += 1;
+          else if ((a(0) === '~') !== (b(0) === '~')) mismatchedWaterLanes += 1;
           const openA = passable(a(0));
           const openB = passable(b(0));
           const mismatch = openA !== openB;
           const badRunup = openA && openB && Array.from({ length: 5 }, (_, depth) => depth).some((depth) => !passable(a(depth)) || !passable(b(depth)));
-          if (mismatch || badRunup) seamIssues.push({
+          if (!mismatch && !badRunup) continue;
+          const reserved = (plans: readonly EdgeAccessPlan[] | undefined, edge: string) => plans?.find((plan) =>
+            plan.side === edge && plan.open && lane >= plan.openingCenter - Math.floor(plan.openingWidth / 2) &&
+            lane < plan.openingCenter - Math.floor(plan.openingWidth / 2) + plan.openingWidth);
+          const first = reserved(trace?.edgeAccess, side);
+          const second = reserved(traces.get(other.id)?.edgeAccess, side === 'east' ? 'west' : 'north');
+          const contractExpectation = first?.reason === 'townGate' || second?.reason === 'townGate' ? 'gate' :
+            first && second ? 'both-reserved' : first || second ? 'one-reserved' : 'unreserved';
+          seamIssues.push({
+            contractExpectation,
+            specialOwners: [specialOwner(room) ?? 'ordinary', specialOwner(other) ?? 'ordinary'],
             roomId: room.id, neighborId: other.id, side, lane, sameFormation, special,
             roomBiome: room.biomeId, neighborBiome: other.biomeId, edgeTiles: [a(0), b(0)],
             kind: mismatch ? 'mismatch' : 'runup',
@@ -262,11 +291,12 @@ export function auditTerrainAtlas(
   const specialSeamGroups: Record<string, number> = {};
   for (const issue of seamIssues) {
     if (!issue.special) continue;
-    const key = `${[issue.roomBiome, issue.neighborBiome].sort().join('/')}:${issue.kind}:${issue.edgeTiles?.join('/')}`;
+    const key = `${issue.specialOwners?.join('/')}:${[issue.roomBiome, issue.neighborBiome].join('/')}:${issue.kind}:${issue.contractExpectation}:${issue.edgeTiles?.join('/')}`;
     specialSeamGroups[key] = (specialSeamGroups[key] ?? 0) + 1;
   }
   return {
     planningRegions: [...planningRegions.values()], rockyRooms, rockyFormationRooms, specialSeamGroups,
+    waterRooms: riverRooms, waterCells, sharedWaterLanes, mismatchedWaterLanes,
     roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
     landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,
     classicObstacleCells, formationClassicCells, formationRoomsWithClassic,

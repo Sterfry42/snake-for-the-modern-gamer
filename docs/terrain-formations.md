@@ -64,7 +64,7 @@ recorded at plan creation and is not the same as per-room stage latency. Inspect
 both before increasing budgets further.
 
 Modern rivers derive finite paths from a coarse source lattice, favor lower
-relief and moisture, share canonical edge lanes, and may branch. They avoid
+relief and higher moisture, share canonical edge lanes, and may branch. They avoid
 formation footprints and specialized biome transitions instead of restarting on
 the far side of a rock mass. This is terrain-guided routing, not a full drainage
 simulation. Existing protected passages and later room safety operations retain
@@ -75,3 +75,13 @@ formation coverage (initial target 8–15%), rocky coverage (20–35%), family
 distribution, detours, seam violations, classic obstacles, and regional timing.
 Terrain version 2 geometry changes with this tuning; regenerate cached rooms
 consistently when inspecting rather than combining old and new atlases.
+
+
+The atlas also reports attempted/accepted footprint histograms, successful
+size fallbacks, geometry-validation time, regional substep totals/maxima,
+and shared/mismatched water lanes. The water counters include all water
+tiles (including ocean and authored water), not just modern rivers.
+Special-seam groups distinguish town gates, one-sided reservations,
+two-sided reservations and unreserved lanes; these are audit categories,
+not automatic exemptions. Modern rivers select seam lanes outside the
+canonical entrance reservation where possible and terminate in small pools.
