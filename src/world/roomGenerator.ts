@@ -366,6 +366,14 @@ export class RoomGenerator implements RoomGenerationOperations {
         const [x = 0, y = 0] = key.split(',').map(Number);
         context.canvas.set(x, y, '~');
       }
+      for (const key of formation.bridgeCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, 'O');
+      }
+      for (const key of formation.islandCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '.');
+      }
       // The outer boundary is still governed by existing edge contracts.
       // Interior seam lanes use the shared mask, including lanes near corners
       // where the regional projection meets an ordinary neighboring room.

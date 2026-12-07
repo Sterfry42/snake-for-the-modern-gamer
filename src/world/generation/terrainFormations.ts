@@ -41,12 +41,16 @@ export interface TerrainFormationMetadata {
   /** Actual claimed rooms; bounds are only the enclosing rectangle. */
   roomIds?: readonly string[];
   watercourse?: boolean;
+  island?: boolean;
+  crossing?: boolean;
 }
 
 export interface TerrainFormationRoomPlan {
   metadata: TerrainFormationMetadata;
   solidCells: ReadonlySet<string>;
   waterCells?: ReadonlySet<string>;
+  bridgeCells?: ReadonlySet<string>;
+  islandCells?: ReadonlySet<string>;
   protectedCells: ReadonlySet<string>;
   internalSides: ReadonlySet<EdgeSide>;
   internalAccess: readonly EdgeAccessPlan[];
@@ -78,6 +82,8 @@ interface CachedRegion {
 const sharedPlans = new Map<string, CachedRegion>();
 const MAX_SHARED_PLANS = 32;
 const RUNUP = 5;
+// Rock and water block movement; bridge decks and island land are protected open terrain.
+const blockedMask = (value: number | undefined): boolean => value === 1 || value === 2;
 const LOW: readonly TerrainFormationKind[] = ['outcrops', 'peninsula', 'mesa', 'basin'];
 const HIGH: readonly TerrainFormationKind[] = [
   'escarpment', 'ridge', 'spurs', 'basin', 'canyon', 'mountain', 'mesa',
@@ -486,10 +492,23 @@ export class TerrainFormationResolver {
             solid = outer && !inner && !mouth;
             break;
           }
-          case 'canyon':
-            solid = a > 0.06 && a < 0.94 && ((b > 0.10 && b < center - 0.14) ||
-              (b > center + 0.14 && b < 0.90));
+          case 'canyon': {
+            if (!metadata.geography) {
+              solid = a > 0.06 && a < 0.94 && ((b > 0.10 && b < center - 0.14) ||
+                (b > center + 0.14 && b < 0.90));
+              break;
+            }
+            const phase = hash('canyon-phase') % 628 / 100;
+            const axis = .5 + .055 * Math.sin(a * Math.PI * 3 + phase) + wobble(u, 'canyon-axis') * .55;
+            const gap = .12 + .035 * Math.sin(a * Math.PI * 5 + phase) + wobble(u, 'canyon-gap') * .35;
+            const outerA = .10 + (1 - taper) * .15 + wobble(u, 'canyon-north') * 1.6;
+            const outerB = .90 - (1 - taper) * .15 + wobble(u, 'canyon-south') * 1.6;
+            const ravine = Math.abs(a - .26) < .025 && b < axis - gap && b > axis - gap - .09 ||
+              Math.abs(a - .73) < .035 && b > axis + gap && b < axis + gap + .10;
+            solid = a > .04 && a < .96 && !ravine &&
+              ((b > outerA && b < axis - gap) || (b > axis + gap && b < outerB));
             break;
+          }
           case 'valley':
           case 'ravine':
           case 'meadow':
@@ -590,7 +609,18 @@ export class TerrainFormationResolver {
       if (queue.length !== mask.reduce((count, value) => count + Number(value === 2), 0)) {
         reject('disconnected-water'); return null;
       }
-      return this.projectMask({ ...metadata, watercourse: true }, ids, mask, reject);
+      const base = this.projectMask({ ...metadata, watercourse: true }, ids, mask, reject);
+      if (!base) return null;
+      if (hash('island-roll') % 100 < 45) {
+        const island = this.addLakeIsland(mask, w, h, hash('island-site'));
+        if (island && this.validWaterSeams(island, w, h, memberAt)) {
+          const plan = this.projectMask({ ...metadata, watercourse: true, island: true, crossing: true }, ids, island, () => undefined);
+          if (plan) return plan;
+        }
+      }
+      const crossing = hash('lake-crossing') % 100 < 35 ? this.addWaterCrossing(mask, w, h, hash('lake-crossing-site')) : undefined;
+      return crossing && this.validWaterSeams(crossing, w, h, memberAt)
+        ? this.projectMask({ ...metadata, watercourse: true, crossing: true }, ids, crossing, () => undefined) ?? base : base;
     }
     const dry = this.projectMask(metadata, ids, mask, reject);
     if (!dry || !metadata.geography || metadata.geography.moisture < 30 || ids.length < 6 ||
@@ -598,7 +628,12 @@ export class TerrainFormationResolver {
     // Optional valley hydrology is validated by the same full regional and
     // per-room route checks as rock. An unsafe wet candidate stays dry.
     const wet = this.valleyChannel(mask, bounds, memberAt, rotate, hash('watercourse'));
-    return wet ? this.projectMask({ ...metadata, watercourse: true }, ids, wet, () => undefined) ?? dry : dry;
+    if (!wet || !this.validWaterSeams(wet, w, h, memberAt)) return dry;
+    const base = this.projectMask({ ...metadata, watercourse: true }, ids, wet, () => undefined);
+    if (!base) return dry;
+    const crossing = this.addWaterCrossing(wet, w, h, hash('valley-crossing-site'));
+    return crossing && this.validWaterSeams(crossing, w, h, memberAt)
+      ? this.projectMask({ ...metadata, watercourse: true, crossing: true }, ids, crossing, () => undefined) ?? base : base;
   }
 
   private valleyChannel(
@@ -644,13 +679,127 @@ export class TerrainFormationResolver {
     }
     if (!best) return undefined;
     const wet = rock.slice();
+    let previous = best.lane;
     for (let u = best.start; u <= best.end; u += 1) {
-      for (let dv = -1; dv <= 1; dv += 1) {
-        const { x, y } = cell(u, best.lane + dv);
+      // Preserve straight five-tile seam leads, bend only in the interior.
+      const within = u % alongRoom;
+      const envelope = Math.max(0, Math.min(1, (within - RUNUP) / 4, (alongRoom - RUNUP - 1 - within) / 4));
+      const desired = best.lane + Math.round(3 * envelope * Math.sin(u * .19 + salt % 7));
+      const candidates = [desired, best.lane].filter(v =>
+        v % acrossRoom >= RUNUP + 1 && v % acrossRoom < acrossRoom - RUNUP - 1);
+      const lane = candidates.find(v => {
+        for (let cross = Math.min(v, previous) - 1; cross <= Math.max(v, previous) + 1; cross += 1) {
+          if (!valid(u, cross)) return false;
+        }
+        return true;
+      });
+      if (lane === undefined) return undefined;
+      for (let v = Math.min(lane, previous) - 1; v <= Math.max(lane, previous) + 1; v += 1) {
+        const { x, y } = cell(u, v);
         wet[y * w + x] = 2;
       }
+      previous = lane;
     }
     return wet;
+  }
+
+  /** Reject a proposed change if it violates any owned internal seam. */
+  private validWaterSeams(mask: Uint8Array, w: number, h: number, memberAt: (x: number, y: number) => boolean): boolean {
+    const { cols, rows } = this.grid;
+    for (let y = 0; y < h; y += 1) {
+      for (let x = cols; x < w; x += cols) {
+        if (!memberAt(x / cols - 1, Math.floor(y / rows)) || !memberAt(x / cols, Math.floor(y / rows))) continue;
+        const a = mask[y * w + x - 1], b = mask[y * w + x];
+        if (blockedMask(a) !== blockedMask(b) || (a === 2) !== (b === 2)) return false;
+        if (!blockedMask(a)) for (let d = 0; d < RUNUP; d += 1) {
+          if (blockedMask(mask[y * w + x - 1 - d]) || blockedMask(mask[y * w + x + d])) return false;
+        }
+      }
+    }
+    for (let y = rows; y < h; y += rows) {
+      for (let x = 0; x < w; x += 1) {
+        if (!memberAt(Math.floor(x / cols), y / rows - 1) || !memberAt(Math.floor(x / cols), y / rows)) continue;
+        const a = mask[(y - 1) * w + x], b = mask[y * w + x];
+        if (blockedMask(a) !== blockedMask(b) || (a === 2) !== (b === 2)) return false;
+        if (!blockedMask(a)) for (let d = 0; d < RUNUP; d += 1) {
+          if (blockedMask(mask[(y - 1 - d) * w + x]) || blockedMask(mask[(y + d) * w + x])) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /** A five-wide crossing spans only water, with five dry landing tiles
+   * at each end. It can cross room boundaries along its length. */
+  private addWaterCrossing(mask: Uint8Array, w: number, h: number, salt: number): Uint8Array | undefined {
+    const { cols, rows } = this.grid;
+    const candidates: Array<{ cells: number[]; score: number }> = [];
+    for (const rotate of [false, true]) {
+      const length = rotate ? h : w, span = rotate ? w : h;
+      const crossRoom = rotate ? cols : rows;
+      const index = (u: number, v: number) => rotate ? u * w + v : v * w + u;
+      for (let v = RUNUP + 2; v < span - RUNUP - 2; v += 3) {
+        if (v % crossRoom < RUNUP + 2 || v % crossRoom >= crossRoom - RUNUP - 2) continue;
+        const stripe = (u: number) => [-2, -1, 0, 1, 2].map(d => mask[index(u, v + d)]);
+        let u = RUNUP;
+        while (u < length - RUNUP) {
+          if (!stripe(u).every(tile => tile === 2)) { u += 1; continue; }
+          const start = u;
+          while (u < length - RUNUP && stripe(u).every(tile => tile === 2)) u += 1;
+          if (u - start < 3 || u - start > 48 || start < RUNUP || u + RUNUP > length) continue;
+          if (!Array.from({ length: RUNUP }, (_, d) => stripe(start - 1 - d).every(tile => tile === 0) &&
+            stripe(u + d).every(tile => tile === 0)).every(Boolean)) continue;
+          const cells: number[] = [];
+          for (let x = start; x < u; x += 1) for (let dv = -2; dv <= 2; dv += 1) cells.push(index(x, v + dv));
+          candidates.push({ cells, score: Math.abs(u - start - 12) + (hashString(`${salt}:${rotate}:${start}:${v}`) % 17) / 4 });
+        }
+      }
+    }
+    const choice = candidates.sort((a, b) => a.score - b.score)[0];
+    if (!choice) return undefined;
+    const result = mask.slice();
+    for (const index of choice.cells) result[index] = 3;
+    return result;
+  }
+
+  /** A small island and its bridge are accepted atomically, never isolated. */
+  private addLakeIsland(mask: Uint8Array, w: number, h: number, salt: number): Uint8Array | undefined {
+    const { cols, rows } = this.grid;
+    const candidates: Array<{ x: number; y: number; score: number }> = [];
+    const water = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 2;
+    for (let y = 8; y < h - 8; y += 3) {
+      for (let x = 8; x < w - 8; x += 3) {
+        // Island itself stays away from room seams; its access deck may span them.
+        if (x % cols < 8 || x % cols >= cols - 8 || y % rows < 8 || y % rows >= rows - 8) continue;
+        let fits = true;
+        for (let dy = -5; dy <= 5 && fits; dy += 1) for (let dx = -5; dx <= 5; dx += 1) {
+          if (!water(x + dx, y + dy)) { fits = false; break; }
+        }
+        if (fits) candidates.push({ x, y, score: hashString(`${salt}:${x}:${y}`) });
+      }
+    }
+    candidates.sort((a, b) => a.score - b.score);
+    for (const { x, y } of candidates.slice(0, 12)) {
+      for (const [dx, dy] of NEIGHBORS) {
+        const lane = (u: number, v: number) => ({ x: x + dx * u + dy * v, y: y + dy * u + dx * v });
+        const stripe = (u: number, kind: number) => [-2, -1, 0, 1, 2].every(v => {
+          const p = lane(u, v);
+          return p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && mask[p.y * w + p.x] === kind;
+        });
+        let end = 4;
+        while (end < 48 && stripe(end, 2)) end += 1;
+        if (end < 6 || end >= 48 || !Array.from({ length: RUNUP }, (_, d) => stripe(end + d, 0)).every(Boolean)) continue;
+        const result = mask.slice();
+        for (let oy = -3; oy <= 3; oy += 1) for (let ox = -3; ox <= 3; ox += 1) {
+          if (Math.abs(ox) + Math.abs(oy) <= 5) result[(y + oy) * w + x + ox] = 4;
+        }
+        for (let u = 3; u < end; u += 1) for (let v = -2; v <= 2; v += 1) {
+          const p = lane(u, v); result[p.y * w + p.x] = 3;
+        }
+        return result;
+      }
+    }
+    return undefined;
   }
 
   private projectMask(
@@ -672,10 +821,10 @@ export class TerrainFormationResolver {
       for (let row = y; row < y + rows; row += 1) claimed.fill(1, row * w + x, row * w + x + cols);
     }
     const area = ids.length * cols * rows;
-    const openCount = mask.reduce((count, value, index) => count + (claimed[index] && value === 0 ? 1 : 0), 0);
+    const openCount = mask.reduce((count, value, index) => count + (claimed[index] && !blockedMask(value) ? 1 : 0), 0);
     if (openCount < area * 0.48 || openCount > area * 0.94) { reject('occupancy'); return null; }
     const seen = new Uint8Array(w * h);
-    const start = claimed.findIndex((value, index) => value === 1 && !mask[index]);
+    const start = claimed.findIndex((value, index) => value === 1 && !blockedMask(mask[index]));
     if (start < 0) { reject('occupancy'); return null; }
     const queue = [start];
     seen[start] = 1;
@@ -687,7 +836,7 @@ export class TerrainFormationResolver {
         const nx = x + dx;
         const ny = y + dy;
         const next = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !claimed[next] || seen[next] || mask[next]) continue;
+        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !claimed[next] || seen[next] || blockedMask(mask[next])) continue;
         seen[next] = 1;
         queue.push(next);
       }
@@ -708,12 +857,16 @@ export class TerrainFormationResolver {
       if (memberAt(rx, ry + 1)) internalSides.add('south');
       const solidCells = new Set<string>();
       const waterCells = new Set<string>();
+      const bridgeCells = new Set<string>();
+      const islandCells = new Set<string>();
       const protectedCells = new Set<string>();
       const tileAt = (x: number, y: number) => mask[(oy + y) * w + ox + x];
-      const local = (x: number, y: number) => tileAt(x, y) !== 0;
+      const local = (x: number, y: number) => blockedMask(tileAt(x, y));
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const key = vectorKey({ x, y });
+          if (tileAt(x, y) === 3) { bridgeCells.add(key); protectedCells.add(key); }
+          if (tileAt(x, y) === 4) { islandCells.add(key); protectedCells.add(key); }
           if (local(x, y)) {
             if (tileAt(x, y) === 2) waterCells.add(key);
             else solidCells.add(key);
@@ -748,7 +901,7 @@ export class TerrainFormationResolver {
       }
       const internalAccess = this.internalOpenings(local, internalSides);
       if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) { reject('maneuverability'); return null; }
-      rooms.set(roomId, { metadata, solidCells, ...(waterCells.size ? { waterCells } : {}), protectedCells, internalSides, internalAccess });
+      rooms.set(roomId, { metadata, solidCells, ...(waterCells.size ? { waterCells } : {}), ...(bridgeCells.size ? { bridgeCells } : {}), ...(islandCells.size ? { islandCells } : {}), protectedCells, internalSides, internalAccess });
     }
     return { metadata, rooms };
   }
