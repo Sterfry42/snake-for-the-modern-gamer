@@ -181,6 +181,8 @@ export class TerrainFormationResolver {
         const center = 0.5 + wobble(u, 'center');
         const dist = Math.abs(b - center);
         const dx = Math.abs(a - 0.5);
+        // A stepped thickness gradient produces foothills at the ends of long masses.
+        const taper = Math.min(1, Math.max(0, (a - 0.02) / 0.16), Math.max(0, (0.98 - a) / 0.16));
         let solid = false;
         switch (kind) {
           case 'outcrops':
@@ -195,14 +197,14 @@ export class TerrainFormationResolver {
             solid = a < 0.76 && a > 0.04 && dist < thick * (1.35 - a) + wobble(u, 'peninsula');
             break;
           case 'escarpment':
-            solid = a > 0.05 && a < 0.94 && b > 0.2 + wobble(u, 'face') && b < 0.2 + thick + wobble(u, 'back');
+            solid = a > 0.05 && a < 0.94 && b > 0.2 + wobble(u, 'face') && b < 0.2 + thick * taper + wobble(u, 'back');
             break;
           case 'ridge':
-            solid = a > 0.045 && a < 0.95 && dist < thick * 0.62 + wobble(u, 'ridge');
+            solid = a > 0.045 && a < 0.95 && dist < thick * 0.62 * taper + wobble(u, 'ridge');
             break;
           case 'spurs':
-            solid = a > 0.07 && a < 0.93 && (dist < thick * 0.48 ||
-              (Math.floor(a * 6) % 2 === 0 && b > center && b < center + thick * 1.45));
+            solid = a > 0.07 && a < 0.93 && (dist < thick * 0.48 * taper ||
+              (Math.floor(a * 6) % 2 === 0 && b > center && b < center + thick * 1.45 * taper));
             break;
           case 'basin': {
             const outer = dx < 0.34 + wobble(u, 'outer') && dist < 0.34;

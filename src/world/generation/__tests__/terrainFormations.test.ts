@@ -6,6 +6,8 @@ import { getBiomeDefinition } from '../../biomes.js';
 import { RoomGenerator } from '../../roomGenerator.js';
 import type { EdgeAccessPlan, EdgeSide } from '../edgeAccess.js';
 import { TerrainFormationResolver, type TerrainFormationRoomPlan } from '../terrainFormations.js';
+import { SeededBiomeMap } from '../biomeMap.js';
+import { MultiRoomStructureResolver } from '../townStructureResolver.js';
 import { createWorldGenerationIdentity } from '../worldGenerationIdentity.js';
 
 const grid = defaultGameConfig.grid;
@@ -70,15 +72,63 @@ function checkSeam(a: TerrainFormationRoomPlan, b: TerrainFormationRoomPlan, sid
     .toEqual(b.internalAccess.filter((plan) => plan.side === opposite).map(({ openingCenter, openingWidth }) => [openingCenter, openingWidth]));
 }
 
+/** Measure an actual detour through the mask, not merely its solid fraction.
+ * Pick opposing points on the open outer rim and compare BFS to Manhattan distance. */
+function maximumDetour(plans: ReadonlyMap<string, TerrainFormationRoomPlan>): number {
+  const first = plans.values().next().value;
+  if (!first) return 1;
+  const bounds = first.metadata.bounds;
+  const width = bounds.width * grid.cols;
+  const height = bounds.height * grid.rows;
+  const solid = new Uint8Array(width * height);
+  for (const [id, plan] of plans) {
+    const [rx = 0, ry = 0] = id.split(',').map(Number);
+    for (const key of plan.solidCells) {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      solid[((ry - bounds.top) * grid.rows + y) * width + (rx - bounds.left) * grid.cols + x] = 1;
+    }
+  }
+  const pairs = [
+    [Math.floor(height / 2) * width, Math.floor(height / 2) * width + width - 1],
+    [Math.floor(width / 2), (height - 1) * width + Math.floor(width / 2)],
+  ] as const;
+  let max = 1;
+  for (const [start, goal] of pairs) {
+    const distances = new Int32Array(solid.length).fill(-1);
+    const queue = [start];
+    distances[start] = 0;
+    for (let i = 0; i < queue.length && distances[goal] === -1; i += 1) {
+      const current = queue[i]!;
+      const x = current % width;
+      const y = Math.floor(current / width);
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = x + dx;
+        const ny = y + dy;
+        const next = ny * width + nx;
+        if (nx < 0 || ny < 0 || nx >= width || ny >= height || solid[next] || distances[next] !== -1) continue;
+        distances[next] = distances[current]! + 1;
+        queue.push(next);
+      }
+    }
+    const direct = Math.abs(start % width - goal % width) +
+      Math.abs(Math.floor(start / width) - Math.floor(goal / width));
+    expect(distances[goal]).toBeGreaterThanOrEqual(direct);
+    max = Math.max(max, distances[goal]! / direct);
+  }
+  return max;
+}
+
 describe('regional terrain formations', () => {
   it('produces several coherent formation families and keeps shared seams safe in both directions', () => {
     const kinds = new Set<string>();
     let placed = 0;
     let sharedWalls = 0;
+    let detour = 1;
     for (let n = 0; n < 24; n += 1) {
       const plans = collect(fixture(`formation-audit-${n}`));
       if (!plans.size) continue;
       placed += 1;
+      detour = Math.max(detour, maximumDetour(plans));
       for (const [id, plan] of plans) {
         kinds.add(plan.metadata.kind);
         const [x = 0, y = 0] = id.split(',').map(Number);
@@ -101,6 +151,7 @@ describe('regional terrain formations', () => {
     expect(placed).toBeGreaterThan(0);
     expect(kinds.size).toBeGreaterThanOrEqual(2);
     expect(sharedWalls).toBeGreaterThan(0);
+    expect(detour).toBeGreaterThan(1.1);
   }, 30_000);
 
   it('does not depend on query order and does not partially claim vetoed regions', () => {
@@ -118,6 +169,49 @@ describe('regional terrain formations', () => {
     }
     expect(collect(fixture(seed, 80, () => false)).size).toBe(0);
   });
+
+  it('adds setback exterior towers without changing town interiors or seam lanes', () => {
+    const seed = 'terrain-town-wall-audit';
+    const identity = createWorldGenerationIdentity(seed);
+    const legacy = { ...identity };
+    delete legacy.terrainVersion;
+    const modern = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const old = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), legacy);
+    const towns = new MultiRoomStructureResolver(identity, new SeededBiomeMap(identity), grid);
+    let added = 0;
+    for (let y = 2; y <= 15; y += 1) {
+      for (let x = -12; x <= 12; x += 1) {
+        const id = `${x},${y},0`;
+        const adjacency = towns.getTownAdjacency(id);
+        if (!adjacency || !adjacency.adjacentSidesFacingTown?.length) continue;
+        const before = old.generate(id);
+        const after = modern.generate(id);
+        expect(after.townPerimeter).toEqual(before.townPerimeter);
+        const projectedSides = adjacency.adjacentSidesFacingTown;
+        for (let ly = 0; ly < grid.rows; ly += 1) {
+          for (let lx = 0; lx < grid.cols; lx += 1) {
+            if (before.layout[ly]?.[lx] === after.layout[ly]?.[lx]) continue;
+            expect(after.layout[ly]?.[lx]).toBe('#');
+            expect(projectedSides.some((side) => {
+              const horizontal = side === 'north' || side === 'south';
+              const along = horizontal ? lx : ly;
+              const span = horizontal ? grid.cols : grid.rows;
+              const depth = side === 'north' ? ly : side === 'south' ? grid.rows - 1 - ly :
+                side === 'west' ? lx : grid.cols - 1 - lx;
+              return depth >= 2 && depth < 4 && along >= 5 && along < span - 5;
+            })).toBe(true);
+            added += 1;
+          }
+        }
+        // Compare geometry on an interior district with the same old identity.
+        const core = towns.getTownMembership(`${adjacency.placement.anchor.x + 1},${adjacency.placement.anchor.y + 1},0`);
+        if (core) expect(modern.generate(core.roomId).layout).toEqual(old.generate(core.roomId).layout);
+        if (added > 0) break;
+      }
+      if (added > 0) break;
+    }
+    expect(added).toBeGreaterThan(0);
+  }, 30_000);
 
   it('keeps a pre-formation generation identity on legacy terrain', () => {
     const identity = createWorldGenerationIdentity('terrain-legacy');

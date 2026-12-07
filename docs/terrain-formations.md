@@ -30,4 +30,4 @@ Run the existing format/type/lint/test gates plus:
 npx vitest run src/world/generation/__tests__/terrainFormations.test.ts src/world/__tests__/worldGenerationFairness.test.ts src/world/__tests__/multiRoomStructureGeneration.test.ts
 ```
 
-Audit distribution and actual playability across seeds, especially river intersections, narrow hollows, perimeter approaches, long snakes, and hosted generation latency. Initial rockiness values, shape weights and footprint size ranges are tuning defaults, not final balance.
+The formation tests measure mask-level route detours and compare old/new town geometry, in addition to bidirectional seam and full-pipeline checks. Audit distribution and actual playability across seeds, especially river intersections, narrow hollows, perimeter approaches, long snakes, and hosted generation latency. Initial rockiness values, shape weights and footprint size ranges are tuning defaults, not final balance.
