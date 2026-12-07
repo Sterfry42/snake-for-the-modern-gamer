@@ -277,8 +277,8 @@ export const THE_VELVET_LEDGER: StoryQuestDefinition = {
   initialStage: 'offered',
   objectives: {
     offered: ['[ ] Find a thieves-guild contact with the wrong sort of business'],
-    pressure: ['[ ] Hear a debtor, or copy the original debt records'],
-    decision: ['[ ] Decide whether to weaponize, expose, or erase the guild ledger'],
+    pressure: ['[ ] Talk to a shopkeeper, butcher or innkeeper about the debt, OR ask a scribe to copy the register'],
+    decision: ['[ ] Return to the guild contact, report to a guard, ask a scribe to erase the debts, OR sell to a black-market merchant'],
   },
   returnStages: ['decision'],
   actions: [

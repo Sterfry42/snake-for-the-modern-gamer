@@ -136,6 +136,7 @@ export class ComputerRuntime {
     private readonly context: ComputerContext,
     saved?: ComputerSaveData,
     private readonly writable = template === 'home',
+    readonly machineId = hostname,
   ) {
     this.username = template === 'home' ? 'snake' : template;
     this.home = `/home/${this.username}`;

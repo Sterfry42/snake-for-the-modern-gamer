@@ -73,6 +73,18 @@ describe('SnekOS', () => {
     expect(mayor.execute('config set system.theme amber').output).toContain('Permission denied');
   });
 
+  it('supports authorized NPC writes while keeping machines independent and system files protected', () => {
+    const { context } = setup();
+    const mayor = new ComputerRuntime('townhall', 'mayor', context, undefined, true, 'town:a');
+    expect(mayor.execute('write notes/budget.txt changed').output).toBe('');
+    expect(mayor.execute('write /etc/system.conf bad').output).toContain('Protected');
+    const restored = new ComputerRuntime('townhall', 'mayor', context, mayor.serialize(), true, 'town:a');
+    expect(restored.machineId).toBe('town:a');
+    expect(restored.execute('cat notes/budget.txt').output).toBe('changed');
+    const other = new ComputerRuntime('townhall', 'mayor', context, undefined, true, 'town:b');
+    expect(other.execute('cat notes/budget.txt').output).toContain('statue');
+  });
+
   it('bounds file size and rejects noncanonical or orphaned saved paths', () => {
     const fs = new VirtualFileSystem();
     expect(() => fs.write('/big', 'a'.repeat(16_385))).toThrow('File too large');

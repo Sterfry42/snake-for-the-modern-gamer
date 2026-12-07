@@ -1757,6 +1757,8 @@ export default class SnakeScene extends Phaser.Scene {
         sceneVehicle: Boolean(this.drivingCar),
         activeVehicle: Boolean(this.snakeGame?.getFlag('vehicle.active')),
         manualResumePending: Boolean(this.snakeGame?.getFlag('traversal.manualResumePending')),
+        awaitingLevelUpDirection: this.awaitingLevelUpDirection,
+        sidewinderPrimed: this.sidewinderPrimed,
         vehicleReconciliations: this.vehicleMovementReconciliations,
       },
     };
@@ -3099,6 +3101,11 @@ export default class SnakeScene extends Phaser.Scene {
       }
       if (pointer.button !== 0) {
         return;
+      }
+      if (!this.sceneClient && !this.minecraftMode && !this.choicePopupVisible) {
+        const computer = this.snakeGame.getNearbyComputer();
+        if (computer && Math.floor(pointer.worldX / this.grid.cell) === computer.x &&
+          Math.floor(pointer.worldY / this.grid.cell) === computer.y && this.tryInteractComputer()) return;
       }
       // Handle Minecraft mode pointer events
       if (this.minecraftMode && this.minecraftFeature) {
@@ -5932,7 +5939,9 @@ export default class SnakeScene extends Phaser.Scene {
         this.questPopup.setDepth(70);
         this.juice.stopHeavenMusic();
         this.juice.stopHellMusic();
+        this.clearDeathReturnControls();
         this.paused = false;
+        this.syncRemoteMovementHold();
         getDebugBus()?.setRunPhase('playing');
         const position = this.tileToWorld(this.snakeGame.getSnakeBody()[0] ?? null);
         this.juice.revivalGhostStart(position.x, position.y);
@@ -6210,6 +6219,24 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
+  /** Clear presentation-only locks left by a previous action/level-up. */
+  private clearDeathReturnControls(): void {
+    this.sidewinderPrimed = false;
+    this.awaitingLevelUpDirection = false;
+    this.levelUpDirectionUnlocked = false;
+    this.levelUpDirectionUnlockTimer?.remove(false);
+    this.levelUpDirectionUnlockTimer = null;
+    if (this.levelUpPrompt) {
+      this.tweens.killTweensOf(this.levelUpPrompt);
+      this.levelUpPrompt.destroy(true);
+      this.levelUpPrompt = null;
+    }
+    this.drivingCar = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
+    this.resetCarControls();
+    this.setChoicePopupVisible(false);
+    this.simulationScheduler.resetClock('action');
+  }
+
   private finalizeDeathCutscene(cutscene: DeathCutsceneState): void {
     if (this.sceneClient) {
       void this.submitDeathChoice('return');
@@ -6242,7 +6269,8 @@ export default class SnakeScene extends Phaser.Scene {
               angelKind: cutscene.rescuer === 'goblin-angel' ? 'goblin' : 'normal',
             });
           }
-          this.snakeGame.clearDeathInteractionState();
+          this.gameSession.finishLocalDeathRecovery();
+          this.clearDeathReturnControls();
           // A deliberate direction is still required after a local rescue.
           this.setFlag('traversal.manualResumePending', true);
           this.setChoicePopupVisible(false);
@@ -6259,9 +6287,9 @@ export default class SnakeScene extends Phaser.Scene {
         ) {
           this.skillTree.setExtraLifeCharges(1);
           this.grantHellEscapeRewards();
-          this.snakeGame.clearDeathInteractionState();
+          this.gameSession.finishLocalDeathRecovery();
+          this.clearDeathReturnControls();
           this.setChoicePopupVisible(false);
-          this.resetCarControls();
           this.recordAchievementEvent({
             type: 'divine:escapedHell',
             itemId: HELL_ESCAPE_ITEM_ID,
@@ -16447,7 +16475,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.offeredQuest) return null;
     const computer = !this.sceneClient && this.snakeGame.getNearbyComputer();
     if (computer) {
-      return { text: `Use ${computer.hostname} (${this.getInteractPromptText()})` };
+      return { text: `${computer.template === 'home' ? 'Use' : 'Inspect'} ${computer.hostname} (${this.getInteractPromptText()})` };
     }
     if (this.isInHouse()) return null;
     const questActorHint = this.snakeGame.getNearbyQuestActorHint();
@@ -16748,12 +16776,28 @@ export default class SnakeScene extends Phaser.Scene {
 
   /** The station is selected in inventory, then deployed through a validated world intent. */
   private tryInteractComputer(): boolean {
-    if (this.sceneClient || this.paused || this.offeredQuest || this.choicePopupVisible) {
-      return false;
+    if (this.sceneClient || this.paused || this.offeredQuest || this.choicePopupVisible ||
+      this.villageShopPopup.isVisible() || this.questPopup.isVisible()) return false;
+    const location = this.snakeGame.getNearbyComputer();
+    if (!location) return false;
+    if (location.template !== 'home') {
+      this.villageShopPopup.show(location.hostname, [
+        { id: 'leave', title: 'Leave', description: 'Respect the owner’s computer.' },
+        { id: 'access', title: 'Access computer', description: 'Use the terminal with write access. Unauthorized access is a crime.' },
+      ], id => {
+        if (id === 'access') this.openComputerSession(location.id);
+      });
+      return true;
     }
+    this.openComputerSession();
+    return true;
+  }
+
+  private openComputerSession(confirmedUnauthorizedAccess?: string): boolean {
+    if (this.sceneClient || this.closeComputerTerminal) return false;
     try {
       const runtime = this.snakeGame.openNearbyComputer((message) =>
-        this.showQuestHintPopup(message, '#9ad1ff'),
+        this.showQuestHintPopup(message, '#9ad1ff'), confirmedUnauthorizedAccess,
       );
       if (!runtime) return false;
       this.paused = true;

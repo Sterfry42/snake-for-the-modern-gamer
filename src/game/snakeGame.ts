@@ -1,5 +1,5 @@
 import type { WorldWork } from '../world/WorldWork.js';
-import { ComputerRuntime, type ComputerEvent } from '../computers/computerRuntime.js';
+import { ComputerRuntime, type ComputerEvent, type ComputerSaveData } from '../computers/computerRuntime.js';
 import {
   computerIsWithinReach,
   homeComputerLocation,
@@ -2186,6 +2186,8 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('npc.randomEncounter.prompted', undefined);
     this.setFlag('npc.randomEncounter', undefined);
     this.setFlag('npc.randomEncounter.revealAtMs', undefined);
+    this.setFlag('farm.selectedTool', undefined);
+    this.setFlag('alchemy.placementArmed', undefined);
     this.setFlag('traversal.manualResumePending', undefined);
     this.setFlag('traversal.ladderReturnRoomId', undefined);
     this.maneuvers.reset();
@@ -6952,7 +6954,10 @@ export class SnakeGame implements QuestRuntime {
     town?: TownStructure;
     message: string;
   } {
-    const room = this.world.getRoom(this.snake.currentRoomId);
+    const current = this.world.getRoom(this.snake.currentRoomId);
+    // Interiors can belong to a town even when their snapshot has no town copy.
+    const room = current.town ? current :
+      (current.layer?.parentRoomId ? this.world.peekCachedRoom(current.layer.parentRoomId) : undefined) ?? current;
     const town = room.town ? this.applyTownRuntimeState(room.town) : undefined;
     if (!town) {
       return { ok: false, message: 'There is no town law to break here.' };
@@ -19630,10 +19635,54 @@ export class SnakeGame implements QuestRuntime {
         });
       }
     }
+    const accepted = new Set(this.getAcceptedQuestIds());
+    // Only chart actors in visited rooms. Do not generate a room just to
+    // manufacture a quest waypoint; an unknown contact stays an exploration goal.
+    let knownActors: Actor[] | undefined;
+    const getKnownActors = () => {
+      knownActors ??= [...new Map([...this.visitedRooms].flatMap(id =>
+        this.actors.getActorsInRoom(id)).map(actor => [actor.id, actor] as const)).values()];
+      return knownActors;
+    };
+    const storyLookup = (id: string) => {
+      const chapter = getStoryQuestDefinition(id);
+      return chapter ? this.storyQuestState(chapter) : null;
+    };
     for (const definition of STORY_QUESTS) {
-      if (definition.id === CRYSTAL_CLAUSE.id) continue;
+      if (definition.id === CRYSTAL_CLAUSE.id || !accepted.has(definition.id)) continue;
       const state = this.storyQuestState(definition);
       const travel = definition.worldDestination;
+      if (state && state.stage !== 'completed' && state.stage !== 'declined') {
+        const counters = this.storyQuestWorldCounters();
+        const [px = 0, py = 0, pz = 0] = this.parseRoomCoordinates(this.snake.currentRoomId);
+        const candidates: Array<{ roomId: string; actor: Actor; action: string; distance: number }> = [];
+        for (const actor of getKnownActors()) {
+          if (actor.flags.questCrystalBound === true || actor.health?.state === 'dead' ||
+            actor.hostility === 'dead' || actor.hostility === 'hostile') continue;
+          const targetRoomId = actor.presence?.roomId ?? actor.currentRoomId;
+          if (!targetRoomId || !this.visitedRooms.has(targetRoomId)) continue;
+          const targetRoom = this.world.peekCachedRoom(targetRoomId);
+          const roomId = targetRoom?.layer?.parentRoomId ?? targetRoomId;
+          if (!/^-?\d+,-?\d+,-?\d+$/.test(roomId)) continue;
+          const actions = availableStoryActions(definition, state, {
+            actorId: actor.id, role: actor.role, species: actor.species,
+            personality: actor.personality, trust: actor.opinions.player?.trust ?? actor.mood.trust,
+            score: this.getScore(), worldCounters: counters,
+          }, storyLookup);
+          const action = actions.find(entry => entry.nextStage !== 'declined');
+          if (!action) continue;
+          const [x = 0, y = 0, z = 0] = this.parseRoomCoordinates(roomId);
+          candidates.push({ roomId, actor, action: action.label,
+            distance: Math.abs(x - px) + Math.abs(y - py) + Math.abs(z - pz) * 10 });
+        }
+        const marked = new Set<string>();
+        for (const candidate of candidates.sort((a, b) => a.distance - b.distance || a.actor.id.localeCompare(b.actor.id))) {
+          if (marked.has(candidate.roomId) || marked.size >= 3) continue;
+          marked.add(candidate.roomId);
+          markers.push({ questId: definition.id, roomId: candidate.roomId, kind: 'target',
+            label: `${candidate.actor.displayName}: ${candidate.action}`, color: 0xffd166 });
+        }
+      }
       if (
         state &&
         travel &&
@@ -22968,10 +23017,25 @@ export class SnakeGame implements QuestRuntime {
       : undefined;
   }
 
-  openNearbyComputer(notify: (message: string) => void): ComputerRuntime | undefined {
+  openNearbyComputer(
+    notify: (message: string) => void,
+    confirmedUnauthorizedAccess?: string,
+  ): ComputerRuntime | undefined {
     if (this.runtimeMode === 'client-replica') return undefined;
     const location = this.getNearbyComputer();
-    return location ? this.createComputerRuntime(location, notify) : undefined;
+    if (!location) return undefined;
+    if (location.template !== 'home') {
+      // A confirmation authorizes only this particular, still-reachable PC.
+      if (confirmedUnauthorizedAccess !== location.id) return undefined;
+      const witnessed = this.actors.getActorsInRoom(location.roomId).some(actor =>
+        actor.species === 'human' && actor.health?.state !== 'dead' && actor.hostility !== 'dead' &&
+        Boolean(actor.presence && Math.abs(actor.presence.position.x - location.x) +
+          Math.abs(actor.presence.position.y - location.y) <= 6));
+      const crime = this.applyCurrentTownCrime('breakIn', witnessed, 1);
+      if (!crime.ok) throw new Error(crime.message);
+      notify(crime.message);
+    }
+    return this.createComputerRuntime(location, notify);
   }
 
   private createComputerRuntime(
@@ -22979,7 +23043,8 @@ export class SnakeGame implements QuestRuntime {
     notify: (message: string) => void,
   ): ComputerRuntime {
     const isHome = location.template === 'home';
-    const saved = isHome ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state : undefined;
+    const saved = isHome ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state :
+      this.getFlag<ComputerSaveData>(`custom.computer.${location.id}`);
     return new ComputerRuntime(
       location.hostname,
       location.template,
@@ -23026,14 +23091,22 @@ export class SnakeGame implements QuestRuntime {
         notify,
       },
       saved,
+      true,
+      location.id,
     );
   }
 
   persistNearbyComputer(runtime: ComputerRuntime): boolean {
-    if (this.runtimeMode === 'client-replica' || runtime.template !== 'home') return false;
-    const record = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG);
-    if (!record || this.getNearbyComputer()?.id !== record.location.id) return false;
-    this.setFlag(HOME_COMPUTER_FLAG, { location: record.location, state: runtime.serialize() });
+    if (this.runtimeMode === 'client-replica') return false;
+    const location = this.getNearbyComputer();
+    if (!location || location.id !== runtime.machineId || location.template !== runtime.template) return false;
+    if (location.template === 'home') {
+      const record = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG);
+      if (!record || record.location.id !== location.id) return false;
+      this.setFlag(HOME_COMPUTER_FLAG, { location: record.location, state: runtime.serialize() });
+    } else {
+      this.setFlag(`custom.computer.${location.id}`, runtime.serialize());
+    }
     return true;
   }
 
