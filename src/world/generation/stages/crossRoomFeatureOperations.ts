@@ -227,8 +227,9 @@ export class CrossRoomFeatureOperations {
     for (const { points, width, salt } of paths) {
       const index = points.findIndex((point) => point.x === roomX && point.y === roomY);
       if (index < 0 || points.length < 2) continue;
-      const centerX = Math.floor(grid.cols / 2);
-      const centerY = Math.floor(grid.rows / 2);
+      const hubHash = hashRoomCoordinates(roomX, roomY, z, 0x717, salt);
+      const centerX = Math.floor((grid.cols - width) / 2) + hubHash % 5 - 2;
+      const centerY = Math.floor((grid.rows - width) / 2) + Math.floor(hubHash / 5) % 5 - 2;
       const left = roomX * grid.cols;
       const top = roomY * grid.rows;
       // Reserve the existing five-tile entrance lane, rather than allowing
@@ -247,31 +248,61 @@ export class CrossRoomFeatureOperations {
       };
       const draw = (x: number, y: number, w: number, h: number) =>
         this.drawGlobalRect(layout, grid, roomX, roomY, { left: left + x, top: top + y, width: w, height: h }, '~', protectedCells);
-      const horizontal = (a: number, b: number, y: number) =>
-        draw(Math.min(a, b), y, Math.abs(a - b) + width, width);
-      const vertical = (a: number, b: number, x: number) =>
-        draw(x, Math.min(a, b), width, Math.abs(a - b) + width);
+      // Rasterize an interpolated centerline with four-connected steps.
+      // A fixed straight lead at each boundary preserves every run-up lane;
+      // the bends and width variation only happen in the room interior.
+      const reachHub = (edgeX: number, edgeY: number, horizontal: boolean) => {
+        const inward = horizontal ? (edgeX === 0 ? 1 : -1) : (edgeY === 0 ? 1 : -1);
+        const lead = horizontal
+          ? { x: edgeX === 0 ? 7 : grid.cols - width - 7, y: edgeY }
+          : { x: edgeX, y: edgeY === 0 ? 7 : grid.rows - width - 7 };
+        const line = (from: RiverPoint, to: RiverPoint, bend: boolean) => {
+          const steps = Math.max(Math.abs(to.x - from.x), Math.abs(to.y - from.y), 1);
+          let px = from.x, py = from.y;
+          for (let i = 0; i <= steps; i += 1) {
+            const t = i / steps;
+            const offset = bend ? Math.sin(Math.PI * t) * ((hubHash % 2 ? 1 : -1) * 2) : 0;
+            const x = Math.round(from.x + (to.x - from.x) * t + (horizontal ? 0 : offset));
+            const y = Math.round(from.y + (to.y - from.y) * t + (horizontal ? offset : 0));
+            const cx = bend ? Math.max(5, Math.min(grid.cols - width - 5, x)) : x;
+            const cy = bend ? Math.max(5, Math.min(grid.rows - width - 5, y)) : y;
+            while (px !== cx) { px += Math.sign(cx - px); draw(px, py, width, width); }
+            while (py !== cy) { py += Math.sign(cy - py); draw(px, py, width, width); }
+            draw(px, py, width, width);
+          }
+        };
+        const start = { x: horizontal && inward < 0 ? grid.cols - width : edgeX,
+          y: !horizontal && inward < 0 ? grid.rows - width : edgeY };
+        line(start, lead, false);
+        line(lead, { x: centerX, y: centerY }, true);
+      };
       if (index === 0 || index === points.length - 1) {
-        // A spring or terminal pool gives bounded channels a geographic end.
-        const radius = index === 0 ? 2 : width >= 5 ? 4 : 3;
-        draw(centerX - radius, centerY - 1, width + radius * 2, width + 2);
-        draw(centerX - 1, centerY - radius, width + 2, width + radius * 2);
+        // A major river occasionally feeds a proper irregular terminal lake.
+        const lake = index === points.length - 1 && width >= 5 && salt % 3 === 0;
+        const rx = lake ? 8 : index === 0 ? 3 : width >= 5 ? 5 : 4;
+        const ry = lake ? 6 : index === 0 ? 2 : 3;
+        const cx = centerX + Math.floor(width / 2), cy = centerY + Math.floor(width / 2);
+        for (let y = Math.max(5, cy - ry); y <= Math.min(grid.rows - 6, cy + ry); y += 1) {
+          for (let x = Math.max(5, cx - rx); x <= Math.min(grid.cols - 6, cx + rx); x += 1) {
+            const nx = (x - cx) / rx, ny = (y - cy) / ry;
+            const ripple = .13 * Math.sin(Math.atan2(ny, nx) * 3 + hubHash % 7);
+            if (nx * nx + ny * ny <= 1 + ripple) draw(x, y, 1, 1);
+          }
+        }
       }
       for (const neighbor of [points[index - 1], points[index + 1]]) {
         if (!neighbor) continue;
         if (neighbor.x !== roomX) {
           const y = lane(Math.min(neighbor.x, roomX), roomY, grid.rows, 0x751);
           const edge = neighbor.x < roomX ? 0 : grid.cols - 1;
-          horizontal(edge, centerX, y);
-          vertical(y, centerY, centerX);
+          reachHub(edge, y, true);
           if (neighbor === points[index + 1] && index > 0) {
             bridges.push({ left: left + (edge === 0 ? 5 : grid.cols - 8), top: top + y - 2, width: 3, height: width + 4 });
           }
         } else {
           const x = lane(roomX, Math.min(neighbor.y, roomY), grid.cols, 0x76d);
           const edge = neighbor.y < roomY ? 0 : grid.rows - 1;
-          vertical(edge, centerY, x);
-          horizontal(x, centerX, centerY);
+          reachHub(x, edge, false);
           if (neighbor === points[index + 1] && index > 0) {
             bridges.push({ left: left + x - 2, top: top + (edge === 0 ? 5 : grid.rows - 8), width: width + 4, height: 3 });
           }

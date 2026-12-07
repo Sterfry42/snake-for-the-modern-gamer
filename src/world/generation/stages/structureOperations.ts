@@ -219,7 +219,7 @@ export class StructureOperations {
       !this.hasLibertyStructure(context) &&
       (shouldGuaranteeStructure || this.rng() < 0.1)
     ) {
-      this.placeLake(context.layout, context.grid, entranceRunups);
+      this.placeLake(context.layout, context.grid, entranceRunups, Boolean(context.geography));
     }
 
     if (
@@ -983,9 +983,11 @@ export class StructureOperations {
     layout: string[][],
     grid: GridConfig,
     forbiddenCells: ReadonlySet<string>,
+    modern = false,
   ): void {
-    const radiusX = this.randomIntInRange(3, 7);
-    const radiusY = this.randomIntInRange(2, 5);
+    const radiusX = modern ? Math.min(Math.floor((grid.cols - 14) / 2), this.randomIntInRange(5, 10)) : this.randomIntInRange(3, 7);
+    const radiusY = modern ? Math.min(Math.floor((grid.rows - 14) / 2), this.randomIntInRange(3, 7)) : this.randomIntInRange(2, 5);
+    if (radiusX < 2 || radiusY < 2) return;
     const runupMargin = 5;
     const centerX = this.randomIntInRange(
       radiusX + runupMargin,
@@ -996,6 +998,8 @@ export class StructureOperations {
       Math.max(radiusY + runupMargin + 1, grid.rows - radiusY - runupMargin),
     );
 
+    const phase = modern ? this.rng() * Math.PI * 2 : 0;
+    const proposed = new Set<string>();
     for (let y = centerY - radiusY; y <= centerY + radiusY; y += 1) {
       for (let x = centerX - radiusX; x <= centerX + radiusX; x += 1) {
         if (layout[y]?.[x] !== '.') {
@@ -1006,11 +1010,48 @@ export class StructureOperations {
         }
         const nx = (x - centerX) / Math.max(1, radiusX);
         const ny = (y - centerY) / Math.max(1, radiusY);
-        const edgeNoise = this.rng() * 0.22;
+        const angle = Math.atan2(ny, nx);
+        const edgeNoise = modern ? .15 * Math.sin(angle * 3 + phase) + .08 * Math.cos(angle * 5 - phase) : this.rng() * .22;
         if (nx * nx + ny * ny <= 1 + edgeNoise) {
-          layout[y][x] = '~';
+          if (modern) proposed.add(vectorKey({ x, y }));
+          else layout[y][x] = '~';
         }
       }
+    }
+    if (!modern || proposed.size < 12) return;
+    const flood = (start: string, available: (key: string) => boolean, visited: Set<string>) => {
+      const queue = [start]; visited.add(start);
+      for (let i = 0; i < queue.length; i += 1) {
+        const [x = 0, y = 0] = queue[i]!.split(',').map(Number);
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const key = vectorKey({ x: x + dx, y: y + dy });
+          if (visited.has(key) || !available(key)) continue;
+          visited.add(key); queue.push(key);
+        }
+      }
+      return queue;
+    };
+    if (flood(proposed.values().next().value!, key => proposed.has(key), new Set()).length !== proposed.size) return;
+    const passable = (key: string) => {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      const tile = layout[y]?.[x];
+      return tile !== undefined && tile !== '~' && !isSolidTile(tile);
+    };
+    // A lake may not split an existing traversable component.
+    const before = new Set<string>(), after = new Set<string>();
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) {
+        const key = vectorKey({ x, y });
+        if (before.has(key) || !passable(key)) continue;
+        const component = flood(key, passable, before);
+        const survivors = component.filter(cell => !proposed.has(cell));
+        if (!survivors.length) return;
+        if (flood(survivors[0]!, cell => passable(cell) && !proposed.has(cell), after).length !== survivors.length) return;
+      }
+    }
+    for (const key of proposed) {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      layout[y]![x] = '~';
     }
   }
 
