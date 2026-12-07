@@ -52,8 +52,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private viewportHeight = 0;
   private scrollInput?: Phaser.GameObjects.Rectangle;
   private readonly width = 520;
-  private readonly entryHeight = 56;
-  private readonly headerHeight = 48;
+  private readonly entryHeight = 82;
+  private readonly headerHeight = 78;
   private readonly footerHeight = 44;
   private view: 'sessions' | 'saves' = 'sessions';
   private sessions: SessionInfo[] = [];
@@ -74,6 +74,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     private readonly backend: SaveLoadBackend<Data>,
   ) {
     this.build();
+    this.scene.scale.on('resize', this.handleResize, this);
   }
 
   async show(onLoad: LoadGameHandler<Data>, onBack?: () => void): Promise<void> {
@@ -83,6 +84,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.view = 'sessions';
     this.activeSessionId = null;
     this.selectedKeys.clear();
+    this.scrollY = 0;
+    this.selectedEntryIndex = 0;
     this.sessions = await this.backend.listSessions();
     this.titleText?.setText(i18n.getFeatureString('loadGameMenuTitle') || 'Load Game');
     this.buildEntries();
@@ -96,13 +99,16 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.confirmOverlay = undefined;
     this.container?.setVisible(false);
     this.scene.setChoicePopupVisible(false);
+    this.scrollY = 0;
     this.onBack = undefined;
     this.currentOnLoad = undefined;
     this.activeSessionId = null;
     this.view = 'sessions';
     this.selectedKeys.clear();
     if (this.scrollMask) {
+      this.scrollContainer?.clearMask();
       this.scrollMask.geometryMask.destroy();
+      this.scrollMask.destroy();
       this.scrollMask = undefined;
     }
     this.pendingConfirmationAction = undefined;
@@ -211,6 +217,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.activeSessionId = sessionId;
     this.selectedKeys.clear();
     this.saveEntries = saves;
+    this.scrollY = 0;
+    this.selectedEntryIndex = 0;
     const info = this.sessions.find((s) => s.sessionId === sessionId);
     this.activeSessionLabel = info ? saveManagerV2.getSessionLabel(info) : sessionId;
     this.titleText?.setText(i18n.getFeatureString('sessionSavesTitle') || 'Saves');
@@ -233,7 +241,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
     if (!this.scrollContainer) return;
 
-    let y = 16;
+    let y = 4;
     this.emptyText?.setVisible(false);
     if (this.emptyText && !this.emptyText.scene) {
       this.scrollContainer?.add(this.emptyText);
@@ -290,7 +298,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       }
     }
 
-    this.contentHeight = this.entryBoxes.length === 0 ? 40 : Math.max(0, y - 16);
+    this.contentHeight = this.entryBoxes.length === 0 ? 40 : Math.max(0, y + 4);
     this.selectedEntryIndex = Phaser.Math.Clamp(
       this.selectedEntryIndex,
       0,
@@ -573,7 +581,9 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     }
 
     const overlayBg = this.scene.add
-      .rectangle(0, 0, this.width, 100, 0x0a1622, 0.95)
+      .rectangle(0, 0, this.width, 100, 0x0a1622, 0.98)
+      .setOrigin(0.5, 0)
+      .setInteractive()
       .setStrokeStyle(2, 0x4da3ff, 1);
 
     const confirmTxt = this.scene.add
@@ -587,7 +597,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .setOrigin(0.5);
 
     const yesBtn = this.scene.add
-      .text(this.width / 2 - 50, 60, i18n.getFeatureString('popupConfirm') || 'Yes', {
+      .text(-50, 72, i18n.getFeatureString('popupConfirm') || 'Yes', {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: '#0a1622',
@@ -607,7 +617,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       });
 
     const noBtn = this.scene.add
-      .text(this.width / 2 + 50, 60, i18n.getFeatureString('popupReject') || 'No', {
+      .text(50, 72, i18n.getFeatureString('popupReject') || 'No', {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: '#c8d0da',
@@ -653,7 +663,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const height = this.headerHeight + this.footerHeight + 160;
 
     const background = this.scene.add
-      .rectangle(x, y, this.width, height, 0x0a1622, 0.95)
+      .rectangle(x, y, this.width, height, 0x0a1622, 0.98)
+      .setOrigin(0.5, 0)
       .setStrokeStyle(2, 0x4da3ff, 1);
 
     const titleText = this.scene.add
@@ -666,7 +677,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .setOrigin(0.5);
 
     const sectionTitle = this.scene.add
-      .text(0, this.headerHeight + 20, i18n.getFeatureString('sessions') || 'Sessions', {
+      .text(0, this.headerHeight - 18, i18n.getFeatureString('sessions') || 'Sessions', {
         // Section label lives inside the popup container so it tracks the
         // centered popup position instead of drifting in scene space.
 
@@ -684,7 +695,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       })
       .setOrigin(0, 0);
 
-    const scrollContainer = this.scene.add.container(0, 0);
+    const scrollContainer = this.scene.add.container(-this.width / 2, 0, [emptyText]);
 
     const scrollbarGraphics = this.scene.add.graphics();
     scrollbarGraphics.setScrollFactor(0);
@@ -728,12 +739,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         background,
         titleText,
         sectionTitle,
+        scrollInput,
         scrollContainer,
         scrollbarGraphics,
-        scrollInput,
         deleteSelectedText,
         backText,
       ])
+      .setScrollFactor(0)
       .setVisible(false);
 
     this.container = container;
@@ -750,6 +762,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.layoutPopup();
   }
 
+  private handleResize(): void {
+    if (this.isVisible()) this.layoutPopup();
+  }
+
   private layoutPopup(): void {
     if (!this.background || !this.backText) return;
 
@@ -759,11 +775,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const listHeight = maxEntries * (this.entryHeight + 6);
     const popupHeight = Math.min(
       this.headerHeight + listHeight + this.footerHeight,
-      screen.height - 40,
+      (screen.height - 40) / Math.min(1, Math.max(0.1, (screen.width - 20) / this.width)),
     );
     const cx = screen.width / 2;
-    const cy = Math.max(10, (screen.height - popupHeight) / 2);
-    this.container?.setPosition(cx, cy);
+    const cy = Math.max(10, (screen.height - popupHeight * Math.min(1, Math.max(0.1, (screen.width - 20) / this.width))) / 2);
+    const scale = Math.min(1, Math.max(0.1, (screen.width - 20) / this.width));
+    this.container?.setScale(scale).setPosition(cx, cy);
+    this.background.setOrigin(0.5, 0);
 
     this.background.setSize(this.width, popupHeight);
     this.titleText?.setPosition(0, 26);
@@ -787,14 +805,17 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private updateMask(): void {
     if (!this.scrollContainer) return;
     if (this.scrollMask) {
+      this.scrollContainer?.clearMask();
       this.scrollMask.geometryMask.destroy();
+      this.scrollMask.destroy();
       this.scrollMask = undefined;
     }
 
     const geometry = this.scene.add.graphics().setVisible(false);
-    geometry.setPosition(this.container?.x ?? 0, this.container?.y ?? 0);
+    geometry.setScrollFactor(0).setPosition(this.container?.x ?? 0, this.container?.y ?? 0);
+    geometry.setScale(this.container?.scaleX ?? 1);
     geometry.fillStyle(0xffffff, 1);
-    geometry.fillRect(8, this.headerHeight, this.width - 16, Math.max(0, this.viewportHeight));
+    geometry.fillRect(-this.width / 2 + 8, this.headerHeight, this.width - 16, Math.max(0, this.viewportHeight));
     this.scrollMask = new Phaser.Display.Masks.GeometryMask(this.scene, geometry);
     this.scrollContainer.setMask(this.scrollMask);
   }
@@ -810,8 +831,14 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (this.scrollContainer) {
       this.scrollContainer.y = this.headerHeight - y;
     }
-    this.updateMask();
     this.layoutScrollbar(y);
+    // Masking does not disable Phaser input hit areas. Disable clipped rows.
+    for (const entry of this.entryBoxes) {
+      const visible = entry.container.y >= y && entry.container.y + this.entryHeight <= y + this.viewportHeight;
+      for (const child of entry.container.list) {
+        if (child.input) child.input.enabled = visible;
+      }
+    }
   }
 
   private layoutScrollbar(scrollY: number): void {
@@ -826,24 +853,29 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       return;
     }
     g.setVisible(true);
-    const trackX = this.width - 14;
+    const trackX = this.width / 2 - 10;
     g.lineStyle(3, 0x4da3ff, 0.4);
     g.lineBetween(trackX, listTop, trackX, listBottom);
-    const thumbTravel = listHeight - 16;
+    const thumbHeight = Math.min(listHeight, Math.max(16, listHeight * this.viewportHeight / this.contentHeight));
+    const thumbTravel = listHeight - thumbHeight;
     const ratio =
       this.contentHeight > 0 ? scrollY / Math.max(1, this.contentHeight - this.viewportHeight) : 0;
     const thumbY = listTop + ratio * thumbTravel;
     g.lineStyle(3, 0x9ad1ff, 0.9);
-    g.lineBetween(trackX, thumbY, trackX, Phaser.Math.Clamp(thumbY + 24, listTop, listBottom - 24));
+    g.lineBetween(trackX, thumbY, trackX, thumbY + thumbHeight);
   }
 
   destroy(): void {
     this.confirmOverlay?.destroy();
     if (this.scrollMask) {
+      this.scrollContainer?.clearMask();
       this.scrollMask.geometryMask.destroy();
+      this.scrollMask.destroy();
       this.scrollMask = undefined;
     }
+    this.scene.scale.off('resize', this.handleResize, this);
     this.scrollInput?.destroy();
+    this.emptyText?.destroy();
     this.entryBoxes.forEach((entry) => entry.container.destroy());
     this.container?.destroy();
     this.container = undefined;
