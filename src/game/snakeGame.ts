@@ -8866,6 +8866,7 @@ export class SnakeGame implements QuestRuntime {
       },
       services: {
         shopClosedReason: this.getActorShopClosedReason(actor),
+        guildMarket: this.isGuildMarketContact(actor),
         tavernRest: actor.role === 'bartender' ? this.getCurrentInnServiceView() : undefined,
       },
       civic: this.getCivicInteractionContext(actor, room.town),
@@ -9682,9 +9683,26 @@ export class SnakeGame implements QuestRuntime {
     return undefined;
   }
 
+  /** A discovered guild's nearby contacts can run its ordinary actor-backed black market. */
+  private isGuildMarketContact(actor: Actor): boolean {
+    const room = this.getCurrentRoom();
+    const town = room.town;
+    return Boolean(
+      town &&
+        (town.discoveredGuild || town.thievesGuild?.discovered) &&
+        (room.layer?.templateId === 'thievesGuild' ||
+          town.districtByRoomId[room.id] === 'guildHideout') &&
+        actor.townId === town.id &&
+        actor.presence?.roomId === room.id &&
+        isTownCriminalRole(actor.role),
+    );
+  }
+
   private buildActorShopOffers(actor: Actor): ActorShopOfferView[] {
     const room = this.world.getRoom(this.snake.currentRoomId);
-    const profileId = actor.shopProfileId ?? defaultShopProfileIdForRole(actor.role);
+    const profileId = this.isGuildMarketContact(actor)
+      ? 'black-market'
+      : (actor.shopProfileId ?? defaultShopProfileIdForRole(actor.role));
     if (!profileId) {
       return [];
     }

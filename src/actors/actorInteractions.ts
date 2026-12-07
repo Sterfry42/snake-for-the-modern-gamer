@@ -66,6 +66,7 @@ export interface ActorBaseInteractionContext {
 
 export interface ActorServiceInteractionContext {
   shopClosedReason?: string;
+  guildMarket?: boolean;
   tavernRest?: {
     available: boolean;
     cost: number;
@@ -195,7 +196,7 @@ function buildServiceInteractionOptions(
       priority: 84,
     });
   }
-  if (hasShopInteraction(actor)) {
+  if (hasShopInteraction(actor) || context.guildMarket) {
     const shopClosedReason =
       context.shopClosedReason ??
       (typeof actor.flags.shopClosedReason === 'string'

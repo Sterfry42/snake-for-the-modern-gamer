@@ -22691,14 +22691,6 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const candidates: Array<RelationshipCandidateProfile & { x: number; y: number }> =
       this.snakeGame.getPresentRelationshipProfilesForRoom(room.id);
-    if (room.molemanDigSite) {
-      const foreman = room.molemanDigSite.foreman;
-      candidates.push({
-        ...this.getMolemanRelationshipProfile(room),
-        x: foreman.x,
-        y: foreman.y,
-      });
-    }
     const nearest = candidates
       .filter((candidate) => {
         const state = this.snakeGame.getRelationshipState(candidate);
@@ -24345,7 +24337,7 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const room = this.snakeGame.getCurrentRoom();
-    const giver = room.questGiver ?? room.molemanDigSite?.foreman;
+    const giver = room.questGiver;
     if (!giver) {
       this.questGiverSprite.setVisible(false);
       return;
@@ -24362,53 +24354,28 @@ export default class SnakeScene extends Phaser.Scene {
       this.questGiverSprite.setVisible(false);
       return;
     }
-    const isMoleman = giver.portraitId === 'moleman-foreman';
-    const palette =
-      giver.portraitId === 'moleman-foreman'
-        ? {
-            robeColor: '#5b4630',
-            trimColor: '#d6b36a',
-            outlineColor: '#1b130c',
-            eyeColor: '#fff7cf',
-          }
-        : giver.portraitId?.startsWith('goblin-')
-          ? this.paletteForGoblinResident(
-              disposition.hostility === 'hostile'
-                ? 'violent'
-                : disposition.hostility === 'warning'
-                  ? 'wary'
-                  : this.snakeGame.getFactionAlignment('goblin-camps').standing,
-            )
-          : this.paletteForQuestGiverDisposition(disposition.hostility);
+    const palette = giver.portraitId?.startsWith('goblin-')
+      ? this.paletteForGoblinResident(
+          disposition.hostility === 'hostile'
+            ? 'violent'
+            : disposition.hostility === 'warning'
+              ? 'wary'
+              : this.snakeGame.getFactionAlignment('goblin-camps').standing,
+        )
+      : this.paletteForQuestGiverDisposition(disposition.hostility);
     const spriteSize = Math.max(18, Math.floor(this.grid.cell * 0.92));
-    const textures = isMoleman
-      ? this.runtimeSpriteFactory.ensureRecipe(molemanSpriteRecipe, spriteSize, {
-          furColor: '#5b4630',
-          bellyColor: '#e0c089',
-          clawColor: '#fff2ba',
-          helmetColor: '#54706f',
-          outlineColor: '#1b130c',
-          eyeColor: '#fff7cf',
-        } satisfies MolemanSpritePalette)
-      : this.runtimeSpriteFactory.ensureRecipe(questGiverSpriteRecipe, spriteSize, palette);
-    const animKey = isMoleman
-      ? `moleman-${room.id}-idle`
-      : `quest-giver-${disposition.hostility}-idle`;
-    const animFrames = isMoleman
-      ? [
-          { key: textures.idle },
-          {
-            key: (textures as Record<'idle' | 'blink' | 'dig', string>).dig,
-          },
-          { key: textures.idle },
-          { key: textures.blink },
-        ]
-      : [{ key: textures.idle }, { key: textures.blink }];
+    const textures = this.runtimeSpriteFactory.ensureRecipe(
+      questGiverSpriteRecipe,
+      spriteSize,
+      palette,
+    );
+    const animKey = `quest-giver-${disposition.hostility}-idle`;
+    const animFrames = [{ key: textures.idle }, { key: textures.blink }];
     if (!this.anims.exists(animKey)) {
       this.anims.create({
         key: animKey,
         frames: animFrames,
-        frameRate: isMoleman ? 3 : disposition.hostility === 'hostile' ? 4 : 2,
+        frameRate: disposition.hostility === 'hostile' ? 4 : 2,
         repeat: -1,
       });
     }
@@ -24439,6 +24406,21 @@ export default class SnakeScene extends Phaser.Scene {
       .setAlpha(hostileAlpha)
       .setFlipX(flipX)
       .setVisible(true);
+  }
+
+  private getMolemanWorldTextures() {
+    return this.runtimeSpriteFactory.ensureRecipe(
+      molemanSpriteRecipe,
+      Math.max(18, Math.floor(this.grid.cell * 0.92)),
+      {
+        furColor: '#5b4630',
+        bellyColor: '#e0c089',
+        clawColor: '#fff2ba',
+        helmetColor: '#54706f',
+        outlineColor: '#1b130c',
+        eyeColor: '#fff7cf',
+      } satisfies MolemanSpritePalette,
+    );
   }
 
   private updateVillageResidentSprites(): void {
@@ -24521,11 +24503,14 @@ export default class SnakeScene extends Phaser.Scene {
         : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
       const palette = actorFacePalette(resident.actorId, base, isGoblin);
-      const textures = this.runtimeSpriteFactory.ensureRecipe(
-        actorFaceSpriteRecipe,
-        actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-        palette,
-      );
+      const textures =
+        actor.species === 'moleman'
+          ? this.getMolemanWorldTextures()
+          : this.runtimeSpriteFactory.ensureRecipe(
+              actorFaceSpriteRecipe,
+              actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+              palette,
+            );
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
       const blinking = (this.time.now + blinkOffset) % 4_500 < 180;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
@@ -24683,11 +24668,14 @@ export default class SnakeScene extends Phaser.Scene {
         const base = isGoblin
           ? this.paletteForGoblinResident('neutral')
           : this.paletteForResident(profile.actorId);
-        const textures = this.runtimeSpriteFactory.ensureRecipe(
-          actorFaceSpriteRecipe,
-          actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-          actorFacePalette(profile.actorId, base, isGoblin),
-        );
+        const textures =
+          actor.species === 'moleman'
+            ? this.getMolemanWorldTextures()
+            : this.runtimeSpriteFactory.ensureRecipe(
+                actorFaceSpriteRecipe,
+                actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+                actorFacePalette(profile.actorId, base, isGoblin),
+              );
         return [
           {
             id: profile.actorId,
