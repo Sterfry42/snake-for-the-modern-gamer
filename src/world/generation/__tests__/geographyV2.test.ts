@@ -190,7 +190,21 @@ describe('geography version 2', () => {
       context.isOcean = false;
       context.isDenseForest = false;
       features.place(context);
-      return context.canvas.toRows();
+      context.canvas.ensureHardEntranceRunups(5);
+      const layout = context.canvas.toRows();
+      for (const side of ['north', 'south', 'east', 'west'] as const) {
+        const span = side === 'east' || side === 'west' ? grid.rows : grid.cols;
+        for (let lane = 0; lane < span; lane += 1) {
+          const tile = (depth: number) => {
+            const x = side === 'west' ? depth : side === 'east' ? grid.cols - 1 - depth : lane;
+            const y = side === 'north' ? depth : side === 'south' ? grid.rows - 1 - depth : lane;
+            return layout[y]?.[x];
+          };
+          if (tile(0) === '#' || tile(0) === '~') continue;
+          for (let depth = 0; depth < 5; depth += 1) expect(tile(depth)).not.toBe('~');
+        }
+      }
+      return layout;
     };
     const layouts = new Map(ids.map((id) => [id, generate(operations, id)]));
     let crossings = 0;
@@ -217,6 +231,50 @@ describe('geography version 2', () => {
     }
     expect(crossings).toBeGreaterThan(0);
   }, 60_000);
+
+  it('projects a connected cross-room lake through the shared terrain mask validator', () => {
+    const resolver = fixture('regional-lake-mask');
+    const roomIds = ['12,12,0', '13,12,0', '12,13,0', '13,13,0'];
+    // Exercise the mask builder in isolation so family selection and
+    // geography probabilities cannot hide regressions in lake projection.
+    const candidate = resolver['buildPlan']({
+      id: 'test-lake', kind: 'lake', bounds: { left: 12, top: 12, width: 2, height: 2, z: 0 },
+      rockiness: 30, geography: { rockiness: 30, ruggedness: 35, moisture: 80, relief: 25 },
+      roomIds,
+    }, roomIds, () => 7, false, () => undefined);
+    expect(candidate).not.toBeNull();
+    if (!candidate) throw new Error('Expected a valid regional lake');
+    expect(candidate.metadata.watercourse).toBe(true);
+    expect(candidate.rooms.size).toBe(4);
+    const wetRooms = [...candidate.rooms.values()].filter(plan => (plan.waterCells?.size ?? 0) > 0);
+    expect(wetRooms.length).toBeGreaterThan(1);
+    for (const [id, plan] of candidate.rooms) {
+      expect(plan.solidCells.size).toBe(0);
+      for (const key of plan.waterCells ?? []) expect(plan.protectedCells.has(key)).toBe(true);
+      const [x = 0, y = 0] = id.split(',').map(Number);
+      for (const [side, other] of [
+        ['east', candidate.rooms.get(`${x + 1},${y},0`)],
+        ['south', candidate.rooms.get(`${x},${y + 1},0`)],
+      ] as const) {
+        if (!other) continue;
+        const span = side === 'east' ? grid.rows : grid.cols;
+        for (let lane = 0; lane < span; lane += 1) {
+          const first = (depth: number) => vectorKey(side === 'east' ?
+            { x: grid.cols - 1 - depth, y: lane } : { x: lane, y: grid.rows - 1 - depth });
+          const second = (depth: number) => vectorKey(side === 'east' ?
+            { x: depth, y: lane } : { x: lane, y: depth });
+          const wet = Boolean(plan.waterCells?.has(first(0)));
+          expect(Boolean(other.waterCells?.has(second(0)))).toBe(wet);
+          if (!wet) {
+            for (let depth = 0; depth < 5; depth += 1) {
+              expect(plan.waterCells?.has(first(depth)) ?? false).toBe(false);
+              expect(other.waterCells?.has(second(depth)) ?? false).toBe(false);
+            }
+          }
+        }
+      }
+    }
+  });
 
   it('never reserves generic land run-ups between modern ocean rooms', () => {
     const seed = 'deep-ocean-contract';
