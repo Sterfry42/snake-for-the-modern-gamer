@@ -14,10 +14,10 @@ const MAX_SAVES_PER_SESSION = 5;
 const MAX_SAVE_SESSIONS = 20;
 export const MAX_AUTOSAVES_PER_SESSION = 2;
 export type SaveKind = 'manual' | 'autosave' | 'initial';
-// Conservative UTF-16 estimate: localStorage commonly allows about 5 MiB.
-// This is a heuristic, not a browser-reported quota; actual errors still drive recovery.
-export const ESTIMATED_STORAGE_CHARS = 5 * 1024 * 1024 / 2;
-export const SAVE_PRESSURE = { autosaves: .8, history: .9, runs: .95 } as const;
+// A soft character-count budget for redundant autosaves only. Actual
+// localStorage quota accounting varies by browser; never evict a run
+// or a non-autosave solely because a guessed capacity was exceeded.
+export const AUTOSAVE_SOFT_CHARS = Math.floor(5 * 1024 * 1024 * .8);
 
 export { type GameSaveData } from './saveTypes.js';
 
@@ -117,11 +117,9 @@ export class SaveManagerV2 {
       return this.reclaimOldSave(record, others, tier);
     };
     if (this.store instanceof LocalStorageSaveStore) {
-      const projected = () => (this.store as LocalStorageSaveStore<SessionRecord>)
-        .estimateCharsAfterSave(this.sessionKey(sessionId), record) / ESTIMATED_STORAGE_CHARS;
-      for (const tier of ['autosaves', 'history', 'runs'] as const) {
-        while (projected() >= SAVE_PRESSURE[tier] && await reclaim(tier)) { /* stop once below threshold */ }
-      }
+      const local = this.store;
+      while (local.estimateCharsAfterSave(this.sessionKey(sessionId), record) >= AUTOSAVE_SOFT_CHARS &&
+        await reclaim('autosaves')) { /* best-effort proactive autosave cleanup */ }
     }
     while (true) {
       try {
@@ -191,10 +189,10 @@ export class SaveManagerV2 {
     return true;
   }
 
-  /** Approximate whole-origin usage, not an exact browser quota reading. */
-  getStorageUsage(): number | undefined {
+  /** UTF-8 size of localStorage text, not the browser's quota accounting. */
+  getStorageSizeBytes(): number | undefined {
     if (!(this.store instanceof LocalStorageSaveStore)) return undefined;
-    return this.store.estimateStoredChars() / ESTIMATED_STORAGE_CHARS;
+    return this.store.estimateStoredBytes();
   }
 
   async renameSession(sessionId: string, name: string): Promise<void> {

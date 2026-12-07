@@ -15,7 +15,7 @@ export type SaveLoadBackend<Data extends SaveMetadata> = Pick<
   renameSession?(sessionId: string, name: string): Promise<void>;
   setSessionStarred?(sessionId: string, starred: boolean): Promise<void>;
   loadLatestSave?(sessionId: string): Promise<Data | null>;
-  getStorageUsage?(): number | undefined;
+  getStorageSizeBytes?(): number | undefined;
 };
 
 interface EntryBox {
@@ -41,7 +41,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private sectionTitle?: Phaser.GameObjects.Text;
   private storageText?: Phaser.GameObjects.Text;
   private statusText?: Phaser.GameObjects.Text;
-  private storageBar?: Phaser.GameObjects.Graphics;
   private detailActions?: Phaser.GameObjects.Container;
   private renameDialog?: HTMLDialogElement;
   private busy = false;
@@ -576,14 +575,14 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private updateDeleteSelectedButton(): void {
     if (!this.deleteSelectedText) return;
     const count = this.selectedKeys.size;
-    this.deleteSelectedText
-      .setVisible(count > 0)
-      .setInteractive(count > 0)
-      .setText(
-        count > 0
-          ? `${i18n.getFeatureString('deleteSelected') || 'Delete Selected'} (${count})`
-          : '',
-      );
+    const button = this.deleteSelectedText;
+    button.setText(count > 0
+      ? `${i18n.getFeatureString('deleteSelected') || 'Delete Selected'} (${count})`
+      : '').setVisible(count > 0);
+    // setInteractive takes a hit-area/config, NOT an enabled boolean.
+    // Keep the valid default Text hit area and toggle its enabled state.
+    if (count > 0) button.setInteractive({ useHandCursor: true });
+    else button.disableInteractive();
   }
 
   private moveControllerSelection(delta: number): void {
@@ -633,7 +632,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const labelWidth = Math.max(60, loadX - (run ? 70 : buttonWidth / 2) - labelX - padding);
 
     const check = this.scene.add
-      .text(padding, entryBoxHeight / 2, '✓', {
+      .text(padding, run && this.backend.setSessionStarred ? 12 : entryBoxHeight / 2, '✓', {
         fontFamily: 'monospace',
         fontSize: '16px',
         color: '#5dd6a2',
@@ -838,7 +837,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .setOrigin(0.5);
 
     const storageText = this.scene.add.text(244, 52, '', { fontFamily: 'monospace', fontSize: '11px', color: '#a4b7c8' }).setOrigin(1, .5);
-    const storageBar = this.scene.add.graphics();
     const statusText = this.scene.add.text(0, 75, '', { fontFamily: 'monospace', fontSize: '10px', color: '#ffb0a0' }).setOrigin(.5);
     const detailActions = this.scene.add.container(0, 0);
     const emptyText = this.scene.add
@@ -873,7 +871,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         color: '#ff9d9d',
       })
       .setOrigin(0.5)
-      .setInteractive(false)
+      .setInteractive({ useHandCursor: true })
+      .disableInteractive()
       .on('pointerover', () => deleteSelectedText.setTint(0xffb0b0))
       .on('pointerout', () => deleteSelectedText.clearTint())
       .on('pointerdown', () => this.deleteSelected())
@@ -891,7 +890,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         titleText,
         sectionTitle,
         storageText,
-        storageBar,
         statusText,
         detailActions,
         scrollInput,
@@ -908,7 +906,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.titleText = titleText;
     this.sectionTitle = sectionTitle;
     this.storageText = storageText;
-    this.storageBar = storageBar;
     this.statusText = statusText;
     this.detailActions = detailActions;
     this.emptyText = emptyText;
@@ -925,9 +922,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const run = this.activeSessionInfo();
     const details = this.view === 'saves' && Boolean(run);
     this.detailActions?.removeAll(true);
-    this.storageBar?.clear();
     this.storageText?.setVisible(!details);
-    const usage = this.backend.getStorageUsage?.();
+    const bytes = this.backend.getStorageSizeBytes?.();
     if (details && run) {
       this.sectionTitle?.setFontSize(12).setOrigin(0, 0).setPosition(-244, 43)
         .setText(`${this.ellipsize(this.runName(run), 40)}\nStarted ${saveManagerV2.formatTimestamp(run.createdAt)}\nSeed: ${run.seed ?? 'Unknown'}`)
@@ -944,12 +940,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       });
     } else {
       this.sectionTitle?.setFontSize(13).setOrigin(0, .5).setPosition(-244, 52).setText(this.backend.setSessionStarred ? 'Your runs · ★ protects latest' : 'Saved checkpoints');
-      this.storageText?.setText(usage === undefined ? '' : `Storage ~${Math.round(usage * 100)}%`);
-      if (usage !== undefined && this.storageBar) {
-        const width = 116, x = 244 - width;
-        this.storageBar.fillStyle(0x263b4c).fillRect(x, 64, width, 3);
-        this.storageBar.fillStyle(usage >= .95 ? 0xe16b67 : usage >= .8 ? 0xd8b15c : 0x5dd6a2).fillRect(x, 64, width * Math.min(1, usage), 3);
-      }
+      // UTF-8 serialized text size, not a percentage of a guessed quota.
+      this.storageText?.setText(bytes === undefined ? '' : `Local data ~${(bytes / (1024 * 1024)).toFixed(1)} MiB`);
     }
     this.statusText?.setPosition(0, this.headerHeight - 9);
   }

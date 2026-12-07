@@ -69,15 +69,17 @@ export class LocalStorageSaveStore<TSaveData> implements SaveStore<TSaveData> {
     return chars;
   }
 
-  estimateStoredChars(): number {
+  /** Size of serialized origin data in UTF-8; not a quota measurement. */
+  estimateStoredBytes(): number {
     const storage = this.getStorage();
     if (!storage) return 0;
-    let chars = 0;
+    const encoder = new TextEncoder();
+    let bytes = 0;
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
-      if (key !== null) chars += key.length + (storage.getItem(key)?.length ?? 0);
+      if (key !== null) bytes += encoder.encode(key).length + encoder.encode(storage.getItem(key) ?? '').length;
     }
-    return chars;
+    return bytes;
   }
 
   private keyFor(slotId: string): string {

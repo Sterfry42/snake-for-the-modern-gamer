@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  ESTIMATED_STORAGE_CHARS,
+  AUTOSAVE_SOFT_CHARS,
   MAX_AUTOSAVES_PER_SESSION,
   MAX_SAVES_PER_SESSION,
   MAX_SAVE_SESSIONS,
@@ -220,7 +220,7 @@ describe('SaveManagerV2', () => {
     expect(await limited.loadLatestSave('star')).toMatchObject({ score: 7 });
   });
 
-  it('uses estimated pressure tiers without evicting final checkpoints until emergency', async () => {
+  it('does not evict historical checkpoints or runs based on a guessed quota', async () => {
     const browser = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       get length() { return browser.size; },
@@ -238,22 +238,16 @@ describe('SaveManagerV2', () => {
       await actual.renameSession('protected', 'Keep me');
       await actual.appendSave('ordinary', makeSaveData({ score: 10 }));
       await actual.appendSave('ordinary', makeSaveData({ score: 11 }));
-      browser.set('other-origin-data', 'x'.repeat(Math.floor(ESTIMATED_STORAGE_CHARS * .83)));
+      // This would have displayed well over 100% under the old UTF-16 guess,
+      // despite the storage implementation still accepting all writes.
+      browser.set('other-origin-data', 'x'.repeat(AUTOSAVE_SOFT_CHARS + 500_000));
       await actual.appendSave('active', makeSaveData({ score: 20 }));
       expect((await actual.listSessionSaves('protected')).map(entry => entry.data.score)).toEqual([2]);
       expect((await actual.listSessionSaves('ordinary')).map(entry => entry.data.score)).toEqual([10, 11]);
-      browser.set('other-origin-data', 'x'.repeat(Math.floor(ESTIMATED_STORAGE_CHARS * .92)));
-      await actual.appendSave('active', makeSaveData({ score: 21 }));
-      expect((await actual.listSessionSaves('ordinary')).map(entry => entry.data.score)).toEqual([11]);
-      expect(await actual.loadLatestSave('active')).toMatchObject({ score: 21 });
-      browser.set('other-origin-data', 'x'.repeat(Math.floor(ESTIMATED_STORAGE_CHARS * .96)));
-      await actual.appendSave('active', makeSaveData({ score: 22 }));
-      expect(await actual.getSession('ordinary')).toBeNull();
-      expect(await actual.loadLatestSave('active')).toMatchObject({ score: 22 });
+      expect(await actual.loadLatestSave('active')).toMatchObject({ score: 20 });
       const reopened = new SaveManagerV2();
       expect(await reopened.getSession('protected')).toMatchObject({ name: 'Keep me', starred: true });
-      expect(await reopened.loadLatestSave('protected')).toMatchObject({ score: 2 });
-      expect(reopened.getStorageUsage()).toBeGreaterThan(.95);
+      expect(reopened.getStorageSizeBytes()).toBeGreaterThan(AUTOSAVE_SOFT_CHARS);
     } finally {
       vi.unstubAllGlobals();
     }
