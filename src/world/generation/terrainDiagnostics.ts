@@ -9,6 +9,8 @@ export interface TerrainRoomDiagnostics {
   roomId: string;
   plannedSolid: string[];
   plannedWater?: string[];
+  plannedBridge?: string[];
+  plannedIsland?: string[];
   protectedOpen: string[];
   classicObstacleCells: string[];
   stageMs: Record<string, number>;
@@ -120,6 +122,9 @@ export function auditTerrainAtlas(
   let lostPlannedSolid = 0;
   let lostPlannedWater = 0;
   let formationWaterCells = 0;
+  let formationBridgeCells = 0;
+  let formationIslandCells = 0;
+  let lostPlannedBridge = 0;
   let blockedProtectedOpen = 0;
   const damagedPlanCells: Array<{ x: number; y: number }> = [];
   for (let ry = 0; ry < roomHeight; ry += 1) {
@@ -167,6 +172,14 @@ export function auditTerrainAtlas(
           formationWaterCells += 1;
           if (tileAt(key) === '~') continue;
           lostPlannedWater += 1;
+          const [x = 0, y = 0] = key.split(',').map(Number);
+          damagedPlanCells.push({ x: rx * cols + x, y: ry * rows + y });
+        }
+        formationIslandCells += trace.plannedIsland?.length ?? 0;
+        for (const key of trace.plannedBridge ?? []) {
+          formationBridgeCells += 1;
+          if (tileAt(key) === 'O') continue;
+          lostPlannedBridge += 1;
           const [x = 0, y = 0] = key.split(',').map(Number);
           damagedPlanCells.push({ x: rx * cols + x, y: ry * rows + y });
         }
@@ -309,12 +322,12 @@ export function auditTerrainAtlas(
     footprintSizes: [...formations.values()].map((formation) => ({ id: formation.id, kind: formation.kind,
       claimedRooms: formation.roomIds?.length ?? formation.bounds.width * formation.bounds.height,
       boundingRooms: formation.bounds.width * formation.bounds.height,
-      watercourse: Boolean(formation.watercourse) })),
+      watercourse: Boolean(formation.watercourse), island: Boolean(formation.island), crossing: Boolean(formation.crossing) })),
     waterRooms: riverRooms, waterCells, sharedWaterLanes, mismatchedWaterLanes,
     roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
     landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,
     classicObstacleCells, formationClassicCells, formationRoomsWithClassic,
-    lostPlannedSolid, lostPlannedWater, formationWaterCells, blockedProtectedOpen, damagedPlanCells,
+    lostPlannedSolid, lostPlannedWater, formationWaterCells, formationBridgeCells, formationIslandCells, lostPlannedBridge, blockedProtectedOpen, damagedPlanCells,
     seamIssues, formationSeamIssues: seamIssues.filter((issue) => issue.sameFormation).length,
     ordinarySeamIssues: seamIssues.filter((issue) => !issue.special).length,
     specialSeamIssues: seamIssues.filter((issue) => issue.special).length,

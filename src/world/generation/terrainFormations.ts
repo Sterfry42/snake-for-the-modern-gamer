@@ -733,7 +733,7 @@ export class TerrainFormationResolver {
    * at each end. It can cross room boundaries along its length. */
   private addWaterCrossing(mask: Uint8Array, w: number, h: number, salt: number): Uint8Array | undefined {
     const { cols, rows } = this.grid;
-    const candidates: Array<{ cells: number[]; score: number }> = [];
+    const candidates: Array<{ cells: number[]; landings: number[]; score: number }> = [];
     for (const rotate of [false, true]) {
       const length = rotate ? h : w, span = rotate ? w : h;
       const crossRoom = rotate ? cols : rows;
@@ -751,7 +751,11 @@ export class TerrainFormationResolver {
             stripe(u + d).every(tile => tile === 0)).every(Boolean)) continue;
           const cells: number[] = [];
           for (let x = start; x < u; x += 1) for (let dv = -2; dv <= 2; dv += 1) cells.push(index(x, v + dv));
-          candidates.push({ cells, score: Math.abs(u - start - 12) + (hashString(`${salt}:${rotate}:${start}:${v}`) % 17) / 4 });
+          const landings: number[] = [];
+          for (let d = 0; d < RUNUP; d += 1) for (let dv = -2; dv <= 2; dv += 1) {
+            landings.push(index(start - 1 - d, v + dv), index(u + d, v + dv));
+          }
+          candidates.push({ cells, landings, score: Math.abs(u - start - 12) + (hashString(`${salt}:${rotate}:${start}:${v}`) % 17) / 4 });
         }
       }
     }
@@ -759,6 +763,7 @@ export class TerrainFormationResolver {
     if (!choice) return undefined;
     const result = mask.slice();
     for (const index of choice.cells) result[index] = 3;
+    for (const index of choice.landings) result[index] = 5;
     return result;
   }
 
@@ -795,6 +800,9 @@ export class TerrainFormationResolver {
         }
         for (let u = 3; u < end; u += 1) for (let v = -2; v <= 2; v += 1) {
           const p = lane(u, v); result[p.y * w + p.x] = 3;
+        }
+        for (let u = end; u < end + RUNUP; u += 1) for (let v = -2; v <= 2; v += 1) {
+          const p = lane(u, v); result[p.y * w + p.x] = 5;
         }
         return result;
       }
@@ -867,6 +875,7 @@ export class TerrainFormationResolver {
           const key = vectorKey({ x, y });
           if (tileAt(x, y) === 3) { bridgeCells.add(key); protectedCells.add(key); }
           if (tileAt(x, y) === 4) { islandCells.add(key); protectedCells.add(key); }
+          if (tileAt(x, y) === 5) protectedCells.add(key);
           if (local(x, y)) {
             if (tileAt(x, y) === 2) waterCells.add(key);
             else solidCells.add(key);

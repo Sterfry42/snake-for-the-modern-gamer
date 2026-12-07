@@ -122,6 +122,8 @@ export class RoomGenerator implements RoomGenerationOperations {
         const formation = context.terrainFormation;
         diagnostics.plannedSolid = [...(formation?.solidCells ?? [])];
         diagnostics.plannedWater = [...(formation?.waterCells ?? [])];
+        diagnostics.plannedBridge = [...(formation?.bridgeCells ?? [])];
+        diagnostics.plannedIsland = [...(formation?.islandCells ?? [])];
         diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter((key) => !formation?.solidCells.has(key) && !formation?.waterCells?.has(key));
         diagnostics.geography = context.geography;
         diagnostics.geographySite = context.geographySite;

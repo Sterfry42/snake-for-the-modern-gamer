@@ -232,6 +232,31 @@ describe('geography version 2', () => {
     expect(crossings).toBeGreaterThan(0);
   }, 60_000);
 
+  it('creates a protected water crossing and reachable island without violating room seams', () => {
+    const resolver = fixture('crossing-mask');
+    const w = grid.cols * 3, h = grid.rows * 3;
+    const mask = new Uint8Array(w * h);
+    // A broad lake aligned to leave the five-tile perimeter clear.
+    for (let y = 7; y < h - 7; y += 1) for (let x = 7; x < w - 7; x += 1) mask[y * w + x] = 2;
+    const crossing = resolver['addWaterCrossing'](mask, w, h, 19);
+    // The synthetic lake is wider than a maximum regional bridge. Use a
+    // narrower ribbon for the bridge fixture.
+    const ribbon = new Uint8Array(w * h);
+    for (let y = 8; y < h - 8; y += 1) for (let x = grid.cols - 8; x < grid.cols + 8; x += 1) ribbon[y * w + x] = 2;
+    const deck = resolver['addWaterCrossing'](ribbon, w, h, 19);
+    expect(deck).toBeDefined();
+    expect(deck?.some(value => value === 3)).toBe(true);
+    expect(deck?.some(value => value === 5)).toBe(true);
+    expect(crossing).toBeUndefined();
+    const island = resolver['addLakeIsland'](mask, w, h, 27);
+    expect(island).toBeDefined();
+    expect(island?.some(value => value === 4)).toBe(true);
+    expect(island?.some(value => value === 3)).toBe(true);
+    expect(resolver['validWaterSeams'](ribbon, w, h, () => true)).toBe(true);
+    expect(resolver['validWaterSeams'](deck!, w, h, () => true)).toBe(true);
+    expect(resolver['validWaterSeams'](island!, w, h, () => true)).toBe(true);
+  });
+
   it('projects a connected cross-room lake through the shared terrain mask validator', () => {
     const resolver = fixture('regional-lake-mask');
     const roomIds = ['12,12,0', '13,12,0', '12,13,0', '13,13,0'];

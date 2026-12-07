@@ -156,3 +156,10 @@ presence probability. Settlement clustering and vegetation remain deferred.
 Validate with fresh worlds and the existing atlas commands. Check
 formation water retention, ordinary seam flags, ocean deck/shore lanes,
 protected run-ups, classic obstacle coexistence and road performance.
+
+
+## Cartography and regional crossings
+
+The pause-menu World Atlas uses a fixed 4×4 tile aggregation of known room snapshots, with biome-derived background tints and coverage-based water, rock, structure and bridge layers. It retains the existing zoom, room selection, roads, claims, farms and quest markers. The tactical minimap is unchanged. Atlas rendering does not generate rooms; summaries are cached by room/layout identity.
+
+Modern canyon walls use stepped variation, tapered ends and side ravines. Valley channels bend inside rooms while preserving straight five-tile seam leads. Regional lake and valley masks can contain five-wide bridge decks, and lakes can contain protected island land with a bridge to shore. Bridge approaches reserve five dry tiles; the optional features are accepted only if the regional seam and existing route validators pass. Rejected variants fall back to the original lake or dry/wet valley. Island buildings and NPCs are not authored by this pass. Inspect `formationBridgeCells`, `formationIslandCells`, `lostPlannedBridge` and `footprintSizes` island/crossing flags, along with the existing water and run-up audit.
