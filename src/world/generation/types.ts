@@ -6,6 +6,7 @@ import type { TownRoomMembership } from './multiRoomStructures.js';
 import type { TransitionContract } from './transitionContracts.js';
 import type { TerrainCanvas } from './terrainCanvas.js';
 import type { TerrainFormationRoomPlan } from './terrainFormations.js';
+import type { GeographySample } from './geographyField.js';
 import type { VegetationInstance } from '../types.js';
 import type { BulletTrainStation } from '../bulletTrainTypes.js';
 import type { RollercoasterStation } from '../rollercoasterTypes.js';
@@ -106,6 +107,8 @@ export interface RoomGenerationContext {
   townAdjacency?: TownRoomMembership | null;
   townRoad?: TownRoadSegment;
   terrainFormation?: TerrainFormationRoomPlan;
+  geography?: GeographySample;
+  geographySite?: 'open' | 'valley' | 'rock-edge' | 'rocky';
   exteriorWallTowers?: boolean;
   townRoads?: readonly TownRoadSegment[];
   transitionContracts?: TransitionContract[];

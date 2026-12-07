@@ -363,22 +363,34 @@ export class RegionalRoadResolver {
     const end = pair.b.roomId;
     if (start === end) return null;
     type State = { id: string; entry: EdgeSide; depth: number; cost: number; path: string[] };
-    const queue: State[] = [{ id: start, entry: pair.a.side, depth: 1, cost: 0, path: [start] }];
-    const best = new Map<string, number>();
+    const queue: State[][] = Array.from({ length: MAX_ROUTE_ROOMS * 40 + 1 }, () => []);
+    const target = parseRoomId(end);
+    const priority = (state: State) => {
+      const coord = parseRoomId(state.id);
+      return state.cost + 10 * (Math.abs(coord.x - target.x) + Math.abs(coord.y - target.y));
+    };
+    const initial = { id: start, entry: pair.a.side, depth: 1, cost: 0, path: [start] };
+    queue[priority(initial)]?.push(initial);
+    const best = new Map<string, number>([[`${start}:${pair.a.side}:1`, 0]]);
+    const fitCache = new Map<string, boolean>();
     const fits = (id: string, entry: EdgeSide, exit: EdgeSide, entryGate: boolean, exitGate: boolean) => {
+      const key = `${id}:${entry}:${exit}:${entryGate}:${exitGate}`;
+      const cached = fitCache.get(key);
+      if (cached !== undefined) return cached;
       const plan = this.geography?.(id);
       if (!plan?.solidCells.size) return true;
       const points = this.segmentPoints(id, entry, exit, entryGate, exitGate, connector);
-      return [...townRoadCells({ points }, this.grid)].every((key) => !plan.solidCells.has(key));
+      const result = [...townRoadCells({ points }, this.grid)].every((cell) => !plan.solidCells.has(cell));
+      fitCache.set(key, result);
+      return result;
     };
     // The graph is bounded to the existing road block and 24-room budget.
     // Costs favor open valley floor over rugged rooms, without carving rock.
-    while (queue.length) {
-      queue.sort((a, b) => b.cost - a.cost || b.depth - a.depth || b.id.localeCompare(a.id) || b.entry.localeCompare(a.entry));
-      const state = queue.pop()!;
+    for (let bucket = 0; bucket < queue.length; bucket += 1) {
+      while (queue[bucket]!.length) {
+      const state = queue[bucket]!.pop()!;
       const key = `${state.id}:${state.entry}:${state.depth}`;
-      if (best.has(key) && best.get(key)! <= state.cost) continue;
-      best.set(key, state.cost);
+      if (best.get(key) !== state.cost) continue;
       if (state.id === end) {
         if (state.entry !== pair.b.side && fits(end, state.entry, pair.b.side, false, true)) return state.path;
         continue;
@@ -394,7 +406,12 @@ export class RegionalRoadResolver {
         const cost = state.cost + 10 + Math.round((terrain?.solidCells.size ?? 0) * 15 / (this.grid.cols * this.grid.rows));
         const nextKey = `${id}:${opposite(side)}:${state.depth + 1}`;
         if ((best.get(nextKey) ?? Infinity) <= cost) continue;
-        queue.push({ id, entry: opposite(side), depth: state.depth + 1, cost, path: [...state.path, id] });
+        const next: State = { id, entry: opposite(side), depth: state.depth + 1, cost, path: [...state.path, id] };
+        const index = priority(next);
+        if (index >= queue.length) continue;
+        best.set(nextKey, cost);
+        queue[index]!.push(next);
+      }
       }
     }
     return null;

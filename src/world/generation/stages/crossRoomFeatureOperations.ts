@@ -13,12 +13,13 @@ export class CrossRoomFeatureOperations {
   constructor(
     private readonly biomeMap: BiomeMap,
     identity: WorldGenerationIdentity,
+    private readonly formationAt?: (roomId: string) => boolean,
   ) {
     this.worldSalt = identity.barrierSalt ^ identity.riverSalt;
   }
 
   place(context: RoomGenerationContext): void {
-    if (context.isOcean || context.isDenseForest) {
+    if (context.isOcean || context.isDenseForest || this.formationAt?.(context.roomId)) {
       return;
     }
     // Barriers and rivers cross room borders, so they must respect the reserved
@@ -83,6 +84,7 @@ export class CrossRoomFeatureOperations {
       involvedRooms.some(
         ([x, y]) =>
           this.isSpecialHouseRoom(x, y, roomZ) ||
+          this.formationAt?.(`${x},${y},${roomZ}`) ||
           this.biomeMap.getBiomeForRoomId(`${x},${y},${roomZ}`).id === 'mosaic-coast' ||
           biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${x},${y},${roomZ}`).id, 'ocean'),
       )
@@ -198,10 +200,18 @@ export class CrossRoomFeatureOperations {
 
     const roomLeft = roomX * grid.cols;
     const roomTop = roomY * grid.rows;
+    // A river ends before a regional rock mask and resumes on the far side.
+    // Both adjacent rooms agree: no water runs across that seam. Preserve
+    // the legacy river away from formations rather than deleting its full length.
+    const dx = orientation === 'east' ? 1 : 0;
+    const dy = orientation === 'south' ? 1 : 0;
+    const startsHere = segmentIndex === 0 || this.formationAt?.(`${roomX - dx},${roomY - dy},${roomZ}`);
+    const endsHere = segmentIndex === river.length - 1 || this.formationAt?.(`${roomX + dx},${roomY + dy},${roomZ}`);
+    if (startsHere && endsHere) return;
     if (river.orientation === 'east') {
-      const segmentLeft = segmentIndex === 0 ? roomLeft + Math.floor(grid.cols / 2) : roomLeft;
+      const segmentLeft = startsHere ? roomLeft + Math.floor(grid.cols / 2) : roomLeft;
       const segmentRight =
-        segmentIndex === river.length - 1
+        endsHere
           ? roomLeft + Math.ceil(grid.cols / 2)
           : roomLeft + grid.cols;
       const riverTop = roomTop + river.offset;
@@ -219,7 +229,7 @@ export class CrossRoomFeatureOperations {
         '~',
         protectedCells,
       );
-      if (this.shouldPlaceBridge(river, anchorX, anchorY, roomZ, segmentIndex)) {
+      if ((!this.formationAt || (!startsHere && !endsHere)) && this.shouldPlaceBridge(river, anchorX, anchorY, roomZ, segmentIndex)) {
         this.drawGlobalRect(
           layout,
           grid,
@@ -236,9 +246,9 @@ export class CrossRoomFeatureOperations {
         );
       }
     } else {
-      const segmentTop = segmentIndex === 0 ? roomTop + Math.floor(grid.rows / 2) : roomTop;
+      const segmentTop = startsHere ? roomTop + Math.floor(grid.rows / 2) : roomTop;
       const segmentBottom =
-        segmentIndex === river.length - 1
+        endsHere
           ? roomTop + Math.ceil(grid.rows / 2)
           : roomTop + grid.rows;
       const riverLeft = roomLeft + river.offset;
@@ -256,7 +266,7 @@ export class CrossRoomFeatureOperations {
         '~',
         protectedCells,
       );
-      if (this.shouldPlaceBridge(river, anchorX, anchorY, roomZ, segmentIndex)) {
+      if ((!this.formationAt || (!startsHere && !endsHere)) && this.shouldPlaceBridge(river, anchorX, anchorY, roomZ, segmentIndex)) {
         this.drawGlobalRect(
           layout,
           grid,

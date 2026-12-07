@@ -327,6 +327,15 @@ export class StructureOperations {
     }
 
     const roll = this.rng();
+    // Modest site bias; preserve themed structures and the ordinary
+    // settlement table for the remaining rolls. Placement still checks
+    // real free rectangles and never overwrites the reserved terrain.
+    if (allowSpecial && context.geographySite && !context.townAdjacency) {
+      if (context.geographySite === 'valley' && roll < 0.22) return 'village';
+      if (context.geographySite === 'rock-edge' && roll < 0.16) return 'moleman-dig-site';
+      if (context.geographySite === 'rocky' && roll < 0.12) return isJadePeak ? 'tengu-camp' : 'goblin-camp';
+      if (isProvenceValley && context.geographySite === 'open' && (context.geography?.moisture ?? 0) > 50 && roll < 0.18) return 'lavender-farm';
+    }
     if (guaranteed) {
       if (isJadePeak) {
         if (roll < 0.35) {

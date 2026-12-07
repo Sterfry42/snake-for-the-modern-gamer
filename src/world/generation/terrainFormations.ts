@@ -60,6 +60,7 @@ const HIGH: readonly TerrainFormationKind[] = [
   'escarpment', 'ridge', 'spurs', 'basin', 'canyon', 'mountain', 'mesa',
 ];
 const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const SURROUNDING = [...NEIGHBORS, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
 function eligible(biome: BiomeDefinition): boolean {
   return (
@@ -162,7 +163,7 @@ export class TerrainFormationResolver {
             break;
           }
           // Forest threshold strips are generated separately; leave their surroundings alone.
-          if (NEIGHBORS.some(([dx, dy]) =>
+          if ((this.modern ? SURROUNDING : NEIGHBORS).some(([dx, dy]) =>
             this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id === 'elderwood-maze'
           )) {
             allowed = false;
@@ -172,6 +173,21 @@ export class TerrainFormationResolver {
         }
       }
       if (!allowed) continue;
+      if (this.modern) {
+        const members = new Set(ids);
+        // A shared geographic mask may span compatible biomes, but must not
+        // erase a specialized transition between any two actual neighbors.
+        if (ids.some((id) => {
+          const coord = parseCoordinateRoomId(id)!;
+          const biome = this.biomeMap.getBiomeForRoomId(id);
+          return NEIGHBORS.some(([dx, dy]) => {
+            const neighbor = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z });
+            if (!members.has(neighbor)) return false;
+            const compatibility = areBiomesCompatible(biome, this.biomeMap.getBiomeForRoomId(neighbor));
+            return !compatibility.compatible || Boolean(compatibility.requiresTransition);
+          });
+        })) continue;
+      }
       const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
         ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
       };
@@ -196,7 +212,13 @@ export class TerrainFormationResolver {
     const step = metadata.geography ? 3 + Math.floor((100 - metadata.geography.ruggedness) / 25) : 4 + hash('step') % 3;
     const uSize = rotate ? h : w;
     const vSize = rotate ? w : h;
-    const thick = 0.17 + rockiness * 0.0014;
+    const baseThickness = 0.17 + rockiness * 0.0014;
+    const corners = metadata.geography ? [
+      this.field.sample(bounds.left, bounds.top, bounds.z),
+      this.field.sample(bounds.left + bounds.width, bounds.top, bounds.z),
+      this.field.sample(bounds.left, bounds.top + bounds.height, bounds.z),
+      this.field.sample(bounds.left + bounds.width, bounds.top + bounds.height, bounds.z),
+    ] : undefined;
     const wobble = (u: number, label: string) => (hash(`${label}:${Math.floor(u / (step * 3))}`) % 5 - 2) * 0.025;
     for (let y = RUNUP; y < h - RUNUP; y += 1) {
       for (let x = RUNUP; x < w - RUNUP; x += 1) {
@@ -207,6 +229,9 @@ export class TerrainFormationResolver {
         const center = 0.5 + wobble(u, 'center');
         const dist = Math.abs(b - center);
         const dx = Math.abs(a - 0.5);
+        const blend = corners ? (corners[0]!.rockiness * (1 - x / w) + corners[1]!.rockiness * x / w) * (1 - y / h) +
+          (corners[2]!.rockiness * (1 - x / w) + corners[3]!.rockiness * x / w) * y / h : rockiness;
+        const thick = baseThickness + (blend - rockiness) * 0.001 + (metadata.geography ? (metadata.geography.relief - 50) * 0.0005 : 0);
         // A stepped thickness gradient produces foothills at the ends of long masses.
         const taper = Math.min(1, Math.max(0, (a - 0.02) / 0.16), Math.max(0, (0.98 - a) / 0.16));
         let solid = false;
@@ -273,6 +298,9 @@ export class TerrainFormationResolver {
     // Canonical seams: a lane is either open with five safe tiles on BOTH
     // sides, or blocked on both sides. Close intersecting strips to a fixed point
     // so perpendicular crossings at a four-room corner cannot contradict each other.
+    if (metadata.geography) {
+      normalizeLandscapeSeams(mask, w, h, cols, rows);
+    } else {
     let changed = true;
     while (changed) {
       changed = false;
@@ -295,6 +323,7 @@ export class TerrainFormationResolver {
           close(Array.from({ length: RUNUP * 2 }, (_, n) => (y - RUNUP + n) * w + x));
         }
       }
+    }
     }
     // Reject disconnected hollows, excessive occupancy and featureless candidates.
     const openCount = mask.reduce((count, value) => count + (value === 0 ? 1 : 0), 0);
@@ -346,7 +375,7 @@ export class TerrainFormationResolver {
             (!internalSides.has('east') && x >= cols - RUNUP) ||
             (!internalSides.has('north') && y < RUNUP) ||
             (!internalSides.has('south') && y >= rows - RUNUP);
-          if (internalRunup && !outsideRunup) protectedCells.add(key);
+          if (internalRunup && (metadata.geography || !outsideRunup)) protectedCells.add(key);
         }
       }
       if (solidCells.size > cols * rows * 0.74) return null;
@@ -547,4 +576,35 @@ export function formationTransition(
   return { ...contract, kind: opening ? 'open' : 'blocked',
     passable: Boolean(opening), openingWidth: opening?.openingWidth ?? 0,
     openingCenter: opening?.openingCenter ?? contract.openingCenter };
+}
+
+/** Normalize the ten-tile strips on both sides together. Intersections are
+ * resolved as a single block first, so opening one axis cannot close another.
+ * Preserve narrow cuts unless the sampled geometry is predominantly solid. */
+function normalizeLandscapeSeams(mask: Uint8Array, w: number, h: number, cols: number, rows: number): void {
+  const normalize = (left: number, top: number, width: number, height: number) => {
+    let count = 0;
+    for (let y = top; y < top + height; y += 1) {
+      for (let x = left; x < left + width; x += 1) count += mask[y * w + x]!;
+    }
+    const value = count * 2 >= width * height ? 1 : 0;
+    for (let y = top; y < top + height; y += 1) {
+      for (let x = left; x < left + width; x += 1) mask[y * w + x] = value;
+    }
+  };
+  const nearSeam = (n: number, span: number) => n >= span - RUNUP && n % span >= span - RUNUP ||
+    n >= span && n % span < RUNUP;
+  for (let y = rows; y < h; y += rows) {
+    for (let x = cols; x < w; x += cols) normalize(x - RUNUP, y - RUNUP, RUNUP * 2, RUNUP * 2);
+  }
+  for (let x = cols; x < w; x += cols) {
+    for (let y = RUNUP; y < h - RUNUP; y += 1) {
+      if (!nearSeam(y, rows)) normalize(x - RUNUP, y, RUNUP * 2, 1);
+    }
+  }
+  for (let y = rows; y < h; y += rows) {
+    for (let x = RUNUP; x < w - RUNUP; x += 1) {
+      if (!nearSeam(x, cols)) normalize(x, y - RUNUP, 1, RUNUP * 2);
+    }
+  }
 }

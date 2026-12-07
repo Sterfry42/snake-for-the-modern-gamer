@@ -27,6 +27,8 @@ import { RegionalRoadResolver } from './generation/regionalRoadResolver.js';
 import { townRoadCells } from './townRoads.js';
 import { TerrainFormationResolver, createLandscapeResolver, formationTransition } from './generation/terrainFormations.js';
 import { vectorKey } from '../core/math.js';
+import { GeographyField } from './generation/geographyField.js';
+import { parseCoordinateRoomId, formatRoomId } from './roomAddress.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
   private readonly pipeline: RoomGenerationPipeline;
@@ -44,6 +46,7 @@ export class RoomGenerator implements RoomGenerationOperations {
   private readonly transitionResolver: TransitionContractResolver;
   private readonly roadResolver: RegionalRoadResolver;
   private readonly terrainFormationResolver: TerrainFormationResolver;
+  private readonly geographyField: GeographyField;
 
   constructor(
     grid: GridConfig,
@@ -56,6 +59,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     this.rng = rng;
     this.worldGenerationIdentity = identity ?? createWorldGenerationIdentity();
     this.biomeMap = new SeededBiomeMap(this.worldGenerationIdentity);
+    this.geographyField = new GeographyField(this.worldGenerationIdentity, this.biomeMap);
     this.transitionResolver = new TransitionContractResolver(
       this.worldGenerationIdentity,
       this.biomeMap,
@@ -88,6 +92,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
       this.worldGenerationIdentity,
+      geography ? (id) => Boolean(geography.resolve(id)) : undefined,
     );
     this.forestOperations = new ForestOperations(this.biomeMap);
     this.oceanOperations = new OceanOperations(this.biomeMap, this.rng);
@@ -232,6 +237,21 @@ export class RoomGenerator implements RoomGenerationOperations {
         ];
         context.protectedCells = mergeProtectedCells(formation.protectedCells,
           ...(context.reservedEdgeAccess ?? []).map((plan) => cellsForEdgeRunup(context.grid, plan)));
+      }
+    }
+    if (this.geographyFirst && !context.townMembership && !context.townAdjacency && !context.isOcean && !context.isDenseForest && !context.isMosaicCoast) {
+      const coord = parseCoordinateRoomId(context.roomId);
+      if (coord) {
+        context.geography = this.geographyField.sample(coord.x, coord.y, coord.z);
+        const ratio = (context.terrainFormation?.solidCells.size ?? 0) / (context.grid.cols * context.grid.rows);
+        const nearbyRock = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
+          const id = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z: coord.z });
+          return (this.terrainFormationResolver.resolve(id)?.solidCells.size ?? 0) > 25;
+        });
+        const kind = context.terrainFormation?.metadata.kind;
+        context.geographySite = ratio > 0.24 ? 'rocky' :
+          (kind === 'valley' || kind === 'meadow' || kind === 'basin-network') && ratio < 0.22 ? 'valley' :
+          nearbyRock || ratio > 0.06 ? 'rock-edge' : 'open';
       }
     }
     if (context.townRoad) {
