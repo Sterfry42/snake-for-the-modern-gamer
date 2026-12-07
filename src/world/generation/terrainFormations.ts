@@ -7,6 +7,8 @@ import type { EdgeAccessPlan, EdgeSide } from './edgeAccess.js';
 import { cellsForEdgeRunup } from './edgeAccess.js';
 import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
 import { hashChance, hashString } from './worldHash.js';
+import { GeographyField, formationPalette, type GeographySample } from './geographyField.js';
+import { areBiomesCompatible } from './biomeCompatibility.js';
 
 export type TerrainFormationKind =
   | 'outcrops'
@@ -17,13 +19,21 @@ export type TerrainFormationKind =
   | 'spurs'
   | 'basin'
   | 'canyon'
-  | 'mountain';
+  | 'mountain'
+  | 'valley'
+  | 'saddle'
+  | 'meadow'
+  | 'ravine'
+  | 'basin-network'
+  | 'caldera';
 
 export interface TerrainFormationMetadata {
   id: string;
   kind: TerrainFormationKind;
   bounds: { left: number; top: number; width: number; height: number; z: number };
   rockiness: number;
+  geography?: GeographySample;
+  landscapeId?: string;
 }
 
 export interface TerrainFormationRoomPlan {
@@ -62,6 +72,9 @@ function eligible(biome: BiomeDefinition): boolean {
 /** Pure regional geometry. It never generates a neighboring RoomSnapshot. */
 export class TerrainFormationResolver {
   private readonly cache = new Map<string, RegionalPlan | null>();
+  private readonly field: GeographyField;
+  private get modern(): boolean { return (this.identity.terrainVersion ?? 0) >= 2; }
+  private get regionSize(): number { return this.modern ? 12 : REGION_SIZE; }
 
   constructor(
     private readonly grid: GridConfig,
@@ -70,13 +83,13 @@ export class TerrainFormationResolver {
     private readonly canClaimRoom: (roomId: string) => boolean,
     private readonly edgeAccess: (roomId: string) => readonly EdgeAccessPlan[],
     private readonly generationKey?: string,
-  ) {}
+  ) { this.field = new GeographyField(identity, biomeMap); }
 
   resolve(roomId: string): TerrainFormationRoomPlan | undefined {
     const coord = parseCoordinateRoomId(roomId);
     if (!coord || this.grid.cols < 24 || this.grid.rows < 22) return undefined;
-    const rx = Math.floor(coord.x / REGION_SIZE);
-    const ry = Math.floor(coord.y / REGION_SIZE);
+    const rx = Math.floor(coord.x / this.regionSize);
+    const ry = Math.floor(coord.y / this.regionSize);
     const key = formatRoomId({ x: rx, y: ry, z: coord.z });
     if (!this.cache.has(key)) {
       if (this.cache.size >= 24) {
@@ -103,35 +116,45 @@ export class TerrainFormationResolver {
   private planRegion(rx: number, ry: number, z: number): RegionalPlan | null {
     const seed = `${this.identity.seed}:terrain:${rx},${ry},${z}`;
     const roll = hashString(`${seed}:presence`);
-    const baseX = rx * REGION_SIZE;
-    const baseY = ry * REGION_SIZE;
+    const size = this.regionSize;
+    const baseX = rx * size;
+    const baseY = ry * size;
     for (let attempt = 0; attempt < 12; attempt += 1) {
       const h = (label: string) => hashString(`${seed}:${attempt}:${label}`);
-      const ax = baseX + h('x') % REGION_SIZE;
-      const ay = baseY + h('y') % REGION_SIZE;
+      const ax = baseX + h('x') % size;
+      const ay = baseY + h('y') % size;
       const biome = this.biomeMap.getBiomeForRoomId(formatRoomId({ x: ax, y: ay, z }));
       if (!eligible(biome)) continue;
       // Regional variation is shared by the whole formation, not rolled per room.
-      const rockiness = Math.max(0, Math.min(100, (biome.rockiness ?? 25) + h('bias') % 31 - 15));
+      const geography = this.modern ? this.field.sample(ax, ay, z) : undefined;
+      const rockiness = geography?.rockiness ?? Math.max(0, Math.min(100, (biome.rockiness ?? 25) + h('bias') % 31 - 15));
       if (!hashChance(roll, 12 + rockiness * 0.75)) continue;
-      const pool = h('family') % 100 < rockiness ? HIGH : LOW;
+      const pool = geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
       const kind = pool[h('kind') % pool.length]!;
-      const length = 3 + h('length') % (rockiness >= 60 ? 3 : 2);
+      const length = 3 + h('length') % (rockiness >= 60 ? (this.modern ? 5 : 3) : 2);
       let width = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? 3 + h('w') % 2 : length;
       let height = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? width : 2 + h('height') % 2;
+      if (this.modern && ['valley', 'ravine', 'basin-network', 'caldera', 'saddle', 'meadow'].includes(kind)) {
+        width = length;
+        height = 3 + h('depth') % 2;
+      }
       const rotate = h('rotation') % 2 === 0;
       if (rotate) [width, height] = [height, width];
-      const left = Math.min(ax, baseX + REGION_SIZE - width);
-      const top = Math.min(ay, baseY + REGION_SIZE - height);
+      const left = Math.min(ax, baseX + size - width);
+      const top = Math.min(ay, baseY + size - height);
       const bounds = { left, top, width, height, z };
       const ids: string[] = [];
       let allowed = true;
       for (let y = top; y < top + height && allowed; y += 1) {
         for (let x = left; x < left + width; x += 1) {
           const id = formatRoomId({ x, y, z });
+          const neighborBiome = this.biomeMap.getBiomeForRoomId(id);
+          const compatible = this.modern ? eligible(neighborBiome) &&
+            areBiomesCompatible(biome, neighborBiome).compatible &&
+            !areBiomesCompatible(biome, neighborBiome).requiresTransition : neighborBiome.id === biome.id;
           if (
             (z === 0 && Math.max(Math.abs(x), Math.abs(y)) <= 2) ||
-            this.biomeMap.getBiomeForRoomId(id).id !== biome.id ||
+            !compatible ||
             !this.canClaimRoom(id)
           ) {
             allowed = false;
@@ -148,7 +171,9 @@ export class TerrainFormationResolver {
         }
       }
       if (!allowed) continue;
-      const metadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness };
+      const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
+        ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
+      };
       const plan = this.buildPlan(metadata, ids, h, rotate);
       if (plan) return plan;
     }
@@ -167,7 +192,7 @@ export class TerrainFormationResolver {
     const h = bounds.height * rows;
     const mask = new Uint8Array(w * h);
     // A stepped contour is made from chunky rectangular blocks, never diagonal collision.
-    const step = 4 + hash('step') % 3;
+    const step = metadata.geography ? 3 + Math.floor((100 - metadata.geography.ruggedness) / 25) : 4 + hash('step') % 3;
     const uSize = rotate ? h : w;
     const vSize = rotate ? w : h;
     const thick = 0.17 + rockiness * 0.0014;
@@ -218,10 +243,27 @@ export class TerrainFormationResolver {
             solid = a > 0.06 && a < 0.94 && ((b > 0.10 && b < center - 0.14) ||
               (b > center + 0.14 && b < 0.90));
             break;
+          case 'valley':
+          case 'ravine':
+          case 'meadow':
+          case 'saddle':
+          case 'basin-network':
+          case 'caldera':
+            solid = composedLandscape(kind, a, b, center, thick, taper, wobble(u, 'mass'));
+            break;
           case 'mountain':
             solid = dx < 0.40 && dist < 0.34 - dx * 0.30 + wobble(u, 'mass') &&
               !(a > 0.42 && a < 0.57) && !(b > center && b < center + 0.09 && a > 0.57);
             break;
+        }
+        if (metadata.geography && ['mountain', 'ridge', 'spurs', 'escarpment'].includes(kind)) {
+          // Secondary outcrops and branches belong to the same landscape, with
+          // a common alignment and a taper toward the exterior foothills.
+          const branch = a > 0.15 && a < 0.85 && Math.floor(a * 7) % 3 === 1 &&
+            b > center && b < center + thick * 1.25 * taper;
+          const satellite = (Math.abs(a - 0.19) < 0.065 && Math.abs(b - 0.77) < 0.085) ||
+            (Math.abs(a - 0.81) < 0.08 && Math.abs(b - 0.18) < 0.07);
+          solid = (solid || branch || satellite) && !(kind === 'mountain' && a > 0.42 && a < 0.57);
         }
         if (solid) mask[y * w + x] = 1;
       }
@@ -452,5 +494,32 @@ export class TerrainFormationResolver {
       }
     }
     return true;
+  }
+}
+
+// Compose a bounded mass with open-space primitives. All sampling takes place
+// on the same coarse grid as legacy formations.
+function composedLandscape(
+  kind: TerrainFormationKind, a: number, b: number, center: number,
+  thickness: number, taper: number, wobble: number,
+): boolean {
+  const distance = Math.abs(b - center);
+  const along = Math.abs(a - 0.5);
+  const inMass = a > 0.05 && a < 0.95 && distance < 0.38;
+  const valley = distance < 0.13 + wobble;
+  const saddle = Math.abs(a - 0.5) < 0.13;
+  const chamber = along < 0.21 && distance < 0.23;
+  switch (kind) {
+    case 'valley': return inMass && !valley && distance < 0.13 + thickness * taper;
+    case 'ravine': return inMass && distance > 0.085 + wobble && distance < 0.32;
+    case 'meadow': return inMass && !chamber && !valley;
+    case 'saddle': return inMass && !saddle && distance < 0.30 * taper;
+    case 'basin-network': {
+      const chamberA = Math.abs(a - 0.30) < 0.14 && distance < 0.22;
+      const chamberB = Math.abs(a - 0.70) < 0.14 && distance < 0.22;
+      return inMass && !chamberA && !chamberB && !valley;
+    }
+    case 'caldera': return inMass && along < 0.37 && !chamber && !(saddle && b >= center);
+    default: return false;
   }
 }
