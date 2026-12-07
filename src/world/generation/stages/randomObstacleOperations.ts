@@ -16,11 +16,16 @@ export function placeRandomObstacles(
     return;
   }
 
-  const numObstacles =
+  const baseCount =
     context.isOcean || context.isDenseForest
       ? 0
       : randomIntInRange(rng, config.obstacles.count.min, config.obstacles.count.max + 1);
 
+  const field = context.geography;
+  const density = field ? Math.max(.5, Math.min(1.45,
+    .65 + field.rockiness * .009 + (context.geographySite === 'rock-edge' ? .14 : 0) -
+    (context.geographySite === 'valley' ? .15 : 0))) : 1;
+  const numObstacles = baseCount === 0 ? 0 : Math.max(1, Math.round(baseCount * density));
   for (let i = 0; i < numObstacles; i++) {
     const obstacleWidth = randomIntInRange(
       rng,

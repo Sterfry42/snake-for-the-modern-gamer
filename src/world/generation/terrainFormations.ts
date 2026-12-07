@@ -26,7 +26,10 @@ export type TerrainFormationKind =
   | 'meadow'
   | 'ravine'
   | 'basin-network'
-  | 'caldera';
+  | 'caldera'
+  | 'lake'
+  | 'great-lake'
+  | 'lake-network';
 
 export interface TerrainFormationMetadata {
   id: string;
@@ -198,7 +201,12 @@ export class TerrainFormationResolver {
       if (!primary && !hashChance(roll, this.modern ? Math.min(95, 38 + rockiness * 0.9) : 12 + rockiness * 0.75)) { increment(diagnostics.rejected, 'presence'); continue; }
       const pool = primary ? relatedFamilies(primary.metadata.kind) : geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
       const families = this.modern && !primary ? pool.filter((family) => family !== 'outcrops') : pool;
-      const kind = families[h('kind') % families.length]!;
+      const wetSite = geography && geography.moisture >= 42 && geography.relief < 67;
+      const lakeRoll = h('water-family') % 100;
+      const kind: TerrainFormationKind = wetSite && lakeRoll < (primary ? 22 : 13)
+        ? lakeRoll < 3 && !primary ? 'great-lake' : lakeRoll < 7 ? 'lake-network' : 'lake'
+        : families[h('kind') % families.length]!;
+      const lake = kind === 'lake' || kind === 'great-lake' || kind === 'lake-network';
       const length = 3 + h('length') % (this.modern ? (rockiness >= 45 ? 10 : 5) : rockiness >= 60 ? 3 : 2);
       let width = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? 3 + h('w') % 2 : length;
       let height = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? width : 2 + h('height') % 2;
@@ -216,6 +224,11 @@ export class TerrainFormationResolver {
       if (primary) {
         width = 2 + h('secondary-width') % 2;
         height = 2 + h('secondary-height') % 2;
+      }
+      if (lake) {
+        width = kind === 'great-lake' ? 4 + h('lake-width') % 2 : 2 + h('lake-width') % 2;
+        height = kind === 'great-lake' ? 3 + h('lake-height') % 2 : kind === 'lake-network' ? 3 : 2;
+        if (primary) { width = Math.min(3, width); height = Math.min(3, height); }
       }
       const rotate = h('rotation') % 2 === 0;
       if (rotate) [width, height] = [height, width];
@@ -269,12 +282,42 @@ export class TerrainFormationResolver {
         }
         if (irregular) {
           ids = largestCompatibleComponent(ids, this.biomeMap, ax, ay, z);
+          if (ids.length >= 9) {
+            const target = Math.max(8, Math.ceil(ids.length * (0.74 + (h('growth-size') % 14) / 100)));
+            const cx = left + (width - 1) / 2;
+            const cy = top + (height - 1) / 2;
+            const remaining = new Set(ids);
+            const score = (id: string) => {
+              const c = parseCoordinateRoomId(id)!;
+              const field = this.field.sample(c.x, c.y, z);
+              const distance = Math.abs(c.x - cx) / width + Math.abs(c.y - cy) / height;
+              return (lake ? field.moisture * .35 - field.relief * .45 : field.rockiness * .3 + field.relief * .2)
+                - distance * 32 + h(`growth:${id}`) % 13;
+            };
+            const ranked = ids.map(id => ({ id, score: score(id) })).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+            const grown = [ranked[0]!.id];
+            remaining.delete(grown[0]!);
+            const frontier = new Set<string>();
+            const addNeighbors = (id: string) => {
+              const c = parseCoordinateRoomId(id)!;
+              for (const [dx, dy] of NEIGHBORS) {
+                const next = formatRoomId({ x: c.x + dx, y: c.y + dy, z });
+                if (remaining.has(next)) frontier.add(next);
+              }
+            };
+            addNeighbors(grown[0]!);
+            while (grown.length < target && frontier.size) {
+              const next = ranked.find(entry => frontier.has(entry.id))!.id;
+              frontier.delete(next); remaining.delete(next); grown.push(next); addNeighbors(next);
+            }
+            ids = grown;
+          }
           const coords = ids.map((id) => parseCoordinateRoomId(id)!);
           const span = coords.length ? Math.max(
             Math.max(...coords.map((c) => c.x)) - Math.min(...coords.map((c) => c.x)) + 1,
             Math.max(...coords.map((c) => c.y)) - Math.min(...coords.map((c) => c.y)) + 1,
           ) : 0;
-          const minimum = ['mountain', 'basin-network', 'caldera'].includes(kind) ? 8 : 6;
+          const minimum = ['mountain', 'basin-network', 'caldera', 'great-lake'].includes(kind) ? 8 : 6;
           if (ids.length < minimum || span < 4 || ids.length < width * height * 0.4) {
             increment(diagnostics.rejected, `${kind}:${rejection ?? 'fragmented-footprint'}`);
             continue;
@@ -359,6 +402,7 @@ export class TerrainFormationResolver {
     reject: (reason: string) => void,
   ): RegionalPlan | null {
     const { bounds, kind, rockiness } = metadata;
+    const lake = kind === 'lake' || kind === 'great-lake' || kind === 'lake-network';
     const { cols, rows } = this.grid;
     const w = bounds.width * cols;
     const h = bounds.height * rows;
@@ -401,6 +445,18 @@ export class TerrainFormationResolver {
         const taper = Math.min(1, Math.max(0, (a - 0.02) / 0.16), Math.max(0, (0.98 - a) / 0.16));
         let solid = false;
         switch (kind) {
+          case 'lake':
+          case 'great-lake':
+          case 'lake-network': {
+            const ripple = wobble(u, 'shore') + wobble(v, 'shore-cross');
+            const oval = ((a - .5) / .36) ** 2 + ((b - center) / .30) ** 2;
+            const lobeA = ((a - .31) / .23) ** 2 + ((b - .43) / .26) ** 2;
+            const lobeB = ((a - .68) / .24) ** 2 + ((b - .57) / .24) ** 2;
+            solid = kind === 'lake-network'
+              ? lobeA < 1 + ripple || lobeB < 1 + ripple || (a > .29 && a < .71 && dist < .065)
+              : oval < 1 + ripple * 4;
+            break;
+          }
           case 'outcrops':
             solid = (Math.abs(a - 0.27) < 0.13 && Math.abs(b - 0.34) < 0.16) ||
               (Math.abs(a - 0.71) < 0.16 && Math.abs(b - 0.68) < 0.19);
@@ -514,6 +570,27 @@ export class TerrainFormationResolver {
         }
       }
     }
+    }
+    if (lake) {
+      // Normalize as binary obstacle geometry first, then mark it as water.
+      for (let i = 0; i < mask.length; i += 1) if (mask[i]) mask[i] = 2;
+      const first = mask.indexOf(2);
+      if (first < 0) { reject('empty-lake'); return null; }
+      const seen = new Uint8Array(mask.length);
+      const queue = [first]; seen[first] = 1;
+      for (let i = 0; i < queue.length; i += 1) {
+        const index = queue[i]!;
+        const x = index % w, y = Math.floor(index / w);
+        for (const [dx, dy] of NEIGHBORS) {
+          const nx = x + dx, ny = y + dy, n = ny * w + nx;
+          if (nx < 0 || nx >= w || ny >= h || seen[n] || mask[n] !== 2) continue;
+          seen[n] = 1; queue.push(n);
+        }
+      }
+      if (queue.length !== mask.reduce((count, value) => count + Number(value === 2), 0)) {
+        reject('disconnected-water'); return null;
+      }
+      return this.projectMask({ ...metadata, watercourse: true }, ids, mask, reject);
     }
     const dry = this.projectMask(metadata, ids, mask, reject);
     if (!dry || !metadata.geography || metadata.geography.moisture < 30 || ids.length < 6 ||
