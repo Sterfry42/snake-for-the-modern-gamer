@@ -126,3 +126,33 @@ npx tsx scripts/print-terrain-atlas.ts geography-preview -20 -20 40 40 0 --forma
 
 Use a fresh version-2 world. These changes alter deterministic geometry for
 version-2 identities; version 0 and 1 remain on their legacy algorithms.
+
+
+## Geography 2.3 — natural geography and hydrology
+
+Modern ocean-ocean transitions no longer reserve generic land openings.
+Coast corners and two-room ship decks provide actual physical crossings;
+their transition contracts describe terrain-owned run-ups without carving
+new floor. Coast profiles vary with seeded noise while sharing corner caps.
+Land-ocean transitions retain the ordinary shoreline access contract.
+
+Large primary footprints grow a connected subset around a scored nucleus,
+even when the entire candidate rectangle was eligible. Rock prefers relief
+and rockiness; lake families prefer moisture and lower relief. Ordinary
+lakes, great lakes and connected lake networks are selected within the
+existing regional formation budget and project as water through the same
+occupancy, connectivity, seam and route validators as rock. They require
+connected water geometry; no isolated islands are created deliberately.
+Local optional lakes are larger and irregular, and reject candidates that
+fragment existing traversable floor. Legacy local ponds remain unchanged.
+
+Rivers keep canonical straight seam leads and bridge positions but use
+seeded bent tile-level paths within each room. Some major rivers terminate
+in irregular lake-sized pools. Independent regional lakes are not yet
+connected to the external river path network. Classic obstacle counts scale
+with the geography field, without increasing the regional formation
+presence probability. Settlement clustering and vegetation remain deferred.
+
+Validate with fresh worlds and the existing atlas commands. Check
+formation water retention, ordinary seam flags, ocean deck/shore lanes,
+protected run-ups, classic obstacle coexistence and road performance.

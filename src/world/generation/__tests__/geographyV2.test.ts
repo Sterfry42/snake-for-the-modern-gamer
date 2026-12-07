@@ -218,6 +218,26 @@ describe('geography version 2', () => {
     expect(crossings).toBeGreaterThan(0);
   }, 60_000);
 
+  it('never reserves generic land run-ups between modern ocean rooms', () => {
+    const seed = 'deep-ocean-contract';
+    const identity = createWorldGenerationIdentity(seed);
+    const map = { ...flatBiome(seed), getBiomeForRoomId: () => getBiomeDefinition('sunken-ocean') };
+    const transitions = new TransitionContractResolver(identity, map, grid);
+    const ocean = new OceanOperations(map, createRng(seed), true, identity.worldSalt);
+    for (let y = 40; y < 48; y += 1) {
+      for (let x = 40; x < 48; x += 1) {
+        const id = `${x},${y},0`;
+        const canvas = new TerrainCanvas(grid);
+        ocean.fillRoom(canvas.layout, grid, id);
+        canvas.ensureHardEntranceRunups(5);
+        expect(canvas.toRows().every(row => !row.includes('.'))).toBe(true);
+        for (const contract of transitions.resolveForRoom(id)) {
+          expect(transitions.toEdgeAccessPlan(contract).open).toBe(false);
+        }
+      }
+    }
+  });
+
   it('shares ocean shoreline corners independent of room generation order', () => {
     const seed = 'canonical-shore-corner';
     const map = {

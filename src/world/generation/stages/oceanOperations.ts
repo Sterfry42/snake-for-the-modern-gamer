@@ -4,6 +4,27 @@ import { biomeCountsAs } from '../../biomes.js';
 import type { BiomeMap } from '../biomeMap.js';
 import { hashRoomCoordinates } from '../worldHash.js';
 
+export function oceanCornerDepth(biomeMap: BiomeMap, vx: number, vy: number, z: number, worldSalt: number): number {
+  const land = [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]]
+    .some(([x, y]) => !biomeCountsAs(biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
+  return land ? 5 + hashRoomCoordinates(vx, vy, z, 0x51a, worldSalt) % 3 : 0;
+}
+
+export function resolveOceanDeck(biomeMap: BiomeMap, anchorX: number, anchorY: number, z: number, grid: GridConfig):
+  { orientation: 'east' | 'south'; offset: number; width: number } | null {
+  const deep = (x: number, y: number) => [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].every(([dx, dy]) =>
+    biomeCountsAs(biomeMap.getBiomeForRoomId(`${x + dx},${y + dy},${z}`).id, 'ocean'));
+  if (!deep(anchorX, anchorY)) return null;
+  const hash = hashRoomCoordinates(anchorX, anchorY, z, 0x51f);
+  if (hash % 100 >= 10) return null;
+  const orientation = hash % 2 === 0 ? 'east' : 'south';
+  if (!deep(anchorX + Number(orientation === 'east'), anchorY + Number(orientation === 'south'))) return null;
+  const width = 5, margin = 5;
+  const span = orientation === 'east' ? grid.rows : grid.cols;
+  const maxOffset = Math.max(margin, span - width - margin);
+  return { orientation, width, offset: margin + hashRoomCoordinates(anchorX, anchorY, z, 0x9e3) % Math.max(1, maxOffset - margin + 1) };
+}
+
 export class OceanOperations {
   constructor(
     private readonly biomeMap: BiomeMap,
@@ -38,11 +59,7 @@ export class OceanOperations {
   private fillCoast(layout: string[][], grid: GridConfig, roomId: string): void {
     const [rx = 0, ry = 0, z = 0] = roomId.split(',').map(Number);
     const shores = this.getOceanTransitionShores(roomId);
-    const corner = (vx: number, vy: number) => {
-      const land = [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]]
-        .some(([x, y]) => !biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
-      return land ? 5 + hashRoomCoordinates(vx, vy, z, 0x51a, this.worldSalt) % 3 : 0;
-    };
+    const corner = (vx: number, vy: number) => oceanCornerDepth(this.biomeMap, vx, vy, z, this.worldSalt);
     const nw = corner(rx, ry), ne = corner(rx + 1, ry);
     const sw = corner(rx, ry + 1), se = corner(rx + 1, ry + 1);
     const depth = (lane: number, span: number, first: number, last: number, salt: number) => {
@@ -132,37 +149,7 @@ export class OceanOperations {
     roomZ: number,
     grid: GridConfig,
   ): { orientation: 'east' | 'south'; offset: number; width: number } | null {
-    if (!this.isDeepOceanRoom(anchorX, anchorY, roomZ)) {
-      return null;
-    }
-
-    const hash = hashRoomCoordinates(anchorX, anchorY, roomZ, 0x51f);
-    if (hash % 100 >= 10) {
-      return null;
-    }
-
-    const orientation = hash % 2 === 0 ? 'east' : 'south';
-    const neighborX = orientation === 'east' ? anchorX + 1 : anchorX;
-    const neighborY = orientation === 'south' ? anchorY + 1 : anchorY;
-    if (!this.isDeepOceanRoom(neighborX, neighborY, roomZ)) {
-      return null;
-    }
-
-    const width = 5;
-    const margin = 5;
-    const span = orientation === 'east' ? grid.rows : grid.cols;
-    const maxOffset = Math.max(margin, span - width - margin);
-    const offsetRange = Math.max(1, maxOffset - margin + 1);
-    const offset = margin + (hashRoomCoordinates(anchorX, anchorY, roomZ, 0x9e3) % offsetRange);
-    return { orientation, offset, width };
-  }
-
-  private isDeepOceanRoom(roomX: number, roomY: number, roomZ: number): boolean {
-    if (!biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${roomX},${roomY},${roomZ}`).id, 'ocean')) {
-      return false;
-    }
-    const shores = this.getOceanTransitionShores(`${roomX},${roomY},${roomZ}`);
-    return !shores.north && !shores.south && !shores.west && !shores.east;
+    return resolveOceanDeck(this.biomeMap, anchorX, anchorY, roomZ, grid);
   }
 
   private drawShipDeck(
