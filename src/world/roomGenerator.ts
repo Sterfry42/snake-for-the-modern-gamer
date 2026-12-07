@@ -124,6 +124,7 @@ export class RoomGenerator implements RoomGenerationOperations {
         diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter((key) => !formation?.solidCells.has(key));
         diagnostics.geography = context.geography;
         diagnostics.geographySite = context.geographySite;
+        diagnostics.regionalStageMs = context.regionalStageMs;
       } else if (stage === 'room-structures') {
         prior = context.canvas.toRows();
       } else if (stage === 'random-obstacles') {
@@ -254,11 +255,20 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   resolveMultiRoomStructures(context: RoomGenerationContext): void {
+    let started = context.regionalStageMs ? performance.now() : 0;
+    const mark = (key: string) => {
+      if (!context.regionalStageMs) return;
+      const now = performance.now();
+      context.regionalStageMs[key] = now - started;
+      started = now;
+    };
     context.townMembership = this.structureResolver.getTownMembership(context.roomId);
     context.townAdjacency = context.townMembership
       ? null
       : this.structureResolver.getTownAdjacency(context.roomId);
+    mark('town-membership');
     const roads = this.roadResolver.resolveAll(context.roomId);
+    mark('regional-roads');
     context.townRoads = roads.length ? roads : undefined;
     context.townRoad = roads[0];
     if (this.terrainFormationsEnabled && !context.townMembership && !context.townAdjacency && (this.geographyFirst || !context.townRoad) && !context.spawnGuard) {
@@ -275,6 +285,7 @@ export class RoomGenerator implements RoomGenerationOperations {
           ...(context.reservedEdgeAccess ?? []).map((plan) => cellsForEdgeRunup(context.grid, plan)));
       }
     }
+    mark('formation-projection');
     if (this.geographyFirst && !context.townMembership && !context.townAdjacency && !context.isOcean && !context.isDenseForest && !context.isMosaicCoast) {
       const coord = parseCoordinateRoomId(context.roomId);
       if (coord && (coord.z !== 0 || Math.max(Math.abs(coord.x), Math.abs(coord.y)) > 2)) {
@@ -290,6 +301,7 @@ export class RoomGenerator implements RoomGenerationOperations {
           nearbyRock || ratio > 0.06 ? 'rock-edge' : 'open';
       }
     }
+    mark('geography-site');
     if (context.townRoad) {
       context.protectedCells = mergeProtectedCells(
         context.protectedCells,

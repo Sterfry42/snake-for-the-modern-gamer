@@ -58,6 +58,10 @@ export interface FormationPlanningDiagnostics {
   accepted: Record<string, number>;
   rejected: Record<string, number>;
   elapsedMs: number;
+  attemptedFootprints: Record<string, number>;
+  acceptedFootprints: Record<string, number>;
+  geometryMs: number;
+  fallbackAccepted: number;
 }
 
 interface CachedRegion {
@@ -115,6 +119,7 @@ export class TerrainFormationResolver {
       if (entry === undefined) {
         const diagnostics: FormationPlanningDiagnostics = {
           regionId: key, attempts: {}, accepted: {}, rejected: {}, elapsedMs: 0,
+          attemptedFootprints: {}, acceptedFootprints: {}, geometryMs: 0, fallbackAccepted: 0,
         };
         const started = performance.now();
         const plan = this.planRegion(rx, ry, coord.z, diagnostics);
@@ -151,10 +156,25 @@ export class TerrainFormationResolver {
     const baseY = ry * size;
     let primary: RegionalPlan | null = null;
     let secondaryCount = 0;
+    let secondaryAttempts = 0;
     for (let attempt = 0; attempt < (this.modern ? 48 : 12); attempt += 1) {
       const h = (label: string) => hashString(`${seed}:${attempt}:${label}`);
-      const ax = baseX + h('x') % size;
-      const ay = baseY + h('y') % size;
+      if (primary && ++secondaryAttempts > 24) break;
+      const first = primary?.metadata.bounds;
+      const side = h('cluster-side') % 4;
+      const gap = h('cluster-gap') % 3;
+      // A subordinate source starts near the primary mass rather than drawing
+      // another unrelated anchor from the entire planning region.
+      const ax = first
+        ? Math.max(baseX, Math.min(baseX + size - 1,
+          side === 0 ? first.left - gap - 1 : side === 1 ? first.left + first.width + gap :
+            first.left + h('cluster-x') % first.width))
+        : baseX + h('x') % size;
+      const ay = first
+        ? Math.max(baseY, Math.min(baseY + size - 1,
+          side === 2 ? first.top - gap - 1 : side === 3 ? first.top + first.height + gap :
+            first.top + h('cluster-y') % first.height))
+        : baseY + h('y') % size;
       const biome = this.biomeMap.getBiomeForRoomId(formatRoomId({ x: ax, y: ay, z }));
       if (!eligible(biome)) { increment(diagnostics.rejected, 'anchor-biome'); continue; }
       // Regional variation is shared by the whole formation, not rolled per room.
@@ -184,8 +204,10 @@ export class TerrainFormationResolver {
         height = Math.max(2, originalHeight - fallback * (rotate ? 2 : 1));
         if (fallback > 0 && width === Math.max(2, originalWidth - (fallback - 1) * (rotate ? 1 : 2)) && height === Math.max(2, originalHeight - (fallback - 1) * (rotate ? 2 : 1))) break;
         increment(diagnostics.attempts, kind);
-        const left = Math.min(ax, baseX + size - width);
-        const top = Math.min(ay, baseY + size - height);
+        const footprint = `${kind}:${width}x${height}`;
+        increment(diagnostics.attemptedFootprints, footprint);
+        const left = Math.max(baseX, Math.min(first && side === 0 ? ax - width + 1 : ax, baseX + size - width));
+        const top = Math.max(baseY, Math.min(first && side === 2 ? ay - height + 1 : ay, baseY + size - height));
         const bounds = { left, top, width, height, z };
         if (primary) {
           const first = primary.metadata.bounds;
@@ -239,9 +261,13 @@ export class TerrainFormationResolver {
         const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
           ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
         };
+        const started = performance.now();
         const plan = this.buildPlan(metadata, ids, h, rotate, (reason) => increment(diagnostics.rejected, `${kind}:${reason}`));
+        diagnostics.geometryMs += performance.now() - started;
         if (!plan) continue;
         increment(diagnostics.accepted, kind);
+        increment(diagnostics.acceptedFootprints, footprint);
+        if (fallback > 0) diagnostics.fallbackAccepted += 1;
         if (!this.modern) return plan;
         if (primary) {
           for (const [id, room] of plan.rooms) primary.rooms.set(id, room);
@@ -513,13 +539,20 @@ export class TerrainFormationResolver {
     const visited = new Uint8Array(cols * rows);
     const parent = new Int32Array(cols * rows).fill(-1);
     const goals = new Set<number>();
+    const clearance = new Uint8Array(cols * rows);
     const wide = (x: number, y: number) => {
       if (x < 2 || y < 2 || x >= cols - 2 || y >= rows - 2) return false;
+      const index = y * cols + x;
+      if (clearance[index]) return clearance[index] === 2;
       for (let dy = -1; dy <= 1; dy += 1) {
         for (let dx = -1; dx <= 1; dx += 1) {
-          if (solid(x + dx, y + dy)) return false;
+          if (solid(x + dx, y + dy)) {
+            clearance[index] = 1;
+            return false;
+          }
         }
       }
+      clearance[index] = 2;
       return true;
     };
     for (const plan of access) {

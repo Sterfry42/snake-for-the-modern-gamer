@@ -10,6 +10,7 @@ export interface TerrainRoomDiagnostics {
   protectedOpen: string[];
   classicObstacleCells: string[];
   stageMs: Record<string, number>;
+  regionalStageMs?: Record<string, number>;
   geography?: GeographySample;
   formationPlanning?: FormationPlanningDiagnostics;
   geographySite?: 'open' | 'valley' | 'rock-edge' | 'rocky';
@@ -91,6 +92,8 @@ export function auditTerrainAtlas(
   const formations = new Map<string, TerrainFormationMetadata>();
   const stageTotals: Record<string, number> = {};
   const stageMax: Record<string, number> = {};
+  const regionalStageTotals: Record<string, number> = {};
+  const regionalStageMax: Record<string, number> = {};
   const planningRegions = new Map<string, FormationPlanningDiagnostics>();
   let rockyRooms = 0;
   let rockyFormationRooms = 0;
@@ -145,6 +148,10 @@ export function auditTerrainAtlas(
           blockedProtectedOpen += 1;
           const [x = 0, y = 0] = key.split(',').map(Number);
           damagedPlanCells.push({ x: rx * cols + x, y: ry * rows + y });
+        }
+        for (const [stage, ms] of Object.entries(trace.regionalStageMs ?? {})) {
+          regionalStageTotals[stage] = (regionalStageTotals[stage] ?? 0) + ms;
+          regionalStageMax[stage] = Math.max(regionalStageMax[stage] ?? 0, ms);
         }
         for (const [stage, ms] of Object.entries(trace.stageMs)) {
           stageTotals[stage] = (stageTotals[stage] ?? 0) + ms;
@@ -269,7 +276,7 @@ export function auditTerrainAtlas(
     specialSeamIssues: seamIssues.filter((issue) => issue.special).length,
     components, enclosedComponents, enclosedOrdinaryFloor, enclosedCells,
     wideFloorFraction: openCells ? wideCells / openCells : 0,
-    routes, stageTotals, stageMax,
+    routes, stageTotals, stageMax, regionalStageTotals, regionalStageMax,
   };
 }
 

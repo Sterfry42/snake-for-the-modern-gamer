@@ -40,6 +40,7 @@ export class RoomGenerationPipeline {
     }
 
     const context = this.operations.createGenerationContext(roomId, grid);
+    if (observe) context.regionalStageMs = {};
     for (const stage of this.stages) {
       stage.apply(context);
       observe?.(stage.id, context);

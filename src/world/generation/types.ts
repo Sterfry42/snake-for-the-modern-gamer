@@ -108,6 +108,7 @@ export interface RoomGenerationContext {
   townRoad?: TownRoadSegment;
   terrainFormation?: TerrainFormationRoomPlan;
   geography?: GeographySample;
+  regionalStageMs?: Record<string, number>;
   geographySite?: 'open' | 'valley' | 'rock-edge' | 'rocky';
   exteriorWallTowers?: boolean;
   townRoads?: readonly TownRoadSegment[];
