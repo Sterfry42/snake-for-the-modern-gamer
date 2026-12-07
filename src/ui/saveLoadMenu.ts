@@ -231,6 +231,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
   /** Back button / cancel: step out of the saves view first, then exit. */
   private handleBack(): void {
+    if (this.busy || this.confirmOverlay || this.renameDialog) return;
     if (this.view === 'saves') {
       this.view = 'sessions';
       this.activeSessionId = null;
@@ -249,7 +250,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
 
   private async openSession(sessionId: string): Promise<void> {
     const saves = await this.backend.listSessionSaves(sessionId);
-    if (!this.isVisible() || saves.length === 0) return;
+    if (!this.isVisible()) return;
+    if (saves.length === 0) {
+      this.sessions = await this.backend.listSessions();
+      await this.refreshView();
+      this.statusText?.setText('Run is no longer available.');
+      return;
+    }
     this.view = 'saves';
     this.activeSessionId = sessionId;
     this.selectedKeys.clear();
@@ -279,7 +286,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     let y = 4;
     this.emptyText?.setVisible(false);
     this.statusText?.setText('');
-    this.refreshHeader();
     if (this.emptyText && !this.emptyText.scene) {
       this.scrollContainer?.add(this.emptyText);
     }
@@ -360,7 +366,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private async perform(action: () => Promise<void>): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.confirmOverlay || this.renameDialog) return;
     this.busy = true;
     try { await action(); }
     catch (error) {
@@ -410,7 +416,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private renameRun(run: SessionInfo): void {
-    if (!this.backend.renameSession || this.renameDialog || this.busy) return;
+    if (!this.backend.renameSession || this.renameDialog || this.confirmOverlay || this.busy) return;
     const commit = (value: string) => void this.perform(async () => {
       await this.backend.renameSession?.(run.sessionId, value);
       this.sessions = await this.backend.listSessions();
@@ -470,12 +476,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const message = i18n.getFeatureString('confirmDelete') || 'Delete this save?';
     return {
       load: () => {
-        if (this.activeSessionId && !this.busy) this.loadCheckpoint(this.activeSessionId, entry.data);
+        if (this.activeSessionId && !this.busy && !this.confirmOverlay && !this.renameDialog) this.loadCheckpoint(this.activeSessionId, entry.data);
       },
-      delete: () =>
-        this.showConfirmation(message, () =>
-          this.deleteSave(this.activeSessionId!, entry.timestamp),
-        ),
+      delete: () => {
+        const id = this.activeSessionId;
+        if (id && !this.busy) this.showConfirmation(message, () => this.deleteSave(id, entry.timestamp));
+      },
     };
   }
 
@@ -549,6 +555,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private toggleSelection(key: string): void {
+    if (this.busy || this.confirmOverlay || this.renameDialog) return;
     if (this.selectedKeys.has(key)) {
       this.selectedKeys.delete(key);
     } else {
@@ -584,10 +591,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.selectedEntryIndex =
       (this.selectedEntryIndex + delta + this.entryBoxes.length) % this.entryBoxes.length;
     const entry = this.entryBoxes[this.selectedEntryIndex].container;
-    if (entry.y < this.scrollY) this.applyScroll(entry.y);
+    if (entry.y < this.scrollY) this.scrollY = entry.y;
     else if (entry.y + this.entryHeight > this.scrollY + this.viewportHeight) {
-      this.applyScroll(entry.y + this.entryHeight - this.viewportHeight);
+      this.scrollY = entry.y + this.entryHeight - this.viewportHeight;
     }
+    this.scrollY = Phaser.Math.Clamp(this.scrollY, 0, Math.max(0, this.contentHeight - this.viewportHeight));
+    this.applyScroll(this.scrollY);
     this.refreshControllerSelection();
   }
 
@@ -712,23 +721,24 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private showConfirmation(message: string, onConfirm: () => Promise<void>): void {
+    if (this.confirmOverlay || this.renameDialog) return;
     this.pendingConfirmationAction = () => {
       void this.perform(onConfirm);
     };
     this.confirmSelection = 'no';
 
-    if (this.confirmOverlay) {
-      this.confirmOverlay.destroy();
-    }
-
+    const panelHeight = this.background?.height ?? 260;
+    const blocker = this.scene.add.rectangle(0, 0, this.width, panelHeight, 0x050b12, .72)
+      .setOrigin(.5, 0).setInteractive();
+    const offset = Math.max(0, (panelHeight - 132) / 2);
     const overlayBg = this.scene.add
-      .rectangle(0, 0, this.width, 100, 0x0a1622, 0.98)
+      .rectangle(0, offset, this.width - 16, 132, 0x0a1622, 0.98)
       .setOrigin(0.5, 0)
       .setInteractive()
       .setStrokeStyle(2, 0x4da3ff, 1);
 
     const confirmTxt = this.scene.add
-      .text(0, 30, message, {
+      .text(0, offset + 48, message, {
         fontFamily: 'monospace',
         fontSize: '14px',
         color: '#e8f0f8',
@@ -738,7 +748,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .setOrigin(0.5);
 
     const yesBtn = this.scene.add
-      .text(-50, 72, i18n.getFeatureString('popupConfirm') || 'Yes', {
+      .text(-50, offset + 103, i18n.getFeatureString('popupConfirm') || 'Yes', {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: '#0a1622',
@@ -758,7 +768,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       });
 
     const noBtn = this.scene.add
-      .text(50, 72, i18n.getFeatureString('popupReject') || 'No', {
+      .text(50, offset + 103, i18n.getFeatureString('popupReject') || 'No', {
         fontFamily: 'monospace',
         fontSize: '13px',
         color: '#c8d0da',
@@ -782,8 +792,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     // title screen (depth 220) while the menu renders at depth 9999, so a
     // scene-level overlay at a fixed depth would hide underneath the title.
     this.confirmOverlay = this.scene.add
-      .container(0, 0, [overlayBg, confirmTxt, yesBtn, noBtn])
-      .setPosition(0, Math.max(0, ((this.background?.height ?? 260) - 100) / 2));
+      .container(0, 0, [blocker, overlayBg, confirmTxt, yesBtn, noBtn]);
     this.container?.add(this.confirmOverlay);
     this.refreshConfirmSelection();
   }
@@ -934,7 +943,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         this.detailActions?.add(button);
       });
     } else {
-      this.sectionTitle?.setFontSize(13).setOrigin(0, .5).setPosition(-244, 52).setText('Your runs · ★ protects latest');
+      this.sectionTitle?.setFontSize(13).setOrigin(0, .5).setPosition(-244, 52).setText(this.backend.setSessionStarred ? 'Your runs · ★ protects latest' : 'Saved checkpoints');
       this.storageText?.setText(usage === undefined ? '' : `Storage ~${Math.round(usage * 100)}%`);
       if (usage !== undefined && this.storageBar) {
         const width = 116, x = 244 - width;
@@ -946,7 +955,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private handleWheel(pointer: Phaser.Input.Pointer, _objects: unknown, _dx: number, dy: number): void {
-    if (!this.container?.visible || this.confirmOverlay) return;
+    if (!this.container?.visible || this.confirmOverlay || this.renameDialog || this.busy) return;
     const scale = this.container.scaleX;
     const x = (pointer.x - this.container.x) / scale;
     const y = (pointer.y - this.container.y) / scale;
@@ -955,7 +964,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private handleResize(): void {
-    if (this.isVisible()) this.layoutPopup();
+    if (this.isVisible()) {
+      // Rebuild the confirmation's panel-sized hit blocker after resize.
+      const wasConfirming = Boolean(this.confirmOverlay);
+      if (wasConfirming) { this.confirmOverlay?.destroy(); this.confirmOverlay = undefined; this.pendingConfirmationAction = undefined; }
+      this.layoutPopup();
+    }
   }
 
   private layoutPopup(): void {
