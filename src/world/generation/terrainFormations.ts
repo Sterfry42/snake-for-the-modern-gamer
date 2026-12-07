@@ -52,7 +52,19 @@ interface RegionalPlan {
 
 const REGION_SIZE = 8;
 // Workers construct a fresh RoomGenerator per job; reuse pure, bounded plans.
-const sharedPlans = new Map<string, RegionalPlan | null>();
+export interface FormationPlanningDiagnostics {
+  regionId: string;
+  attempts: Record<string, number>;
+  accepted: Record<string, number>;
+  rejected: Record<string, number>;
+  elapsedMs: number;
+}
+
+interface CachedRegion {
+  plan: RegionalPlan | null;
+  diagnostics: FormationPlanningDiagnostics;
+}
+const sharedPlans = new Map<string, CachedRegion>();
 const MAX_SHARED_PLANS = 32;
 const RUNUP = 5;
 const LOW: readonly TerrainFormationKind[] = ['outcrops', 'peninsula', 'mesa', 'basin'];
@@ -73,7 +85,7 @@ function eligible(biome: BiomeDefinition): boolean {
 
 /** Pure regional geometry. It never generates a neighboring RoomSnapshot. */
 export class TerrainFormationResolver {
-  private readonly cache = new Map<string, RegionalPlan | null>();
+  private readonly cache = new Map<string, CachedRegion>();
   private readonly field: GeographyField;
   private get modern(): boolean { return (this.identity.terrainVersion ?? 0) >= 2; }
   private get regionSize(): number { return this.modern ? 12 : REGION_SIZE; }
@@ -99,42 +111,60 @@ export class TerrainFormationResolver {
         if (oldest !== undefined) this.cache.delete(oldest);
       }
       const sharedKey = this.generationKey === undefined ? undefined : `${this.generationKey}:${key}`;
-      let plan = sharedKey === undefined ? undefined : sharedPlans.get(sharedKey);
-      if (plan === undefined) {
-        plan = this.planRegion(rx, ry, coord.z);
+      let entry = sharedKey === undefined ? undefined : sharedPlans.get(sharedKey);
+      if (entry === undefined) {
+        const diagnostics: FormationPlanningDiagnostics = {
+          regionId: key, attempts: {}, accepted: {}, rejected: {}, elapsedMs: 0,
+        };
+        const started = performance.now();
+        const plan = this.planRegion(rx, ry, coord.z, diagnostics);
+        diagnostics.elapsedMs = performance.now() - started;
+        entry = { plan, diagnostics };
         if (sharedKey !== undefined) {
           if (sharedPlans.size >= MAX_SHARED_PLANS) {
             const oldest = sharedPlans.keys().next().value;
             if (oldest !== undefined) sharedPlans.delete(oldest);
           }
-          sharedPlans.set(sharedKey, plan);
+          sharedPlans.set(sharedKey, entry);
         }
       }
-      this.cache.set(key, plan);
+      this.cache.set(key, entry);
     }
-    return this.cache.get(key)?.rooms.get(roomId);
+    return this.cache.get(key)?.plan?.rooms.get(roomId);
   }
 
-  private planRegion(rx: number, ry: number, z: number): RegionalPlan | null {
+  diagnosticsFor(roomId: string): FormationPlanningDiagnostics | undefined {
+    const coord = parseCoordinateRoomId(roomId);
+    if (!coord) return undefined;
+    const key = formatRoomId({ x: Math.floor(coord.x / this.regionSize), y: Math.floor(coord.y / this.regionSize), z: coord.z });
+    return this.cache.get(key)?.diagnostics;
+  }
+
+  private planRegion(rx: number, ry: number, z: number, diagnostics: FormationPlanningDiagnostics): RegionalPlan | null {
+    const increment = (counts: Record<string, number>, key: string) => {
+      counts[key] = (counts[key] ?? 0) + 1;
+    };
     const seed = `${this.identity.seed}:terrain:${rx},${ry},${z}`;
     const roll = hashString(`${seed}:presence`);
     const size = this.regionSize;
     const baseX = rx * size;
     const baseY = ry * size;
     let primary: RegionalPlan | null = null;
-    for (let attempt = 0; attempt < (this.modern ? 24 : 12); attempt += 1) {
+    let secondaryCount = 0;
+    for (let attempt = 0; attempt < (this.modern ? 48 : 12); attempt += 1) {
       const h = (label: string) => hashString(`${seed}:${attempt}:${label}`);
       const ax = baseX + h('x') % size;
       const ay = baseY + h('y') % size;
       const biome = this.biomeMap.getBiomeForRoomId(formatRoomId({ x: ax, y: ay, z }));
-      if (!eligible(biome)) continue;
+      if (!eligible(biome)) { increment(diagnostics.rejected, 'anchor-biome'); continue; }
       // Regional variation is shared by the whole formation, not rolled per room.
       const geography = this.modern ? this.field.sample(ax, ay, z) : undefined;
       const rockiness = geography?.rockiness ?? Math.max(0, Math.min(100, (biome.rockiness ?? 25) + h('bias') % 31 - 15));
-      if (!primary && !hashChance(roll, 12 + rockiness * 0.75)) continue;
+      if (!primary && !hashChance(roll, this.modern ? Math.min(95, 38 + rockiness * 0.9) : 12 + rockiness * 0.75)) { increment(diagnostics.rejected, 'presence'); continue; }
       const pool = primary ? relatedFamilies(primary.metadata.kind) : geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
-      const kind = pool[h('kind') % pool.length]!;
-      const length = 3 + h('length') % (rockiness >= 60 ? (this.modern ? 5 : 3) : 2);
+      const families = this.modern && !primary ? pool.filter((family) => family !== 'outcrops') : pool;
+      const kind = families[h('kind') % families.length]!;
+      const length = 3 + h('length') % (this.modern ? (rockiness >= 45 ? 10 : 5) : rockiness >= 60 ? 3 : 2);
       let width = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? 3 + h('w') % 2 : length;
       let height = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? width : 2 + h('height') % 2;
       if (this.modern && ['valley', 'ravine', 'basin-network', 'caldera', 'saddle', 'meadow'].includes(kind)) {
@@ -147,70 +177,81 @@ export class TerrainFormationResolver {
       }
       const rotate = h('rotation') % 2 === 0;
       if (rotate) [width, height] = [height, width];
-      const left = Math.min(ax, baseX + size - width);
-      const top = Math.min(ay, baseY + size - height);
-      const bounds = { left, top, width, height, z };
-      if (primary) {
-        const first = primary.metadata.bounds;
-        const dx = Math.max(0, left - first.left - first.width, first.left - left - width);
-        const dy = Math.max(0, top - first.top - first.height, first.top - top - height);
-        if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) continue;
-      }
-      const ids: string[] = [];
-      let allowed = true;
-      for (let y = top; y < top + height && allowed; y += 1) {
-        for (let x = left; x < left + width; x += 1) {
-          const id = formatRoomId({ x, y, z });
-          const neighborBiome = this.biomeMap.getBiomeForRoomId(id);
-          const compatible = this.modern ? eligible(neighborBiome) &&
-            areBiomesCompatible(biome, neighborBiome).compatible &&
-            !areBiomesCompatible(biome, neighborBiome).requiresTransition : neighborBiome.id === biome.id;
-          if (
-            (z === 0 && Math.max(Math.abs(x), Math.abs(y)) <= 2) ||
-            !compatible || primary?.rooms.has(id) ||
-            !this.canClaimRoom(id)
-          ) {
-            allowed = false;
-            break;
-          }
-          // Forest threshold strips are generated separately; leave their surroundings alone.
-          if ((this.modern ? SURROUNDING : NEIGHBORS).some(([dx, dy]) =>
-            this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id === 'elderwood-maze'
-          )) {
-            allowed = false;
-            break;
-          }
-          ids.push(id);
+      const originalWidth = width;
+      const originalHeight = height;
+      for (let fallback = 0; fallback < (this.modern ? 3 : 1); fallback += 1) {
+        width = Math.max(2, originalWidth - fallback * (rotate ? 1 : 2));
+        height = Math.max(2, originalHeight - fallback * (rotate ? 2 : 1));
+        if (fallback > 0 && width === Math.max(2, originalWidth - (fallback - 1) * (rotate ? 1 : 2)) && height === Math.max(2, originalHeight - (fallback - 1) * (rotate ? 2 : 1))) break;
+        increment(diagnostics.attempts, kind);
+        const left = Math.min(ax, baseX + size - width);
+        const top = Math.min(ay, baseY + size - height);
+        const bounds = { left, top, width, height, z };
+        if (primary) {
+          const first = primary.metadata.bounds;
+          const dx = Math.max(0, left - first.left - first.width, first.left - left - width);
+          const dy = Math.max(0, top - first.top - first.height, first.top - top - height);
+          if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) { increment(diagnostics.rejected, `${kind}:cluster-budget`); continue; }
         }
+        const ids: string[] = [];
+        let rejection: string | undefined;
+        for (let y = top; y < top + height && !rejection; y += 1) {
+          for (let x = left; x < left + width; x += 1) {
+            const id = formatRoomId({ x, y, z });
+            const neighborBiome = this.biomeMap.getBiomeForRoomId(id);
+            const compatible = this.modern ? eligible(neighborBiome) &&
+              areBiomesCompatible(biome, neighborBiome).compatible &&
+              !areBiomesCompatible(biome, neighborBiome).requiresTransition : neighborBiome.id === biome.id;
+            if (
+              (z === 0 && Math.max(Math.abs(x), Math.abs(y)) <= 2) ||
+              !compatible || primary?.rooms.has(id) ||
+              !this.canClaimRoom(id)
+            ) {
+              rejection = !compatible ? 'biome' : primary?.rooms.has(id) ? 'overlap' : 'reserved-room';
+              break;
+            }
+            // Forest threshold strips are generated separately; leave their surroundings alone.
+            if ((this.modern ? SURROUNDING : NEIGHBORS).some(([dx, dy]) =>
+              this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id === 'elderwood-maze'
+            )) {
+              rejection = 'forest-threshold';
+              break;
+            }
+            ids.push(id);
+          }
+        }
+        if (rejection) { increment(diagnostics.rejected, `${kind}:${rejection}`); continue; }
+        if (this.modern) {
+          const members = new Set(ids);
+          // A shared geographic mask may span compatible biomes, but must not
+          // erase a specialized transition between any two actual neighbors.
+          if (ids.some((id) => {
+            const coord = parseCoordinateRoomId(id)!;
+            const biome = this.biomeMap.getBiomeForRoomId(id);
+            return NEIGHBORS.some(([dx, dy]) => {
+              const neighbor = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z });
+              if (!members.has(neighbor)) return false;
+              const compatibility = areBiomesCompatible(biome, this.biomeMap.getBiomeForRoomId(neighbor));
+              return !compatibility.compatible || Boolean(compatibility.requiresTransition);
+            });
+          })) { increment(diagnostics.rejected, `${kind}:transition`); continue; }
+        }
+        const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
+          ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
+        };
+        const plan = this.buildPlan(metadata, ids, h, rotate, (reason) => increment(diagnostics.rejected, `${kind}:${reason}`));
+        if (!plan) continue;
+        increment(diagnostics.accepted, kind);
+        if (!this.modern) return plan;
+        if (primary) {
+          for (const [id, room] of plan.rooms) primary.rooms.set(id, room);
+          secondaryCount += 1;
+          if (secondaryCount >= 3) return primary;
+          break;
+        }
+        primary = plan;
+        break;
       }
-      if (!allowed) continue;
-      if (this.modern) {
-        const members = new Set(ids);
-        // A shared geographic mask may span compatible biomes, but must not
-        // erase a specialized transition between any two actual neighbors.
-        if (ids.some((id) => {
-          const coord = parseCoordinateRoomId(id)!;
-          const biome = this.biomeMap.getBiomeForRoomId(id);
-          return NEIGHBORS.some(([dx, dy]) => {
-            const neighbor = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z });
-            if (!members.has(neighbor)) return false;
-            const compatibility = areBiomesCompatible(biome, this.biomeMap.getBiomeForRoomId(neighbor));
-            return !compatibility.compatible || Boolean(compatibility.requiresTransition);
-          });
-        })) continue;
-      }
-      const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
-        ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
-      };
-      const plan = this.buildPlan(metadata, ids, h, rotate);
-      if (!plan) continue;
-      if (!this.modern) return plan;
-      if (primary) {
-        for (const [id, room] of plan.rooms) primary.rooms.set(id, room);
-        return primary;
-      }
-      primary = plan;
-      if (!hashChance(h('related'), 45 + rockiness * 0.35)) return primary;
     }
     return primary;
   }
@@ -220,6 +261,7 @@ export class TerrainFormationResolver {
     ids: readonly string[],
     hash: (label: string) => number,
     rotate: boolean,
+    reject: (reason: string) => void,
   ): RegionalPlan | null {
     const { bounds, kind, rockiness } = metadata;
     const { cols, rows } = this.grid;
@@ -237,7 +279,15 @@ export class TerrainFormationResolver {
       this.field.sample(bounds.left, bounds.top + bounds.height, bounds.z),
       this.field.sample(bounds.left + bounds.width, bounds.top + bounds.height, bounds.z),
     ] : undefined;
-    const wobble = (u: number, label: string) => (hash(`${label}:${Math.floor(u / (step * 3))}`) % 5 - 2) * 0.025;
+    const contourCache = new Map<string, number>();
+    const wobble = (u: number, label: string) => {
+      const key = `${label}:${Math.floor(u / (step * 3))}`;
+      const cached = contourCache.get(key);
+      if (cached !== undefined) return cached;
+      const value = (hash(key) % 5 - 2) * 0.025;
+      contourCache.set(key, value);
+      return value;
+    };
     for (let y = RUNUP; y < h - RUNUP; y += 1) {
       for (let x = RUNUP; x < w - RUNUP; x += 1) {
         const u = Math.floor((rotate ? y : x) / step) * step + step / 2;
@@ -345,7 +395,7 @@ export class TerrainFormationResolver {
     }
     // Reject disconnected hollows, excessive occupancy and featureless candidates.
     const openCount = mask.reduce((count, value) => count + (value === 0 ? 1 : 0), 0);
-    if (openCount < w * h * 0.48 || openCount > w * h * 0.94) return null;
+    if (openCount < w * h * 0.48 || openCount > w * h * 0.94) { reject('occupancy'); return null; }
     const seen = new Uint8Array(w * h);
     const queue = [0];
     seen[0] = 1;
@@ -362,7 +412,7 @@ export class TerrainFormationResolver {
         queue.push(next);
       }
     }
-    if (queue.length !== openCount) return null;
+    if (queue.length !== openCount) { reject('disconnected'); return null; }
 
     const rooms = new Map<string, TerrainFormationRoomPlan>();
     for (const roomId of ids) {
@@ -396,7 +446,7 @@ export class TerrainFormationResolver {
           if (internalRunup && (metadata.geography || !outsideRunup)) protectedCells.add(key);
         }
       }
-      if (solidCells.size > cols * rows * 0.74) return null;
+      if (solidCells.size > cols * rows * 0.74) { reject('room-occupancy'); return null; }
       const oldAccess = this.edgeAccess(roomId);
       const external = oldAccess.filter((plan) => !internalSides.has(plan.side));
       for (const plan of oldAccess) {
@@ -412,7 +462,7 @@ export class TerrainFormationResolver {
         }
       }
       const internalAccess = this.internalOpenings(local, internalSides);
-      if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) return null;
+      if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) { reject('maneuverability'); return null; }
       rooms.set(roomId, { metadata, solidCells, protectedCells, internalSides, internalAccess });
     }
     return { metadata, rooms };

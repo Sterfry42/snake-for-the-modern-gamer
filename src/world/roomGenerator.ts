@@ -137,6 +137,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       }
       started = performance.now();
     });
+    diagnostics.formationPlanning = this.terrainFormationResolver.diagnosticsFor(roomId);
     return { room, diagnostics };
   }
 

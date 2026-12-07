@@ -2,7 +2,7 @@ import type { GridConfig } from '../../config/gameConfig.js';
 import type { RoomSnapshot } from '../types.js';
 import { isSolidTile } from '../tiles.js';
 import type { GeographySample } from './geographyField.js';
-import type { TerrainFormationMetadata } from './terrainFormations.js';
+import type { FormationPlanningDiagnostics, TerrainFormationMetadata } from './terrainFormations.js';
 
 export interface TerrainRoomDiagnostics {
   roomId: string;
@@ -11,6 +11,7 @@ export interface TerrainRoomDiagnostics {
   classicObstacleCells: string[];
   stageMs: Record<string, number>;
   geography?: GeographySample;
+  formationPlanning?: FormationPlanningDiagnostics;
   geographySite?: 'open' | 'valley' | 'rock-edge' | 'rocky';
 }
 
@@ -22,6 +23,9 @@ export interface TerrainSeamIssue {
   kind: 'mismatch' | 'runup';
   sameFormation: boolean;
   special: boolean;
+  roomBiome?: string;
+  neighborBiome?: string;
+  edgeTiles?: [string | undefined, string | undefined];
   x: number;
   y: number;
 }
@@ -87,6 +91,9 @@ export function auditTerrainAtlas(
   const formations = new Map<string, TerrainFormationMetadata>();
   const stageTotals: Record<string, number> = {};
   const stageMax: Record<string, number> = {};
+  const planningRegions = new Map<string, FormationPlanningDiagnostics>();
+  let rockyRooms = 0;
+  let rockyFormationRooms = 0;
   let formationRooms = 0;
   let formationRoomsWithClassic = 0;
   let classicObstacleCells = 0;
@@ -99,6 +106,11 @@ export function auditTerrainAtlas(
       const room = rooms[ry]?.[rx];
       if (!room) continue;
       const trace = traces.get(room.id);
+      if (trace?.formationPlanning) planningRegions.set(trace.formationPlanning.regionId, trace.formationPlanning);
+      if ((trace?.geography?.rockiness ?? 0) >= 45) {
+        rockyRooms += 1;
+        if (room.terrainFormation) rockyFormationRooms += 1;
+      }
       if (room.terrainFormation) {
         formations.set(room.terrainFormation.id, room.terrainFormation);
         formationRooms += 1;
@@ -154,6 +166,7 @@ export function auditTerrainAtlas(
           const badRunup = openA && openB && Array.from({ length: 5 }, (_, depth) => depth).some((depth) => !passable(a(depth)) || !passable(b(depth)));
           if (mismatch || badRunup) seamIssues.push({
             roomId: room.id, neighborId: other.id, side, lane, sameFormation, special,
+            roomBiome: room.biomeId, neighborBiome: other.biomeId, edgeTiles: [a(0), b(0)],
             kind: mismatch ? 'mismatch' : 'runup',
             x: rx * cols + (side === 'east' ? cols : lane),
             y: ry * rows + (side === 'south' ? rows : lane),
@@ -239,7 +252,14 @@ export function auditTerrainAtlas(
       });
     }
   }
+  const specialSeamGroups: Record<string, number> = {};
+  for (const issue of seamIssues) {
+    if (!issue.special) continue;
+    const key = `${[issue.roomBiome, issue.neighborBiome].sort().join('/')}:${issue.kind}:${issue.edgeTiles?.join('/')}`;
+    specialSeamGroups[key] = (specialSeamGroups[key] ?? 0) + 1;
+  }
   return {
+    planningRegions: [...planningRegions.values()], rockyRooms, rockyFormationRooms, specialSeamGroups,
     roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
     landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,
     classicObstacleCells, formationClassicCells, formationRoomsWithClassic,

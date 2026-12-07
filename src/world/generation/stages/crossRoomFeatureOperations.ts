@@ -9,6 +9,7 @@ import { mergeProtectedCells } from '../edgeAccess.js';
 
 export class CrossRoomFeatureOperations {
   private readonly worldSalt: number;
+  private readonly modern: boolean;
 
   constructor(
     private readonly biomeMap: BiomeMap,
@@ -16,6 +17,7 @@ export class CrossRoomFeatureOperations {
     private readonly formationAt?: (roomId: string) => boolean,
   ) {
     this.worldSalt = identity.barrierSalt ^ identity.riverSalt;
+    this.modern = (identity.terrainVersion ?? 0) >= 2;
   }
 
   place(context: RoomGenerationContext): void {
@@ -149,6 +151,10 @@ export class CrossRoomFeatureOperations {
     if (this.isStartingArea(roomX, roomY, roomZ)) {
       return;
     }
+    if (this.modern) {
+      this.placeMeanderingRivers(layout, grid, roomX, roomY, roomZ, protectedCells);
+      return;
+    }
     const length = 15;
     for (let offset = 0; offset < length; offset += 1) {
       this.drawRiverIfPresent(
@@ -175,6 +181,113 @@ export class CrossRoomFeatureOperations {
         'south',
         protectedCells,
       );
+    }
+  }
+
+  /** A river owns its entire bounded room path. Both sides of each seam
+   * derive the same crossing from the same source and segment number. */
+  private placeMeanderingRivers(
+    layout: string[][],
+    grid: GridConfig,
+    roomX: number,
+    roomY: number,
+    z: number,
+    protectedCells?: ProtectedCells,
+  ): void {
+    if (grid.cols < 24 || grid.rows < 22) return;
+    const eligible = (x: number, y: number) => {
+      const id = `${x},${y},${z}`;
+      const biome = this.biomeMap.getBiomeForRoomId(id).id;
+      return !this.isStartingArea(x, y, z) && !this.isSpecialHouseRoom(x, y, z) &&
+        biome !== 'elderwood-maze' && biome !== 'mosaic-coast' &&
+        !biomeCountsAs(biome, 'ocean') && !this.formationAt?.(id);
+    };
+    // Sources live on a coarse lattice; paths only move east or south.
+    // The finite lookback is sufficient even for the longest tributary.
+    const spacing = 4;
+    const reach = 12;
+    const paths: Array<{ points: Array<{ x: number; y: number }>; width: number; salt: number }> = [];
+    for (let sy = Math.floor((roomY - reach) / spacing); sy <= Math.floor(roomY / spacing); sy += 1) {
+      for (let sx = Math.floor((roomX - reach) / spacing); sx <= Math.floor(roomX / spacing); sx += 1) {
+        const salt = hashRoomCoordinates(sx, sy, z, 0x713, this.worldSalt);
+        if (salt % 100 >= 36) continue;
+        const x = sx * spacing + salt % spacing;
+        const y = sy * spacing + Math.floor(salt / spacing) % spacing;
+        if (x > roomX || y > roomY || roomX - x + roomY - y >= reach || !eligible(x, y)) continue;
+        const points = [{ x, y }];
+        const length = 5 + salt % 8;
+        const eastward = salt % 2 === 0;
+        for (let i = 1; i < length; i += 1) {
+          const last = points[points.length - 1]!;
+          const roll = hashRoomCoordinates(last.x, last.y, z, 0x739 + i, salt);
+          const east = roll % 100 < (eastward ? 72 : 28);
+          const options = east
+            ? [{ x: last.x + 1, y: last.y }, { x: last.x, y: last.y + 1 }]
+            : [{ x: last.x, y: last.y + 1 }, { x: last.x + 1, y: last.y }];
+          const next = options.find((point) => eligible(point.x, point.y));
+          if (!next) break;
+          points.push(next);
+        }
+        const width = 3 + salt % 3;
+        paths.push({ points, width, salt });
+        // A short tributary branches from the main channel on the other axis.
+        if (salt % 5 === 0 && points.length >= 5) {
+          const index = 2;
+          const start = points[index]!;
+          const next = points[index + 1]!;
+          const dx = next.x === start.x ? 1 : 0;
+          const dy = 1 - dx;
+          const branch = [start];
+          for (let i = 1; i <= 3; i += 1) {
+            const point = { x: start.x + dx * i, y: start.y + dy * i };
+            if (!eligible(point.x, point.y) || points.some((p) => p.x === point.x && p.y === point.y)) break;
+            branch.push(point);
+          }
+          if (branch.length > 1) paths.push({ points: branch, width: 3, salt });
+        }
+      }
+    }
+    const bridges: Array<{ left: number; top: number; width: number; height: number }> = [];
+    for (const { points, width, salt } of paths) {
+      const index = points.findIndex((point) => point.x === roomX && point.y === roomY);
+      if (index < 0 || points.length < 2) continue;
+      const centerX = Math.floor(grid.cols / 2);
+      const centerY = Math.floor(grid.rows / 2);
+      const left = roomX * grid.cols;
+      const top = roomY * grid.rows;
+      const lane = (x: number, y: number, span: number, axis: number) =>
+        7 + hashRoomCoordinates(x, y, z, axis, salt) % Math.max(1, span - width - 13);
+      const draw = (x: number, y: number, w: number, h: number) =>
+        this.drawGlobalRect(layout, grid, roomX, roomY, { left: left + x, top: top + y, width: w, height: h }, '~', protectedCells);
+      const horizontal = (a: number, b: number, y: number) =>
+        draw(Math.min(a, b), y, Math.abs(a - b) + width, width);
+      const vertical = (a: number, b: number, x: number) =>
+        draw(x, Math.min(a, b), width, Math.abs(a - b) + width);
+      const previous = points[index - 1];
+      const next = points[index + 1];
+      if (previous?.x === roomX - 1) {
+        const y = lane(previous.x, previous.y, grid.rows, 0x751);
+        horizontal(0, centerX, y);
+        vertical(y, centerY, centerX);
+      } else if (previous) {
+        const x = lane(previous.x, previous.y, grid.cols, 0x76d);
+        vertical(0, centerY, x);
+        horizontal(x, centerX, centerY);
+      }
+      if (next?.x === roomX + 1) {
+        const y = lane(roomX, roomY, grid.rows, 0x751);
+        vertical(centerY, y, centerX);
+        horizontal(centerX, grid.cols - 1, y);
+        if (index > 0) bridges.push({ left: left + grid.cols - 8, top: top + y - 2, width: 3, height: width + 4 });
+      } else if (next) {
+        const x = lane(roomX, roomY, grid.cols, 0x76d);
+        horizontal(centerX, x, centerY);
+        vertical(centerY, grid.rows - 1, x);
+        if (index > 0) bridges.push({ left: left + x - 2, top: top + grid.rows - 8, width: width + 4, height: 3 });
+      }
+    }
+    for (const bridge of bridges) {
+      this.drawGlobalRect(layout, grid, roomX, roomY, bridge, 'O', protectedCells);
     }
   }
 
