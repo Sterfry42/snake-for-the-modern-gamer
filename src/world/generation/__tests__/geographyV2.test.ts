@@ -100,12 +100,12 @@ describe('geography version 2', () => {
           for (let lane = 0; lane < span; lane += 1) {
             const keyA = (depth: number) => vectorKey(side === 'east' ? { x: grid.cols - 1 - depth, y: lane } : { x: lane, y: grid.rows - 1 - depth });
             const keyB = (depth: number) => vectorKey(side === 'east' ? { x: depth, y: lane } : { x: lane, y: depth });
-            const blocked = plan.solidCells.has(keyA(0));
-            expect(other.solidCells.has(keyB(0))).toBe(blocked);
+            const blocked = plan.solidCells.has(keyA(0)) || Boolean(plan.waterCells?.has(keyA(0)));
+            expect(other.solidCells.has(keyB(0)) || Boolean(other.waterCells?.has(keyB(0)))).toBe(blocked);
             if (!blocked) {
               for (let depth = 0; depth < 5; depth += 1) {
-                expect(plan.solidCells.has(keyA(depth))).toBe(false);
-                expect(other.solidCells.has(keyB(depth))).toBe(false);
+                expect(plan.solidCells.has(keyA(depth)) || Boolean(plan.waterCells?.has(keyA(depth)))).toBe(false);
+                expect(other.solidCells.has(keyB(depth)) || Boolean(other.waterCells?.has(keyB(depth)))).toBe(false);
               }
             }
           }
@@ -115,6 +115,44 @@ describe('geography version 2', () => {
     expect(landscapes).toBeGreaterThan(0);
     expect(related).toBeGreaterThan(0);
     expect(kinds.size).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
+  it('keeps claimed footprints connected and leaves exposed five-tile rims free of planned obstacles', () => {
+    let checked = 0;
+    for (let n = 0; n < 8; n += 1) {
+      const plans = collect(fixture(`irregular-footprint-${n}`));
+      for (const [id, plan] of plans) {
+        const members = new Set(plan.metadata.roomIds);
+        expect(members.has(id)).toBe(true);
+        const queue = [id];
+        const seen = new Set(queue);
+        for (let i = 0; i < queue.length; i += 1) {
+          const [x = 0, y = 0, z = 0] = queue[i]!.split(',').map(Number);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const next = `${x + dx},${y + dy},${z}`;
+            if (!members.has(next) || seen.has(next)) continue;
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+        expect(seen.size).toBe(members.size);
+        for (const [side, dx, dy] of [['west', -1, 0], ['east', 1, 0], ['north', 0, -1], ['south', 0, 1]] as const) {
+          const [x = 0, y = 0, z = 0] = id.split(',').map(Number);
+          if (members.has(`${x + dx},${y + dy},${z}`)) continue;
+          expect(plan.internalSides.has(side)).toBe(false);
+          for (let depth = 0; depth < 5; depth += 1) {
+            const span = dx ? grid.rows : grid.cols;
+            for (let lane = 0; lane < span; lane += 1) {
+              const key = vectorKey({ x: dx < 0 ? depth : dx > 0 ? grid.cols - 1 - depth : lane,
+                y: dy < 0 ? depth : dy > 0 ? grid.rows - 1 - depth : lane });
+              expect(plan.solidCells.has(key) || Boolean(plan.waterCells?.has(key))).toBe(false);
+            }
+          }
+        }
+        checked += 1;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   }, 60_000);
 
   it('accounts for every attempted formation and shares stable diagnostics across room queries', () => {
@@ -299,9 +337,13 @@ describe('geography version 2', () => {
       for (let x = bounds.left; x < bounds.left + bounds.width; x += 1) {
         const id = `${x},${y},0`;
         const { room, diagnostics } = generator.generateWithDiagnostics(id);
-        expect(room.terrainFormation?.id).toBe(plan!.metadata.id);
-        expect(room.townPerimeter).toBeUndefined();
-        expect(room.town).toBeUndefined();
+        if (!plan!.metadata.roomIds || plan!.metadata.roomIds.includes(id)) {
+          expect(room.terrainFormation?.id).toBe(plan!.metadata.id);
+          expect(room.townPerimeter).toBeUndefined();
+          expect(room.town).toBeUndefined();
+        } else {
+          expect(room.terrainFormation?.id).not.toBe(plan!.metadata.id);
+        }
         for (const road of room.townRoads ?? []) {
           for (const key of townRoadCells(road, grid)) expect(diagnostics.plannedSolid).not.toContain(key);
         }
@@ -314,7 +356,8 @@ describe('geography version 2', () => {
     expect(audit.formationSeamIssues).toBe(0);
     expect(audit.lostPlannedSolid).toBe(0);
     expect(audit.blockedProtectedOpen).toBe(0);
-    expect(audit.routes).toHaveLength(2);
+    expect(audit.lostPlannedWater).toBe(0);
+    expect(audit.routes.filter((route) => route.formationId === plan!.metadata.id)).toHaveLength(2);
     for (const room of rooms.flat().reverse()) expect(reverse.generate(room.id).layout).toEqual(room.layout);
   }, 60_000);
 });

@@ -723,7 +723,7 @@ export class StructureOperations {
     this.replaceLayout(context, room.layout);
     if (this.structureResolver.usesGeography) {
       // Use both pristine district templates so either generation order gives
-      // the same safe crossing. Never punch holes through building shells.
+      // the same safe crossing. Prefer leaving building shells intact.
       const connections = this.structureResolver.getTownConnections(context.roomId);
       const opposite: Record<EdgeSide, EdgeSide> = { north: 'south', south: 'north', east: 'west', west: 'east' };
       const point = (side: EdgeSide, lane: number, depth: number) => ({
@@ -739,14 +739,37 @@ export class StructureOperations {
         internal.add(side);
         const other = renderDistrict(neighborId, district);
         const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
+        const laneTiles = (lane: number) => Array.from({ length: 5 }, (_, depth) => {
+          const a = point(side, lane, depth);
+          const b = point(opposite[side], lane, depth);
+          return [room.layout[a.y]?.[a.x], other.layout[b.y]?.[b.x]];
+        }).flat();
+        const safeLanes = new Set<number>();
+        for (let lane = 5; lane < span - 5; lane += 1) {
+          if (laneTiles(lane).every(passable)) safeLanes.add(lane);
+        }
+        // If the templates leave no contiguous three-wide route, select the
+        // lowest-impact shared corridor; never remove a locked door or gate.
+        let fallback = -1;
+        let best = Infinity;
+        if (![...safeLanes].some((lane) => safeLanes.has(lane + 1) && safeLanes.has(lane + 2))) {
+          for (let lane = 5; lane + 2 < span - 5; lane += 1) {
+            const tiles = [lane, lane + 1, lane + 2].flatMap(laneTiles);
+            if (tiles.some((tile) => !passable(tile) && tile !== '#' && tile !== '~')) continue;
+            const score = tiles.filter((tile) => !passable(tile)).length * span + Math.abs(lane + 1 - Math.floor(span / 2));
+            if (score < best) { fallback = lane; best = score; }
+          }
+        }
         for (let lane = 0; lane < span; lane += 1) {
-          // Corner lanes are governed by the perpendicular exterior wall.
-          const safe = lane >= 5 && lane < span - 5 && Array.from({ length: 5 }, (_, depth) => {
-            const a = point(side, lane, depth);
-            const b = point(opposite[side], lane, depth);
-            return passable(room.layout[a.y]?.[a.x]) && passable(other.layout[b.y]?.[b.x]);
-          }).every(Boolean);
-          if (!safe) {
+          if (fallback >= 0 && lane >= fallback && lane < fallback + 3) {
+            safeLanes.add(lane);
+            for (let depth = 0; depth < 5; depth += 1) {
+              const a = point(side, lane, depth);
+              const tile = context.canvas.get(a.x, a.y);
+              if (tile === '#' || tile === '~') context.canvas.set(a.x, a.y, 'E');
+            }
+          }
+          if (!safeLanes.has(lane)) {
             const a = point(side, lane, 0);
             context.canvas.set(a.x, a.y, '#');
           }

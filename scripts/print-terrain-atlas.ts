@@ -97,6 +97,24 @@ if (args.includes('--ascii')) {
   if (args.includes('--formation-bounds')) {
     for (const formation of formations.values()) {
       const b = formation.bounds;
+      if (formation.roomIds) {
+        const members = new Set(formation.roomIds);
+        for (const id of members) {
+          const [rx = 0, ry = 0, rz = 0] = id.split(',').map(Number);
+          const x = (rx - left) * grid.cols;
+          const y = (ry - top) * grid.rows;
+          const edges = [
+            [-1, 0, `M${x} ${y}v${grid.rows}`],
+            [1, 0, `M${x + grid.cols} ${y}v${grid.rows}`],
+            [0, -1, `M${x} ${y}h${grid.cols}`],
+            [0, 1, `M${x} ${y + grid.rows}h${grid.cols}`],
+          ] as const;
+          for (const [dx, dy, path] of edges) {
+            if (!members.has(`${rx + dx},${ry + dy},${rz}`)) lines.push(`<path d="${path}" stroke="#e9ca82" stroke-width=".8" fill="none" stroke-dasharray="2 2"/>`);
+          }
+        }
+        continue;
+      }
       lines.push(`<rect x="${(b.left - left) * grid.cols}" y="${(b.top - top) * grid.rows}" width="${b.width * grid.cols}" height="${b.height * grid.rows}" stroke="#e9ca82" stroke-width=".8" fill="none" stroke-dasharray="2 2"/>`);
     }
   }

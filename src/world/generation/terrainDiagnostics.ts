@@ -306,6 +306,10 @@ export function auditTerrainAtlas(
   }
   return {
     planningRegions: [...planningRegions.values()], rockyRooms, rockyFormationRooms, specialSeamGroups,
+    footprintSizes: [...formations.values()].map((formation) => ({ id: formation.id, kind: formation.kind,
+      claimedRooms: formation.roomIds?.length ?? formation.bounds.width * formation.bounds.height,
+      boundingRooms: formation.bounds.width * formation.bounds.height,
+      watercourse: Boolean(formation.watercourse) })),
     waterRooms: riverRooms, waterCells, sharedWaterLanes, mismatchedWaterLanes,
     roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
     landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,

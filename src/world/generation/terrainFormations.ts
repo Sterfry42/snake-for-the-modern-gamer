@@ -301,6 +301,12 @@ export class TerrainFormationResolver {
             });
           })) { increment(diagnostics.rejected, `${kind}:transition`); continue; }
         }
+        if (this.modern && !primary &&
+          ['mountain', 'ridge', 'canyon', 'ravine', 'valley', 'escarpment', 'basin-network'].includes(kind) &&
+          ids.length < (kind === 'mountain' || kind === 'basin-network' ? 8 : 6)) {
+          increment(diagnostics.rejected, `${kind}:family-minimum`);
+          continue;
+        }
         const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
           ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}`, roomIds: ids } : {}),
         };
