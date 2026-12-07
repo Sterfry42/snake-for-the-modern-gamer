@@ -1,0 +1,291 @@
+import { describe, expect, it, vi } from 'vitest';
+import { defaultGameConfig } from '../../../config/gameConfig.js';
+import { createRng } from '../../../core/rng.js';
+import { vectorKey } from '../../../core/math.js';
+import { getBiomeDefinition } from '../../biomes.js';
+import { RoomGenerator } from '../../roomGenerator.js';
+import type { RoomSnapshot } from '../../types.js';
+import { townRoadCells } from '../../townRoads.js';
+import { SeededBiomeMap } from '../biomeMap.js';
+import { GeographyField, formationPalette } from '../geographyField.js';
+import { createLandscapeResolver, TerrainFormationResolver, type TerrainFormationRoomPlan } from '../terrainFormations.js';
+import { MultiRoomStructureResolver, getHumanTownDistricts, getHumanTownFootprint, getHumanTownEntranceRoomId, getHumanTownExitRoomIds } from '../townStructureResolver.js';
+import type { MultiRoomStructurePlacement } from '../multiRoomStructures.js';
+import { RegionalRoadResolver } from '../regionalRoadResolver.js';
+import { TransitionContractResolver } from '../transitionContracts.js';
+import type { EdgeAccessPlan } from '../edgeAccess.js';
+import { auditTerrainAtlas, type TerrainRoomDiagnostics } from '../terrainDiagnostics.js';
+import { createWorldGenerationIdentity } from '../worldGenerationIdentity.js';
+
+const grid = defaultGameConfig.grid;
+function flatBiome(seed: string) {
+  const original = new SeededBiomeMap(createWorldGenerationIdentity(seed));
+  return {
+    getBiomeForRoomId: () => ({ ...getBiomeDefinition('jade-peak-province'), rockiness: 90 }),
+    createPalette: (id: string) => original.createPalette(id),
+  };
+}
+
+function fixture(seed: string) {
+  const access = (): EdgeAccessPlan[] => (['north', 'south', 'east', 'west'] as const).map((side) => ({
+    side, open: true, openingCenter: Math.floor((side === 'north' || side === 'south' ? grid.cols : grid.rows) / 2),
+    openingWidth: 7, runupDepth: 5, reason: 'normalExit',
+  }));
+  return new TerrainFormationResolver(grid, flatBiome(seed), createWorldGenerationIdentity(seed), () => true, access);
+}
+
+function collect(resolver: TerrainFormationResolver, left = 12, top = 12) {
+  const result = new Map<string, TerrainFormationRoomPlan>();
+  for (let y = top; y < top + 12; y += 1) {
+    for (let x = left; x < left + 12; x += 1) {
+      const id = `${x},${y},0`;
+      const plan = resolver.resolve(id);
+      if (plan) result.set(id, plan);
+    }
+  }
+  return result;
+}
+
+describe('geography version 2', () => {
+  it('samples bounded continuous regional fields and biases biome palettes without excluding other families', () => {
+    const seed = 'geography-field';
+    const identity = createWorldGenerationIdentity(seed);
+    expect(identity.terrainVersion).toBe(2);
+    const field = new GeographyField(identity, flatBiome(seed));
+    const same = new GeographyField(identity, flatBiome(seed));
+    for (const z of [0, -1]) {
+      for (const x of [-12, -6, 0, 6, 12]) {
+        const a = field.sample(x - 0.001, 3, z);
+        const b = field.sample(x + 0.001, 3, z);
+        expect(same.sample(x - 0.001, 3, z)).toEqual(a);
+        for (const k of ['rockiness', 'ruggedness', 'moisture', 'relief'] as const) {
+          expect(a[k]).toBeGreaterThanOrEqual(0);
+          expect(a[k]).toBeLessThanOrEqual(100);
+          expect(Math.abs(a[k] - b[k])).toBeLessThan(0.1);
+        }
+      }
+    }
+    const sample = field.sample(12, 12, 0);
+    const jade = formationPalette('jade-peak-province', sample);
+    const liberty = formationPalette('liberty-badlands', sample);
+    expect(jade.filter((kind) => kind === 'ridge').length).toBeGreaterThan(liberty.filter((kind) => kind === 'ridge').length);
+    expect(liberty.filter((kind) => kind === 'mesa').length).toBeGreaterThan(jade.filter((kind) => kind === 'mesa').length);
+    expect(jade).toContain('mesa');
+  });
+
+  it('generates related bounded formations and canonical seams independently of query order', () => {
+    const kinds = new Set<string>();
+    let landscapes = 0;
+    let related = 0;
+    for (let n = 0; n < 20; n += 1) {
+      const seed = `geography-composition-${n}`;
+      const plans = collect(fixture(seed));
+      if (!plans.size) continue;
+      landscapes += 1;
+      const formations = new Set([...plans.values()].map((plan) => plan.metadata.id));
+      if (formations.size > 1) related += 1;
+      expect(new Set([...plans.values()].map((plan) => plan.metadata.landscapeId)).size).toBe(1);
+      const reverse = fixture(seed);
+      for (const [id, plan] of [...plans.entries()].reverse()) {
+        kinds.add(plan.metadata.kind);
+        expect(reverse.resolve(id)).toEqual(plan);
+        const [x = 0, y = 0] = id.split(',').map(Number);
+        for (const [side, other] of [
+          ['east', plans.get(`${x + 1},${y},0`)],
+          ['south', plans.get(`${x},${y + 1},0`)],
+        ] as const) {
+          if (!other || other.metadata.id !== plan.metadata.id) continue;
+          const span = side === 'east' ? grid.rows : grid.cols;
+          for (let lane = 0; lane < span; lane += 1) {
+            const keyA = (depth: number) => vectorKey(side === 'east' ? { x: grid.cols - 1 - depth, y: lane } : { x: lane, y: grid.rows - 1 - depth });
+            const keyB = (depth: number) => vectorKey(side === 'east' ? { x: depth, y: lane } : { x: lane, y: depth });
+            const blocked = plan.solidCells.has(keyA(0));
+            expect(other.solidCells.has(keyB(0))).toBe(blocked);
+            if (!blocked) {
+              for (let depth = 0; depth < 5; depth += 1) {
+                expect(plan.solidCells.has(keyA(depth))).toBe(false);
+                expect(other.solidCells.has(keyB(depth))).toBe(false);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(landscapes).toBeGreaterThan(0);
+    expect(related).toBeGreaterThan(0);
+    expect(kinds.size).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
+  it('keeps all four existing district modules connected in compact and linear footprints', () => {
+    for (const layoutId of ['compact', 'linear-east-west', 'linear-north-south'] as const) {
+      for (const seed of [0, 1, 2, 3]) {
+        const width = layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
+        const height = layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
+        const placement: MultiRoomStructurePlacement = {
+          id: 'fixture', kind: 'humanTown', seed, layoutId,
+          anchor: { x: 40, y: 40, z: 0 },
+          bounds: { left: 40, top: 40, width, height, z: 0 },
+        };
+        const footprint = getHumanTownFootprint(placement);
+        const keys = Object.keys(footprint.districts);
+        expect(Object.values(footprint.districts).sort()).toEqual(['backAlley', 'marketStreet', 'residentialStreet', 'townCenter']);
+        const seen = new Set([keys[0]!]);
+        const queue = [keys[0]!];
+        for (let i = 0; i < queue.length; i += 1) {
+          const [x = 0, y = 0] = queue[i]!.split(',').map(Number);
+          expect(x).toBeGreaterThan(0);
+          expect(y).toBeGreaterThan(0);
+          expect(x).toBeLessThan(width - 1);
+          expect(y).toBeLessThan(height - 1);
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const next = `${x + dx},${y + dy}`;
+            if (!footprint.districts[next] || seen.has(next)) continue;
+            seen.add(next);
+            queue.push(next);
+          }
+        }
+        expect(seen.size).toBe(4);
+        const entrance = getHumanTownEntranceRoomId(placement);
+        const exit = getHumanTownExitRoomIds(placement)[0];
+        expect(entrance).not.toBe(exit);
+      }
+    }
+  });
+
+  it('selects whole town sites outside the immutable geography plan', () => {
+    const seed = 'geography-town-sites';
+    const identity = createWorldGenerationIdentity(seed);
+    const biome = flatBiome(seed);
+    const geography = createLandscapeResolver(grid, biome, identity);
+    const towns = new MultiRoomStructureResolver(identity, biome, grid, geography);
+    let found = 0;
+    for (let y = 4; y < 7; y += 1) {
+      for (let x = 4; x < 7; x += 1) {
+        const town = towns.resolveRegionTown(x, y, 0);
+        if (!town) continue;
+        found += 1;
+        expect(Object.keys(getHumanTownDistricts(town))).toHaveLength(4);
+        for (let ry = town.bounds.top; ry < town.bounds.top + town.bounds.height; ry += 1) {
+          for (let rx = town.bounds.left; rx < town.bounds.left + town.bounds.width; rx += 1) {
+            expect(geography.resolve(`${rx},${ry},0`)).toBeUndefined();
+          }
+        }
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+  }, 30_000);
+
+  it('reroutes a road around a newly impassable planned room rather than clearing it', () => {
+    const identity = createWorldGenerationIdentity('geography-road-fixture');
+    const biome = flatBiome(identity.seed);
+    const towns = new MultiRoomStructureResolver(identity, biome, grid, null);
+    vi.spyOn(towns, 'resolveRegionTown').mockImplementation((x, y, z) => {
+      if (z !== 0 || y !== 4 || (x !== 4 && x !== 5)) return null;
+      const left = x * 10 + 2;
+      const top = y * 10 + 2;
+      return { id: `fixture:${x},${y}`, kind: 'humanTown', anchor: { x: left, y: top, z },
+        seed: x === 4 ? 2 : 0, bounds: { left, top, width: 4, height: 4, z } };
+    });
+    const transitions = new TransitionContractResolver(identity, biome, grid);
+    const old = new RegionalRoadResolver(grid, biome, towns, transitions);
+    const all = (resolver: RegionalRoadResolver) => {
+      const found = new Map<string, NonNullable<ReturnType<RegionalRoadResolver['resolve']>>>();
+      for (let y = 40; y < 60; y += 1) {
+        for (let x = 40; x < 60; x += 1) {
+          const id = `${x},${y},0`;
+          const road = resolver.resolve(id);
+          if (road) found.set(id, road);
+        }
+      }
+      return found;
+    };
+    const baseline = all(old);
+    const blocked = [...baseline.entries()].find(([, road]) => road.previousRoomId && road.nextRoomId)?.[0];
+    expect(blocked).toBeDefined();
+    const solids = new Set<string>();
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) solids.add(vectorKey({ x, y }));
+    }
+    const [bx = 0, by = 0] = blocked!.split(',').map(Number);
+    const plan: TerrainFormationRoomPlan = {
+      metadata: { id: 'rock', kind: 'mountain', rockiness: 90, bounds: { left: bx, top: by, width: 1, height: 1, z: 0 } },
+      solidCells: solids, protectedCells: solids, internalSides: new Set(), internalAccess: [],
+    };
+    const modern = new RegionalRoadResolver(grid, biome, towns, transitions, undefined, (id) => id === blocked ? plan : undefined);
+    const rerouted = all(modern);
+    expect(rerouted.size).toBeGreaterThan(0);
+    expect(rerouted.has(blocked!)).toBe(false);
+  }, 30_000);
+
+  it('audits finished formation tiles, protected paths and road footprints using actual generation', () => {
+    const seed = 'geography-v2-pipeline';
+    const identity = createWorldGenerationIdentity(seed);
+    const biome = new SeededBiomeMap(identity);
+    const geography = createLandscapeResolver(grid, biome, identity);
+    let plan: TerrainFormationRoomPlan | undefined;
+    for (let y = -24; y < 24 && !plan; y += 1) {
+      for (let x = -24; x < 24 && !plan; x += 1) plan = geography.resolve(`${x},${y},0`);
+    }
+    expect(plan).toBeDefined();
+    const bounds = plan!.metadata.bounds;
+    const generator = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const reverse = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const rooms: RoomSnapshot[][] = [];
+    const traces = new Map<string, TerrainRoomDiagnostics>();
+    for (let y = bounds.top; y < bounds.top + bounds.height; y += 1) {
+      const row: RoomSnapshot[] = [];
+      for (let x = bounds.left; x < bounds.left + bounds.width; x += 1) {
+        const id = `${x},${y},0`;
+        const { room, diagnostics } = generator.generateWithDiagnostics(id);
+        expect(room.terrainFormation?.id).toBe(plan!.metadata.id);
+        expect(room.townPerimeter).toBeUndefined();
+        expect(room.town).toBeUndefined();
+        for (const road of room.townRoads ?? []) {
+          for (const key of townRoadCells(road, grid)) expect(diagnostics.plannedSolid).not.toContain(key);
+        }
+        row.push(room);
+        traces.set(id, diagnostics);
+      }
+      rooms.push(row);
+    }
+    const audit = auditTerrainAtlas(rooms, grid, traces);
+    expect(audit.formationSeamIssues).toBe(0);
+    expect(audit.lostPlannedSolid).toBe(0);
+    expect(audit.blockedProtectedOpen).toBe(0);
+    expect(audit.routes).toHaveLength(2);
+    for (const room of rooms.flat().reverse()) expect(reverse.generate(room.id).layout).toEqual(room.layout);
+  }, 60_000);
+});
+
+describe('finished atlas diagnostics', () => {
+  const small = { cols: 12, rows: 12 };
+  const room = (id: string, layout: string[]): RoomSnapshot => ({
+    id, layout, portals: [], biomeId: 'verdigris-basin', biomeTitle: 'test',
+    backgroundColor: 0, wallColor: 0, wallOutlineColor: 0,
+  });
+  it('reports a one-sided seam and a short run-up instead of hiding them', () => {
+    const a = Array.from({ length: 12 }, () => '.'.repeat(12));
+    const b = [...a];
+    a[5] = '...........#';
+    b[6] = '.#..........';
+    const result = auditTerrainAtlas([[room('0,0,0', a), room('1,0,0', b)]], small);
+    expect(result.seamIssues).toEqual(expect.arrayContaining([
+      expect.objectContaining({ lane: 5, kind: 'mismatch' }),
+      expect.objectContaining({ lane: 6, kind: 'runup' }),
+    ]));
+  });
+  it('measures real detours, classic retention and a damaged reservation', () => {
+    const layout = Array.from({ length: 12 }, (_, y) => y >= 2 && y <= 9 ? '.....##.....' : '.'.repeat(12));
+    const value = room('0,0,0', layout);
+    value.terrainFormation = { id: 'ridge', kind: 'ridge', rockiness: 80, bounds: { left: 0, top: 0, width: 1, height: 1, z: 0 } };
+    const traces = new Map<string, TerrainRoomDiagnostics>([[value.id, {
+      roomId: value.id, plannedSolid: ['5,2', '2,2'], protectedOpen: ['5,3'],
+      classicObstacleCells: ['6,4'], stageMs: { 'random-obstacles': 1 },
+    }]]);
+    const result = auditTerrainAtlas([[value]], small, traces);
+    expect(result.lostPlannedSolid).toBe(1);
+    expect(result.blockedProtectedOpen).toBe(1);
+    expect(result.formationClassicCells).toBe(1);
+    expect(result.routes.find((route) => route.axis === 'east-west')?.ratio).toBeGreaterThan(1);
+  });
+});

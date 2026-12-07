@@ -276,7 +276,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     }
     if (this.geographyFirst && !context.townMembership && !context.townAdjacency && !context.isOcean && !context.isDenseForest && !context.isMosaicCoast) {
       const coord = parseCoordinateRoomId(context.roomId);
-      if (coord) {
+      if (coord && (coord.z !== 0 || Math.max(Math.abs(coord.x), Math.abs(coord.y)) > 2)) {
         context.geography = this.geographyField.sample(coord.x, coord.y, coord.z);
         const ratio = (context.terrainFormation?.solidCells.size ?? 0) / (context.grid.cols * context.grid.rows);
         const nearbyRock = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {

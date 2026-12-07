@@ -1,6 +1,6 @@
 # Terrain formations
 
-New worlds resolve regional terrain masks before room archetypes. Ordinary `#` collision and biome palettes remain authoritative; no new terrain sprites, elevation or one-way movement rules are introduced.
+The version-1 implementation described below resolved regional terrain masks before room archetypes. See Geography 2.0 / 3.0 for the current default. Ordinary `#` collision and biome palettes remain authoritative; no new terrain sprites, elevation or one-way movement rules are introduced.
 
 - One candidate formation per deterministic 8×8 room planning region, with bounded attempts and a rockiness-weighted family selection.
 - Nine geometry families: outcrops, mesa, peninsula, escarpment, ridge, spurs, basin/hollow, canyon and mountain. Size, orientation and stepped contour vary by seed; no literal lava or volcano biome is required.
@@ -46,4 +46,4 @@ npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --prote
 npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --terrain-version=1 > geography-v1.svg
 ```
 
-All outputs use the actual room pipeline. SVG overlays are opt-in and diagnostics go to stderr. `--no-formations` also disables geography-aware settlement/road planning for comparison. Use fresh runs to test V2; do not migrate existing cached room geometry mid-world. Ledges, cave shortcuts, player-facing geographic names and discovery remain deferred.
+All outputs use the actual room pipeline. Regression coverage is in `src/world/generation/__tests__/geographyV2.test.ts`; the original version-1 fixture tests explicitly select version 1 so their original assertions remain intact. SVG overlays are opt-in and diagnostics go to stderr. `--no-formations` also disables geography-aware settlement/road planning for comparison. Use fresh runs to test V2; do not migrate existing cached room geometry mid-world. Ledges, cave shortcuts, player-facing geographic names and discovery remain deferred.
