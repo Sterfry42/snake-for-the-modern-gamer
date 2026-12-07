@@ -25,6 +25,8 @@ import { TransitionContractResolver } from './generation/transitionContracts.js'
 import { cellsForEdgeRunup, mergeProtectedCells } from './generation/edgeAccess.js';
 import { RegionalRoadResolver } from './generation/regionalRoadResolver.js';
 import { townRoadCells } from './townRoads.js';
+import { TerrainFormationResolver } from './generation/terrainFormations.js';
+import { vectorKey } from '../core/math.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
   private readonly pipeline: RoomGenerationPipeline;
@@ -41,6 +43,7 @@ export class RoomGenerator implements RoomGenerationOperations {
   private readonly safetyOperations: SafetyOperations;
   private readonly transitionResolver: TransitionContractResolver;
   private readonly roadResolver: RegionalRoadResolver;
+  private readonly terrainFormationResolver: TerrainFormationResolver;
 
   constructor(
     grid: GridConfig,
@@ -69,6 +72,14 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.structureResolver,
       this.transitionResolver,
       JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows]),
+    );
+    this.terrainFormationResolver = new TerrainFormationResolver(
+      this.grid,
+      this.biomeMap,
+      this.worldGenerationIdentity,
+      (id) => !this.structureResolver.getTownMembership(id) &&
+        !this.structureResolver.getTownAdjacency(id) && !this.roadResolver.resolve(id),
+      (id) => this.transitionResolver.resolveForRoom(id).map((contract) => this.transitionResolver.toEdgeAccessPlan(contract)),
     );
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
@@ -124,6 +135,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       id: context.roomId,
       layout: context.canvas.toRows(),
       archetypeId: townRoom ? undefined : context.archetype?.id,
+      terrainFormation: context.terrainFormation?.metadata,
       portals: context.portals,
       questGiver: context.questGiver,
       village: context.village,
@@ -188,6 +200,17 @@ export class RoomGenerator implements RoomGenerationOperations {
     const roads = this.roadResolver.resolveAll(context.roomId);
     context.townRoads = roads.length ? roads : undefined;
     context.townRoad = roads[0];
+    if (!context.townMembership && !context.townAdjacency && !context.townRoad && !context.spawnGuard) {
+      const formation = this.terrainFormationResolver.resolve(context.roomId);
+      if (formation) {
+        context.terrainFormation = formation;
+        // The formation owns its internal seams, rather than letting the old
+        // biome-only default openings punch holes through coherent rock masses.
+        context.reservedEdgeAccess = context.reservedEdgeAccess?.filter((plan) => !formation.internalSides.has(plan.side));
+        context.protectedCells = mergeProtectedCells(formation.protectedCells,
+          ...(context.reservedEdgeAccess ?? []).map((plan) => cellsForEdgeRunup(context.grid, plan)));
+      }
+    }
     if (context.townRoad) {
       context.protectedCells = mergeProtectedCells(
         context.protectedCells,
@@ -218,7 +241,7 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   applyRoomArchetype(context: RoomGenerationContext): void {
-    if (context.townRoad) {
+    if (context.townRoad || context.terrainFormation) {
       context.archetype = { id: 'classic' };
       return;
     }
@@ -239,6 +262,24 @@ export class RoomGenerator implements RoomGenerationOperations {
       return;
     }
     this.crossRoomFeatureOperations.place(context);
+    const formation = context.terrainFormation;
+    if (formation) {
+      for (const key of formation.solidCells) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '#');
+      }
+      // The outer boundary is still governed by existing edge contracts.
+      // Interior seam lanes use the shared mask, including lanes near corners
+      // where the regional projection meets an ordinary neighboring room.
+      for (let y = 0; y < context.grid.rows; y += 1) {
+        for (let x = 0; x < context.grid.cols; x += 1) {
+          const key = vectorKey({ x, y });
+          if (!formation.protectedCells.has(key) || formation.solidCells.has(key)) continue;
+          const tile = context.canvas.get(x, y);
+          if (tile === '#' || tile === '~') context.canvas.set(x, y, '.');
+        }
+      }
+    }
     if (!context.isOcean && !context.isDenseForest) {
       this.forestOperations.placeDenseForestThresholds(
         context.layout,

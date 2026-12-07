@@ -5,6 +5,7 @@ import type { TownRoadSegment } from '../townRoads.js';
 import type { TownRoomMembership } from './multiRoomStructures.js';
 import type { TransitionContract } from './transitionContracts.js';
 import type { TerrainCanvas } from './terrainCanvas.js';
+import type { TerrainFormationRoomPlan } from './terrainFormations.js';
 import type { VegetationInstance } from '../types.js';
 import type { BulletTrainStation } from '../bulletTrainTypes.js';
 import type { RollercoasterStation } from '../rollercoasterTypes.js';
@@ -104,6 +105,7 @@ export interface RoomGenerationContext {
   townMembership?: TownRoomMembership | null;
   townAdjacency?: TownRoomMembership | null;
   townRoad?: TownRoadSegment;
+  terrainFormation?: TerrainFormationRoomPlan;
   townRoads?: readonly TownRoadSegment[];
   transitionContracts?: TransitionContract[];
   reservedEdgeAccess?: EdgeAccessPlan[];

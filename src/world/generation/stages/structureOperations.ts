@@ -124,7 +124,10 @@ export class StructureOperations {
       !context.isOcean && !context.isDenseForest && !this.isOriginRoom(context.roomId);
     const canPlaceOptionalLake =
       !context.isOcean && !context.isDenseForest && !this.isStartingArea(context.roomId);
-    const entranceRunups = this.createEntranceRunupCells(context.grid, 5);
+    const entranceRunups = mergeProtectedCells(
+      this.createEntranceRunupCells(context.grid, 5),
+      context.terrainFormation?.protectedCells,
+    );
     // Dense forest has its own rare settlement path; do not enable the ordinary structures.
     if (
       context.isDenseForest &&
