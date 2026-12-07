@@ -16,6 +16,7 @@ import { TransitionContractResolver } from '../transitionContracts.js';
 import type { EdgeAccessPlan } from '../edgeAccess.js';
 import { auditTerrainAtlas, type TerrainRoomDiagnostics } from '../terrainDiagnostics.js';
 import { createWorldGenerationIdentity } from '../worldGenerationIdentity.js';
+import { CrossRoomFeatureOperations } from '../stages/crossRoomFeatureOperations.js';
 
 const grid = defaultGameConfig.grid;
 function flatBiome(seed: string) {
@@ -114,6 +115,67 @@ describe('geography version 2', () => {
     expect(landscapes).toBeGreaterThan(0);
     expect(related).toBeGreaterThan(0);
     expect(kinds.size).toBeGreaterThanOrEqual(2);
+  }, 60_000);
+
+  it('accounts for every attempted formation and shares stable diagnostics across room queries', () => {
+    const resolver = fixture('geography-diagnostics-2.1');
+    const plans = collect(resolver);
+    const stats = resolver.diagnosticsFor('12,12,0');
+    expect(stats).toBeDefined();
+    if (!stats) throw new Error('Expected regional planning diagnostics');
+    const attempts = Object.values(stats.attempts).reduce((sum, value) => sum + value, 0);
+    const accepted = Object.values(stats.accepted).reduce((sum, value) => sum + value, 0);
+    const rejected = Object.entries(stats.rejected)
+      .filter(([reason]) => reason.includes(':'))
+      .reduce((sum, [, value]) => sum + value, 0);
+    expect(attempts).toBe(accepted + rejected);
+    expect(accepted).toBe(new Set([...plans.values()].map((plan) => plan.metadata.id)).size);
+    expect(stats.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(resolver.diagnosticsFor('23,23,0')).toBe(stats);
+  });
+
+  it('draws meandering water deterministically with matching unprotected edge lanes', () => {
+    const seed = 'river-geography-2.1';
+    const identity = createWorldGenerationIdentity(seed);
+    const biomeMap = flatBiome(seed);
+    const generator = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const operations = new CrossRoomFeatureOperations(biomeMap, identity);
+    const reverse = new CrossRoomFeatureOperations(biomeMap, identity);
+    const ids: string[] = [];
+    for (let y = 24; y < 36; y += 1) {
+      for (let x = 24; x < 36; x += 1) ids.push(`${x},${y},0`);
+    }
+    const generate = (features: CrossRoomFeatureOperations, id: string) => {
+      const context = generator.createGenerationContext(id);
+      context.isOcean = false;
+      context.isDenseForest = false;
+      features.place(context);
+      return context.canvas.toRows();
+    };
+    const layouts = new Map(ids.map((id) => [id, generate(operations, id)]));
+    let crossings = 0;
+    for (const id of [...ids].reverse()) {
+      const layout = layouts.get(id)!;
+      expect(generate(reverse, id)).toEqual(layout);
+      const [x = 0, y = 0] = id.split(',').map(Number);
+      const east = layouts.get(`${x + 1},${y},0`);
+      const south = layouts.get(`${x},${y + 1},0`);
+      if (east) {
+        for (let lane = 0; lane < grid.rows; lane += 1) {
+          const water = layout[lane]?.[grid.cols - 1] === '~';
+          expect(east[lane]?.[0] === '~').toBe(water);
+          if (water) crossings += 1;
+        }
+      }
+      if (south) {
+        for (let lane = 0; lane < grid.cols; lane += 1) {
+          const water = layout[grid.rows - 1]?.[lane] === '~';
+          expect(south[0]?.[lane] === '~').toBe(water);
+          if (water) crossings += 1;
+        }
+      }
+    }
+    expect(crossings).toBeGreaterThan(0);
   }, 60_000);
 
   it('keeps all four existing district modules connected in compact and linear footprints', () => {

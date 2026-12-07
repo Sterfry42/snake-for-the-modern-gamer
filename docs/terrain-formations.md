@@ -47,3 +47,31 @@ npx tsx scripts/print-terrain-atlas.ts geography-preview -12 -12 24 24 0 --terra
 ```
 
 All outputs use the actual room pipeline. Regression coverage is in `src/world/generation/__tests__/geographyV2.test.ts`; the original version-1 fixture tests explicitly select version 1 so their original assertions remain intact. SVG overlays are opt-in and diagnostics go to stderr. `--no-formations` also disables geography-aware settlement/road planning for comparison. Use fresh runs to test V2; do not migrate existing cached room geometry mid-world. Ledges, cave shortcuts, player-facing geographic names and discovery remain deferred.
+
+
+## Geography 2.1 inspection
+
+Modern (terrain version 2) generation now tries a major formation before related
+minor features, retries rejected footprints at smaller sizes, and may add up to
+three neighboring formations under the same landscape identity. The regional
+budget and all existing mask, seam and route validators remain in force.
+
+Atlas JSON includes `audit.planningRegions` (per-family attempts, acceptances,
+rejection reasons and planning milliseconds), `rockyRooms` and
+`rockyFormationRooms` (rockiness at least 45 among sampled ordinary rooms), and
+`specialSeamGroups` (biome pair, issue kind and edge tiles). Region timing is
+recorded at plan creation and is not the same as per-room stage latency. Inspect
+both before increasing budgets further.
+
+Modern rivers derive finite paths from a coarse source lattice, favor lower
+relief and moisture, share canonical edge lanes, and may branch. They avoid
+formation footprints and specialized biome transitions instead of restarting on
+the far side of a rock mass. This is terrain-guided routing, not a full drainage
+simulation. Existing protected passages and later room safety operations retain
+authority.
+
+Compare multiple 40-by-40 seeds with normal and --no-random atlases; compare
+formation coverage (initial target 8–15%), rocky coverage (20–35%), family
+distribution, detours, seam violations, classic obstacles, and regional timing.
+Terrain version 2 geometry changes with this tuning; regenerate cached rooms
+consistently when inspecting rather than combining old and new atlases.

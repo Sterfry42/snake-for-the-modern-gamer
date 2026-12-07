@@ -6,10 +6,19 @@ import type { ProtectedCells, RoomGenerationContext } from '../types.js';
 import type { WorldGenerationIdentity } from '../worldGenerationIdentity.js';
 import { hashRoomCoordinates } from '../worldHash.js';
 import { mergeProtectedCells } from '../edgeAccess.js';
+import { GeographyField } from '../geographyField.js';
+import { areBiomesCompatible } from '../biomeCompatibility.js';
+
+interface RiverPoint { x: number; y: number }
+interface RiverPath { points: RiverPoint[]; width: number; salt: number }
+const RIVER_SPACING = 4;
+const RIVER_REACH = 12;
 
 export class CrossRoomFeatureOperations {
   private readonly worldSalt: number;
   private readonly modern: boolean;
+  private readonly geography: GeographyField;
+  private readonly riverPaths = new Map<string, RiverPath[]>();
 
   constructor(
     private readonly biomeMap: BiomeMap,
@@ -18,6 +27,7 @@ export class CrossRoomFeatureOperations {
   ) {
     this.worldSalt = identity.barrierSalt ^ identity.riverSalt;
     this.modern = (identity.terrainVersion ?? 0) >= 2;
+    this.geography = new GeographyField(identity, biomeMap);
   }
 
   place(context: RoomGenerationContext): void {
@@ -195,56 +205,19 @@ export class CrossRoomFeatureOperations {
     protectedCells?: ProtectedCells,
   ): void {
     if (grid.cols < 24 || grid.rows < 22) return;
-    const eligible = (x: number, y: number) => {
-      const id = `${x},${y},${z}`;
-      const biome = this.biomeMap.getBiomeForRoomId(id).id;
-      return !this.isStartingArea(x, y, z) && !this.isSpecialHouseRoom(x, y, z) &&
-        biome !== 'elderwood-maze' && biome !== 'mosaic-coast' &&
-        !biomeCountsAs(biome, 'ocean') && !this.formationAt?.(id);
-    };
-    // Sources live on a coarse lattice; paths only move east or south.
-    // The finite lookback is sufficient even for the longest tributary.
-    const spacing = 4;
-    const reach = 12;
-    const paths: Array<{ points: Array<{ x: number; y: number }>; width: number; salt: number }> = [];
-    for (let sy = Math.floor((roomY - reach) / spacing); sy <= Math.floor(roomY / spacing); sy += 1) {
-      for (let sx = Math.floor((roomX - reach) / spacing); sx <= Math.floor(roomX / spacing); sx += 1) {
+    const paths: RiverPath[] = [];
+    for (let sy = Math.floor((roomY - RIVER_REACH) / RIVER_SPACING); sy <= Math.floor((roomY + RIVER_REACH) / RIVER_SPACING); sy += 1) {
+      for (let sx = Math.floor((roomX - RIVER_REACH) / RIVER_SPACING); sx <= Math.floor((roomX + RIVER_REACH) / RIVER_SPACING); sx += 1) {
         const salt = hashRoomCoordinates(sx, sy, z, 0x713, this.worldSalt);
         if (salt % 100 >= 36) continue;
-        const x = sx * spacing + salt % spacing;
-        const y = sy * spacing + Math.floor(salt / spacing) % spacing;
-        if (x > roomX || y > roomY || roomX - x + roomY - y >= reach || !eligible(x, y)) continue;
-        const points = [{ x, y }];
-        const length = 5 + salt % 8;
-        const eastward = salt % 2 === 0;
-        for (let i = 1; i < length; i += 1) {
-          const last = points[points.length - 1]!;
-          const roll = hashRoomCoordinates(last.x, last.y, z, 0x739 + i, salt);
-          const east = roll % 100 < (eastward ? 72 : 28);
-          const options = east
-            ? [{ x: last.x + 1, y: last.y }, { x: last.x, y: last.y + 1 }]
-            : [{ x: last.x, y: last.y + 1 }, { x: last.x + 1, y: last.y }];
-          const next = options.find((point) => eligible(point.x, point.y));
-          if (!next) break;
-          points.push(next);
-        }
-        const width = 3 + salt % 3;
-        paths.push({ points, width, salt });
-        // A short tributary branches from the main channel on the other axis.
-        if (salt % 5 === 0 && points.length >= 5) {
-          const index = 2;
-          const start = points[index]!;
-          const next = points[index + 1]!;
-          const dx = next.x === start.x ? 1 : 0;
-          const dy = 1 - dx;
-          const branch = [start];
-          for (let i = 1; i <= 3; i += 1) {
-            const point = { x: start.x + dx * i, y: start.y + dy * i };
-            if (!eligible(point.x, point.y) || points.some((p) => p.x === point.x && p.y === point.y)) break;
-            branch.push(point);
-          }
-          if (branch.length > 1) paths.push({ points: branch, width: 3, salt });
-        }
+        const x = sx * RIVER_SPACING + salt % RIVER_SPACING;
+        const y = sy * RIVER_SPACING + Math.floor(salt / RIVER_SPACING) % RIVER_SPACING;
+        const dx = (salt & 4) === 0 ? 1 : -1;
+        const dy = (salt & 8) === 0 ? 1 : -1;
+        const alongX = (roomX - x) * dx;
+        const alongY = (roomY - y) * dy;
+        if (alongX < 0 || alongY < 0 || alongX + alongY >= RIVER_REACH) continue;
+        paths.push(...this.resolveMeanderingSource(x, y, z, salt, dx, dy));
       }
     }
     const bridges: Array<{ left: number; top: number; width: number; height: number }> = [];
@@ -263,32 +236,88 @@ export class CrossRoomFeatureOperations {
         draw(Math.min(a, b), y, Math.abs(a - b) + width, width);
       const vertical = (a: number, b: number, x: number) =>
         draw(x, Math.min(a, b), width, Math.abs(a - b) + width);
-      const previous = points[index - 1];
-      const next = points[index + 1];
-      if (previous?.x === roomX - 1) {
-        const y = lane(previous.x, previous.y, grid.rows, 0x751);
-        horizontal(0, centerX, y);
-        vertical(y, centerY, centerX);
-      } else if (previous) {
-        const x = lane(previous.x, previous.y, grid.cols, 0x76d);
-        vertical(0, centerY, x);
-        horizontal(x, centerX, centerY);
-      }
-      if (next?.x === roomX + 1) {
-        const y = lane(roomX, roomY, grid.rows, 0x751);
-        vertical(centerY, y, centerX);
-        horizontal(centerX, grid.cols - 1, y);
-        if (index > 0) bridges.push({ left: left + grid.cols - 8, top: top + y - 2, width: 3, height: width + 4 });
-      } else if (next) {
-        const x = lane(roomX, roomY, grid.cols, 0x76d);
-        horizontal(centerX, x, centerY);
-        vertical(centerY, grid.rows - 1, x);
-        if (index > 0) bridges.push({ left: left + x - 2, top: top + grid.rows - 8, width: width + 4, height: 3 });
+      for (const neighbor of [points[index - 1], points[index + 1]]) {
+        if (!neighbor) continue;
+        if (neighbor.x !== roomX) {
+          const y = lane(Math.min(neighbor.x, roomX), roomY, grid.rows, 0x751);
+          const edge = neighbor.x < roomX ? 0 : grid.cols - 1;
+          horizontal(edge, centerX, y);
+          vertical(y, centerY, centerX);
+          if (neighbor === points[index + 1] && index > 0) {
+            bridges.push({ left: left + (edge === 0 ? 5 : grid.cols - 8), top: top + y - 2, width: 3, height: width + 4 });
+          }
+        } else {
+          const x = lane(roomX, Math.min(neighbor.y, roomY), grid.cols, 0x76d);
+          const edge = neighbor.y < roomY ? 0 : grid.rows - 1;
+          vertical(edge, centerY, x);
+          horizontal(x, centerX, centerY);
+          if (neighbor === points[index + 1] && index > 0) {
+            bridges.push({ left: left + x - 2, top: top + (edge === 0 ? 5 : grid.rows - 8), width: width + 4, height: 3 });
+          }
+        }
       }
     }
     for (const bridge of bridges) {
       this.drawGlobalRect(layout, grid, roomX, roomY, bridge, 'O', protectedCells);
     }
+  }
+
+  private resolveMeanderingSource(
+    x: number, y: number, z: number, salt: number, dx: number, dy: number,
+  ): RiverPath[] {
+    const key = `${x},${y},${z}`;
+    const cached = this.riverPaths.get(key);
+    if (cached) return cached;
+    const paths: RiverPath[] = [];
+    const eligible = (point: RiverPoint, previous?: RiverPoint) => {
+      const id = `${point.x},${point.y},${z}`;
+      const biome = this.biomeMap.getBiomeForRoomId(id);
+      if (this.isStartingArea(point.x, point.y, z) ||
+          biome.id === 'elderwood-maze' || biome.id === 'mosaic-coast' ||
+          biomeCountsAs(biome.id, 'ocean') || this.formationAt?.(id)) return false;
+      if (!previous) return true;
+      const compatibility = areBiomesCompatible(this.biomeMap.getBiomeForRoomId(`${previous.x},${previous.y},${z}`), biome);
+      return compatibility.compatible && !compatibility.requiresTransition;
+    };
+    if (eligible({ x, y })) {
+      const points: RiverPoint[] = [{ x, y }];
+      const length = 5 + salt % 8;
+      const eastward = salt % 2 === 0;
+      for (let i = 1; i < length; i += 1) {
+        const last = points[points.length - 1]!;
+        const options = [{ x: last.x + dx, y: last.y }, { x: last.x, y: last.y + dy }];
+        const score = (point: RiverPoint) => {
+          const sample = this.geography.sample(point.x, point.y, z);
+          const noise = hashRoomCoordinates(point.x, point.y, z, 0x739 + i, salt) % 30;
+          const preferred = (point.x !== last.x) === eastward ? 12 : 0;
+          return sample.relief - sample.moisture * 0.35 + noise - preferred;
+        };
+        options.sort((a, b) => score(a) - score(b));
+        const next = options.find((point) => eligible(point, last));
+        if (!next) break;
+        points.push(next);
+      }
+      paths.push({ points, width: 3 + salt % 3, salt });
+      if (salt % 5 === 0 && points.length >= 5) {
+        const start = points[2]!;
+        const next = points[3]!;
+        const branchDx = next.x === start.x ? dx : 0;
+        const branchDy = branchDx === 0 ? dy : 0;
+        const branch = [start];
+        for (let i = 1; i <= 3; i += 1) {
+          const point = { x: start.x + branchDx * i, y: start.y + branchDy * i };
+          if (!eligible(point, branch[branch.length - 1]) || points.some((p) => p.x === point.x && p.y === point.y)) break;
+          branch.push(point);
+        }
+        if (branch.length > 1) paths.push({ points: branch, width: 3, salt });
+      }
+    }
+    if (this.riverPaths.size >= 256) {
+      const oldest = this.riverPaths.keys().next().value;
+      if (oldest !== undefined) this.riverPaths.delete(oldest);
+    }
+    this.riverPaths.set(key, paths);
+    return paths;
   }
 
   private drawRiverIfPresent(
