@@ -3,6 +3,7 @@ import { vectorKey } from '../../../core/math.js';
 import type { RandomGenerator } from '../../../core/rng.js';
 import { tryPlaceQuestHouse } from '../../questHouse.js';
 import type { RoomSnapshot } from '../../types.js';
+import { isSolidTile } from '../../tiles.js';
 import { tryPlaceVillage } from '../../village.js';
 import { tryPlaceGoblinCamp } from '../../goblinCamp.js';
 import { tryPlaceSnakeMcDonalds } from '../../snakeMcDonalds.js';
@@ -706,19 +707,55 @@ export class StructureOperations {
       return;
     }
     const town = this.createTownForPlacement(context);
-    const room = createTownDistrictRoom({
+    const renderDistrict = (roomId: string, districtKind: TownDistrictKind) => createTownDistrictRoom({
       town,
-      roomId: context.roomId,
-      districtKind: membership.district,
+      roomId,
+      districtKind,
       grid: context.grid,
       biomeId: context.palette.biomeId,
       biomeTitle: context.palette.biomeTitle,
       backgroundColor: context.palette.backgroundColor,
       wallColor: context.palette.wallColor,
       wallOutlineColor: context.palette.wallOutlineColor,
-      connections: this.structureResolver.getTownConnections(context.roomId),
+      connections: this.structureResolver.getTownConnections(roomId),
     });
+    const room = renderDistrict(context.roomId, membership.district);
     this.replaceLayout(context, room.layout);
+    if (this.structureResolver.usesGeography) {
+      // Use both pristine district templates so either generation order gives
+      // the same safe crossing. Never punch holes through building shells.
+      const connections = this.structureResolver.getTownConnections(context.roomId);
+      const opposite: Record<EdgeSide, EdgeSide> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+      const point = (side: EdgeSide, lane: number, depth: number) => ({
+        x: side === 'west' ? depth : side === 'east' ? context.grid.cols - 1 - depth : lane,
+        y: side === 'north' ? depth : side === 'south' ? context.grid.rows - 1 - depth : lane,
+      });
+      const passable = (tile: string | undefined) => tile !== undefined && tile !== '~' && !isSolidTile(tile);
+      const internal = new Set<EdgeSide>();
+      for (const side of ['north', 'south', 'east', 'west'] as const) {
+        const neighborId = connections[side];
+        const district = neighborId ? town.districtByRoomId[neighborId] : undefined;
+        if (!neighborId || !district) continue;
+        internal.add(side);
+        const other = renderDistrict(neighborId, district);
+        const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
+        for (let lane = 0; lane < span; lane += 1) {
+          // Corner lanes are governed by the perpendicular exterior wall.
+          const safe = lane >= 5 && lane < span - 5 && Array.from({ length: 5 }, (_, depth) => {
+            const a = point(side, lane, depth);
+            const b = point(opposite[side], lane, depth);
+            return passable(room.layout[a.y]?.[a.x]) && passable(other.layout[b.y]?.[b.x]);
+          }).every(Boolean);
+          if (!safe) {
+            const a = point(side, lane, 0);
+            context.canvas.set(a.x, a.y, '#');
+          }
+        }
+      }
+      // Internal district seams are owned by the paired templates, not by
+      // the generic biome reservation. Gate access is still handled below.
+      context.reservedEdgeAccess = context.reservedEdgeAccess?.filter((plan) => !internal.has(plan.side));
+    }
     context.town = room.town;
     context.layerEntrances = room.layerEntrances;
     context.questGiver = undefined;

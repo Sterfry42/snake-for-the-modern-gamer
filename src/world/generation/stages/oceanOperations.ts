@@ -8,10 +8,11 @@ export class OceanOperations {
   constructor(
     private readonly biomeMap: BiomeMap,
     private readonly rng: RandomGenerator,
+    private readonly canonicalShore = false,
   ) {}
 
   fillRoom(layout: string[][], grid: GridConfig, roomId: string): void {
-    const shoreWidth = this.randomIntInRange(4, 7);
+    const shoreWidth = this.canonicalShore ? 5 : this.randomIntInRange(4, 7);
     const shores = this.getOceanTransitionShores(roomId);
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
@@ -21,6 +22,23 @@ export class OceanOperations {
           (shores.north && y < shoreWidth) ||
           (shores.south && y >= grid.rows - shoreWidth);
         layout[y][x] = onTransitionShore ? '.' : '~';
+      }
+    }
+    if (this.canonicalShore) {
+      const [rx = 0, ry = 0, z = 0] = roomId.split(',').map(Number);
+      // Every ocean room touching the same world corner derives the same
+      // shore cap, even when only one of the four rooms is land.
+      for (const dx of [-1, 1]) {
+        for (const dy of [-1, 1]) {
+          const land = [[rx, ry], [rx + dx, ry], [rx, ry + dy], [rx + dx, ry + dy]]
+            .some(([x, y]) => !biomeCountsAs(this.biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
+          if (!land) continue;
+          const left = dx < 0 ? 0 : grid.cols - shoreWidth;
+          const top = dy < 0 ? 0 : grid.rows - shoreWidth;
+          for (let y = top; y < top + shoreWidth; y += 1) {
+            for (let x = left; x < left + shoreWidth; x += 1) layout[y][x] = '.';
+          }
+        }
       }
     }
     this.placeOceanShips(layout, grid, roomId);

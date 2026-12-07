@@ -217,6 +217,14 @@ export class RegionalRoadResolver {
       edgePassability.set(key, passable);
       return passable;
     };
+    // Segment fit is invariant for all gate-pair searches in this block.
+    const fitCache = new Map<string, boolean>();
+    const terrainCache = new Map<string, TerrainFormationRoomPlan | undefined>();
+    const terrainAt = (id: string) => {
+      if (!terrainCache.has(id)) terrainCache.set(id, this.geography?.(id));
+      return terrainCache.get(id);
+    };
+    const failedRoutes = new Set<string>();
     const connectedTowns = new Set<string>();
     const linkedPairs = new Set<string>();
     const pairKey = (pair: CandidatePair): string =>
@@ -237,8 +245,11 @@ export class RegionalRoadResolver {
         .sort((a, b) => unservedCount(b) - unservedCount(a));
       let added = false;
       for (const pair of candidates) {
-        const path = this.geography ? this.findGeographicPath(pair, canUseRoom, canUseEdge, Boolean(dx || dy)) : this.findPath(pair, canUseRoom, canUseEdge);
-        if (!path) continue;
+        const routeKey = `${pair.a.roomId}:${pair.a.side}:${pair.b.roomId}:${pair.b.side}`;
+        if (failedRoutes.has(routeKey)) continue;
+        const path = this.geography ? this.findGeographicPath(pair, canUseRoom, canUseEdge, Boolean(dx || dy), fitCache, terrainAt) : this.findPath(pair, canUseRoom, canUseEdge);
+        // Later links only remove available rooms; a failed pair cannot become reachable.
+        if (!path) { failedRoutes.add(routeKey); continue; }
         for (const [roomId, segment] of this.buildSegments(pair, path, Boolean(dx || dy))) {
           segments.set(roomId, segment);
         }
@@ -363,6 +374,8 @@ export class RegionalRoadResolver {
     canUseRoom: (id: string) => boolean,
     canUseEdge: (id: string, side: EdgeSide) => boolean,
     connector: boolean,
+    fitCache: Map<string, boolean>,
+    terrainAt: (id: string) => TerrainFormationRoomPlan | undefined,
   ): string[] | null {
     const start = pair.a.roomId;
     const end = pair.b.roomId;
@@ -370,20 +383,26 @@ export class RegionalRoadResolver {
     type State = { id: string; entry: EdgeSide; depth: number; cost: number; path: string[] };
     const queue: State[][] = Array.from({ length: MAX_ROUTE_ROOMS * 40 + 1 }, () => []);
     const target = parseRoomId(end);
-    const priority = (state: State) => {
-      const coord = parseRoomId(state.id);
-      return state.cost + 10 * (Math.abs(coord.x - target.x) + Math.abs(coord.y - target.y));
+    const coordinates = new Map<string, RoomCoordinate>();
+    const coordinateFor = (id: string) => {
+      let coordinate = coordinates.get(id);
+      if (!coordinate) { coordinate = parseRoomId(id); coordinates.set(id, coordinate); }
+      return coordinate;
     };
+    const distance = (id: string) => {
+      const coord = coordinateFor(id);
+      return Math.abs(coord.x - target.x) + Math.abs(coord.y - target.y);
+    };
+    const priority = (state: State) => state.cost + 10 * distance(state.id);
     const initial = { id: start, entry: pair.a.side, depth: 1, cost: 0, path: [start] };
     queue[priority(initial)]?.push(initial);
     const best = new Map<string, number>([[`${start}:${pair.a.side}:1`, 0]]);
-    const fitCache = new Map<string, boolean>();
     const fits = (id: string, entry: EdgeSide, exit: EdgeSide, entryGate: boolean, exitGate: boolean) => {
       const key = `${id}:${entry}:${exit}:${entryGate}:${exitGate}`;
       const cached = fitCache.get(key);
       if (cached !== undefined) return cached;
-      const plan = this.geography?.(id);
-      if (!plan?.solidCells.size) return true;
+      const plan = terrainAt(id);
+      if (!plan?.solidCells.size) { fitCache.set(key, true); return true; }
       const points = this.segmentPoints(id, entry, exit, entryGate, exitGate, connector);
       const result = [...townRoadCells({ points }, this.grid)].every((cell) => !plan.solidCells.has(cell));
       fitCache.set(key, result);
@@ -400,14 +419,15 @@ export class RegionalRoadResolver {
         if (state.entry !== pair.b.side && fits(end, state.entry, pair.b.side, false, true)) return state.path;
         continue;
       }
-      if (state.depth >= MAX_ROUTE_ROOMS) continue;
+      if (state.depth + distance(state.id) > MAX_ROUTE_ROOMS || state.depth >= MAX_ROUTE_ROOMS) continue;
       for (const side of SIDES) {
-        if (side === state.entry || !canUseEdge(state.id, side)) continue;
-        const id = formatRoomId(neighbor(parseRoomId(state.id), side));
-        if (state.path.includes(id) || (id !== end && !canUseRoom(id))) continue;
+        if (side === state.entry) continue;
+        const id = formatRoomId(neighbor(coordinateFor(state.id), side));
+        if (state.depth + 1 + distance(id) > MAX_ROUTE_ROOMS || state.path.includes(id) || (id !== end && !canUseRoom(id))) continue;
+        if (!canUseEdge(state.id, side)) continue;
         if (id === end && opposite(side) === pair.b.side) continue;
         if (!fits(state.id, state.entry, side, state.id === start, false)) continue;
-        const terrain = this.geography?.(id);
+        const terrain = terrainAt(id);
         const cost = state.cost + 10 + Math.round((terrain?.solidCells.size ?? 0) * 15 / (this.grid.cols * this.grid.rows));
         const nextKey = `${id}:${opposite(side)}:${state.depth + 1}`;
         if ((best.get(nextKey) ?? Infinity) <= cost) continue;

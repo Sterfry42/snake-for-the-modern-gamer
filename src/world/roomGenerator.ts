@@ -97,7 +97,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       geography ? (id) => Boolean(geography.resolve(id)) : undefined,
     );
     this.forestOperations = new ForestOperations(this.biomeMap);
-    this.oceanOperations = new OceanOperations(this.biomeMap, this.rng);
+    this.oceanOperations = new OceanOperations(this.biomeMap, this.rng, (this.worldGenerationIdentity.terrainVersion ?? 0) >= 2);
     this.mosaicCoastOperations = new MosaicCoastOperations(this.worldGenerationIdentity);
     this.safetyOperations = new SafetyOperations(this.config);
     this.pipeline = new RoomGenerationPipeline(this);
