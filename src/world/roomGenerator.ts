@@ -123,6 +123,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       isLibertyBadlands,
       isProvenceValley,
       spawnGuard,
+      exteriorWallTowers: (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1,
       vegetation: [],
     };
   }
@@ -180,9 +181,13 @@ export class RoomGenerator implements RoomGenerationOperations {
     };
   }
 
+  private get terrainFormationsEnabled(): boolean {
+    return (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1 && this.config.terrainFormationsEnabled !== false;
+  }
+
   getVehicleTransitions(roomId: string) {
     const contracts = this.transitionResolver.resolveForRoom(roomId);
-    const formation = this.terrainFormationResolver.resolve(roomId);
+    const formation = this.terrainFormationsEnabled ? this.terrainFormationResolver.resolve(roomId) : undefined;
     if (!formation) return contracts;
     return contracts.map((contract) => {
       if (!formation.internalSides.has(contract.side)) return contract;
@@ -214,7 +219,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     const roads = this.roadResolver.resolveAll(context.roomId);
     context.townRoads = roads.length ? roads : undefined;
     context.townRoad = roads[0];
-    if (!context.townMembership && !context.townAdjacency && !context.townRoad && !context.spawnGuard) {
+    if (this.terrainFormationsEnabled && !context.townMembership && !context.townAdjacency && !context.townRoad && !context.spawnGuard) {
       const formation = this.terrainFormationResolver.resolve(context.roomId);
       if (formation) {
         context.terrainFormation = formation;

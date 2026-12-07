@@ -804,7 +804,7 @@ export class StructureOperations {
       rows = layout.map((row) => row.join(''));
     }
     this.replaceLayout(context, rows);
-    this.placeExteriorWallTowers(context, sides, corners);
+    if (context.exteriorWallTowers) this.placeExteriorWallTowers(context, sides, corners);
     if (openingSide) {
       const plan = this.edgeAccessPlanForSide(
         openingSide,

@@ -44,7 +44,6 @@ const REGION_SIZE = 8;
 const sharedPlans = new Map<string, RegionalPlan | null>();
 const MAX_SHARED_PLANS = 32;
 const RUNUP = 5;
-const SIDES = ['north', 'south', 'west', 'east'] as const;
 const LOW: readonly TerrainFormationKind[] = ['outcrops', 'peninsula', 'mesa', 'basin'];
 const HIGH: readonly TerrainFormationKind[] = [
   'escarpment', 'ridge', 'spurs', 'basin', 'canyon', 'mountain', 'mesa',

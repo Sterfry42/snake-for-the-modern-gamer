@@ -106,6 +106,7 @@ export interface RoomGenerationContext {
   townAdjacency?: TownRoomMembership | null;
   townRoad?: TownRoadSegment;
   terrainFormation?: TerrainFormationRoomPlan;
+  exteriorWallTowers?: boolean;
   townRoads?: readonly TownRoadSegment[];
   transitionContracts?: TransitionContract[];
   reservedEdgeAccess?: EdgeAccessPlan[];
