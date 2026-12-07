@@ -7090,7 +7090,7 @@ export default class SnakeScene extends Phaser.Scene {
       },
     });
     saveManagerV2
-      .appendSave(sessionId, data)
+      .appendSave(sessionId, data, 'autosave')
       .then(() => {
         this.persistentAutosaveFailureKey = null;
         getDebugBus()?.emit({
@@ -7137,7 +7137,7 @@ export default class SnakeScene extends Phaser.Scene {
     error: unknown,
   ): void {
     const serialized = serializeErrorLike(error);
-    const key = `${saveType}:${serialized.name ?? 'Error'}:${serialized.message ?? 'unknown'}`;
+    const key = `${saveType}:${serialized.name ?? 'Error'}`;
     if (this.persistentAutosaveFailureKey === key) {
       this.emitNotificationLifecycle('notification.replaced', {
         notificationId: 'save-failure-warning',
@@ -8490,15 +8490,12 @@ export default class SnakeScene extends Phaser.Scene {
     return this.achievementManager.getState();
   }
 
-  saveGameToSession(
+  async saveGameToSession(
     _religionChoice?: unknown,
     _classChoice?: unknown,
     _backgroundChoice?: unknown,
-  ): void {
-    if (this.sceneClient) {
-      void this.saveRemoteCheckpoint();
-      return;
-    }
+  ): Promise<boolean> {
+    if (this.sceneClient) return this.saveRemoteCheckpoint();
     void _religionChoice;
     void _classChoice;
     void _backgroundChoice;
@@ -8528,8 +8525,8 @@ export default class SnakeScene extends Phaser.Scene {
         saveSizeBreakdown: saveSize.breakdown,
       },
     });
-    saveManagerV2
-      .appendSave(sessionId, data)
+    const saved = await saveManagerV2
+      .appendSave(sessionId, data, 'manual')
       .then(() => {
         this.persistentAutosaveFailureKey = null;
         getDebugBus()?.emit({
@@ -8550,6 +8547,7 @@ export default class SnakeScene extends Phaser.Scene {
           },
         });
         this.showQuestHintPopup('Game saved.', '#5dd6a2');
+        return true;
       })
       .catch((err: unknown) => {
         console.error('[SnakeScene] Failed to save game:', err);
@@ -8569,8 +8567,10 @@ export default class SnakeScene extends Phaser.Scene {
             error: serializeErrorLike(err),
           },
         });
+        return false;
       });
     this.currentSnapshot = this.gameSession.getSnapshot();
+    return saved;
   }
 
   async saveRemoteCheckpoint(): Promise<boolean> {
@@ -9039,7 +9039,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.currentSessionId = sessionId;
       this.prepareCharacterSave();
       const data = this.snakeGame.getSaveData();
-      await saveManagerV2.appendSave(sessionId, data);
+      await saveManagerV2.appendSave(sessionId, data, 'initial');
       this.setFlag('run.startChoicesReady', true);
       this.hideTitleScreen();
       this.featureManager.call('onRunStarted', this);

@@ -55,6 +55,20 @@ export class LocalStorageSaveStore<TSaveData> implements SaveStore<TSaveData> {
     return this.getStorage()?.getItem(this.keyFor(slotId)) !== null;
   }
 
+  /** Estimate total origin localStorage usage after replacing this key.
+   * Browsers do not expose an exact localStorage-only capacity. */
+  estimateCharsAfterSave(slotId: string, data: TSaveData): number {
+    const storage = this.getStorage();
+    if (!storage) return 0;
+    const key = this.keyFor(slotId);
+    let chars = key.length + JSON.stringify(data).length;
+    for (let i = 0; i < storage.length; i += 1) {
+      const existingKey = storage.key(i);
+      if (existingKey !== null && existingKey !== key) chars += existingKey.length + (storage.getItem(existingKey)?.length ?? 0);
+    }
+    return chars;
+  }
+
   private keyFor(slotId: string): string {
     return `${this.keyPrefix}:${slotId}`;
   }

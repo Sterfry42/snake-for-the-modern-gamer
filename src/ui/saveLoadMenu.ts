@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { i18n } from '../i18n/i18nManager.js';
-import { saveManagerV2, type GameSaveData, type SessionInfo } from '../game/saveManagerV2.js';
+import { saveManagerV2, type GameSaveData, type SessionInfo, type SaveKind } from '../game/saveManagerV2.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 
 type SaveMetadata = Pick<GameSaveData, 'score'>;
-type SaveEntry<Data extends SaveMetadata> = { timestamp: number; data: Data };
+type SaveEntry<Data extends SaveMetadata> = { timestamp: number; kind?: SaveKind; data: Data };
 export type LoadGameHandler<Data extends SaveMetadata> = (sessionId: string, data: Data) => void;
 export type SaveLoadBackend<Data extends SaveMetadata> = Pick<
   typeof saveManagerV2,
@@ -23,7 +23,7 @@ interface EntryBox {
 
 /**
  * Two-level Load Game menu. The top level lists every save session
- * (one per unique game run); opening a session shows its last five
+ * (one per unique game run); opening a session shows its retained
  * saves in chronological order, any of which may be loaded.
  *
  * Entries can be multi-selected (click the body, or left/right with a
@@ -279,7 +279,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         this.showEmpty(i18n.getFeatureString('noSaves') || 'No save files found.');
       }
       for (const entry of this.saveEntries) {
-        const label = saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score);
+        const label = saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score, entry.kind);
         const key = String(entry.timestamp);
         const action = this.saveEntryActions(entry);
         const entryBox = this.createEntryBox(

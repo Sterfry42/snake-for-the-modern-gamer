@@ -83,7 +83,7 @@ export class SaveUI {
     const container = this.scene.add.container(x, y, [bg, hitArea, label]).setDepth(40);
 
     // SAVE/LOAD button: sits next to SAVE and opens the Load Game menu
-    // (session list -> last five saves) over the paused game.
+    // (session list -> retained saves) over the paused game.
     const saveLoadLabelStr = this.getSaveLoadLabel();
     const saveLoadWidth = this.measureLabel(saveLoadLabelStr);
     const saveLoadBg = this.scene.add
@@ -157,11 +157,7 @@ export class SaveUI {
       if (await this.scene.saveRemoteCheckpoint()) this.triggerSaveFlash();
       return;
     }
-    this.scene.prepareCharacterSave();
-    // Save into the current session (keeps its last five saves).
-    this.scene.saveGameToSession();
-    // Show a brief green flash on the button
-    this.triggerSaveFlash();
+    if (await this.scene.saveGameToSession()) this.triggerSaveFlash();
   }
 
   save(): void {
