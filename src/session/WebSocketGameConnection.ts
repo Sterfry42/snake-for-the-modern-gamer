@@ -1,3 +1,9 @@
+import {
+  snapshotTraceFields,
+  outcomeTraceFields,
+  type GameplayTraceEvent,
+  type GameplayTraceFields,
+} from './GameplayTrace.js';
 import type { ClientDiagnostic } from './ClientDiagnostic.js';
 import type { Vector2Like } from '../core/math.js';
 import { MAX_RESUME_INPUTS } from './MovementResume.js';
@@ -31,6 +37,10 @@ export class WebSocketGameConnection implements GameConnection {
   playerId: string | null = null;
   private readonly assembler = new SnapshotDeltaAssembler();
   private snapshot: GameSnapshot | null = null;
+  private traceEnabled = false;
+  private traceSequence = 0;
+  private lastPresentationTrace = '';
+  private lastPresentationTraceAt = -Infinity;
   private diagnosticsEnabled = false;
   private lastSnapshotAt = performance.now();
   private readonly diagnostics: ClientDiagnostic[] = [];
@@ -56,6 +66,7 @@ export class WebSocketGameConnection implements GameConnection {
       resolve: (result: CommandResult) => void;
       reject: (error: Error) => void;
       timer: ReturnType<typeof setTimeout>;
+      sentAt: number;
     }
   >();
   private readonly url: string;
@@ -135,6 +146,7 @@ export class WebSocketGameConnection implements GameConnection {
               );
               return;
             }
+            this.traceEnabled = message.gameplayTrace === true;
             this.diagnosticsEnabled = message.diagnostics === true;
             this.connectionId = message.connectionId;
             this.playerId = message.playerId;
@@ -190,12 +202,21 @@ export class WebSocketGameConnection implements GameConnection {
               );
             }
             this.peers.accept(next);
+            if (message.update.player.id === this.playerId)
+              this.trace('state-received', {
+                movementSequence: message.update.sequence,
+                tick: message.update.tick,
+                epoch: message.update.epoch,
+              });
             this.notify(this.movements, message.update, 'movement');
             break;
           }
-          case 'event':
+          case 'event': {
+            const outcome = this.traceEnabled ? outcomeTraceFields(message.event) : null;
+            if (outcome) this.trace('outcome-received', outcome);
             this.notify(this.events, message.event, 'event');
             break;
+          }
           case 'result': {
             if (!message.result.ok) {
               this.directionInputs.delete(message.id);
@@ -208,6 +229,11 @@ export class WebSocketGameConnection implements GameConnection {
                 );
             }
             const request = this.pending.get(message.id);
+            this.trace('result-received', {
+              resultStatus: message.result.ok ? 'ok' : 'rejected',
+              requestId: message.id,
+              elapsedMs: request ? performance.now() - request.sentAt : undefined,
+            });
             if (request) {
               clearTimeout(request.timer);
               this.pending.delete(message.id);
@@ -302,9 +328,22 @@ export class WebSocketGameConnection implements GameConnection {
         });
         reject(new Error('Game command timed out'));
       }, 10000);
-      this.pending.set(id, { resolve, reject, timer });
+      this.pending.set(id, { resolve, reject, timer, sentAt: performance.now() });
       try {
         socket.send(JSON.stringify({ type: 'command', id, command }));
+        this.trace('command-sent', {
+          requestId: id,
+          commandType: command.type,
+          ...(command.type === 'setDirection'
+            ? {
+                inputX: command.direction.x,
+                inputY: command.direction.y,
+                inputSequence: command.inputSequence,
+                intendedRevision: command.intendedRevision,
+                estimatedServerTimeMs: command.estimatedServerTimeMs,
+              }
+            : {}),
+        });
       } catch (error) {
         clearTimeout(timer);
         this.pending.delete(id);
@@ -312,6 +351,32 @@ export class WebSocketGameConnection implements GameConnection {
         reject(error);
       }
     });
+  }
+
+  private trace(event: GameplayTraceEvent, fields: GameplayTraceFields = {}): void {
+    if (
+      !this.traceEnabled ||
+      this.socket?.readyState !== WebSocket.OPEN ||
+      this.socket.bufferedAmount > 65536
+    )
+      return;
+    try {
+      this.socket.send(
+        JSON.stringify({
+          type: 'gameplayTrace',
+          event,
+          fields: {
+            ...(this.snapshot ? snapshotTraceFields(this.snapshot) : {}),
+            ...fields,
+            sequence: ++this.traceSequence,
+            clientTimeMs: performance.now(),
+            clientWallTimeMs: Date.now(),
+          },
+        }),
+      );
+    } catch {
+      /* Diagnostics never interrupt gameplay. */
+    }
   }
 
   private reportDiagnostic(
@@ -377,7 +442,37 @@ export class WebSocketGameConnection implements GameConnection {
   getMovementPresentation() {
     if (this.desiredHold !== 'playing') return null;
     const player = this.snapshot?.players[this.snapshot.localPlayerId];
-    return player ? this.predictor.presentation(player) : null;
+    const presented = player ? this.predictor.presentation(player) : null;
+    if (this.traceEnabled && player) {
+      const head = presented?.body[0] ?? player.body[0];
+      const roomId = presented?.roomId ?? player.roomId;
+      const key = `${roomId}:${head?.x},${head?.y}:${player.movementRevision}`;
+      const now = performance.now();
+      if (key !== this.lastPresentationTrace && now - this.lastPresentationTraceAt >= 8) {
+        this.lastPresentationTrace = key;
+        this.lastPresentationTraceAt = now;
+        const apple = this.snapshot?.viewport.rooms[roomId]?.apples;
+        const distance =
+          head && apple
+            ? Math.abs(head.x - apple.position.x) + Math.abs(head.y - apple.position.y)
+            : undefined;
+        const diagnostics = this.predictor.getDiagnostics();
+        this.trace('presentation', {
+          presentedX: head?.x,
+          presentedY: head?.y,
+          presentedRoomId: roomId,
+          appleX: apple?.position.x,
+          appleY: apple?.position.y,
+          appleType: apple?.typeId,
+          appleDistance: distance,
+          appleContact: distance === 0 ? 'overlap-awaiting-authority' : 'separate',
+          correctionTiles: diagnostics.correctionTiles,
+          correctionCount: diagnostics.correctionCount,
+          correctionReason: diagnostics.correctionReason,
+        });
+      }
+    }
+    return presented;
   }
 
   getMovementDiagnostics() {
@@ -449,6 +544,7 @@ export class WebSocketGameConnection implements GameConnection {
     this.predictor.seedFrom(snapshot, performance.now(), this.desiredHold === 'playing');
     this.peers.accept(snapshot);
     this.snapshot = snapshot;
+    this.trace('state-received');
     for (const handler of this.snapshots)
       this.notify([handler], structuredClone(snapshot), 'snapshot');
   }

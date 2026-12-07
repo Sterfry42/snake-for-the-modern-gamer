@@ -34,6 +34,7 @@ const session = await AuthoritativeGameSession.create({
 const server = createGameServer(session, {
   hostToken: process.env.SNAKE_HOST_TOKEN,
   onDiagnostic: logger.log,
+  gameplayTrace: process.env.SNAKE_GAMEPLAY_TRACE === '1',
   onPerformance:
     process.env.SNAKE_PERF_TELEMETRY === '1'
       ? (report) => console.info('[game-server] Performance', JSON.stringify(report))

@@ -24,6 +24,7 @@ export type ServerMessage =
       playerId: string;
       resumeToken: string;
       diagnostics?: boolean;
+      gameplayTrace?: boolean;
       snapshot: GameSnapshot;
     }
   | { type: 'snapshot'; snapshot: GameSnapshot }
@@ -460,6 +461,7 @@ function isServerMessage(value: unknown): value is ServerMessage {
     case 'welcome':
       return (
         value.version === GAME_PROTOCOL_VERSION &&
+        (value.gameplayTrace === undefined || typeof value.gameplayTrace === 'boolean') &&
         typeof value.connectionId === 'string' &&
         typeof value.playerId === 'string' &&
         typeof value.resumeToken === 'string' &&

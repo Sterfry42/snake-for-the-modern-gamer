@@ -81,3 +81,25 @@ The default checkpoint now includes world rooms and all retained characters with
 Protocol 5 reports movement packet/byte/serialization totals and snapshot build counts separately. Command acknowledgment timing now ends at immediate result publication after execution; the 100 ms world timer no longer adds an intentional wait. Movement updates do not build full scene snapshots. `client.browser-lifecycle` records bounded visibility/pagehide/pageshow context at info level; `connection.closed` labels 4002 as `browser-page-lifecycle` and 1001 as `browser-going-away`. Unexpected close reports retain `closeWasClean` alongside the code. Visibility alone does not suspend a character; pagehide releases its socket with normal reconnect grace. See [movement stream](movement-stream.md) for ordering, benchmarks and limits.
 
 Client presentation subscriber errors report `client.presentation-error` with an enumerated handler kind and retain the healthy socket; details stay in the local console. Invalid protocol/state envelopes instead report `client.protocol-error`. Reconnect replay telemetry includes `cappedPredictionSteps` when a bounded connected lead is clipped to the server clock.
+
+## Shared client/server gameplay trace
+
+Set `$env:SNAKE_GAMEPLAY_TRACE='1'` before `npm run server` to enable the detailed trace in the existing rotating `server.jsonl`. Leave it unset for ordinary operational logging. Embedders pass `{ gameplayTrace: true, onDiagnostic: logger.log }` to `createGameServer`. The server advertises tracing in its welcome message; browser clients automatically send bounded observations back over their existing socket, and the server is the sole file writer.
+
+For an isolated two-player reproduction:
+
+```powershell
+npm run dev
+# In a second terminal:
+npx tsx scripts/trace-multiplayer.ts
+```
+
+The harness prints Alice/Bob join links and a unique `.snake-server-logs/duel-*/server.jsonl` path. Open the links in separate browser profiles (or one normal and one private window) so their endpoint-scoped credentials identify independent characters. Both players share the same world; this is a diagnostic two-player harness, not a new competitive game mode. Complete character creation normally. The server binds to loopback on port 8788, uses seed `duel-trace`, and keeps its world in memory without reading or writing regular saves. Ctrl+C closes the server and flushes logs.
+
+Overrides: `PORT`, `SNAKE_TRACE_SEED`, `SNAKE_LOG_DIRECTORY`, and `SNAKE_TRACE_CLIENT_URL` (the full Vite client URL if using a different port/base path). Tail the printed path with `Get-Content -LiteralPath '<printed path>' -Wait`.
+
+Read one request by `runId`, `connectionId`, `playerId`, and `requestId`: `trace.client.command-sent` -> `trace.server.command-received` -> `trace.server.result-sent` -> `trace.client.result-received`. The server result includes elapsed receive-to-ack time; the client result includes its own send-to-result round-trip time. Arrival order in the file is server ingestion order: client reports naturally arrive after the actions they describe. Client monotonic `clientTimeMs`, `clientWallTimeMs`, and per-client `sequence` preserve observation order; do not subtract client and server monotonic clocks to infer one-way latency.
+
+`trace.server.movement-sent` records authority head/direction, length, score, movement revision, acknowledged input, tick, epoch and movement sequence. `trace.client.state-received` records the client's accepted replica and visible apple position/type/distance. `trace.client.presentation` adds the actual predicted head/room and correction count/reason/distance when presentation changes, capped at one report per 8 ms. `appleContact: overlap-awaiting-authority` means the presented head overlaps a visible apple; only `trace.server.outcome-sent` / `trace.client.outcome-received` with `appleOutcome: eaten` confirms consumption. The client does not execute apple consumption. Outcomes carry an outcome sequence so they can be matched across both sides.
+
+All client trace fields are allowlisted, finite and bounded, marked `untrusted`, and attributed using the socket's real identity. Reports cannot mutate authority state. Each connection accepts at most 240 trace reports per second and emits `trace.client.rate-limited` when that budget is exceeded. Client reports are best effort, skip backpressured sockets and are not replayed after disconnection. The existing logger queue, redaction, rotation and dropped-record reporting also apply. Detailed tracing adds network/disk work and should be used for short reproductions; it is off by default.

@@ -1,3 +1,8 @@
+import {
+  parseClientGameplayTrace,
+  movementTraceFields,
+  outcomeTraceFields,
+} from '../session/GameplayTrace.js';
 import { parseClientDiagnostic } from '../session/ClientDiagnostic.js';
 import { isRecord } from '../core/saveNormalize.js';
 import type { DiagnosticSink, SessionDiagnostic } from '../session/SessionDiagnostic.js';
@@ -20,6 +25,8 @@ import { defaultAllowedOrigins, isAllowedGameOrigin } from './originPolicy.js';
 export interface GameServerOptions {
   hostToken?: string;
   onDiagnostic?: DiagnosticSink;
+  /** High-volume gameplay tracing for local reproduction; disabled by default. */
+  gameplayTrace?: boolean;
   onPerformance?: (report: ServerPerformanceReport) => void;
   /**
    * Browser origins allowed to open game sockets. Defaults to the built-in
@@ -79,6 +86,14 @@ export function createGameServer(
       if (!diagnosticFailed) console.error('[game-server] Diagnostic sink failed', error);
       diagnosticFailed = true;
     }
+  };
+  const trace = (event: string, fields: Record<string, unknown>) => {
+    if (options.gameplayTrace && options.onDiagnostic)
+      log('info', `trace.server.${event}`, {
+        source: 'server',
+        serverTimeMs: performance.now(),
+        ...fields,
+      });
   };
   const unsubscribeDiagnostics = session.onDiagnostic((diagnostic) =>
     log(diagnostic.level, diagnostic.event, diagnostic.fields),
@@ -149,6 +164,24 @@ export function createGameServer(
       details.sentBytes += Buffer.byteLength(serialized);
       details.maximumBufferedBytes = Math.max(details.maximumBufferedBytes, socket.bufferedAmount);
     }
+    if (options.gameplayTrace && message.type === 'movement')
+      trace('movement-sent', {
+        connectionId: details?.connectionId,
+        playerId: message.update.player.id,
+        tick: message.update.tick,
+        epoch: message.update.epoch,
+        movementSequence: message.update.sequence,
+        ...movementTraceFields(message.update.player),
+      });
+    if (options.gameplayTrace && message.type === 'event') {
+      const outcome = outcomeTraceFields(message.event);
+      if (outcome)
+        trace('outcome-sent', {
+          connectionId: details?.connectionId,
+          playerId: details?.playerId,
+          ...outcome,
+        });
+    }
     socket.send(serialized, (error) => {
       if (!error) return;
       log('error', 'socket.send-failed', {
@@ -214,6 +247,14 @@ export function createGameServer(
         requestId: command.requestId,
         ackMs,
       });
+    trace('result-sent', {
+      connectionId: state.connectionId,
+      playerId: state.playerId,
+      requestId: command.requestId,
+      commandType: command.type,
+      elapsedMs: ackMs,
+      ok: result.ok,
+    });
     publish(socket, { type: 'result', id: command.requestId, result });
   };
   sockets.on('connection', (socket, request) => {
@@ -426,6 +467,7 @@ export function createGameServer(
       publish(socket, {
         type: 'welcome',
         diagnostics: Boolean(options.onDiagnostic),
+        gameplayTrace: Boolean(options.gameplayTrace && options.onDiagnostic),
         version: GAME_PROTOCOL_VERSION,
         connectionId,
         playerId,
@@ -434,6 +476,8 @@ export function createGameServer(
       });
       let diagnosticWindowAt = performance.now();
       let clientReports = 0;
+      let traceWindowAt = performance.now();
+      let traceReports = 0;
       let lastClockProbeAt = -Infinity;
       socket.on('message', (data, binary) => {
         if (active.get(playerId)?.connectionId !== connectionId) return;
@@ -463,6 +507,28 @@ export function createGameServer(
           }
           return;
         }
+        if (isRecord(clock) && clock.type === 'gameplayTrace') {
+          if (options.gameplayTrace && options.onDiagnostic) {
+            if (receivedAt - traceWindowAt >= 1000) {
+              traceWindowAt = receivedAt;
+              traceReports = 0;
+            }
+            if (traceReports++ < 240) {
+              const report = parseClientGameplayTrace(raw);
+              if (report)
+                log('info', `trace.client.${report.event}`, {
+                  ...report.fields,
+                  source: 'client',
+                  untrusted: true,
+                  connectionId,
+                  playerId,
+                  serverReceivedAtMs: receivedAt,
+                });
+            } else if (traceReports === 241)
+              log('warn', 'trace.client.rate-limited', { connectionId, playerId });
+          }
+          return;
+        }
         const message = binary ? null : parseCommandMessage(raw);
         if (!message) {
           const diagnostic = binary ? null : parseClientDiagnostic(raw);
@@ -488,6 +554,20 @@ export function createGameServer(
           closeSocket(socket, 1008, 'invalid-command', 'Invalid command');
           return;
         }
+        trace('command-received', {
+          connectionId,
+          playerId,
+          requestId: message.id,
+          commandType: message.command.type,
+          ...(message.command.type === 'setDirection'
+            ? {
+                directionX: message.command.direction.x,
+                directionY: message.command.direction.y,
+                inputSequence: message.command.inputSequence,
+                intendedRevision: message.command.intendedRevision,
+              }
+            : {}),
+        });
         state.commands++;
         const command = { type: message.command.type, receivedAt, requestId: message.id };
         // A wire payload cannot impersonate another runtime player.
