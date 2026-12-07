@@ -2,7 +2,7 @@ import type { GridConfig } from '../../config/gameConfig.js';
 import { vectorKey } from '../../core/math.js';
 import { biomeCountsAs, type BiomeDefinition } from '../biomes.js';
 import { formatRoomId, parseCoordinateRoomId } from '../roomAddress.js';
-import type { BiomeMap } from './biomeMap.js';
+import { SeededBiomeMap, type BiomeMap } from './biomeMap.js';
 import type { EdgeAccessPlan, EdgeSide } from './edgeAccess.js';
 import { cellsForEdgeRunup } from './edgeAccess.js';
 import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
@@ -121,7 +121,8 @@ export class TerrainFormationResolver {
     const size = this.regionSize;
     const baseX = rx * size;
     const baseY = ry * size;
-    for (let attempt = 0; attempt < 12; attempt += 1) {
+    let primary: RegionalPlan | null = null;
+    for (let attempt = 0; attempt < (this.modern ? 24 : 12); attempt += 1) {
       const h = (label: string) => hashString(`${seed}:${attempt}:${label}`);
       const ax = baseX + h('x') % size;
       const ay = baseY + h('y') % size;
@@ -130,8 +131,8 @@ export class TerrainFormationResolver {
       // Regional variation is shared by the whole formation, not rolled per room.
       const geography = this.modern ? this.field.sample(ax, ay, z) : undefined;
       const rockiness = geography?.rockiness ?? Math.max(0, Math.min(100, (biome.rockiness ?? 25) + h('bias') % 31 - 15));
-      if (!hashChance(roll, 12 + rockiness * 0.75)) continue;
-      const pool = geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
+      if (!primary && !hashChance(roll, 12 + rockiness * 0.75)) continue;
+      const pool = primary ? relatedFamilies(primary.metadata.kind) : geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
       const kind = pool[h('kind') % pool.length]!;
       const length = 3 + h('length') % (rockiness >= 60 ? (this.modern ? 5 : 3) : 2);
       let width = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? 3 + h('w') % 2 : length;
@@ -140,11 +141,21 @@ export class TerrainFormationResolver {
         width = length;
         height = 3 + h('depth') % 2;
       }
+      if (primary) {
+        width = 2 + h('secondary-width') % 2;
+        height = 2 + h('secondary-height') % 2;
+      }
       const rotate = h('rotation') % 2 === 0;
       if (rotate) [width, height] = [height, width];
       const left = Math.min(ax, baseX + size - width);
       const top = Math.min(ay, baseY + size - height);
       const bounds = { left, top, width, height, z };
+      if (primary) {
+        const first = primary.metadata.bounds;
+        const dx = Math.max(0, left - first.left - first.width, first.left - left - width);
+        const dy = Math.max(0, top - first.top - first.height, first.top - top - height);
+        if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) continue;
+      }
       const ids: string[] = [];
       let allowed = true;
       for (let y = top; y < top + height && allowed; y += 1) {
@@ -156,7 +167,7 @@ export class TerrainFormationResolver {
             !areBiomesCompatible(biome, neighborBiome).requiresTransition : neighborBiome.id === biome.id;
           if (
             (z === 0 && Math.max(Math.abs(x), Math.abs(y)) <= 2) ||
-            !compatible ||
+            !compatible || primary?.rooms.has(id) ||
             !this.canClaimRoom(id)
           ) {
             allowed = false;
@@ -192,9 +203,16 @@ export class TerrainFormationResolver {
         ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}` } : {}),
       };
       const plan = this.buildPlan(metadata, ids, h, rotate);
-      if (plan) return plan;
+      if (!plan) continue;
+      if (!this.modern) return plan;
+      if (primary) {
+        for (const [id, room] of plan.rooms) primary.rooms.set(id, room);
+        return primary;
+      }
+      primary = plan;
+      if (!hashChance(h('related'), 45 + rockiness * 0.35)) return primary;
     }
-    return null;
+    return primary;
   }
 
   private buildPlan(
@@ -563,7 +581,7 @@ export function createLandscapeResolver(
   return new TerrainFormationResolver(
     grid, biomeMap, identity, (id) => id !== origin,
     (id) => transitions.resolveForRoom(id).map((contract) => transitions.toEdgeAccessPlan(contract)),
-    JSON.stringify(['landscape', identity, grid.cols, grid.rows, origin]),
+    biomeMap instanceof SeededBiomeMap ? JSON.stringify(['landscape', identity, grid.cols, grid.rows, origin]) : undefined,
   );
 }
 
@@ -606,5 +624,25 @@ function normalizeLandscapeSeams(mask: Uint8Array, w: number, h: number, cols: n
     for (let x = RUNUP; x < w - RUNUP; x += 1) {
       if (!nearSeam(x, cols)) normalize(x, y - RUNUP, 1, RUNUP * 2);
     }
+  }
+}
+
+/** Nearby subordinate formations share the primary landscape identity. */
+function relatedFamilies(kind: TerrainFormationKind): readonly TerrainFormationKind[] {
+  switch (kind) {
+    case 'mountain':
+    case 'ridge':
+    case 'spurs':
+      return ['outcrops', 'spurs', 'saddle', 'meadow'];
+    case 'canyon':
+    case 'ravine':
+    case 'escarpment':
+      return ['mesa', 'outcrops', 'peninsula'];
+    case 'basin':
+    case 'caldera':
+    case 'basin-network':
+      return ['meadow', 'outcrops', 'basin'];
+    default:
+      return ['outcrops', 'peninsula', 'mesa'];
   }
 }

@@ -177,6 +177,8 @@ function offsetForSide(side: CardinalSide): { dx: number; dy: number } {
   }
 }
 
+const sharedTownPlans = new Map<string, MultiRoomStructurePlacement | null>();
+
 export class MultiRoomStructureResolver {
   private readonly regionTownCache = new Map<string, MultiRoomStructurePlacement | null>();
   private readonly geography: TerrainFormationResolver | null;
@@ -187,6 +189,7 @@ export class MultiRoomStructureResolver {
     private readonly biomeMap: BiomeMap,
     private readonly grid: GridConfig,
     geography?: TerrainFormationResolver | null,
+    private readonly generationKey?: string,
   ) {
     this.geography = geography === undefined && (identity.terrainVersion ?? 0) >= 2 ?
       createLandscapeResolver(grid, biomeMap, identity) : geography ?? null;
@@ -283,6 +286,12 @@ export class MultiRoomStructureResolver {
     if (this.regionTownCache.has(cacheKey)) {
       return this.regionTownCache.get(cacheKey) ?? null;
     }
+    const sharedKey = this.generationKey === undefined ? undefined : `${this.generationKey}:${cacheKey}`;
+    if (sharedKey !== undefined && sharedTownPlans.has(sharedKey)) {
+      const placement = sharedTownPlans.get(sharedKey) ?? null;
+      this.regionTownCache.set(cacheKey, placement);
+      return placement;
+    }
     let best: MultiRoomStructurePlacement | null = null;
     let bestScore = Infinity;
     for (let attempt = 0; attempt < HUMAN_TOWN_CANDIDATE_ATTEMPTS; attempt += 1) {
@@ -302,6 +311,13 @@ export class MultiRoomStructureResolver {
       }
     }
     this.regionTownCache.set(cacheKey, best);
+    if (sharedKey !== undefined) {
+      if (sharedTownPlans.size >= 512) {
+        const oldest = sharedTownPlans.keys().next().value;
+        if (oldest !== undefined) sharedTownPlans.delete(oldest);
+      }
+      sharedTownPlans.set(sharedKey, best);
+    }
     return best;
   }
 

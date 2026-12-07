@@ -18,7 +18,9 @@ import { WorldService } from '../worldService.js';
 import { isTownShopRole } from '../townRoles.js';
 import { isBlockingTownTile, TOWN_GATE_WIDTH, townResidentsForRoom } from '../town.js';
 
-const identity = createWorldGenerationIdentity('multi-room-structure-test');
+// These fixtures assert the original 2x2 town contract. V2 footprint variants
+// have their own geography integration tests.
+const identity = createWorldGenerationIdentity('multi-room-structure-test', 1);
 
 function createResolver(): MultiRoomStructureResolver {
   return new MultiRoomStructureResolver(identity, new CoordinateBiomeMap(), defaultGameConfig.grid);

@@ -13,7 +13,7 @@ import {
   StructureStage,
   VegetationStage,
 } from './stages/currentRoomStages.js';
-import type { RoomGenerationOperations, RoomGenerationStage } from './types.js';
+import type { RoomGenerationContext, RoomGenerationOperations, RoomGenerationStage } from './types.js';
 
 export class RoomGenerationPipeline {
   private readonly stages: RoomGenerationStage[];
@@ -33,7 +33,7 @@ export class RoomGenerationPipeline {
     ];
   }
 
-  generate(roomId: string, grid: GridConfig): RoomSnapshot {
+  generate(roomId: string, grid: GridConfig, observe?: (stage: string, context: RoomGenerationContext) => void): RoomSnapshot {
     // Keep the home interior as a special room while the rest of generation moves into stages.
     if (roomId === '0,-1,0') {
       return createHouseRoom(roomId, grid);
@@ -42,6 +42,7 @@ export class RoomGenerationPipeline {
     const context = this.operations.createGenerationContext(roomId, grid);
     for (const stage of this.stages) {
       stage.apply(context);
+      observe?.(stage.id, context);
     }
     return this.operations.finalizeGenerationContext(context);
   }

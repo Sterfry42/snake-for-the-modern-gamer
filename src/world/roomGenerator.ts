@@ -29,6 +29,7 @@ import { TerrainFormationResolver, createLandscapeResolver, formationTransition 
 import { vectorKey } from '../core/math.js';
 import { GeographyField } from './generation/geographyField.js';
 import { parseCoordinateRoomId, formatRoomId } from './roomAddress.js';
+import type { TerrainRoomDiagnostics } from './generation/terrainDiagnostics.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
   private readonly pipeline: RoomGenerationPipeline;
@@ -71,6 +72,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       this.biomeMap,
       this.grid,
       geography,
+      geography ? JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows, config.originRoomId]) : undefined,
     );
     this.roadResolver = new RegionalRoadResolver(
       this.grid,
@@ -103,6 +105,39 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   generate(roomId: string): RoomSnapshot {
     return this.pipeline.generate(roomId, this.grid);
+  }
+
+  /** Debug-only observation of the same pipeline, without changing RNG or
+   * adding instrumentation to ordinary hosted room snapshots. */
+  generateWithDiagnostics(roomId: string): { room: RoomSnapshot; diagnostics: TerrainRoomDiagnostics } {
+    const diagnostics: TerrainRoomDiagnostics = {
+      roomId, plannedSolid: [], protectedOpen: [], classicObstacleCells: [], stageMs: {},
+    };
+    let prior: string[] = [];
+    let started = performance.now();
+    const room = this.pipeline.generate(roomId, this.grid, (stage, context) => {
+      const now = performance.now();
+      diagnostics.stageMs[stage] = now - started;
+      if (stage === 'multi-room-structures') {
+        const formation = context.terrainFormation;
+        diagnostics.plannedSolid = [...(formation?.solidCells ?? [])];
+        diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter((key) => !formation?.solidCells.has(key));
+        diagnostics.geography = context.geography;
+        diagnostics.geographySite = context.geographySite;
+      } else if (stage === 'room-structures') {
+        prior = context.canvas.toRows();
+      } else if (stage === 'random-obstacles') {
+        for (let y = 0; y < context.grid.rows; y += 1) {
+          for (let x = 0; x < context.grid.cols; x += 1) {
+            if (prior[y]?.[x] === '.' && context.layout[y]?.[x] === '#') {
+              diagnostics.classicObstacleCells.push(vectorKey({ x, y }));
+            }
+          }
+        }
+      }
+      started = performance.now();
+    });
+    return { room, diagnostics };
   }
 
   createGenerationContext(roomId: string, grid: GridConfig = this.grid): RoomGenerationContext {

@@ -27,7 +27,7 @@ function fixture(seed: string, rockiness = 80, canClaim = (_roomId: string) => t
   return new TerrainFormationResolver(
     grid,
     { getBiomeForRoomId: () => ({ ...getBiomeDefinition('jade-peak-province'), rockiness }) },
-    createWorldGenerationIdentity(seed),
+    createWorldGenerationIdentity(seed, 1),
     canClaim,
     access,
   );
@@ -172,7 +172,7 @@ describe('regional terrain formations', () => {
 
   it('adds setback exterior towers without changing town interiors or seam lanes', () => {
     const seed = 'terrain-town-wall-audit';
-    const identity = createWorldGenerationIdentity(seed);
+    const identity = createWorldGenerationIdentity(seed, 1);
     const legacy = { ...identity };
     delete legacy.terrainVersion;
     const modern = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
@@ -224,7 +224,7 @@ describe('regional terrain formations', () => {
 
   it('projects real formation walls and preserves internal seam run-ups through the full pipeline', () => {
     const seed = 'terrain-pipeline-audit';
-    const identity = createWorldGenerationIdentity(seed);
+    const identity = createWorldGenerationIdentity(seed, 1);
     const create = () => new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
     const generator = create();
     let first: TerrainFormationRoomPlan | undefined;
