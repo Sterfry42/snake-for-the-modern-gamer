@@ -16,9 +16,7 @@ function hasOverheadCover(room: PerceptionRoom, position: Vector2Like): boolean 
     room.vegetation?.some((tree) => {
       if (!tree.ambientTree || !tree.canopySize) return false;
       const radius = Math.floor(tree.canopySize / 2);
-      return (
-        Math.abs(tree.x - position.x) <= radius && Math.abs(tree.y - position.y) <= radius
-      );
+      return Math.abs(tree.x - position.x) <= radius && Math.abs(tree.y - position.y) <= radius;
     }) ||
       room.mosaicCoast?.canopyTrees.some((tree) =>
         tree.canopy.some((cell) => cell.x === position.x && cell.y === position.y),

@@ -879,6 +879,7 @@ export class EnemyManager {
       let flashTicks = Math.max(0, enemy.flashTicks - 1);
 
       const bandit = enemy.id.toLowerCase().includes('bandit');
+      const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
       const track = bandit
         ? trackActorTarget(
             room,
@@ -891,7 +892,7 @@ export class EnemyManager {
         : undefined;
       if (track) {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
-        if (track.lastKnown && moveCooldown > 1) moveCooldown = 1;
+        if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
       }
       const snakeCharging =
         (!bandit || track?.visible === true) &&
@@ -899,29 +900,25 @@ export class EnemyManager {
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
       if (moveCooldown <= 0) {
-        const cropTarget =
-          bandit && !track?.lastKnown
-            ? this.farm?.target(room.id, enemy.position, 'steal')
-            : undefined;
         if (enemy.encounterKind === 'shark') {
           position = this.tryMoveShark(enemy, room, headLocal, occupied);
         } else {
-          position = track?.lastKnown && !snakeCharging
-            ? this.tryMoveBanditToward(enemy, room, track.lastKnown, occupied)
-            : cropTarget
-              ? this.tryMoveEnemyAway(
-                  enemy,
-                  room,
-                  { x: 2 * enemy.position.x - cropTarget.x, y: 2 * enemy.position.y - cropTarget.y },
-                  occupied,
-                )
+          position = cropTarget
+            ? this.tryMoveEnemyAway(
+                enemy,
+                room,
+                { x: 2 * enemy.position.x - cropTarget.x, y: 2 * enemy.position.y - cropTarget.y },
+                occupied,
+              )
+            : track?.lastKnown && !snakeCharging
+              ? this.tryMoveBanditToward(enemy, room, track.lastKnown, occupied)
               : snakeCharging
                 ? this.tryMoveEnemyAway(enemy, room, headLocal, occupied)
                 : this.tryMoveEnemy(enemy, room, headLocal, occupied);
         }
         this.farm?.contact(room.id, enemy.id, position, bandit ? 'steal' : 'destroy');
         moveCooldown =
-          track?.lastKnown && !snakeCharging
+          track?.lastKnown && !cropTarget && !snakeCharging
             ? 1
             : enemy.encounterKind === 'shark'
               ? 2 + Math.floor(this.rng() * 2)

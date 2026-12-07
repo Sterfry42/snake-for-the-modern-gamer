@@ -6997,7 +6997,15 @@ export class SnakeGame implements QuestRuntime {
     refusalEscalates: boolean;
   } | null {
     const actor = this.actors.getActor(actorId);
-    if (!actor || actor.health?.state === 'dead' || actor.hostility === 'dead') return null;
+    if (
+      !actor ||
+      actor.health?.state === 'dead' ||
+      actor.health?.state === 'downed' ||
+      actor.hostility === 'dead' ||
+      actor.flags.dead ||
+      actor.flags.eaten
+    )
+      return null;
     const pursuit = this.getRegionalPursuit();
     if (
       pursuit &&
@@ -9799,7 +9807,7 @@ export class SnakeGame implements QuestRuntime {
   /** A discovered guild's nearby contacts can run its ordinary actor-backed black market. */
   private isGuildMarketContact(actor: Actor): boolean {
     const room = this.getCurrentRoom();
-    const town = room.town;
+    const town = this.getCurrentTown();
     return Boolean(
       town &&
         (town.discoveredGuild || town.thievesGuild?.discovered) &&
@@ -20643,6 +20651,7 @@ export class SnakeGame implements QuestRuntime {
       this.removeNpcBody(encounter.relationshipId ?? `wanderer:${encounter.id}`);
       this.actors.registry.update(encounter.actorId, (actor) => ({
         ...actor,
+        flags: { ...actor.flags, actorPlayerDetected: undefined },
         goal: {
           kind: 'wander',
           priority: 4,

@@ -30,7 +30,10 @@ export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
     lawMode === 'combat'
   ) {
     indicators.push({ kind: 'hostile', glyph: '!', priority: 100, label: 'Hostile' });
-  } else if (lawMode === 'fine' || actor.flags.actorPlayerDetected === true) {
+  } else if (
+    lawMode === 'fine' ||
+    (actor.goal?.kind === 'seekPlayer' && actor.flags.actorPlayerDetected === true)
+  ) {
     indicators.push({ kind: 'alert', glyph: '!', priority: 95, label: 'Alerted' });
   }
   if (actor.hostility === 'suspicious' || actor.hostility === 'afraid') {

@@ -1248,7 +1248,7 @@ const SIMULATION_MODE_RULES: Record<GameMode, Record<string, ClockRule>> = {
 
 interface VillageResidentRetainedTarget {
   sprite: Phaser.GameObjects.Image;
-  textures: { idle: string; blink: string };
+  textures: { idle: string; blink: string; dig?: string };
   blinkOffset: number;
   indicator: Phaser.GameObjects.Text;
   speechText: Phaser.GameObjects.Text;
@@ -17025,7 +17025,7 @@ export default class SnakeScene extends Phaser.Scene {
       {
         id: 'guild-black-market',
         title: 'Find Black Market',
-        description: 'Browse the same market table with town-sized stock and worse lighting.',
+        description: 'Browse contraband and specialized equipment from the guild’s stock.',
       },
     ];
     for (const job of freshTown.guildJobs.filter((entry) => entry.status === 'available')) {
@@ -22729,11 +22729,13 @@ export default class SnakeScene extends Phaser.Scene {
         )),
     );
     if (!profile.actorId) {
+      this.setChoicePopupVisible(false);
       this.paused = false;
       return;
     }
     const begun = await this.beginActorInteraction(profile.actorId, !skipBark);
     if (!begun.ok) {
+      this.setChoicePopupVisible(false);
       this.paused = false;
       return;
     }
@@ -24475,6 +24477,18 @@ export default class SnakeScene extends Phaser.Scene {
     );
   }
 
+  private actorWorldTextureAt(
+    textures: VillageResidentRetainedTarget['textures'],
+    blinkOffset: number,
+  ): string {
+    const phase = this.time.now + blinkOffset;
+    if (textures.dig) {
+      const frame = Math.floor(phase / 333) % 4;
+      return frame === 1 ? textures.dig : frame === 3 ? textures.blink : textures.idle;
+    }
+    return phase % 4_500 < 180 ? textures.blink : textures.idle;
+  }
+
   private updateVillageResidentSprites(): void {
     const currentRoom = this.snakeGame.getCurrentRoom();
     const presentationKey = `${currentRoom.id}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
@@ -24564,11 +24578,10 @@ export default class SnakeScene extends Phaser.Scene {
               palette,
             );
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
-      const blinking = (this.time.now + blinkOffset) % 4_500 < 180;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
       sprite
-        .setTexture(blinking ? textures.blink : textures.idle)
+        .setTexture(this.actorWorldTextureAt(textures, blinkOffset))
         .setPosition(world.x, world.y - 2 + bobOffset)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
@@ -24641,8 +24654,7 @@ export default class SnakeScene extends Phaser.Scene {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
       if (!target.sprite.visible || actor?.presence?.roomId !== this.currentRoomId) continue;
-      const blinking = (this.time.now + target.blinkOffset) % 4_500 < 180;
-      const texture = blinking ? target.textures.blink : target.textures.idle;
+      const texture = this.actorWorldTextureAt(target.textures, target.blinkOffset);
       if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
       const world = this.tileToWorldLocalInRoom(actor.presence.position);
       if (updatePositions) {
