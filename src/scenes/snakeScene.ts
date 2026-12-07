@@ -6215,9 +6215,11 @@ export default class SnakeScene extends Phaser.Scene {
       void this.submitDeathChoice('return');
       return;
     }
+    if (cutscene.completed) return;
     cutscene.completed = true;
     this.questPopup.hide();
     this.villageShopPopup.hide();
+    this.setChoicePopupVisible(false);
     this.tweens.add({
       targets: cutscene.container,
       alpha: 0,
@@ -6240,6 +6242,11 @@ export default class SnakeScene extends Phaser.Scene {
               angelKind: cutscene.rescuer === 'goblin-angel' ? 'goblin' : 'normal',
             });
           }
+          this.snakeGame.clearDeathInteractionState();
+          // A deliberate direction is still required after a local rescue.
+          this.setFlag('traversal.manualResumePending', true);
+          this.setChoicePopupVisible(false);
+          this.resetCarControls();
           this.paused = false;
           getDebugBus()?.setRunPhase('playing');
           this.currentApple = this.snakeGame.getApple(this.snakeGame.getCurrentRoom().id);
@@ -6252,6 +6259,9 @@ export default class SnakeScene extends Phaser.Scene {
         ) {
           this.skillTree.setExtraLifeCharges(1);
           this.grantHellEscapeRewards();
+          this.snakeGame.clearDeathInteractionState();
+          this.setChoicePopupVisible(false);
+          this.resetCarControls();
           this.recordAchievementEvent({
             type: 'divine:escapedHell',
             itemId: HELL_ESCAPE_ITEM_ID,
@@ -9056,7 +9066,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private loadGameFromTitle(): void {
-    this.saveLoadMenu?.hide();
+    this.saveLoadMenu?.destroy();
     this.saveLoadMenu = new SaveLoadMenu(this, saveManagerV2);
     this.saveLoadMenu.setControllerMode(this.inputModeManager.getMode() === 'controller');
     this.saveLoadMenu.setDepth(9999);
@@ -9069,11 +9079,11 @@ export default class SnakeScene extends Phaser.Scene {
           return;
         }
         this.hideTitleScreen();
-        this.saveLoadMenu?.hide();
+        this.saveLoadMenu?.destroy();
         this.saveLoadMenu = null;
       },
       () => {
-        this.saveLoadMenu?.hide();
+        this.saveLoadMenu?.destroy();
         this.saveLoadMenu = null;
         this.showTitleScreen('main');
       },
@@ -9087,7 +9097,7 @@ export default class SnakeScene extends Phaser.Scene {
   openSaveLoadMenuFromGame(): void {
     if (this.sceneClient) {
       this.paused = true;
-      this.saveLoadMenu?.hide();
+      this.saveLoadMenu?.destroy();
       this.saveLoadMenu = new SaveLoadMenu(this, new RemoteCheckpointBrowser(this.sceneClient));
       void this.saveLoadMenu.show(
         () => {
@@ -9096,20 +9106,21 @@ export default class SnakeScene extends Phaser.Scene {
             playerId: this.snakeGame.getLocalPlayerId(),
           }).then((result) => {
             if (result.ok) {
-              this.saveLoadMenu?.hide();
+              this.saveLoadMenu?.destroy();
               this.saveLoadMenu = null;
               this.paused = false;
             }
           });
         },
         () => {
+          this.saveLoadMenu?.destroy();
           this.saveLoadMenu = null;
           this.paused = false;
         },
       );
       return;
     }
-    this.saveLoadMenu?.hide();
+    this.saveLoadMenu?.destroy();
     this.saveLoadMenu = new SaveLoadMenu(this, saveManagerV2);
     this.saveLoadMenu.setControllerMode(this.inputModeManager.getMode() === 'controller');
     this.saveLoadMenu.setDepth(9999);
@@ -9118,7 +9129,7 @@ export default class SnakeScene extends Phaser.Scene {
       async (sessionId: string, data: GameSaveData) => {
         const menu = this.saveLoadMenu;
         this.saveLoadMenu = null;
-        menu?.hide();
+        menu?.destroy();
         if (!this.applyLoadedGame(sessionId, data)) {
           this.titleMessageText?.setText('Failed to load game.');
           this.showTitleScreen('main');
@@ -9129,7 +9140,7 @@ export default class SnakeScene extends Phaser.Scene {
         // No back target in-game: just close the menu and keep playin' on.
         const menu = this.saveLoadMenu;
         this.saveLoadMenu = null;
-        menu?.hide();
+        menu?.destroy();
         this.paused = false;
       },
     );

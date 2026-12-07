@@ -2638,7 +2638,10 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
       this.emit({ type: 'party.activity', name: player.name, status: 'died' });
       this.archaeology.reset(playerId);
       this.minigames.reset(playerId);
-      this.game.runForPlayer(playerId, () => this.vehicles.abandon());
+      this.game.runForPlayer(playerId, () => {
+        this.vehicles.abandon();
+        this.game.clearDeathInteractionState();
+      });
       this.interactions.remove(playerId);
       this.houseRestSteps.delete(playerId);
       this.setPlayerInteraction(playerId, 'playing', 'death');

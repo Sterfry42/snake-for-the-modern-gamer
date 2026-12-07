@@ -277,7 +277,14 @@ describe('player lifecycle cutover', () => {
     expect(encounter(session, alice).stage).toBe('ledger');
     await choose(session, alice, 'continue');
     expect(encounter(session, alice).phase).toBe('awaiting-respawn');
+    game.setFlag('traversal.manualResumePending', true);
+    game.setFlag('vehicle.active', { stale: true });
+    game.setFlag('vehicle.driving', true);
     await choose(session, alice, 'return');
+    expect(game.getFlag('traversal.manualResumePending')).toBeUndefined();
+    expect(game.getFlag('vehicle.active')).toBeUndefined();
+    expect(game.getFlag('vehicle.driving')).toBeUndefined();
+    expect(session.getPlayerMovementDiagnostic(alice)?.holdReason).not.toBe('vehicle');
     expect(session.getSnapshot(alice).players[alice]).toMatchObject({
       alive: true,
       roomId: '0,0,0',

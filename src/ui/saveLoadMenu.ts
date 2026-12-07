@@ -75,6 +75,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   ) {
     this.build();
     this.scene.scale.on('resize', this.handleResize, this);
+    this.scene.input.on('wheel', this.handleWheel, this);
   }
 
   async show(onLoad: LoadGameHandler<Data>, onBack?: () => void): Promise<void> {
@@ -87,6 +88,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.scrollY = 0;
     this.selectedEntryIndex = 0;
     this.sessions = await this.backend.listSessions();
+    if (!this.container) return;
     this.titleText?.setText(i18n.getFeatureString('loadGameMenuTitle') || 'Load Game');
     this.buildEntries();
     this.layoutPopup();
@@ -729,10 +731,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .rectangle(0, 0, this.width - 32, 160, 0x000000, 0)
       .setInteractive();
 
-    scrollInput.on('wheel', (_pointer: Phaser.Input.Pointer, _go: unknown, _delta: number) => {
-      if (!this.container?.visible) return;
-      this.scrollBy(_delta > 0 ? 40 : -40);
-    });
+
 
     const container = this.scene.add
       .container(x, y, [
@@ -760,6 +759,15 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.deleteSelectedText = deleteSelectedText;
     this.contentHeight = 0;
     this.layoutPopup();
+  }
+
+  private handleWheel(pointer: Phaser.Input.Pointer, _objects: unknown, _dx: number, dy: number): void {
+    if (!this.container?.visible || this.confirmOverlay) return;
+    const scale = this.container.scaleX;
+    const x = (pointer.x - this.container.x) / scale;
+    const y = (pointer.y - this.container.y) / scale;
+    if (Math.abs(x) > this.width / 2 || y < this.headerHeight || y > this.headerHeight + this.viewportHeight) return;
+    this.scrollBy(dy > 0 ? this.entryHeight + 6 : -(this.entryHeight + 6));
   }
 
   private handleResize(): void {
@@ -866,7 +874,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   destroy(): void {
-    this.confirmOverlay?.destroy();
+    this.hide();
     if (this.scrollMask) {
       this.scrollContainer?.clearMask();
       this.scrollMask.geometryMask.destroy();
@@ -874,6 +882,7 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       this.scrollMask = undefined;
     }
     this.scene.scale.off('resize', this.handleResize, this);
+    this.scene.input.off('wheel', this.handleWheel, this);
     this.scrollInput?.destroy();
     this.emptyText?.destroy();
     this.entryBoxes.forEach((entry) => entry.container.destroy());

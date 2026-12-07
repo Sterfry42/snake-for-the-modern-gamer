@@ -2179,6 +2179,21 @@ export class SnakeGame implements QuestRuntime {
     return snake;
   }
 
+  /** Death ends transient interactions, never accepted quests or progression. */
+  clearDeathInteractionState(): void {
+    this.rejectOfferedQuest();
+    this.cancelStructurePlacement();
+    this.setFlag('npc.randomEncounter.prompted', undefined);
+    this.setFlag('npc.randomEncounter', undefined);
+    this.setFlag('npc.randomEncounter.revealAtMs', undefined);
+    this.setFlag('traversal.manualResumePending', undefined);
+    this.setFlag('traversal.ladderReturnRoomId', undefined);
+    this.maneuvers.reset();
+    this.lethalStepHoldKey = null;
+    this.lethalStepHoldTicks = 0;
+    this.lethalStepHoldGraceTicks = 0;
+  }
+
   restorePlayerParticipation(): void {
     const room = this.getCurrentRoom();
     const spawn = this.connectedSpawn(
@@ -2189,7 +2204,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.snake.restoreFromSave(spawn.body, spawn.direction, room.id, spawn.body.length);
     this.grantPostDeathInvulnerability();
-    this.setFlag('traversal.manualResumePending', undefined);
+    this.clearDeathInteractionState();
   }
 
   respawnConnectedPlayer(playerId: PlayerId): void {
@@ -2213,11 +2228,11 @@ export class SnakeGame implements QuestRuntime {
         'internal.killedByBossKind',
       ])
         this.setFlag(key, undefined);
-      this.maneuvers.reset();
-      this.lethalStepHoldKey = null;
-      this.lethalStepHoldTicks = 0;
-      this.lethalStepHoldGraceTicks = 0;
+      this.clearDeathInteractionState();
+      this.setFlag('vehicle.active', undefined);
+      this.setFlag('vehicle.driving', undefined);
       this.setFlag('player.health', maxHealth);
+      this.grantPostDeathInvulnerability();
       this.setFlag('internal.currentHead', { ...this.snake.head });
       if (this.config.features.enabled.includes('wrapWall')) this.enableTeleport(true);
     });

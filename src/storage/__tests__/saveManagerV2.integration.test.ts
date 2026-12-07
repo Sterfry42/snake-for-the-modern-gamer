@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   SaveManagerV2,
-  MAX_SAVES_PER_SESSION,
+  MAX_AUTOSAVES_PER_SESSION,
   type GameSaveData,
   type SessionRecord,
 } from '../../game/saveManagerV2.js';
@@ -72,18 +72,18 @@ describe('SaveManagerV2 Integration', () => {
     expect(betaSaves[0].data.worldGeneration?.seed).toBe('integration-test');
   });
 
-  it('repeated saves in one session stay capped at the last five', async () => {
+  it('repeated autosaves in one session stay capped at the last two', async () => {
     const sessionId = manager.createSessionId();
-    for (let i = 0; i < MAX_SAVES_PER_SESSION + 2; i++) {
-      await manager.appendSave(sessionId, makeSaveData({ score: i }));
+    for (let i = 0; i < MAX_AUTOSAVES_PER_SESSION + 2; i++) {
+      await manager.appendSave(sessionId, makeSaveData({ score: i }), 'autosave');
     }
 
     const saves = await manager.listSessionSaves(sessionId);
-    expect(saves).toHaveLength(MAX_SAVES_PER_SESSION);
+    expect(saves).toHaveLength(MAX_AUTOSAVES_PER_SESSION);
     expect(saves[0].data.score).toBe(2);
-    expect(saves[saves.length - 1].data.score).toBe(MAX_SAVES_PER_SESSION + 1);
+    expect(saves[saves.length - 1].data.score).toBe(MAX_AUTOSAVES_PER_SESSION + 1);
     const sessions = await manager.listSessions();
-    expect(sessions[0].saveCount).toBe(MAX_SAVES_PER_SESSION);
+    expect(sessions[0].saveCount).toBe(MAX_AUTOSAVES_PER_SESSION);
   });
 
   it('full session lifecycle works end-to-end', async () => {
