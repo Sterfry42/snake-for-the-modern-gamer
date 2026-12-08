@@ -317,6 +317,7 @@ import {
   detachedCar,
   projectCar,
   GARAGE_CAR_PRICE_SCORE,
+  GARAGE_HELICOPTER_PRICE_SCORE,
   type ParkedCar,
   type DrivingCarState,
 } from '../vehicles/car.js';
@@ -17458,16 +17459,19 @@ export class SnakeGame implements QuestRuntime {
     return this.addCarToRoom(this.snake.currentRoomId, spot);
   }
 
-  buyGarageCar(): { ok: boolean; message: string; car?: ParkedCar } {
+  buyGarageCar(helicopter = false): { ok: boolean; message: string; car?: ParkedCar } {
     const room = this.getCurrentRoom();
     const garage = room.garage;
     if (!garage) {
       return { ok: false, message: 'No garage nearby.' };
     }
-    if (this.getScore() < GARAGE_CAR_PRICE_SCORE) {
-      return { ok: false, message: `A car costs ${GARAGE_CAR_PRICE_SCORE} score.` };
+    if (helicopter && parseCoordinateRoomId(room.id)?.z !== 0)
+      return { ok: false, message: 'Helicopters require open surface airspace.' };
+    const price = helicopter ? GARAGE_HELICOPTER_PRICE_SCORE : GARAGE_CAR_PRICE_SCORE;
+    if (this.getScore() < price) {
+      return { ok: false, message: `This vehicle costs ${price} score.` };
     }
-    const id = `${garage.id}:car`;
+    const id = `${garage.id}:${helicopter ? 'helicopter' : 'car'}`;
     if (
       this.getPlayers().some((player) =>
         normalizePhoneState(
@@ -17488,10 +17492,26 @@ export class SnakeGame implements QuestRuntime {
     if (existing) {
       return { ok: false, message: 'Your car is already in the garage.', car: existing };
     }
+    if (helicopter) {
+      const aircraft: ParkedCar = { ...createParkedCar(id, garage.carSpawn), kind: 'helicopter' };
+      const blocked = this.vehicleSimulation.blocker(room.id, id);
+      const pose = findNearestValidCarPose(
+        { ...aircraft, roomId: room.id, speed: 0 },
+        this.config.grid,
+        (cell) => blocked(cell) || room.layout[cell.y]?.[cell.x] === '~',
+        { maxRadius: 6, step: 0.5 },
+      );
+      if (!pose) return { ok: false, message: 'No clear space for the helicopter.' };
+      this.addScore(-price);
+      aircraft.owner = { kind: 'player', id: this.getLocalPlayerId() };
+      const purchased = { ...aircraft, x: pose.x, y: pose.y };
+      this.parkCar(room.id, purchased);
+      return { ok: true, message: 'Helicopter purchased.', car: purchased };
+    }
     if (!this.canPlaceCarAt(room, garage.carSpawn)) {
       return { ok: false, message: 'The garage bay is blocked.' };
     }
-    this.addScore(-GARAGE_CAR_PRICE_SCORE);
+    this.addScore(-price);
     const car = this.addCarToRoom(this.snake.currentRoomId, garage.carSpawn, id);
     return { ok: true, message: 'Car purchased.', car };
   }
@@ -17939,7 +17959,7 @@ export class SnakeGame implements QuestRuntime {
     const candidates = this.getCars(roomId).map((car) => ({ car, roomId }));
     for (const player of this.getPlayers()) {
       const car = isPlayerInWorld(player) ? this.getPlayerVehicle(player) : undefined;
-      if (car && car.health > 0 && vehicleRoomDistance(roomId, car.roomId) <= 2) {
+      if (car && car.kind !== 'helicopter' && car.health > 0 && vehicleRoomDistance(roomId, car.roomId) <= 2) {
         candidates.push({ car, roomId: car.roomId });
       }
     }

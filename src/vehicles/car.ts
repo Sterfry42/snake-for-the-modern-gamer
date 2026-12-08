@@ -1,6 +1,7 @@
 import type { Vector2Like } from '../core/math.js';
 
 export const GARAGE_CAR_PRICE_SCORE = 2000;
+export const GARAGE_HELICOPTER_PRICE_SCORE = 3500;
 export const CAR_MAX_HEARTS = 5;
 export const CAR_COLLISION_DAMAGE_HEARTS = 1;
 export const CAR_IMPACT_DAMAGE_HEARTS = 2;
@@ -16,7 +17,7 @@ export interface ParkedCar {
   y: number;
   angle: number;
   health: number;
-  kind?: 'police';
+  kind?: 'police' | 'helicopter';
   owner?: VehicleParty;
   driver?: VehicleDriver;
   occupants?: readonly VehicleDriver[];

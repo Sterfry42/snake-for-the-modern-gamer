@@ -79,6 +79,7 @@ export class VehicleSimulation {
     now: number,
     onMove?: (previousRoom: string, cells: readonly Vector2Like[], forward: Vector2Like) => void,
   ): void {
+    const flying = car.kind === 'helicopter' && car.driver?.kind === 'player';
     const blockers = new Map<string, ReturnType<VehicleSimulation['blocker']>>();
     const blocker = (roomId: string) => {
       const existing = blockers.get(roomId);
@@ -88,12 +89,9 @@ export class VehicleSimulation {
       return created;
     };
     const room = this.game.getRoom(car.roomId);
-    const traction = getVehicleTraction(
-      room,
-      this.game.config.grid,
-      car,
-      this.game.getAtmosphereForRoom(room),
-    );
+    const traction = flying
+      ? { speed: 1.25, grip: 1 }
+      : getVehicleTraction(room, this.game.config.grid, car, this.game.getAtmosphereForRoom(room));
     const lastImpactFootprint = new Map<string, string>();
     const hitsObstacle = ([roomId, cells]: [string, Vector2Like[]]) => cells.some(blocker(roomId));
     advanceCarPhysics(elapsedMs, (elapsed) => {
@@ -114,7 +112,7 @@ export class VehicleSimulation {
         this.game.config.grid,
         resolved.occupiedCellsAfter,
       );
-      if ([...hull].some(hitsObstacle)) {
+      if (!flying && [...hull].some(hitsObstacle)) {
         this.contact(car, attempted, runtime, now);
         const slides = [
           { ...car, x: next.x, angle: next.angle, speed: next.speed * 0.42 },
@@ -133,7 +131,7 @@ export class VehicleSimulation {
         // A collision can damage a car during a nested contact. Preserve its current condition.
         Object.assign(car, attempted, { health: car.health });
         onMove?.(previousRoom, hull.get(car.roomId) ?? [], forward);
-        if (Math.abs(car.speed) >= 2.2) {
+        if (!flying && Math.abs(car.speed) >= 2.2) {
           for (const [roomId, cells] of hull) {
             const footprint = cells.map(vectorKey).join(';');
             if (lastImpactFootprint.get(roomId) === footprint) continue;
@@ -146,7 +144,7 @@ export class VehicleSimulation {
           }
         }
         if (
-          [...hull].every(([roomId, cells]) => {
+          !flying && [...hull].every(([roomId, cells]) => {
             const layout = this.game.getRoom(roomId).layout;
             return cells.every((cell) => layout[cell.y]?.[cell.x] === '~');
           })

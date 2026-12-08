@@ -229,6 +229,7 @@ import {
   CAR_MAX_HEARTS,
   CAR_WIDTH_TILES,
   GARAGE_CAR_PRICE_SCORE,
+  GARAGE_HELICOPTER_PRICE_SCORE,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -1303,6 +1304,7 @@ export default class SnakeScene extends Phaser.Scene {
   private surveyFocus: Vector2Like | null = null;
   private surveyLayer: number | null = null;
   private surveyAnimating = false;
+  private aircraftGraphics: Phaser.GameObjects.Graphics | null = null;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
@@ -7329,6 +7331,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.aircraftGraphics?.destroy();
+    this.aircraftGraphics = null;
     this.surveyScale = 1;
     this.surveyFocus = null;
     this.surveyLayer = null;
@@ -11830,6 +11834,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.pollControllerInput();
     if (this.titleVisible) {
       this.graphics?.clear();
+      this.aircraftGraphics?.clear();
       this.questHud?.setVisible(false);
       this.bossHud?.hide();
       this.questHint?.setVisible(false);
@@ -11900,7 +11905,7 @@ export default class SnakeScene extends Phaser.Scene {
     const firstPersonActive = this.isFirstPersonPresentationActive();
     const dlss5PresentationActive = this.shouldUseDlss5Presentation();
     const dlss5TopDownRetainedActive = dlss5PresentationActive && !firstPersonActive;
-    this.juice.setWorldEffectsVisible(!firstPersonActive && !this.binocularsViewportActive);
+    this.juice.setWorldEffectsVisible(!firstPersonActive && !this.binocularsViewportActive && this.drivingCar?.kind !== 'helicopter' && !this.surveyAnimating);
     if (dlss5PresentationActive) {
       this.prewarmDlss5PortraitsForCurrentRoom();
     }
@@ -13733,7 +13738,7 @@ export default class SnakeScene extends Phaser.Scene {
         ? { id: visibleRoomId, room: cachedPredictedRoom, layout: cachedPredictedRoom.layout }
         : undefined);
     const binocularsView =
-      (this.binocularsViewportActive || this.surveyScale < 1) && localPlayer
+      (this.binocularsViewportActive || this.drivingCar?.kind === 'helicopter' || this.surveyScale < 1) && localPlayer
         ? this.buildBinocularsRenderView(localPlayer.roomId, localPlayer.body[0], roomSnapshot)
         : null;
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
@@ -13966,8 +13971,19 @@ export default class SnakeScene extends Phaser.Scene {
     }
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
     this.drawStructurePlacementPreview(!binocularsView && !firstPersonRendered);
-    if (!binocularsView && !firstPersonRendered) {
-      this.drawCars(room.id);
+    this.aircraftGraphics?.clear();
+    if (!firstPersonRendered) {
+      if (binocularsView) {
+        for (const entry of binocularsView.rooms) {
+          for (const car of this.snakeGame.getCars(entry.roomId)) {
+            if (car.id !== this.drivingCar?.id) this.drawCar(car, false, entry.offset, binocularsView.scale);
+          }
+          if (this.drivingCar?.roomId === entry.roomId)
+            this.drawCar(this.drivingCar, true, entry.offset, binocularsView.scale);
+        }
+      } else {
+        this.drawCars(room.id);
+      }
     }
     this.juice.setBombFuseActive(visibleBombs.length > 0);
     this.updateDrowningVisuals(drowningDanger);
@@ -14050,7 +14066,7 @@ export default class SnakeScene extends Phaser.Scene {
         Math.max(0, CAR_MAX_HEARTS - this.drivingCar.health),
       )}`;
       this.carHud
-        .setText(`Car: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`)
+        .setText(`${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`)
         .setColor(this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df')
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
@@ -14378,11 +14394,13 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const { cols, rows } = this.grid;
     const roomCenter = { x: (center.x + 0.5) * cols, y: (center.y + 0.5) * rows };
-    const targetScale = this.binocularsViewportActive ? 1 / 3 : 1;
-    const targetFocus = this.binocularsViewportActive && head
-      ? { x: head.x + 0.5, y: head.y + 0.5 }
-      : roomCenter;
-    if (!this.surveyFocus || this.surveyLayer !== center.z) {
+    const aircraft = this.drivingCar?.kind === 'helicopter' ? this.drivingCar : null;
+    const surveying = this.binocularsViewportActive || Boolean(aircraft);
+    const targetScale = aircraft ? 1 / 3 : this.binocularsViewportActive ? 1 / 3 : 1;
+    const targetFocus = aircraft && aircraft.roomId === centerRoomId
+      ? { x: center.x * cols + aircraft.x + CAR_WIDTH_TILES / 2, y: center.y * rows + aircraft.y + CAR_HEIGHT_TILES / 2 }
+      : surveying && head ? { x: head.x + 0.5, y: head.y + 0.5 } : roomCenter;
+    if (!this.surveyFocus || this.surveyLayer !== center.z || Math.abs(this.surveyFocus.x - targetFocus.x) > cols * 2 || Math.abs(this.surveyFocus.y - targetFocus.y) > rows * 2) {
       this.surveyFocus = roomCenter;
       this.surveyLayer = center.z;
     }
@@ -14398,7 +14416,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (scaleSettled) this.surveyScale = targetScale;
     if (focusSettled) this.surveyFocus = targetFocus;
     this.surveyAnimating = !scaleSettled || !focusSettled;
-    if (!this.binocularsViewportActive && scaleSettled && focusSettled) {
+    if (!surveying && scaleSettled && focusSettled) {
       this.surveyFocus = null;
       return null;
     }
@@ -16372,17 +16390,22 @@ export default class SnakeScene extends Phaser.Scene {
     };
     this.paused = true;
     this.setChoicePopupVisible(true);
-    this.villageShopPopup.show(`${garage.name} SHOP`, [option], async (id) => {
+    const helicopterOption: NormalizedChoiceOption = {
+      id: 'buy-helicopter',
+      title: `Buy Helicopter - ${GARAGE_HELICOPTER_PRICE_SCORE} score`,
+      description: 'Fly over surface terrain. Interact again over clear ground to land.',
+    };
+    this.villageShopPopup.show(`${garage.name} SHOP`, [option, helicopterOption], async (id) => {
       this.paused = false;
-      if (id === 'buy-car') {
+      if (id === 'buy-car' || id === 'buy-helicopter') {
         const result = await this.gameConnection.send({
           type: 'vehicleAction',
-          action: 'buyGarageCar',
+          action: id === 'buy-helicopter' ? 'buyGarageHelicopter' : 'buyGarageCar',
           playerId: this.snakeGame.getLocalPlayerId(),
         });
         const car = this.snakeGame
           .getCars(room.id)
-          .find((entry) => entry.id === `${garage.id}:car`);
+          .find((entry) => entry.id === `${garage.id}:${id === 'buy-helicopter' ? 'helicopter' : 'car'}`);
         this.showQuestHintPopup(
           result.message ?? 'Unavailable.',
           result.ok ? '#5dd6a2' : '#ff6b6b',
@@ -16495,7 +16518,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.spawnCarSpark(world.x, world.y, 0xff6b6b);
         this.cameras.main.shake(150, 0.005);
       }
-      if (Math.abs(car.speed) > 2 && this.time.now - this.carLastTrailAtMs > 95) {
+      if (car.kind !== 'helicopter' && Math.abs(car.speed) > 2 && this.time.now - this.carLastTrailAtMs > 95) {
         this.carLastTrailAtMs = this.time.now;
         this.addCarTireTracks(car);
       }
@@ -16647,9 +16670,19 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
-  private drawCar(car: ParkedCar, occupied: boolean): void {
+  private drawCar(
+    car: ParkedCar,
+    occupied: boolean,
+    offset: Vector2Like = { x: 0, y: 0 },
+    scale = 1,
+  ): void {
     const cell = this.grid.cell;
-    const center = this.carCenterToWorld(car);
+    const local = this.carCenterToWorld(car);
+    const center = { x: local.x + offset.x * cell, y: local.y + offset.y * cell };
+    if (car.kind === 'helicopter') {
+      this.drawHelicopter(car, occupied, center, scale);
+      return;
+    }
     const width = CAR_WIDTH_TILES * cell;
     const height = CAR_HEIGHT_TILES * cell;
     const g = this.graphics;
@@ -16728,6 +16761,37 @@ export default class SnakeScene extends Phaser.Scene {
         new Phaser.Geom.Line(width * 0.28, -height * 0.5, width * 0.34, -height * 0.72),
       );
     }
+    g.restore();
+  }
+
+  private drawHelicopter(car: ParkedCar, flying: boolean, center: Vector2Like, scale: number): void {
+    const g = this.aircraftGraphics ?? (this.aircraftGraphics = this.add.graphics().setDepth(25));
+    const cell = this.grid.cell * scale;
+    g.save();
+    g.translateCanvas(center.x * scale, center.y * scale);
+    g.fillStyle(0x101820, 0.28);
+    g.fillEllipse(flying ? cell * 0.65 : 0, flying ? cell * 0.8 : 0, cell * 2.6, cell * 2);
+    g.rotateCanvas(car.angle);
+    g.fillStyle(0xb7c3c6, 1);
+    g.fillRoundedRect(-cell * 0.13, cell * 0.55, cell * 0.26, cell * 1.4, 3);
+    g.fillRect(-cell * 0.48, cell * 1.65, cell * 0.96, cell * 0.16);
+    g.fillStyle(car.health <= 2 ? 0xaa4848 : 0xe0b74e, 1);
+    g.fillRoundedRect(-cell * 0.65, -cell * 1.05, cell * 1.3, cell * 2.1, 5);
+    g.fillStyle(0x284b61, 1);
+    g.fillRoundedRect(-cell * 0.48, -cell * 0.85, cell * 0.96, cell * 0.72, 4);
+    g.fillStyle(0x34424a, 0.8);
+    g.fillRect(-cell * 0.8, -cell * 0.6, cell * 0.12, cell * 1.6);
+    g.fillRect(cell * 0.68, -cell * 0.6, cell * 0.12, cell * 1.6);
+    if (flying) {
+      g.fillStyle(0xc9d9df, 0.16);
+      g.fillCircle(0, 0, cell * 1.65);
+      g.rotateCanvas(this.time.now * 0.035);
+    }
+    g.lineStyle(Math.max(1, cell * 0.12), 0xdce5e7, 0.85);
+    g.lineBetween(-cell * 1.65, 0, cell * 1.65, 0);
+    g.lineBetween(0, -cell * 1.65, 0, cell * 1.65);
+    g.fillStyle(0x41494d, 1);
+    g.fillCircle(0, 0, cell * 0.2);
     g.restore();
   }
 

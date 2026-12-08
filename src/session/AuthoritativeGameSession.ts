@@ -1225,7 +1225,7 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
           if (command.action === 'exit') return this.vehicles.exit();
           if (command.action === 'input')
             return this.vehicles.input(command.throttle, command.steering);
-          const result = this.game.buyGarageCar();
+          const result = this.game.buyGarageCar(command.action === 'buyGarageHelicopter');
           return { ok: result.ok, message: result.message };
         }
         if (command.type === 'archaeologyAction') {
