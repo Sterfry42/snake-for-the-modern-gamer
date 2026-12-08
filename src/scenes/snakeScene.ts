@@ -1450,7 +1450,10 @@ export default class SnakeScene extends Phaser.Scene {
   private livesHud!: Phaser.GameObjects.Text;
   private maneuverHud!: Phaser.GameObjects.Text;
   private sidewinderPrimed = false;
-  private temperatureHud!: Phaser.GameObjects.Text;
+  private thermalVignette: Phaser.GameObjects.Graphics | null = null;
+  private thermalVignetteLevel = 0;
+  private thermalVignetteHazard: 'hot' | 'cold' = 'cold';
+  private nextThermalWarningAtMs = 0;
   private radiationHud!: Phaser.GameObjects.Text;
   private villageHud!: Phaser.GameObjects.Text;
   private wantedHud!: Phaser.GameObjects.Text;
@@ -1956,14 +1959,6 @@ export default class SnakeScene extends Phaser.Scene {
         color: '#9ad1ff',
         stroke: '#06111a',
         strokeThickness: 2,
-      })
-      .setDepth(28)
-      .setVisible(false);
-    this.temperatureHud = this.add
-      .text(8, this.grid.rows * this.grid.cell - 48, '', {
-        fontFamily: 'monospace',
-        fontSize: '14px',
-        color: '#9ad1ff',
       })
       .setDepth(28)
       .setVisible(false);
@@ -7328,6 +7323,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.thermalVignette?.destroy();
+    this.thermalVignette = null;
+    this.thermalVignetteLevel = 0;
+    this.nextThermalWarningAtMs = 0;
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
     this.closeComputerTerminal?.();
@@ -11829,7 +11828,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.carHud?.setVisible(false);
       this.livesHud?.setVisible(false);
       this.maneuverHud?.setVisible(false);
-      this.temperatureHud?.setVisible(false);
+      this.thermalVignette?.setVisible(false);
+      this.thermalVignetteLevel = 0;
       this.radiationHud?.setVisible(false);
       this.villageHud?.setVisible(false);
       this.wantedHud?.setVisible(false);
@@ -11867,6 +11867,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
       const phone = this.ensurePhoneOverlay();
       if (
@@ -14102,29 +14103,8 @@ export default class SnakeScene extends Phaser.Scene {
       .setText(`${formatWantedStars(wanted)}${searching ? ' SEARCHING' : ''}`)
       .setColor(wanted >= 3 ? '#ff6b6b' : '#ffd166')
       .setVisible(wanted > 0 && !this.isInHouse());
-    const screenBottom = this.grid.rows * this.grid.cell;
-    const bottomY = screenBottom - 22;
-    this.temperatureHud.setPosition(8, bottomY);
-    if (!this.isInHouse() && temperature.active) {
-      const filled = Math.max(0, Math.min(temperature.max, temperature.current));
-      const empty = Math.max(0, temperature.max - filled);
-      const label = temperature.hazard === 'hot' ? 'HEAT' : 'COLD';
-      const color = temperature.hazard === 'hot' ? '#ffb36b' : '#9ad1ff';
-      this.temperatureHud.setColor(color);
-      this.temperatureHud.setText(`${label}: ${'■'.repeat(filled)}${'□'.repeat(empty)}`);
-      this.temperatureHud.setVisible(true);
+    if (!this.isInHouse()) {
       this.tickThermalBodyJuice(temperature, head);
-      if (
-        head &&
-        filled >= Math.ceil(temperature.max * 0.66) &&
-        this.time.now >= this.nextDangerPulseAtMs
-      ) {
-        const world = this.tileToWorld(head);
-        this.juice.dangerPulse(world.x, world.y, filled / Math.max(1, temperature.max));
-        this.nextDangerPulseAtMs = this.time.now + 360;
-      }
-    } else {
-      this.temperatureHud.setVisible(false);
     }
 
     if (!this.isInHouse() && head && pActive && this.time.now >= this.nextPowerupSparkAtMs) {
@@ -14430,6 +14410,81 @@ export default class SnakeScene extends Phaser.Scene {
       roomIds,
       rooms,
     };
+  }
+
+  /** Screen-space body warning, independent of the current world render scale. */
+  private updateThermalVignette(delta: number): void {
+    const temperature = this.snakeGame.getPlayerTemperature();
+    const target =
+      !this.isInHouse() && !this.deathCutscene && !this.remoteDeath && temperature.active
+        ? Phaser.Math.Clamp(temperature.current / Math.max(1, temperature.max), 0, 1)
+        : 0;
+    if (temperature.hazard && target > 0) {
+      this.thermalVignetteHazard = temperature.hazard;
+    }
+    const dt = Math.max(0, Math.min(delta, 100));
+    this.thermalVignetteLevel +=
+      (target - this.thermalVignetteLevel) * (1 - Math.exp(-dt / 300));
+    const level = this.thermalVignetteLevel;
+    if (level < 0.015) {
+      this.thermalVignette?.setVisible(false);
+      return;
+    }
+    const cold = this.thermalVignetteHazard === 'cold';
+    const color = cold ? 0xa3dfff : 0xff7135;
+    const width = this.grid.cols * this.grid.cell;
+    const height = this.grid.rows * this.grid.cell;
+    const depth = Math.min(width, height) * (0.09 + level * 0.15);
+    const graphics =
+      this.thermalVignette ??
+      (this.thermalVignette = this.add.graphics().setScrollFactor(0).setDepth(27));
+    graphics.clear().setVisible(true);
+    const pulse = 0.92 + 0.08 * Math.sin(this.time.now / 260);
+    const bands = 24;
+    for (let i = 0; i < bands; i += 1) {
+      const inset = (i / bands) * depth;
+      const band = depth / bands + 1;
+      const alpha = level * pulse * 0.65 * (1 - i / bands) ** 2;
+      graphics.fillStyle(color, alpha);
+      graphics.fillRect(inset, inset, width - inset * 2, band);
+      graphics.fillRect(inset, height - inset - band, width - inset * 2, band);
+      graphics.fillRect(inset, inset + band, band, height - 2 * (inset + band));
+      graphics.fillRect(width - inset - band, inset + band, band, height - 2 * (inset + band));
+    }
+    const count = Math.ceil(level * 24);
+    for (let i = 0; i < count; i += 1) {
+      const side = i % 4;
+      const fraction = ((i * 37 + 13) % 97) / 97;
+      const inward = depth * (0.15 + ((i * 17) % 53) / 100);
+      const x = side === 0 ? inward : side === 1 ? width - inward : fraction * width;
+      const y = side === 2 ? inward : side === 3 ? height - inward : fraction * height;
+      const radius = 3 + level * (3 + (i % 4) * 2);
+      if (cold) {
+        graphics.lineStyle(1.3, 0xeafaff, level * 0.8);
+        for (let arm = 0; arm < 6; arm += 1) {
+          const angle = (arm * Math.PI) / 3;
+          const dx = Math.cos(angle);
+          const dy = Math.sin(angle);
+          graphics.lineBetween(x, y, x + dx * radius, y + dy * radius);
+          for (const branch of [-1, 1]) {
+            const a = angle + (branch * Math.PI) / 3;
+            graphics.lineBetween(
+              x + dx * radius * 0.55,
+              y + dy * radius * 0.55,
+              x + dx * radius * 0.55 + Math.cos(a) * radius * 0.36,
+              y + dy * radius * 0.55 + Math.sin(a) * radius * 0.36,
+            );
+          }
+        }
+      } else {
+        graphics.fillStyle(0xffc17f, level * (0.25 + 0.18 * Math.sin(this.time.now / 500 + i)));
+        graphics.fillCircle(x, y, radius * 0.25);
+      }
+    }
+    if (!this.paused && target >= 0.3 && this.time.now >= this.nextThermalWarningAtMs) {
+      this.juice.thermalWarning(cold ? 'cold' : 'hot', target);
+      this.nextThermalWarningAtMs = this.time.now + 2600 - target * 1500;
+    }
   }
 
   private updateDrowningVisuals(danger: number): void {
@@ -25119,8 +25174,9 @@ export default class SnakeScene extends Phaser.Scene {
         this.cameras.main.shake(90, 0.0025);
         this.juice.dangerPulse(world.x, world.y, ratio);
       }
-    } else if (critical) {
-      this.cameras.main.shake(90, 0.002);
+    } else {
+      this.juice.coldBodyStage(world.x, world.y, ratio);
+      if (critical) this.cameras.main.shake(90, 0.002);
     }
     this.nextThermalJuiceAtMs = this.time.now + Math.max(160, 520 - ratio * 260);
   }
