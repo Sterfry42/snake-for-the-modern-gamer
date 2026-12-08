@@ -77,7 +77,11 @@ export function findCaveEntranceCandidates(
       }
       // Ordinary caves remain available, but must never turn a planned
       // internal seam's solid five-tile strip into a new entrance.
-      if (room.terrainFormation?.landscapeId && Math.min(x, y, grid.cols - 1 - x, grid.rows - 1 - y) < 5) continue;
+      if (
+        room.terrainFormation?.landscapeId &&
+        Math.min(x, y, grid.cols - 1 - x, grid.rows - 1 - y) < 5
+      )
+        continue;
       if (spawnGuard.has(keyOf({ x, y }))) {
         continue;
       }

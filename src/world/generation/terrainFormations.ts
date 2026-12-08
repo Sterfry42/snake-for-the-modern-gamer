@@ -86,9 +86,20 @@ const RUNUP = 5;
 const blockedMask = (value: number | undefined): boolean => value === 1 || value === 2;
 const LOW: readonly TerrainFormationKind[] = ['outcrops', 'peninsula', 'mesa', 'basin'];
 const HIGH: readonly TerrainFormationKind[] = [
-  'escarpment', 'ridge', 'spurs', 'basin', 'canyon', 'mountain', 'mesa',
+  'escarpment',
+  'ridge',
+  'spurs',
+  'basin',
+  'canyon',
+  'mountain',
+  'mesa',
 ];
-const NEIGHBORS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
+const NEIGHBORS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
 const SURROUNDING = [...NEIGHBORS, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
 
 function eligible(biome: BiomeDefinition): boolean {
@@ -104,8 +115,12 @@ function eligible(biome: BiomeDefinition): boolean {
 export class TerrainFormationResolver {
   private readonly cache = new Map<string, CachedRegion>();
   private readonly field: GeographyField;
-  private get modern(): boolean { return (this.identity.terrainVersion ?? 0) >= 2; }
-  private get regionSize(): number { return this.modern ? 12 : REGION_SIZE; }
+  private get modern(): boolean {
+    return (this.identity.terrainVersion ?? 0) >= 2;
+  }
+  private get regionSize(): number {
+    return this.modern ? 12 : REGION_SIZE;
+  }
 
   constructor(
     private readonly grid: GridConfig,
@@ -114,7 +129,9 @@ export class TerrainFormationResolver {
     private readonly canClaimRoom: (roomId: string) => boolean,
     private readonly edgeAccess: (roomId: string) => readonly EdgeAccessPlan[],
     private readonly generationKey?: string,
-  ) { this.field = new GeographyField(identity, biomeMap); }
+  ) {
+    this.field = new GeographyField(identity, biomeMap);
+  }
 
   resolve(roomId: string): TerrainFormationRoomPlan | undefined {
     const coord = parseCoordinateRoomId(roomId);
@@ -127,12 +144,20 @@ export class TerrainFormationResolver {
         const oldest = this.cache.keys().next().value;
         if (oldest !== undefined) this.cache.delete(oldest);
       }
-      const sharedKey = this.generationKey === undefined ? undefined : `${this.generationKey}:${key}`;
+      const sharedKey =
+        this.generationKey === undefined ? undefined : `${this.generationKey}:${key}`;
       let entry = sharedKey === undefined ? undefined : sharedPlans.get(sharedKey);
       if (entry === undefined) {
         const diagnostics: FormationPlanningDiagnostics = {
-          regionId: key, attempts: {}, accepted: {}, rejected: {}, elapsedMs: 0,
-          attemptedFootprints: {}, acceptedFootprints: {}, geometryMs: 0, fallbackAccepted: 0,
+          regionId: key,
+          attempts: {},
+          accepted: {},
+          rejected: {},
+          elapsedMs: 0,
+          attemptedFootprints: {},
+          acceptedFootprints: {},
+          geometryMs: 0,
+          fallbackAccepted: 0,
         };
         const started = performance.now();
         const plan = this.planRegion(rx, ry, coord.z, diagnostics);
@@ -154,11 +179,20 @@ export class TerrainFormationResolver {
   diagnosticsFor(roomId: string): FormationPlanningDiagnostics | undefined {
     const coord = parseCoordinateRoomId(roomId);
     if (!coord) return undefined;
-    const key = formatRoomId({ x: Math.floor(coord.x / this.regionSize), y: Math.floor(coord.y / this.regionSize), z: coord.z });
+    const key = formatRoomId({
+      x: Math.floor(coord.x / this.regionSize),
+      y: Math.floor(coord.y / this.regionSize),
+      z: coord.z,
+    });
     return this.cache.get(key)?.diagnostics;
   }
 
-  private planRegion(rx: number, ry: number, z: number, diagnostics: FormationPlanningDiagnostics): RegionalPlan | null {
+  private planRegion(
+    rx: number,
+    ry: number,
+    z: number,
+    diagnostics: FormationPlanningDiagnostics,
+  ): RegionalPlan | null {
     const increment = (counts: Record<string, number>, key: string) => {
       counts[key] = (counts[key] ?? 0) + 1;
     };
@@ -168,7 +202,9 @@ export class TerrainFormationResolver {
     const baseX = rx * size;
     const baseY = ry * size;
     let primary: RegionalPlan | null = null;
-    let provisional: { plan: RegionalPlan; kind: TerrainFormationKind; footprint: string; fallback: number } | undefined;
+    let provisional:
+      | { plan: RegionalPlan; kind: TerrainFormationKind; footprint: string; fallback: number }
+      | undefined;
     const accept = (kind: TerrainFormationKind, footprint: string, fallback: number) => {
       increment(diagnostics.accepted, kind);
       increment(diagnostics.acceptedFootprints, footprint);
@@ -190,51 +226,112 @@ export class TerrainFormationResolver {
       // A subordinate source starts near the primary mass rather than drawing
       // another unrelated anchor from the entire planning region.
       const ax = first
-        ? Math.max(baseX, Math.min(baseX + size - 1,
-          side === 0 ? first.left - gap - 1 : side === 1 ? first.left + first.width + gap :
-            first.left + h('cluster-x') % first.width))
-        : baseX + h('x') % size;
+        ? Math.max(
+            baseX,
+            Math.min(
+              baseX + size - 1,
+              side === 0
+                ? first.left - gap - 1
+                : side === 1
+                  ? first.left + first.width + gap
+                  : first.left + (h('cluster-x') % first.width),
+            ),
+          )
+        : baseX + (h('x') % size);
       const ay = first
-        ? Math.max(baseY, Math.min(baseY + size - 1,
-          side === 2 ? first.top - gap - 1 : side === 3 ? first.top + first.height + gap :
-            first.top + h('cluster-y') % first.height))
-        : baseY + h('y') % size;
+        ? Math.max(
+            baseY,
+            Math.min(
+              baseY + size - 1,
+              side === 2
+                ? first.top - gap - 1
+                : side === 3
+                  ? first.top + first.height + gap
+                  : first.top + (h('cluster-y') % first.height),
+            ),
+          )
+        : baseY + (h('y') % size);
       const biome = this.biomeMap.getBiomeForRoomId(formatRoomId({ x: ax, y: ay, z }));
-      if (!eligible(biome)) { increment(diagnostics.rejected, 'anchor-biome'); continue; }
+      if (!eligible(biome)) {
+        increment(diagnostics.rejected, 'anchor-biome');
+        continue;
+      }
       // Regional variation is shared by the whole formation, not rolled per room.
       const geography = this.modern ? this.field.sample(ax, ay, z) : undefined;
-      const rockiness = geography?.rockiness ?? Math.max(0, Math.min(100, (biome.rockiness ?? 25) + h('bias') % 31 - 15));
-      if (!primary && !hashChance(roll, this.modern ? Math.min(95, 38 + rockiness * 0.9) : 12 + rockiness * 0.75)) { increment(diagnostics.rejected, 'presence'); continue; }
-      const pool = primary ? relatedFamilies(primary.metadata.kind) : geography ? formationPalette(biome.id, geography) : h('family') % 100 < rockiness ? HIGH : LOW;
-      const families = this.modern && !primary ? pool.filter((family) => family !== 'outcrops') : pool;
+      const rockiness =
+        geography?.rockiness ??
+        Math.max(0, Math.min(100, (biome.rockiness ?? 25) + (h('bias') % 31) - 15));
+      if (
+        !primary &&
+        !hashChance(roll, this.modern ? Math.min(95, 38 + rockiness * 0.9) : 12 + rockiness * 0.75)
+      ) {
+        increment(diagnostics.rejected, 'presence');
+        continue;
+      }
+      const pool = primary
+        ? relatedFamilies(primary.metadata.kind)
+        : geography
+          ? formationPalette(biome.id, geography)
+          : h('family') % 100 < rockiness
+            ? HIGH
+            : LOW;
+      const families =
+        this.modern && !primary ? pool.filter((family) => family !== 'outcrops') : pool;
       const wetSite = geography && geography.moisture >= 42 && geography.relief < 67;
       const lakeRoll = h('water-family') % 100;
-      const kind: TerrainFormationKind = wetSite && lakeRoll < (primary ? 22 : 13)
-        ? lakeRoll < 3 && !primary ? 'great-lake' : lakeRoll < 7 ? 'lake-network' : 'lake'
-        : families[h('kind') % families.length]!;
+      const kind: TerrainFormationKind =
+        wetSite && lakeRoll < (primary ? 22 : 13)
+          ? lakeRoll < 3 && !primary
+            ? 'great-lake'
+            : lakeRoll < 7
+              ? 'lake-network'
+              : 'lake'
+          : families[h('kind') % families.length]!;
       const lake = kind === 'lake' || kind === 'great-lake' || kind === 'lake-network';
-      const length = 3 + h('length') % (this.modern ? (rockiness >= 45 ? 10 : 5) : rockiness >= 60 ? 3 : 2);
-      let width = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? 3 + h('w') % 2 : length;
-      let height = kind === 'outcrops' ? 2 : kind === 'basin' || kind === 'mountain' ? width : 2 + h('height') % 2;
-      if (this.modern && ['valley', 'ravine', 'basin-network', 'caldera', 'saddle', 'meadow'].includes(kind)) {
+      const length =
+        3 + (h('length') % (this.modern ? (rockiness >= 45 ? 10 : 5) : rockiness >= 60 ? 3 : 2));
+      let width =
+        kind === 'outcrops'
+          ? 2
+          : kind === 'basin' || kind === 'mountain'
+            ? 3 + (h('w') % 2)
+            : length;
+      let height =
+        kind === 'outcrops'
+          ? 2
+          : kind === 'basin' || kind === 'mountain'
+            ? width
+            : 2 + (h('height') % 2);
+      if (
+        this.modern &&
+        ['valley', 'ravine', 'basin-network', 'caldera', 'saddle', 'meadow'].includes(kind)
+      ) {
         width = length;
-        height = 3 + h('depth') % 2;
+        height = 3 + (h('depth') % 2);
       }
       if (this.modern && !primary) {
-        if (kind === 'mountain') { width = 5 + h('w') % 3; height = 3 + h('depth') % 3; }
-        else if (['ridge', 'canyon', 'ravine', 'valley', 'escarpment', 'basin-network'].includes(kind)) {
-          width = Math.max(width, 5 + h('major-length') % 4);
+        if (kind === 'mountain') {
+          width = 5 + (h('w') % 3);
+          height = 3 + (h('depth') % 3);
+        } else if (
+          ['ridge', 'canyon', 'ravine', 'valley', 'escarpment', 'basin-network'].includes(kind)
+        ) {
+          width = Math.max(width, 5 + (h('major-length') % 4));
           height = Math.max(height, 3);
         }
       }
       if (primary) {
-        width = 2 + h('secondary-width') % 2;
-        height = 2 + h('secondary-height') % 2;
+        width = 2 + (h('secondary-width') % 2);
+        height = 2 + (h('secondary-height') % 2);
       }
       if (lake) {
-        width = kind === 'great-lake' ? 4 + h('lake-width') % 2 : 2 + h('lake-width') % 2;
-        height = kind === 'great-lake' ? 3 + h('lake-height') % 2 : kind === 'lake-network' ? 3 : 2;
-        if (primary) { width = Math.min(3, width); height = Math.min(3, height); }
+        width = kind === 'great-lake' ? 4 + (h('lake-width') % 2) : 2 + (h('lake-width') % 2);
+        height =
+          kind === 'great-lake' ? 3 + (h('lake-height') % 2) : kind === 'lake-network' ? 3 : 2;
+        if (primary) {
+          width = Math.min(3, width);
+          height = Math.min(3, height);
+        }
       }
       const rotate = h('rotation') % 2 === 0;
       if (rotate) [width, height] = [height, width];
@@ -243,18 +340,32 @@ export class TerrainFormationResolver {
       for (let fallback = 0; fallback < (this.modern ? 3 : 1); fallback += 1) {
         width = Math.max(2, originalWidth - fallback * (rotate ? 1 : 2));
         height = Math.max(2, originalHeight - fallback * (rotate ? 2 : 1));
-        if (fallback > 0 && width === Math.max(2, originalWidth - (fallback - 1) * (rotate ? 1 : 2)) && height === Math.max(2, originalHeight - (fallback - 1) * (rotate ? 2 : 1))) break;
+        if (
+          fallback > 0 &&
+          width === Math.max(2, originalWidth - (fallback - 1) * (rotate ? 1 : 2)) &&
+          height === Math.max(2, originalHeight - (fallback - 1) * (rotate ? 2 : 1))
+        )
+          break;
         increment(diagnostics.attempts, kind);
         const footprint = `${kind}:${width}x${height}`;
         increment(diagnostics.attemptedFootprints, footprint);
-        const left = Math.max(baseX, Math.min(first && side === 0 ? ax - width + 1 : ax, baseX + size - width));
-        const top = Math.max(baseY, Math.min(first && side === 2 ? ay - height + 1 : ay, baseY + size - height));
+        const left = Math.max(
+          baseX,
+          Math.min(first && side === 0 ? ax - width + 1 : ax, baseX + size - width),
+        );
+        const top = Math.max(
+          baseY,
+          Math.min(first && side === 2 ? ay - height + 1 : ay, baseY + size - height),
+        );
         const bounds = { left, top, width, height, z };
         if (primary) {
           const first = primary.metadata.bounds;
           const dx = Math.max(0, left - first.left - first.width, first.left - left - width);
           const dy = Math.max(0, top - first.top - first.height, first.top - top - height);
-          if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) { increment(diagnostics.rejected, `${kind}:cluster-budget`); continue; }
+          if (dx + dy > 3 || primary.rooms.size + width * height > size * size * 0.4) {
+            increment(diagnostics.rejected, `${kind}:cluster-budget`);
+            continue;
+          }
         }
         let ids: string[] = [];
         let rejection: string | undefined;
@@ -263,22 +374,33 @@ export class TerrainFormationResolver {
           for (let x = left; x < left + width; x += 1) {
             const id = formatRoomId({ x, y, z });
             const neighborBiome = this.biomeMap.getBiomeForRoomId(id);
-            const compatible = this.modern ? eligible(neighborBiome) &&
-              areBiomesCompatible(biome, neighborBiome).compatible &&
-              !areBiomesCompatible(biome, neighborBiome).requiresTransition : neighborBiome.id === biome.id;
+            const compatible = this.modern
+              ? eligible(neighborBiome) &&
+                areBiomesCompatible(biome, neighborBiome).compatible &&
+                !areBiomesCompatible(biome, neighborBiome).requiresTransition
+              : neighborBiome.id === biome.id;
             if (
               (z === 0 && Math.max(Math.abs(x), Math.abs(y)) <= 2) ||
-              !compatible || primary?.rooms.has(id) ||
+              !compatible ||
+              primary?.rooms.has(id) ||
               !this.canClaimRoom(id)
             ) {
-              rejection = !compatible ? 'biome' : primary?.rooms.has(id) ? 'overlap' : 'reserved-room';
+              rejection = !compatible
+                ? 'biome'
+                : primary?.rooms.has(id)
+                  ? 'overlap'
+                  : 'reserved-room';
               if (irregular) continue;
               break;
             }
             // Forest threshold strips are generated separately; leave their surroundings alone.
-            if ((this.modern ? SURROUNDING : NEIGHBORS).some(([dx, dy]) =>
-              this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id === 'elderwood-maze'
-            )) {
+            if (
+              (this.modern ? SURROUNDING : NEIGHBORS).some(
+                ([dx, dy]) =>
+                  this.biomeMap.getBiomeForRoomId(formatRoomId({ x: x + dx, y: y + dy, z })).id ===
+                  'elderwood-maze',
+              )
+            ) {
               rejection = 'forest-threshold';
               if (irregular) continue;
               break;
@@ -289,7 +411,10 @@ export class TerrainFormationResolver {
         if (irregular) {
           ids = largestCompatibleComponent(ids, this.biomeMap, ax, ay, z);
           if (ids.length >= 9) {
-            const target = Math.max(8, Math.ceil(ids.length * (0.74 + (h('growth-size') % 14) / 100)));
+            const target = Math.max(
+              8,
+              Math.ceil(ids.length * (0.74 + (h('growth-size') % 14) / 100)),
+            );
             const cx = left + (width - 1) / 2;
             const cy = top + (height - 1) / 2;
             const remaining = new Set(ids);
@@ -297,10 +422,17 @@ export class TerrainFormationResolver {
               const c = parseCoordinateRoomId(id)!;
               const field = this.field.sample(c.x, c.y, z);
               const distance = Math.abs(c.x - cx) / width + Math.abs(c.y - cy) / height;
-              return (lake ? field.moisture * .35 - field.relief * .45 : field.rockiness * .3 + field.relief * .2)
-                - distance * 32 + h(`growth:${id}`) % 13;
+              return (
+                (lake
+                  ? field.moisture * 0.35 - field.relief * 0.45
+                  : field.rockiness * 0.3 + field.relief * 0.2) -
+                distance * 32 +
+                (h(`growth:${id}`) % 13)
+              );
             };
-            const ranked = ids.map(id => ({ id, score: score(id) })).sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+            const ranked = ids
+              .map((id) => ({ id, score: score(id) }))
+              .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
             const grown = [ranked[0]!.id];
             remaining.delete(grown[0]!);
             const frontier = new Set<string>();
@@ -313,17 +445,24 @@ export class TerrainFormationResolver {
             };
             addNeighbors(grown[0]!);
             while (grown.length < target && frontier.size) {
-              const next = ranked.find(entry => frontier.has(entry.id))!.id;
-              frontier.delete(next); remaining.delete(next); grown.push(next); addNeighbors(next);
+              const next = ranked.find((entry) => frontier.has(entry.id))!.id;
+              frontier.delete(next);
+              remaining.delete(next);
+              grown.push(next);
+              addNeighbors(next);
             }
             ids = grown;
           }
           const coords = ids.map((id) => parseCoordinateRoomId(id)!);
-          const span = coords.length ? Math.max(
-            Math.max(...coords.map((c) => c.x)) - Math.min(...coords.map((c) => c.x)) + 1,
-            Math.max(...coords.map((c) => c.y)) - Math.min(...coords.map((c) => c.y)) + 1,
-          ) : 0;
-          const minimum = ['mountain', 'basin-network', 'caldera', 'great-lake'].includes(kind) ? 8 : 6;
+          const span = coords.length
+            ? Math.max(
+                Math.max(...coords.map((c) => c.x)) - Math.min(...coords.map((c) => c.x)) + 1,
+                Math.max(...coords.map((c) => c.y)) - Math.min(...coords.map((c) => c.y)) + 1,
+              )
+            : 0;
+          const minimum = ['mountain', 'basin-network', 'caldera', 'great-lake'].includes(kind)
+            ? 8
+            : 6;
           if (ids.length < minimum || span < 4 || ids.length < width * height * 0.4) {
             increment(diagnostics.rejected, `${kind}:${rejection ?? 'fragmented-footprint'}`);
             continue;
@@ -334,36 +473,69 @@ export class TerrainFormationResolver {
           bounds.width = Math.max(...coords.map((c) => c.x)) - bounds.left + 1;
           bounds.height = Math.max(...coords.map((c) => c.y)) - bounds.top + 1;
         }
-        if (rejection) { increment(diagnostics.rejected, `${kind}:${rejection}`); continue; }
+        if (rejection) {
+          increment(diagnostics.rejected, `${kind}:${rejection}`);
+          continue;
+        }
         if (this.modern) {
           const members = new Set(ids);
           // A shared geographic mask may span compatible biomes, but must not
           // erase a specialized transition between any two actual neighbors.
-          if (ids.some((id) => {
-            const coord = parseCoordinateRoomId(id)!;
-            const biome = this.biomeMap.getBiomeForRoomId(id);
-            return NEIGHBORS.some(([dx, dy]) => {
-              const neighbor = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z });
-              if (!members.has(neighbor)) return false;
-              const compatibility = areBiomesCompatible(biome, this.biomeMap.getBiomeForRoomId(neighbor));
-              return !compatibility.compatible || Boolean(compatibility.requiresTransition);
-            });
-          })) { increment(diagnostics.rejected, `${kind}:transition`); continue; }
+          if (
+            ids.some((id) => {
+              const coord = parseCoordinateRoomId(id)!;
+              const biome = this.biomeMap.getBiomeForRoomId(id);
+              return NEIGHBORS.some(([dx, dy]) => {
+                const neighbor = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z });
+                if (!members.has(neighbor)) return false;
+                const compatibility = areBiomesCompatible(
+                  biome,
+                  this.biomeMap.getBiomeForRoomId(neighbor),
+                );
+                return !compatibility.compatible || Boolean(compatibility.requiresTransition);
+              });
+            })
+          ) {
+            increment(diagnostics.rejected, `${kind}:transition`);
+            continue;
+          }
         }
-        if (this.modern && !primary &&
-          ['mountain', 'ridge', 'canyon', 'ravine', 'valley', 'escarpment', 'basin-network'].includes(kind) &&
-          ids.length < (kind === 'mountain' || kind === 'basin-network' ? 8 : 6)) {
+        if (
+          this.modern &&
+          !primary &&
+          [
+            'mountain',
+            'ridge',
+            'canyon',
+            'ravine',
+            'valley',
+            'escarpment',
+            'basin-network',
+          ].includes(kind) &&
+          ids.length < (kind === 'mountain' || kind === 'basin-network' ? 8 : 6)
+        ) {
           increment(diagnostics.rejected, `${kind}:family-minimum`);
           continue;
         }
-        const metadata: TerrainFormationMetadata = { id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`, kind, bounds, rockiness,
-          ...(geography ? { geography, landscapeId: `landscape:${rx},${ry},${z}`, roomIds: ids } : {}),
+        const metadata: TerrainFormationMetadata = {
+          id: `terrain:${rx},${ry},${z}:${h('id').toString(36)}`,
+          kind,
+          bounds,
+          rockiness,
+          ...(geography
+            ? { geography, landscapeId: `landscape:${rx},${ry},${z}`, roomIds: ids }
+            : {}),
         };
         const started = performance.now();
-        const plan = this.buildPlan(metadata, ids, h, rotate, (reason) => increment(diagnostics.rejected, `${kind}:${reason}`));
+        const plan = this.buildPlan(metadata, ids, h, rotate, (reason) =>
+          increment(diagnostics.rejected, `${kind}:${reason}`),
+        );
         diagnostics.geometryMs += performance.now() - started;
         if (!plan) continue;
-        if (!this.modern) { accept(kind, footprint, fallback); return plan; }
+        if (!this.modern) {
+          accept(kind, footprint, fallback);
+          return plan;
+        }
         if (!primary && plan.rooms.size < 10 && attempt < 24) {
           if (!provisional || plan.rooms.size > provisional.plan.rooms.size) {
             if (provisional) increment(diagnostics.rejected, `${provisional.kind}:superseded`);
@@ -414,24 +586,29 @@ export class TerrainFormationResolver {
     const h = bounds.height * rows;
     const mask = new Uint8Array(w * h);
     const members = new Set(ids);
-    const memberAt = (x: number, y: number) => members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
+    const memberAt = (x: number, y: number) =>
+      members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
     // A stepped contour is made from chunky rectangular blocks, never diagonal collision.
-    const step = metadata.geography ? 3 + Math.floor((100 - metadata.geography.ruggedness) / 25) : 4 + hash('step') % 3;
+    const step = metadata.geography
+      ? 3 + Math.floor((100 - metadata.geography.ruggedness) / 25)
+      : 4 + (hash('step') % 3);
     const uSize = rotate ? h : w;
     const vSize = rotate ? w : h;
     const baseThickness = 0.17 + rockiness * 0.0014;
-    const corners = metadata.geography ? [
-      this.field.sample(bounds.left, bounds.top, bounds.z),
-      this.field.sample(bounds.left + bounds.width, bounds.top, bounds.z),
-      this.field.sample(bounds.left, bounds.top + bounds.height, bounds.z),
-      this.field.sample(bounds.left + bounds.width, bounds.top + bounds.height, bounds.z),
-    ] : undefined;
+    const corners = metadata.geography
+      ? [
+          this.field.sample(bounds.left, bounds.top, bounds.z),
+          this.field.sample(bounds.left + bounds.width, bounds.top, bounds.z),
+          this.field.sample(bounds.left, bounds.top + bounds.height, bounds.z),
+          this.field.sample(bounds.left + bounds.width, bounds.top + bounds.height, bounds.z),
+        ]
+      : undefined;
     const contourCache = new Map<string, number>();
     const wobble = (u: number, label: string) => {
       const key = `${label}:${Math.floor(u / (step * 3))}`;
       const cached = contourCache.get(key);
       if (cached !== undefined) return cached;
-      const value = (hash(key) % 5 - 2) * 0.025;
+      const value = ((hash(key) % 5) - 2) * 0.025;
       contourCache.set(key, value);
       return value;
     };
@@ -444,9 +621,14 @@ export class TerrainFormationResolver {
         const center = 0.5 + wobble(u, 'center');
         const dist = Math.abs(b - center);
         const dx = Math.abs(a - 0.5);
-        const blend = corners ? (corners[0]!.rockiness * (1 - x / w) + corners[1]!.rockiness * x / w) * (1 - y / h) +
-          (corners[2]!.rockiness * (1 - x / w) + corners[3]!.rockiness * x / w) * y / h : rockiness;
-        const thick = baseThickness + (blend - rockiness) * 0.001 + (metadata.geography ? (metadata.geography.relief - 50) * 0.0005 : 0);
+        const blend = corners
+          ? (corners[0]!.rockiness * (1 - x / w) + (corners[1]!.rockiness * x) / w) * (1 - y / h) +
+            ((corners[2]!.rockiness * (1 - x / w) + (corners[3]!.rockiness * x) / w) * y) / h
+          : rockiness;
+        const thick =
+          baseThickness +
+          (blend - rockiness) * 0.001 +
+          (metadata.geography ? (metadata.geography.relief - 50) * 0.0005 : 0);
         // A stepped thickness gradient produces foothills at the ends of long masses.
         const taper = Math.min(1, Math.max(0, (a - 0.02) / 0.16), Math.max(0, (0.98 - a) / 0.16));
         let solid = false;
@@ -455,38 +637,49 @@ export class TerrainFormationResolver {
           case 'great-lake':
           case 'lake-network': {
             const ripple = wobble(u, 'shore') + wobble(v, 'shore-cross');
-            const oval = ((a - .5) / .36) ** 2 + ((b - center) / .30) ** 2;
-            const lobeA = ((a - .31) / .23) ** 2 + ((b - .43) / .26) ** 2;
-            const lobeB = ((a - .68) / .24) ** 2 + ((b - .57) / .24) ** 2;
-            solid = kind === 'lake-network'
-              ? lobeA < 1 + ripple || lobeB < 1 + ripple || (a > .29 && a < .71 && dist < .065)
-              : oval < 1 + ripple * 4;
+            const oval = ((a - 0.5) / 0.36) ** 2 + ((b - center) / 0.3) ** 2;
+            const lobeA = ((a - 0.31) / 0.23) ** 2 + ((b - 0.43) / 0.26) ** 2;
+            const lobeB = ((a - 0.68) / 0.24) ** 2 + ((b - 0.57) / 0.24) ** 2;
+            solid =
+              kind === 'lake-network'
+                ? lobeA < 1 + ripple || lobeB < 1 + ripple || (a > 0.29 && a < 0.71 && dist < 0.065)
+                : oval < 1 + ripple * 4;
             break;
           }
           case 'outcrops':
-            solid = (Math.abs(a - 0.27) < 0.13 && Math.abs(b - 0.34) < 0.16) ||
+            solid =
+              (Math.abs(a - 0.27) < 0.13 && Math.abs(b - 0.34) < 0.16) ||
               (Math.abs(a - 0.71) < 0.16 && Math.abs(b - 0.68) < 0.19);
             break;
           case 'mesa':
-            solid = dx < 0.31 && dist < thick + wobble(u, 'mesa') &&
+            solid =
+              dx < 0.31 &&
+              dist < thick + wobble(u, 'mesa') &&
               !(a > 0.52 && b < center - 0.05 && a < 0.64);
             break;
           case 'peninsula':
             solid = a < 0.76 && a > 0.04 && dist < thick * (1.35 - a) + wobble(u, 'peninsula');
             break;
           case 'escarpment':
-            solid = a > 0.05 && a < 0.94 && b > 0.2 + wobble(u, 'face') && b < 0.2 + thick * taper + wobble(u, 'back');
+            solid =
+              a > 0.05 &&
+              a < 0.94 &&
+              b > 0.2 + wobble(u, 'face') &&
+              b < 0.2 + thick * taper + wobble(u, 'back');
             break;
           case 'ridge':
             solid = a > 0.045 && a < 0.95 && dist < thick * 0.62 * taper + wobble(u, 'ridge');
             break;
           case 'spurs':
-            solid = a > 0.07 && a < 0.93 && (dist < thick * 0.48 * taper ||
-              (Math.floor(a * 6) % 2 === 0 && b > center && b < center + thick * 1.45 * taper));
+            solid =
+              a > 0.07 &&
+              a < 0.93 &&
+              (dist < thick * 0.48 * taper ||
+                (Math.floor(a * 6) % 2 === 0 && b > center && b < center + thick * 1.45 * taper));
             break;
           case 'basin': {
             const outer = dx < 0.34 + wobble(u, 'outer') && dist < 0.34;
-            const inner = dx < 0.21 && dist < 0.20;
+            const inner = dx < 0.21 && dist < 0.2;
             // An opening wider than a typical classic obstacle leads to the hollow.
             const mouth = a > 0.48 && a < 0.62 && b >= center;
             solid = outer && !inner && !mouth;
@@ -494,18 +687,26 @@ export class TerrainFormationResolver {
           }
           case 'canyon': {
             if (!metadata.geography) {
-              solid = a > 0.06 && a < 0.94 && ((b > 0.10 && b < center - 0.14) ||
-                (b > center + 0.14 && b < 0.90));
+              solid =
+                a > 0.06 &&
+                a < 0.94 &&
+                ((b > 0.1 && b < center - 0.14) || (b > center + 0.14 && b < 0.9));
               break;
             }
-            const phase = hash('canyon-phase') % 628 / 100;
-            const axis = .5 + .055 * Math.sin(a * Math.PI * 3 + phase) + wobble(u, 'canyon-axis') * .55;
-            const gap = .12 + .035 * Math.sin(a * Math.PI * 5 + phase) + wobble(u, 'canyon-gap') * .35;
-            const outerA = .10 + (1 - taper) * .15 + wobble(u, 'canyon-north') * 1.6;
-            const outerB = .90 - (1 - taper) * .15 + wobble(u, 'canyon-south') * 1.6;
-            const ravine = Math.abs(a - .26) < .025 && b < axis - gap && b > axis - gap - .09 ||
-              Math.abs(a - .73) < .035 && b > axis + gap && b < axis + gap + .10;
-            solid = a > .04 && a < .96 && !ravine &&
+            const phase = (hash('canyon-phase') % 628) / 100;
+            const axis =
+              0.5 + 0.055 * Math.sin(a * Math.PI * 3 + phase) + wobble(u, 'canyon-axis') * 0.55;
+            const gap =
+              0.12 + 0.035 * Math.sin(a * Math.PI * 5 + phase) + wobble(u, 'canyon-gap') * 0.35;
+            const outerA = 0.1 + (1 - taper) * 0.15 + wobble(u, 'canyon-north') * 1.6;
+            const outerB = 0.9 - (1 - taper) * 0.15 + wobble(u, 'canyon-south') * 1.6;
+            const ravine =
+              (Math.abs(a - 0.26) < 0.025 && b < axis - gap && b > axis - gap - 0.09) ||
+              (Math.abs(a - 0.73) < 0.035 && b > axis + gap && b < axis + gap + 0.1);
+            solid =
+              a > 0.04 &&
+              a < 0.96 &&
+              !ravine &&
               ((b > outerA && b < axis - gap) || (b > axis + gap && b < outerB));
             break;
           }
@@ -518,16 +719,24 @@ export class TerrainFormationResolver {
             solid = composedLandscape(kind, a, b, center, thick, taper, wobble(u, 'mass'));
             break;
           case 'mountain':
-            solid = dx < 0.40 && dist < 0.34 - dx * 0.30 + wobble(u, 'mass') &&
-              !(a > 0.42 && a < 0.57) && !(b > center && b < center + 0.09 && a > 0.57);
+            solid =
+              dx < 0.4 &&
+              dist < 0.34 - dx * 0.3 + wobble(u, 'mass') &&
+              !(a > 0.42 && a < 0.57) &&
+              !(b > center && b < center + 0.09 && a > 0.57);
             break;
         }
         if (metadata.geography && ['mountain', 'ridge', 'spurs', 'escarpment'].includes(kind)) {
           // Secondary outcrops and branches belong to the same landscape, with
           // a common alignment and a taper toward the exterior foothills.
-          const branch = a > 0.15 && a < 0.85 && Math.floor(a * 7) % 3 === 1 &&
-            b > center && b < center + thick * 1.25 * taper;
-          const satellite = (Math.abs(a - 0.19) < 0.065 && Math.abs(b - 0.77) < 0.085) ||
+          const branch =
+            a > 0.15 &&
+            a < 0.85 &&
+            Math.floor(a * 7) % 3 === 1 &&
+            b > center &&
+            b < center + thick * 1.25 * taper;
+          const satellite =
+            (Math.abs(a - 0.19) < 0.065 && Math.abs(b - 0.77) < 0.085) ||
             (Math.abs(a - 0.81) < 0.08 && Math.abs(b - 0.18) < 0.07);
           solid = (solid || branch || satellite) && !(kind === 'mountain' && a > 0.42 && a < 0.57);
         }
@@ -544,13 +753,17 @@ export class TerrainFormationResolver {
         // A missing room never owns rock or a seam. Open the complete corner
         // block when any of its four owners is absent, then clear exposed rims.
         const clear = (left: number, top: number, width: number, height: number) => {
-          for (let y = top; y < top + height; y += 1) mask.fill(0, y * w + left, y * w + left + width);
+          for (let y = top; y < top + height; y += 1)
+            mask.fill(0, y * w + left, y * w + left + width);
         };
         for (let ry = 0; ry < bounds.height; ry += 1) {
           for (let rx = 0; rx < bounds.width; rx += 1) {
             const x = rx * cols;
             const y = ry * rows;
-            if (!memberAt(rx, ry)) { clear(x, y, cols, rows); continue; }
+            if (!memberAt(rx, ry)) {
+              clear(x, y, cols, rows);
+              continue;
+            }
             if (!memberAt(rx - 1, ry)) clear(x, y, RUNUP, rows);
             if (!memberAt(rx + 1, ry)) clear(x + cols - RUNUP, y, RUNUP, rows);
             if (!memberAt(rx, ry - 1)) clear(x, y, cols, RUNUP);
@@ -559,72 +772,108 @@ export class TerrainFormationResolver {
         }
         for (let ry = 1; ry < bounds.height; ry += 1) {
           for (let rx = 1; rx < bounds.width; rx += 1) {
-            if (![memberAt(rx, ry), memberAt(rx - 1, ry), memberAt(rx, ry - 1), memberAt(rx - 1, ry - 1)].every(Boolean)) {
+            if (
+              ![
+                memberAt(rx, ry),
+                memberAt(rx - 1, ry),
+                memberAt(rx, ry - 1),
+                memberAt(rx - 1, ry - 1),
+              ].every(Boolean)
+            ) {
               clear(rx * cols - RUNUP, ry * rows - RUNUP, RUNUP * 2, RUNUP * 2);
             }
           }
         }
       }
     } else {
-    let changed = true;
-    while (changed) {
-      changed = false;
-      const close = (indices: number[]) => {
-        if (!indices.some((index) => mask[index] === 1)) return;
-        for (const index of indices) {
-          if (!mask[index]) {
-            mask[index] = 1;
-            changed = true;
+      let changed = true;
+      while (changed) {
+        changed = false;
+        const close = (indices: number[]) => {
+          if (!indices.some((index) => mask[index] === 1)) return;
+          for (const index of indices) {
+            if (!mask[index]) {
+              mask[index] = 1;
+              changed = true;
+            }
+          }
+        };
+        for (let x = cols; x < w; x += cols) {
+          for (let y = RUNUP; y < h - RUNUP; y += 1) {
+            close(Array.from({ length: RUNUP * 2 }, (_, n) => y * w + x - RUNUP + n));
           }
         }
-      };
-      for (let x = cols; x < w; x += cols) {
-        for (let y = RUNUP; y < h - RUNUP; y += 1) {
-          close(Array.from({ length: RUNUP * 2 }, (_, n) => y * w + x - RUNUP + n));
+        for (let y = rows; y < h; y += rows) {
+          for (let x = RUNUP; x < w - RUNUP; x += 1) {
+            close(Array.from({ length: RUNUP * 2 }, (_, n) => (y - RUNUP + n) * w + x));
+          }
         }
       }
-      for (let y = rows; y < h; y += rows) {
-        for (let x = RUNUP; x < w - RUNUP; x += 1) {
-          close(Array.from({ length: RUNUP * 2 }, (_, n) => (y - RUNUP + n) * w + x));
-        }
-      }
-    }
     }
     if (lake) {
       // Normalize as binary obstacle geometry first, then mark it as water.
       for (let i = 0; i < mask.length; i += 1) if (mask[i]) mask[i] = 2;
       const first = mask.indexOf(2);
-      if (first < 0) { reject('empty-lake'); return null; }
+      if (first < 0) {
+        reject('empty-lake');
+        return null;
+      }
       const seen = new Uint8Array(mask.length);
-      const queue = [first]; seen[first] = 1;
+      const queue = [first];
+      seen[first] = 1;
       for (let i = 0; i < queue.length; i += 1) {
         const index = queue[i]!;
-        const x = index % w, y = Math.floor(index / w);
+        const x = index % w,
+          y = Math.floor(index / w);
         for (const [dx, dy] of NEIGHBORS) {
-          const nx = x + dx, ny = y + dy, n = ny * w + nx;
+          const nx = x + dx,
+            ny = y + dy,
+            n = ny * w + nx;
           if (nx < 0 || nx >= w || ny >= h || seen[n] || mask[n] !== 2) continue;
-          seen[n] = 1; queue.push(n);
+          seen[n] = 1;
+          queue.push(n);
         }
       }
       if (queue.length !== mask.reduce((count, value) => count + Number(value === 2), 0)) {
-        reject('disconnected-water'); return null;
+        reject('disconnected-water');
+        return null;
       }
       const base = this.projectMask({ ...metadata, watercourse: true }, ids, mask, reject);
       if (!base) return null;
       if (hash('island-roll') % 100 < 45) {
         const island = this.addLakeIsland(mask, w, h, hash('island-site'));
         if (island && this.validWaterSeams(island, w, h, memberAt)) {
-          const plan = this.projectMask({ ...metadata, watercourse: true, island: true, crossing: true }, ids, island, () => undefined);
+          const plan = this.projectMask(
+            { ...metadata, watercourse: true, island: true, crossing: true },
+            ids,
+            island,
+            () => undefined,
+          );
           if (plan) return plan;
         }
       }
-      const crossing = hash('lake-crossing') % 100 < 35 ? this.addWaterCrossing(mask, w, h, hash('lake-crossing-site')) : undefined;
+      const crossing =
+        hash('lake-crossing') % 100 < 35
+          ? this.addWaterCrossing(mask, w, h, hash('lake-crossing-site'))
+          : undefined;
       return crossing && this.validWaterSeams(crossing, w, h, memberAt)
-        ? this.projectMask({ ...metadata, watercourse: true, crossing: true }, ids, crossing, () => undefined) ?? base : base;
+        ? (this.projectMask(
+            { ...metadata, watercourse: true, crossing: true },
+            ids,
+            crossing,
+            () => undefined,
+          ) ?? base)
+        : base;
     }
     const dry = this.projectMask(metadata, ids, mask, reject);
-    if (!dry || !metadata.geography || metadata.geography.moisture < 30 || ids.length < 6 ||
-      !['valley', 'ravine', 'canyon', 'basin-network', 'meadow'].includes(kind)) return dry;
+    if (
+      !dry ||
+      !metadata.geography ||
+      metadata.geography.moisture < 30 ||
+      ids.length < 6 ||
+      !['valley', 'ravine', 'canyon', 'basin-network', 'meadow'].includes(kind)
+    )
+      return dry;
     // Optional valley hydrology is validated by the same full regional and
     // per-room route checks as rock. An unsafe wet candidate stays dry.
     const wet = this.valleyChannel(mask, bounds, memberAt, rotate, hash('watercourse'));
@@ -633,12 +882,21 @@ export class TerrainFormationResolver {
     if (!base) return dry;
     const crossing = this.addWaterCrossing(wet, w, h, hash('valley-crossing-site'));
     return crossing && this.validWaterSeams(crossing, w, h, memberAt)
-      ? this.projectMask({ ...metadata, watercourse: true, crossing: true }, ids, crossing, () => undefined) ?? base : base;
+      ? (this.projectMask(
+          { ...metadata, watercourse: true, crossing: true },
+          ids,
+          crossing,
+          () => undefined,
+        ) ?? base)
+      : base;
   }
 
   private valleyChannel(
-    rock: Uint8Array, bounds: TerrainFormationMetadata['bounds'],
-    memberAt: (x: number, y: number) => boolean, rotate: boolean, salt: number,
+    rock: Uint8Array,
+    bounds: TerrainFormationMetadata['bounds'],
+    memberAt: (x: number, y: number) => boolean,
+    rotate: boolean,
+    salt: number,
   ): Uint8Array | undefined {
     const { cols, rows } = this.grid;
     const w = bounds.width * cols;
@@ -647,21 +905,25 @@ export class TerrainFormationResolver {
     const span = rotate ? w : h;
     const alongRoom = rotate ? rows : cols;
     const acrossRoom = rotate ? cols : rows;
-    const cell = (u: number, v: number) => rotate ? { x: v, y: u } : { x: u, y: v };
+    const cell = (u: number, v: number) => (rotate ? { x: v, y: u } : { x: u, y: v });
     const valid = (u: number, v: number) => {
       const { x, y } = cell(u, v);
       if (x < 0 || y < 0 || x >= w || y >= h || rock[y * w + x]) return false;
       const rx = Math.floor(x / cols);
       const ry = Math.floor(y / rows);
       if (!memberAt(rx, ry)) return false;
-      return (x % cols >= RUNUP || memberAt(rx - 1, ry)) &&
+      return (
+        (x % cols >= RUNUP || memberAt(rx - 1, ry)) &&
         (x % cols < cols - RUNUP || memberAt(rx + 1, ry)) &&
         (y % rows >= RUNUP || memberAt(rx, ry - 1)) &&
-        (y % rows < rows - RUNUP || memberAt(rx, ry + 1));
+        (y % rows < rows - RUNUP || memberAt(rx, ry + 1))
+      );
     };
     const lanes = Array.from({ length: span - 2 * (RUNUP + 1) }, (_, n) => n + RUNUP + 1)
       .filter((v) => v % acrossRoom >= RUNUP + 1 && v % acrossRoom < acrossRoom - RUNUP - 1)
-      .sort((a, b) => Math.abs(a - span / 2) - Math.abs(b - span / 2) || (salt % 2 ? a - b : b - a));
+      .sort(
+        (a, b) => Math.abs(a - span / 2) - Math.abs(b - span / 2) || (salt % 2 ? a - b : b - a),
+      );
     let best: { lane: number; start: number; end: number } | undefined;
     for (const lane of lanes) {
       let start = -1;
@@ -671,9 +933,12 @@ export class TerrainFormationResolver {
         if (clear || start < 0) continue;
         let a = start;
         let b = u - 1;
-        while (a <= b && (a % alongRoom < RUNUP + 1 || a % alongRoom >= alongRoom - RUNUP - 1)) a += 1;
-        while (b >= a && (b % alongRoom < RUNUP + 1 || b % alongRoom >= alongRoom - RUNUP - 1)) b -= 1;
-        if (b - a >= alongRoom && (!best || b - a > best.end - best.start)) best = { lane, start: a, end: b };
+        while (a <= b && (a % alongRoom < RUNUP + 1 || a % alongRoom >= alongRoom - RUNUP - 1))
+          a += 1;
+        while (b >= a && (b % alongRoom < RUNUP + 1 || b % alongRoom >= alongRoom - RUNUP - 1))
+          b -= 1;
+        if (b - a >= alongRoom && (!best || b - a > best.end - best.start))
+          best = { lane, start: a, end: b };
         start = -1;
       }
     }
@@ -683,12 +948,20 @@ export class TerrainFormationResolver {
     for (let u = best.start; u <= best.end; u += 1) {
       // Preserve straight five-tile seam leads, bend only in the interior.
       const within = u % alongRoom;
-      const envelope = Math.max(0, Math.min(1, (within - RUNUP) / 4, (alongRoom - RUNUP - 1 - within) / 4));
-      const desired = best.lane + Math.round(3 * envelope * Math.sin(u * .19 + salt % 7));
-      const candidates = [desired, best.lane].filter(v =>
-        v % acrossRoom >= RUNUP + 1 && v % acrossRoom < acrossRoom - RUNUP - 1);
-      const lane = candidates.find(v => {
-        for (let cross = Math.min(v, previous) - 1; cross <= Math.max(v, previous) + 1; cross += 1) {
+      const envelope = Math.max(
+        0,
+        Math.min(1, (within - RUNUP) / 4, (alongRoom - RUNUP - 1 - within) / 4),
+      );
+      const desired = best.lane + Math.round(3 * envelope * Math.sin(u * 0.19 + (salt % 7)));
+      const candidates = [desired, best.lane].filter(
+        (v) => v % acrossRoom >= RUNUP + 1 && v % acrossRoom < acrossRoom - RUNUP - 1,
+      );
+      const lane = candidates.find((v) => {
+        for (
+          let cross = Math.min(v, previous) - 1;
+          cross <= Math.max(v, previous) + 1;
+          cross += 1
+        ) {
           if (!valid(u, cross)) return false;
         }
         return true;
@@ -704,26 +977,45 @@ export class TerrainFormationResolver {
   }
 
   /** Reject a proposed change if it violates any owned internal seam. */
-  private validWaterSeams(mask: Uint8Array, w: number, h: number, memberAt: (x: number, y: number) => boolean): boolean {
+  private validWaterSeams(
+    mask: Uint8Array,
+    w: number,
+    h: number,
+    memberAt: (x: number, y: number) => boolean,
+  ): boolean {
     const { cols, rows } = this.grid;
     for (let y = 0; y < h; y += 1) {
       for (let x = cols; x < w; x += cols) {
-        if (!memberAt(x / cols - 1, Math.floor(y / rows)) || !memberAt(x / cols, Math.floor(y / rows))) continue;
-        const a = mask[y * w + x - 1], b = mask[y * w + x];
+        if (
+          !memberAt(x / cols - 1, Math.floor(y / rows)) ||
+          !memberAt(x / cols, Math.floor(y / rows))
+        )
+          continue;
+        const a = mask[y * w + x - 1],
+          b = mask[y * w + x];
         if (blockedMask(a) !== blockedMask(b) || (a === 2) !== (b === 2)) return false;
-        if (!blockedMask(a)) for (let d = 0; d < RUNUP; d += 1) {
-          if (blockedMask(mask[y * w + x - 1 - d]) || blockedMask(mask[y * w + x + d])) return false;
-        }
+        if (!blockedMask(a))
+          for (let d = 0; d < RUNUP; d += 1) {
+            if (blockedMask(mask[y * w + x - 1 - d]) || blockedMask(mask[y * w + x + d]))
+              return false;
+          }
       }
     }
     for (let y = rows; y < h; y += rows) {
       for (let x = 0; x < w; x += 1) {
-        if (!memberAt(Math.floor(x / cols), y / rows - 1) || !memberAt(Math.floor(x / cols), y / rows)) continue;
-        const a = mask[(y - 1) * w + x], b = mask[y * w + x];
+        if (
+          !memberAt(Math.floor(x / cols), y / rows - 1) ||
+          !memberAt(Math.floor(x / cols), y / rows)
+        )
+          continue;
+        const a = mask[(y - 1) * w + x],
+          b = mask[y * w + x];
         if (blockedMask(a) !== blockedMask(b) || (a === 2) !== (b === 2)) return false;
-        if (!blockedMask(a)) for (let d = 0; d < RUNUP; d += 1) {
-          if (blockedMask(mask[(y - 1 - d) * w + x]) || blockedMask(mask[(y + d) * w + x])) return false;
-        }
+        if (!blockedMask(a))
+          for (let d = 0; d < RUNUP; d += 1) {
+            if (blockedMask(mask[(y - 1 - d) * w + x]) || blockedMask(mask[(y + d) * w + x]))
+              return false;
+          }
       }
     }
     return true;
@@ -731,31 +1023,54 @@ export class TerrainFormationResolver {
 
   /** A five-wide crossing spans only water, with five dry landing tiles
    * at each end. It can cross room boundaries along its length. */
-  private addWaterCrossing(mask: Uint8Array, w: number, h: number, salt: number): Uint8Array | undefined {
+  private addWaterCrossing(
+    mask: Uint8Array,
+    w: number,
+    h: number,
+    salt: number,
+  ): Uint8Array | undefined {
     const { cols, rows } = this.grid;
     const candidates: Array<{ cells: number[]; landings: number[]; score: number }> = [];
     for (const rotate of [false, true]) {
-      const length = rotate ? h : w, span = rotate ? w : h;
+      const length = rotate ? h : w,
+        span = rotate ? w : h;
       const crossRoom = rotate ? cols : rows;
-      const index = (u: number, v: number) => rotate ? u * w + v : v * w + u;
+      const index = (u: number, v: number) => (rotate ? u * w + v : v * w + u);
       for (let v = RUNUP + 2; v < span - RUNUP - 2; v += 3) {
         if (v % crossRoom < RUNUP + 2 || v % crossRoom >= crossRoom - RUNUP - 2) continue;
-        const stripe = (u: number) => [-2, -1, 0, 1, 2].map(d => mask[index(u, v + d)]);
+        const stripe = (u: number) => [-2, -1, 0, 1, 2].map((d) => mask[index(u, v + d)]);
         let u = RUNUP;
         while (u < length - RUNUP) {
-          if (!stripe(u).every(tile => tile === 2)) { u += 1; continue; }
-          const start = u;
-          while (u < length - RUNUP && stripe(u).every(tile => tile === 2)) u += 1;
-          if (u - start < 3 || u - start > 48 || start < RUNUP || u + RUNUP > length) continue;
-          if (!Array.from({ length: RUNUP }, (_, d) => stripe(start - 1 - d).every(tile => tile === 0) &&
-            stripe(u + d).every(tile => tile === 0)).every(Boolean)) continue;
-          const cells: number[] = [];
-          for (let x = start; x < u; x += 1) for (let dv = -2; dv <= 2; dv += 1) cells.push(index(x, v + dv));
-          const landings: number[] = [];
-          for (let d = 0; d < RUNUP; d += 1) for (let dv = -2; dv <= 2; dv += 1) {
-            landings.push(index(start - 1 - d, v + dv), index(u + d, v + dv));
+          if (!stripe(u).every((tile) => tile === 2)) {
+            u += 1;
+            continue;
           }
-          candidates.push({ cells, landings, score: Math.abs(u - start - 12) + (hashString(`${salt}:${rotate}:${start}:${v}`) % 17) / 4 });
+          const start = u;
+          while (u < length - RUNUP && stripe(u).every((tile) => tile === 2)) u += 1;
+          if (u - start < 3 || u - start > 48 || start < RUNUP || u + RUNUP > length) continue;
+          if (
+            !Array.from(
+              { length: RUNUP },
+              (_, d) =>
+                stripe(start - 1 - d).every((tile) => tile === 0) &&
+                stripe(u + d).every((tile) => tile === 0),
+            ).every(Boolean)
+          )
+            continue;
+          const cells: number[] = [];
+          for (let x = start; x < u; x += 1)
+            for (let dv = -2; dv <= 2; dv += 1) cells.push(index(x, v + dv));
+          const landings: number[] = [];
+          for (let d = 0; d < RUNUP; d += 1)
+            for (let dv = -2; dv <= 2; dv += 1) {
+              landings.push(index(start - 1 - d, v + dv), index(u + d, v + dv));
+            }
+          candidates.push({
+            cells,
+            landings,
+            score:
+              Math.abs(u - start - 12) + (hashString(`${salt}:${rotate}:${start}:${v}`) % 17) / 4,
+          });
         }
       }
     }
@@ -768,18 +1083,28 @@ export class TerrainFormationResolver {
   }
 
   /** A small island and its bridge are accepted atomically, never isolated. */
-  private addLakeIsland(mask: Uint8Array, w: number, h: number, salt: number): Uint8Array | undefined {
+  private addLakeIsland(
+    mask: Uint8Array,
+    w: number,
+    h: number,
+    salt: number,
+  ): Uint8Array | undefined {
     const { cols, rows } = this.grid;
     const candidates: Array<{ x: number; y: number; score: number }> = [];
-    const water = (x: number, y: number) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 2;
+    const water = (x: number, y: number) =>
+      x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x] === 2;
     for (let y = 8; y < h - 8; y += 3) {
       for (let x = 8; x < w - 8; x += 3) {
         // Island itself stays away from room seams; its access deck may span them.
         if (x % cols < 8 || x % cols >= cols - 8 || y % rows < 8 || y % rows >= rows - 8) continue;
         let fits = true;
-        for (let dy = -5; dy <= 5 && fits; dy += 1) for (let dx = -5; dx <= 5; dx += 1) {
-          if (!water(x + dx, y + dy)) { fits = false; break; }
-        }
+        for (let dy = -5; dy <= 5 && fits; dy += 1)
+          for (let dx = -5; dx <= 5; dx += 1) {
+            if (!water(x + dx, y + dy)) {
+              fits = false;
+              break;
+            }
+          }
         if (fits) candidates.push({ x, y, score: hashString(`${salt}:${x}:${y}`) });
       }
     }
@@ -787,23 +1112,34 @@ export class TerrainFormationResolver {
     for (const { x, y } of candidates.slice(0, 12)) {
       for (const [dx, dy] of NEIGHBORS) {
         const lane = (u: number, v: number) => ({ x: x + dx * u + dy * v, y: y + dy * u + dx * v });
-        const stripe = (u: number, kind: number) => [-2, -1, 0, 1, 2].every(v => {
-          const p = lane(u, v);
-          return p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && mask[p.y * w + p.x] === kind;
-        });
+        const stripe = (u: number, kind: number) =>
+          [-2, -1, 0, 1, 2].every((v) => {
+            const p = lane(u, v);
+            return p.x >= 0 && p.y >= 0 && p.x < w && p.y < h && mask[p.y * w + p.x] === kind;
+          });
         let end = 4;
         while (end < 48 && stripe(end, 2)) end += 1;
-        if (end < 6 || end >= 48 || !Array.from({ length: RUNUP }, (_, d) => stripe(end + d, 0)).every(Boolean)) continue;
+        if (
+          end < 6 ||
+          end >= 48 ||
+          !Array.from({ length: RUNUP }, (_, d) => stripe(end + d, 0)).every(Boolean)
+        )
+          continue;
         const result = mask.slice();
-        for (let oy = -3; oy <= 3; oy += 1) for (let ox = -3; ox <= 3; ox += 1) {
-          if (Math.abs(ox) + Math.abs(oy) <= 5) result[(y + oy) * w + x + ox] = 4;
-        }
-        for (let u = 3; u < end; u += 1) for (let v = -2; v <= 2; v += 1) {
-          const p = lane(u, v); result[p.y * w + p.x] = 3;
-        }
-        for (let u = end; u < end + RUNUP; u += 1) for (let v = -2; v <= 2; v += 1) {
-          const p = lane(u, v); result[p.y * w + p.x] = 5;
-        }
+        for (let oy = -3; oy <= 3; oy += 1)
+          for (let ox = -3; ox <= 3; ox += 1) {
+            if (Math.abs(ox) + Math.abs(oy) <= 5) result[(y + oy) * w + x + ox] = 4;
+          }
+        for (let u = 3; u < end; u += 1)
+          for (let v = -2; v <= 2; v += 1) {
+            const p = lane(u, v);
+            result[p.y * w + p.x] = 3;
+          }
+        for (let u = end; u < end + RUNUP; u += 1)
+          for (let v = -2; v <= 2; v += 1) {
+            const p = lane(u, v);
+            result[p.y * w + p.x] = 5;
+          }
         return result;
       }
     }
@@ -811,7 +1147,9 @@ export class TerrainFormationResolver {
   }
 
   private projectMask(
-    metadata: TerrainFormationMetadata, ids: readonly string[], mask: Uint8Array,
+    metadata: TerrainFormationMetadata,
+    ids: readonly string[],
+    mask: Uint8Array,
     reject: (reason: string) => void,
   ): RegionalPlan | null {
     const { bounds } = metadata;
@@ -819,7 +1157,8 @@ export class TerrainFormationResolver {
     const w = bounds.width * cols;
     const h = bounds.height * rows;
     const members = new Set(ids);
-    const memberAt = (x: number, y: number) => members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
+    const memberAt = (x: number, y: number) =>
+      members.has(formatRoomId({ x: bounds.left + x, y: bounds.top + y, z: bounds.z }));
     // Reject disconnected hollows, excessive occupancy and featureless candidates.
     const claimed = new Uint8Array(w * h);
     for (const id of ids) {
@@ -829,11 +1168,20 @@ export class TerrainFormationResolver {
       for (let row = y; row < y + rows; row += 1) claimed.fill(1, row * w + x, row * w + x + cols);
     }
     const area = ids.length * cols * rows;
-    const openCount = mask.reduce((count, value, index) => count + (claimed[index] && !blockedMask(value) ? 1 : 0), 0);
-    if (openCount < area * 0.48 || openCount > area * 0.94) { reject('occupancy'); return null; }
+    const openCount = mask.reduce(
+      (count, value, index) => count + (claimed[index] && !blockedMask(value) ? 1 : 0),
+      0,
+    );
+    if (openCount < area * 0.48 || openCount > area * 0.94) {
+      reject('occupancy');
+      return null;
+    }
     const seen = new Uint8Array(w * h);
     const start = claimed.findIndex((value, index) => value === 1 && !blockedMask(mask[index]));
-    if (start < 0) { reject('occupancy'); return null; }
+    if (start < 0) {
+      reject('occupancy');
+      return null;
+    }
     const queue = [start];
     seen[start] = 1;
     for (let i = 0; i < queue.length; i += 1) {
@@ -844,12 +1192,24 @@ export class TerrainFormationResolver {
         const nx = x + dx;
         const ny = y + dy;
         const next = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h || !claimed[next] || seen[next] || blockedMask(mask[next])) continue;
+        if (
+          nx < 0 ||
+          ny < 0 ||
+          nx >= w ||
+          ny >= h ||
+          !claimed[next] ||
+          seen[next] ||
+          blockedMask(mask[next])
+        )
+          continue;
         seen[next] = 1;
         queue.push(next);
       }
     }
-    if (queue.length !== openCount) { reject('disconnected'); return null; }
+    if (queue.length !== openCount) {
+      reject('disconnected');
+      return null;
+    }
 
     const rooms = new Map<string, TerrainFormationRoomPlan>();
     for (const roomId of ids) {
@@ -873,44 +1233,72 @@ export class TerrainFormationResolver {
       for (let y = 0; y < rows; y += 1) {
         for (let x = 0; x < cols; x += 1) {
           const key = vectorKey({ x, y });
-          if (tileAt(x, y) === 3) { bridgeCells.add(key); protectedCells.add(key); }
-          if (tileAt(x, y) === 4) { islandCells.add(key); protectedCells.add(key); }
+          if (tileAt(x, y) === 3) {
+            bridgeCells.add(key);
+            protectedCells.add(key);
+          }
+          if (tileAt(x, y) === 4) {
+            islandCells.add(key);
+            protectedCells.add(key);
+          }
           if (tileAt(x, y) === 5) protectedCells.add(key);
           if (local(x, y)) {
             if (tileAt(x, y) === 2) waterCells.add(key);
             else solidCells.add(key);
             protectedCells.add(key);
           }
-          const internalRunup = (internalSides.has('west') && x < RUNUP) ||
+          const internalRunup =
+            (internalSides.has('west') && x < RUNUP) ||
             (internalSides.has('east') && x >= cols - RUNUP) ||
             (internalSides.has('north') && y < RUNUP) ||
             (internalSides.has('south') && y >= rows - RUNUP);
           // Do not change an exterior border lane that belongs to another generator.
-          const outsideRunup = (!internalSides.has('west') && x < RUNUP) ||
+          const outsideRunup =
+            (!internalSides.has('west') && x < RUNUP) ||
             (!internalSides.has('east') && x >= cols - RUNUP) ||
             (!internalSides.has('north') && y < RUNUP) ||
             (!internalSides.has('south') && y >= rows - RUNUP);
           if (internalRunup && (metadata.geography || !outsideRunup)) protectedCells.add(key);
         }
       }
-      if (solidCells.size + waterCells.size > cols * rows * 0.74) { reject('room-occupancy'); return null; }
+      if (solidCells.size + waterCells.size > cols * rows * 0.74) {
+        reject('room-occupancy');
+        return null;
+      }
       const oldAccess = this.edgeAccess(roomId);
       const external = oldAccess.filter((plan) => !internalSides.has(plan.side));
       for (const plan of oldAccess) {
         for (const key of cellsForEdgeRunup(this.grid, plan)) {
           const [x = 0, y = 0] = key.split(',').map(Number);
-          const outsideRunup = (!internalSides.has('west') && x < RUNUP) ||
+          const outsideRunup =
+            (!internalSides.has('west') && x < RUNUP) ||
             (!internalSides.has('east') && x >= cols - RUNUP) ||
             (!internalSides.has('north') && y < RUNUP) ||
             (!internalSides.has('south') && y >= rows - RUNUP);
-          if ((!internalSides.has(plan.side) || outsideRunup) && !solidCells.has(key) && !waterCells.has(key)) {
+          if (
+            (!internalSides.has(plan.side) || outsideRunup) &&
+            !solidCells.has(key) &&
+            !waterCells.has(key)
+          ) {
             protectedCells.add(key);
           }
         }
       }
       const internalAccess = this.internalOpenings(local, internalSides);
-      if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) { reject('maneuverability'); return null; }
-      rooms.set(roomId, { metadata, solidCells, ...(waterCells.size ? { waterCells } : {}), ...(bridgeCells.size ? { bridgeCells } : {}), ...(islandCells.size ? { islandCells } : {}), protectedCells, internalSides, internalAccess });
+      if (!this.reserveRoutes(local, protectedCells, [...external, ...internalAccess])) {
+        reject('maneuverability');
+        return null;
+      }
+      rooms.set(roomId, {
+        metadata,
+        solidCells,
+        ...(waterCells.size ? { waterCells } : {}),
+        ...(bridgeCells.size ? { bridgeCells } : {}),
+        ...(islandCells.size ? { islandCells } : {}),
+        protectedCells,
+        internalSides,
+        internalAccess,
+      });
     }
     return { metadata, rooms };
   }
@@ -997,7 +1385,8 @@ export class TerrainFormationResolver {
           const nx = x + dx;
           const ny = y + dy;
           const next = ny * cols + nx;
-          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || visited[next] || solid(nx, ny)) continue;
+          if (nx < 0 || ny < 0 || nx >= cols || ny >= rows || visited[next] || solid(nx, ny))
+            continue;
           visited[next] = 1;
           component.push(next);
         }
@@ -1026,8 +1415,9 @@ export class TerrainFormationResolver {
         return x >= RUNUP && x < cols - RUNUP && y >= RUNUP && y < rows - RUNUP;
       });
       if (!interior.length) return false;
-      const distance = (n: number) => Math.abs(n % cols - cols / 2) + Math.abs(Math.floor(n / cols) - rows / 2);
-      targets.push(interior.reduce((a, b) => distance(a) <= distance(b) ? a : b));
+      const distance = (n: number) =>
+        Math.abs((n % cols) - cols / 2) + Math.abs(Math.floor(n / cols) - rows / 2);
+      targets.push(interior.reduce((a, b) => (distance(a) <= distance(b) ? a : b)));
       for (const target of targets) {
         if (parent[target] === -1) return false;
         let index = target;
@@ -1050,7 +1440,13 @@ export class TerrainFormationResolver {
 }
 
 /** Select one orthogonally connected component without claiming incompatible transitions. */
-function largestCompatibleComponent(ids: readonly string[], biomeMap: Pick<BiomeMap, 'getBiomeForRoomId'>, ax: number, ay: number, z: number): string[] {
+function largestCompatibleComponent(
+  ids: readonly string[],
+  biomeMap: Pick<BiomeMap, 'getBiomeForRoomId'>,
+  ax: number,
+  ay: number,
+  z: number,
+): string[] {
   const remaining = new Set(ids);
   let best: string[] = [];
   for (const id of ids) {
@@ -1069,7 +1465,11 @@ function largestCompatibleComponent(ids: readonly string[], biomeMap: Pick<Biome
         component.push(next);
       }
     }
-    if (component.length > best.length || (component.length === best.length && component.includes(formatRoomId({ x: ax, y: ay, z })))) best = component;
+    if (
+      component.length > best.length ||
+      (component.length === best.length && component.includes(formatRoomId({ x: ax, y: ay, z })))
+    )
+      best = component;
   }
   return best;
 }
@@ -1077,8 +1477,13 @@ function largestCompatibleComponent(ids: readonly string[], biomeMap: Pick<Biome
 // Compose a bounded mass with open-space primitives. All sampling takes place
 // on the same coarse grid as legacy formations.
 function composedLandscape(
-  kind: TerrainFormationKind, a: number, b: number, center: number,
-  thickness: number, taper: number, wobble: number,
+  kind: TerrainFormationKind,
+  a: number,
+  b: number,
+  center: number,
+  thickness: number,
+  taper: number,
+  wobble: number,
 ): boolean {
   const distance = Math.abs(b - center);
   const along = Math.abs(a - 0.5);
@@ -1087,48 +1492,75 @@ function composedLandscape(
   const saddle = Math.abs(a - 0.5) < 0.13;
   const chamber = along < 0.21 && distance < 0.23;
   switch (kind) {
-    case 'valley': return inMass && !valley && distance < 0.13 + thickness * taper;
-    case 'ravine': return inMass && distance > 0.085 + wobble && distance < 0.32;
-    case 'meadow': return inMass && !chamber && !valley;
-    case 'saddle': return inMass && !saddle && distance < 0.30 * taper;
+    case 'valley':
+      return inMass && !valley && distance < 0.13 + thickness * taper;
+    case 'ravine':
+      return inMass && distance > 0.085 + wobble && distance < 0.32;
+    case 'meadow':
+      return inMass && !chamber && !valley;
+    case 'saddle':
+      return inMass && !saddle && distance < 0.3 * taper;
     case 'basin-network': {
-      const chamberA = Math.abs(a - 0.30) < 0.14 && distance < 0.22;
-      const chamberB = Math.abs(a - 0.70) < 0.14 && distance < 0.22;
+      const chamberA = Math.abs(a - 0.3) < 0.14 && distance < 0.22;
+      const chamberB = Math.abs(a - 0.7) < 0.14 && distance < 0.22;
       return inMass && !chamberA && !chamberB && !valley;
     }
-    case 'caldera': return inMass && along < 0.37 && !chamber && !(saddle && b >= center);
-    default: return false;
+    case 'caldera':
+      return inMass && along < 0.37 && !chamber && !(saddle && b >= center);
+    default:
+      return false;
   }
 }
 
 // Geography-first plans are independent of civilization. All consumers share
 // this exact resolver and transition projection, with no recursive road lookup.
 export function createLandscapeResolver(
-  grid: GridConfig, biomeMap: BiomeMap, identity: WorldGenerationIdentity, origin = '0,0,0',
+  grid: GridConfig,
+  biomeMap: BiomeMap,
+  identity: WorldGenerationIdentity,
+  origin = '0,0,0',
 ): TerrainFormationResolver {
   const transitions = new TransitionContractResolver(identity, biomeMap, grid);
   return new TerrainFormationResolver(
-    grid, biomeMap, identity, (id) => id !== origin,
-    (id) => transitions.resolveForRoom(id).map((contract) => transitions.toEdgeAccessPlan(contract)),
-    biomeMap instanceof SeededBiomeMap ? JSON.stringify(['landscape', identity, grid.cols, grid.rows, origin]) : undefined,
+    grid,
+    biomeMap,
+    identity,
+    (id) => id !== origin,
+    (id) =>
+      transitions.resolveForRoom(id).map((contract) => transitions.toEdgeAccessPlan(contract)),
+    biomeMap instanceof SeededBiomeMap
+      ? JSON.stringify(['landscape', identity, grid.cols, grid.rows, origin])
+      : undefined,
   );
 }
 
 export function formationTransition(
-  contract: TransitionContract, plan: TerrainFormationRoomPlan | undefined,
+  contract: TransitionContract,
+  plan: TerrainFormationRoomPlan | undefined,
 ): TransitionContract {
   if (!plan?.internalSides.has(contract.side)) return contract;
-  const opening = plan.internalAccess.filter((edge) => edge.side === contract.side)
+  const opening = plan.internalAccess
+    .filter((edge) => edge.side === contract.side)
     .sort((a, b) => b.openingWidth - a.openingWidth || a.openingCenter - b.openingCenter)[0];
-  return { ...contract, kind: opening ? 'open' : 'blocked',
-    passable: Boolean(opening), openingWidth: opening?.openingWidth ?? 0,
-    openingCenter: opening?.openingCenter ?? contract.openingCenter };
+  return {
+    ...contract,
+    kind: opening ? 'open' : 'blocked',
+    passable: Boolean(opening),
+    openingWidth: opening?.openingWidth ?? 0,
+    openingCenter: opening?.openingCenter ?? contract.openingCenter,
+  };
 }
 
 /** Normalize the ten-tile strips on both sides together. Intersections are
  * resolved as a single block first, so opening one axis cannot close another.
  * Preserve narrow cuts unless the sampled geometry is predominantly solid. */
-function normalizeLandscapeSeams(mask: Uint8Array, w: number, h: number, cols: number, rows: number): void {
+function normalizeLandscapeSeams(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  cols: number,
+  rows: number,
+): void {
   const normalize = (left: number, top: number, width: number, height: number) => {
     let count = 0;
     for (let y = top; y < top + height; y += 1) {
@@ -1139,8 +1571,8 @@ function normalizeLandscapeSeams(mask: Uint8Array, w: number, h: number, cols: n
       for (let x = left; x < left + width; x += 1) mask[y * w + x] = value;
     }
   };
-  const nearSeam = (n: number, span: number) => n >= span - RUNUP && n % span >= span - RUNUP ||
-    n >= span && n % span < RUNUP;
+  const nearSeam = (n: number, span: number) =>
+    (n >= span - RUNUP && n % span >= span - RUNUP) || (n >= span && n % span < RUNUP);
   for (let y = rows; y < h; y += rows) {
     for (let x = cols; x < w; x += cols) normalize(x - RUNUP, y - RUNUP, RUNUP * 2, RUNUP * 2);
   }

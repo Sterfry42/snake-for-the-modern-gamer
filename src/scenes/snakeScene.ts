@@ -2634,7 +2634,15 @@ export default class SnakeScene extends Phaser.Scene {
       const key = event.key.toLowerCase();
       if (this.phone?.isOpen()) {
         if (this.phone.isTextInputActive()) return;
-        const actions: ControlActionId[] = ['move.up', 'move.down', 'move.left', 'move.right', 'interact.confirm', 'back.cancel', 'menu.pause'];
+        const actions: ControlActionId[] = [
+          'move.up',
+          'move.down',
+          'move.left',
+          'move.right',
+          'interact.confirm',
+          'back.cancel',
+          'menu.pause',
+        ];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
         if (action && !(event.repeat && action === 'interact.confirm')) {
           this.routePhoneAction(action);
@@ -3121,8 +3129,13 @@ export default class SnakeScene extends Phaser.Scene {
       }
       if (!this.sceneClient && !this.minecraftMode && !this.choicePopupVisible) {
         const computer = this.snakeGame.getNearbyComputer();
-        if (computer && Math.floor(pointer.worldX / this.grid.cell) === computer.x &&
-          Math.floor(pointer.worldY / this.grid.cell) === computer.y && this.tryInteractComputer()) return;
+        if (
+          computer &&
+          Math.floor(pointer.worldX / this.grid.cell) === computer.x &&
+          Math.floor(pointer.worldY / this.grid.cell) === computer.y &&
+          this.tryInteractComputer()
+        )
+          return;
       }
       // Handle Minecraft mode pointer events
       if (this.minecraftMode && this.minecraftFeature) {
@@ -3266,7 +3279,14 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private openPhone(): boolean {
-    if (this.paused || this.titleVisible || this.deathCutscene || this.drivingCar || this.isModalPopupVisible()) return false;
+    if (
+      this.paused ||
+      this.titleVisible ||
+      this.deathCutscene ||
+      this.drivingCar ||
+      this.isModalPopupVisible()
+    )
+      return false;
     if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
     this.ensurePhoneOverlay().show();
     return true;
@@ -3281,8 +3301,10 @@ export default class SnakeScene extends Phaser.Scene {
         vehicles: this.snakeGame.getPhoneVehicles(),
         remote: Boolean(this.sceneClient),
         controls: [
-          getPrimaryBindingLabelForDisplay('interact.confirm', this.inputModeManager.getMode()) + ' Select',
-          getPrimaryBindingLabelForDisplay('back.cancel', this.inputModeManager.getMode()) + ' Back',
+          getPrimaryBindingLabelForDisplay('interact.confirm', this.inputModeManager.getMode()) +
+            ' Select',
+          getPrimaryBindingLabelForDisplay('back.cancel', this.inputModeManager.getMode()) +
+            ' Back',
         ].join(' · '),
       }),
       setCart: (cart) => this.snakeGame.setPhoneCart(cart),
@@ -3298,13 +3320,19 @@ export default class SnakeScene extends Phaser.Scene {
       },
       markRead: (actorId) => this.snakeGame.markPhoneNotificationsRead(actorId),
       setPreviews: (enabled) => this.snakeGame.setPhonePreviews(enabled),
-      openTerminal: () => this.snakeGame.openPhoneTerminal((message) => this.showQuestHintPopup(message, '#9ad1ff')),
-      saveTerminal: (runtime) => { if (this.snakeGame.persistPhoneTerminal(runtime)) this.isDirty = true; },
+      openTerminal: () =>
+        this.snakeGame.openPhoneTerminal((message) => this.showQuestHintPopup(message, '#9ad1ff')),
+      saveTerminal: (runtime) => {
+        if (this.snakeGame.persistPhoneTerminal(runtime)) this.isDirty = true;
+      },
       youtube: () => this.skillTree.getOverlay().getPhoneYouTubeManager(),
       youtubeActive: (active) => this.skillTree.getOverlay().setPhoneYouTubeActive(active),
       deliverVehicle: (id, repair) => {
         const result = this.snakeGame.deliverPhoneVehicle(id, repair);
-        if (result.ok) { this.isDirty = true; this.gameSession.refreshSnapshot(); }
+        if (result.ok) {
+          this.isDirty = true;
+          this.gameSession.refreshSnapshot();
+        }
         return result;
       },
     });
@@ -3716,7 +3744,10 @@ export default class SnakeScene extends Phaser.Scene {
   private handleMobileControlAction(actionId: ControlActionId): void {
     this.inputModeManager.markTouchInput();
     this.emitInputActionDebug(actionId, 'touch');
-    if (this.phone?.isOpen()) { this.routePhoneAction(actionId); return; }
+    if (this.phone?.isOpen()) {
+      this.routePhoneAction(actionId);
+      return;
+    }
     if (actionId === 'aim.fire' && this.openPhone()) return;
 
     if (this.snakeGame.getFarmTool()) {
@@ -3821,7 +3852,10 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
         this.emitInputActionDebug('menu.pause', 'touch');
-        if (this.phone?.isOpen()) { this.phone.close(); return; }
+        if (this.phone?.isOpen()) {
+          this.phone.close();
+          return;
+        }
         if (this.snakeGame.getStructurePlacement()) {
           this.cancelStructurePlacement();
           return;
@@ -16593,7 +16627,9 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.offeredQuest) return null;
     const computer = !this.sceneClient && this.snakeGame.getNearbyComputer();
     if (computer) {
-      return { text: `${computer.template === 'home' ? 'Use' : 'Inspect'} ${computer.hostname} (${this.getInteractPromptText()})` };
+      return {
+        text: `${computer.template === 'home' ? 'Use' : 'Inspect'} ${computer.hostname} (${this.getInteractPromptText()})`,
+      };
     }
     if (this.isInHouse()) return null;
     const questActorHint = this.snakeGame.getNearbyQuestActorHint();
@@ -16894,17 +16930,32 @@ export default class SnakeScene extends Phaser.Scene {
 
   /** The station is selected in inventory, then deployed through a validated world intent. */
   private tryInteractComputer(): boolean {
-    if (this.sceneClient || this.paused || this.offeredQuest || this.choicePopupVisible ||
-      this.villageShopPopup.isVisible() || this.questPopup.isVisible()) return false;
+    if (
+      this.sceneClient ||
+      this.paused ||
+      this.offeredQuest ||
+      this.choicePopupVisible ||
+      this.villageShopPopup.isVisible() ||
+      this.questPopup.isVisible()
+    )
+      return false;
     const location = this.snakeGame.getNearbyComputer();
     if (!location) return false;
     if (location.template !== 'home') {
-      this.villageShopPopup.show(location.hostname, [
-        { id: 'leave', title: 'Leave', description: 'Respect the owner’s computer.' },
-        { id: 'access', title: 'Access computer', description: 'Use the terminal with write access. Unauthorized access is a crime.' },
-      ], id => {
-        if (id === 'access') this.openComputerSession(location.id);
-      });
+      this.villageShopPopup.show(
+        location.hostname,
+        [
+          { id: 'leave', title: 'Leave', description: 'Respect the owner’s computer.' },
+          {
+            id: 'access',
+            title: 'Access computer',
+            description: 'Use the terminal with write access. Unauthorized access is a crime.',
+          },
+        ],
+        (id) => {
+          if (id === 'access') this.openComputerSession(location.id);
+        },
+      );
       return true;
     }
     this.openComputerSession();
@@ -16914,8 +16965,9 @@ export default class SnakeScene extends Phaser.Scene {
   private openComputerSession(confirmedUnauthorizedAccess?: string): boolean {
     if (this.sceneClient || this.closeComputerTerminal) return false;
     try {
-      const runtime = this.snakeGame.openNearbyComputer((message) =>
-        this.showQuestHintPopup(message, '#9ad1ff'), confirmedUnauthorizedAccess,
+      const runtime = this.snakeGame.openNearbyComputer(
+        (message) => this.showQuestHintPopup(message, '#9ad1ff'),
+        confirmedUnauthorizedAccess,
       );
       if (!runtime) return false;
       this.paused = true;
@@ -22948,7 +23000,12 @@ export default class SnakeScene extends Phaser.Scene {
           this.showQuestDialogue(
             profile.displayName,
             [reply],
-            { onClose: () => { this.closeQuestPopup(); void this.showRelationshipRoot(profile, true); } },
+            {
+              onClose: () => {
+                this.closeQuestPopup();
+                void this.showRelationshipRoot(profile, true);
+              },
+            },
             { closeLabel: 'Talk', nextLabel: 'Listen' },
             this.speakerForRelationshipProfile(profile, conversationPortraitId),
           );
@@ -23035,7 +23092,9 @@ export default class SnakeScene extends Phaser.Scene {
           return;
         }
         if (id.startsWith('pay-fine:') || id === 'refuse-fine') {
-          const response = await this.actorIntent(id === 'refuse-fine' ? 'refuse-fine' : 'pay-fine');
+          const response = await this.actorIntent(
+            id === 'refuse-fine' ? 'refuse-fine' : 'pay-fine',
+          );
           this.showQuestHintPopup(
             response.message ?? response.reason ?? 'Unavailable.',
             response.ok ? '#b6ff6a' : '#ff6b6b',
@@ -23253,11 +23312,21 @@ export default class SnakeScene extends Phaser.Scene {
         { id: 'leave', title: 'Leave', description: 'Keep things safely ordinary.' },
       ];
     }
-    const phoneOptions = !this.sceneClient && profile.actorId &&
+    const phoneOptions =
+      !this.sceneClient &&
+      profile.actorId &&
       this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
-      !this.snakeGame.getPhoneState().contacts.some((contact) => contact.actorId === profile.actorId)
-      ? [{ id: 'exchange-numbers', title: 'Exchange Numbers', description: 'Ask to stay in touch by phone.' }]
-      : [];
+      !this.snakeGame
+        .getPhoneState()
+        .contacts.some((contact) => contact.actorId === profile.actorId)
+        ? [
+            {
+              id: 'exchange-numbers',
+              title: 'Exchange Numbers',
+              description: 'Ask to stay in touch by phone.',
+            },
+          ]
+        : [];
     const options = actorMenu.options
       .filter((option) => isSnakeSceneSupportedActorInteraction(option.id))
       .filter((option) => option.enabled || option.id === 'shop')
@@ -24313,9 +24382,8 @@ export default class SnakeScene extends Phaser.Scene {
   private lastLawPromptAtMs = -Infinity;
 
   private maybePresentLawEncounter(): void {
-    const pursuit = this.snakeGame.getFlag<import('../world/regionalLaw.js').RegionalPursuit>(
-      'law.pursuit',
-    );
+    const pursuit =
+      this.snakeGame.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
     if (!pursuit || pursuit.responseLevel >= 3) {
       this.lastLawPromptKey = '';
       this.lastLawPromptAtMs = -Infinity;

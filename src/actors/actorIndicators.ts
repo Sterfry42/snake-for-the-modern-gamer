@@ -24,11 +24,7 @@ export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const lawMode = actor.flags.regionalLawPlayerId
     ? lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0))
     : 'none';
-  if (
-    actor.hostility === 'hostile' ||
-    actor.hostility === 'surrendering' ||
-    lawMode === 'combat'
-  ) {
+  if (actor.hostility === 'hostile' || actor.hostility === 'surrendering' || lawMode === 'combat') {
     indicators.push({ kind: 'hostile', glyph: '!', priority: 100, label: 'Hostile' });
   } else if (
     lawMode === 'fine' ||

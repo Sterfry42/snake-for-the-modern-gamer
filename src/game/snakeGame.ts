@@ -1,11 +1,28 @@
 import {
-  PHONE_STATE_FLAG, normalizePhoneState, deliveryDueHour, phoneWorldHour,
-  quotePhoneCart, orderLines, type CartLine, type DeliveryTier, type PhoneState,
-  type TextIntent, type PhoneContact, type PhoneVehicle, autoCareQuote,
+  PHONE_STATE_FLAG,
+  normalizePhoneState,
+  deliveryDueHour,
+  phoneWorldHour,
+  quotePhoneCart,
+  orderLines,
+  type CartLine,
+  type DeliveryTier,
+  type PhoneState,
+  type TextIntent,
+  type PhoneContact,
+  type PhoneVehicle,
+  autoCareQuote,
 } from '../phone/phoneModel.js';
-import { selectPhoneVoice, selectPhonePersonalConversation } from '../actors/voice/voiceSelector.js';
+import {
+  selectPhoneVoice,
+  selectPhonePersonalConversation,
+} from '../actors/voice/voiceSelector.js';
 import type { WorldWork } from '../world/WorldWork.js';
-import { ComputerRuntime, type ComputerEvent, type ComputerSaveData } from '../computers/computerRuntime.js';
+import {
+  ComputerRuntime,
+  type ComputerEvent,
+  type ComputerSaveData,
+} from '../computers/computerRuntime.js';
 import {
   computerIsWithinReach,
   homeComputerLocation,
@@ -6963,8 +6980,11 @@ export class SnakeGame implements QuestRuntime {
   } {
     const current = this.world.getRoom(this.snake.currentRoomId);
     // Interiors can belong to a town even when their snapshot has no town copy.
-    const room = current.town ? current :
-      (current.layer?.parentRoomId ? this.world.peekCachedRoom(current.layer.parentRoomId) : undefined) ?? current;
+    const room = current.town
+      ? current
+      : ((current.layer?.parentRoomId
+          ? this.world.peekCachedRoom(current.layer.parentRoomId)
+          : undefined) ?? current);
     const town = room.town ? this.applyTownRuntimeState(room.town) : undefined;
     if (!town) {
       return { ok: false, message: 'There is no town law to break here.' };
@@ -7066,16 +7086,9 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
-  resolveActorFine(
-    actorId: string,
-    action: 'pay' | 'refuse',
-  ): { ok: boolean; message: string } {
+  resolveActorFine(actorId: string, action: 'pay' | 'refuse'): { ok: boolean; message: string } {
     const offer = this.getActorFineOffer(actorId);
-    if (
-      !offer ||
-      !this.canInteractWithActor(actorId) ||
-      (action === 'refuse' && !offer.pursuing)
-    ) {
+    if (!offer || !this.canInteractWithActor(actorId) || (action === 'refuse' && !offer.pursuing)) {
       return { ok: false, message: 'No fine is payable here.' };
     }
     let town = this.findTownById(offer.townId);
@@ -9837,12 +9850,12 @@ export class SnakeGame implements QuestRuntime {
     const town = this.getCurrentTown();
     return Boolean(
       town &&
-        (town.discoveredGuild || town.thievesGuild?.discovered) &&
-        (room.layer?.templateId === 'thievesGuild' ||
-          town.districtByRoomId[room.id] === 'guildHideout') &&
-        actor.townId === town.id &&
-        actor.presence?.roomId === room.id &&
-        isTownCriminalRole(actor.role),
+      (town.discoveredGuild || town.thievesGuild?.discovered) &&
+      (room.layer?.templateId === 'thievesGuild' ||
+        town.districtByRoomId[room.id] === 'guildHideout') &&
+      actor.townId === town.id &&
+      actor.presence?.roomId === room.id &&
+      isTownCriminalRole(actor.role),
     );
   }
 
@@ -10121,7 +10134,8 @@ export class SnakeGame implements QuestRuntime {
       ? this.relationshipController.getState(relationshipId)
       : undefined;
     const playerId = this.getLocalPlayerId();
-    const driverConversation = channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
+    const driverConversation =
+      channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
     const context: Parameters<typeof selectActorConversation>[0] = {
       actor: currentActor,
       bucket,
@@ -10165,7 +10179,11 @@ export class SnakeGame implements QuestRuntime {
       socialTargetName,
       random: this._rng,
     };
-    const result = driverConversation ?? (channel === 'text' ? selectPhonePersonalConversation(context) : selectActorConversation(context));
+    const result =
+      driverConversation ??
+      (channel === 'text'
+        ? selectPhonePersonalConversation(context)
+        : selectActorConversation(context));
     if (!result) return null;
     const recentConversationKey = `actor.conversation.recent.${actor.id}.${bucket}`;
     const recentConversationRaw = this.getFlag<unknown>(recentConversationKey);
@@ -15862,19 +15880,35 @@ export class SnakeGame implements QuestRuntime {
   checkoutPhoneCart(tier: DeliveryTier): { ok: boolean; message: string } {
     const fail = (message: string) => ({ ok: false, message });
     if (this.replicaSnapshot) return fail('Marketplace is unavailable on remote servers.');
-    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone') return fail('Equip your SnakePhone first.');
+    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone')
+      return fail('Equip your SnakePhone first.');
     const state = this.getPhoneState();
     const quote = quotePhoneCart(state.cart, tier);
     if (!quote) return fail('Your cart is empty or unavailable.');
     if (this.getScore() < quote.total) return fail('Not enough score.');
     const order = {
-      id: state.nextId, itemId: state.cart[0].itemId, lines: state.cart.map((line) => ({ ...line })),
-      dueHour: deliveryDueHour(this.getAtmosphereState(), tier), delivered: false, read: false,
+      id: state.nextId,
+      itemId: state.cart[0].itemId,
+      lines: state.cart.map((line) => ({ ...line })),
+      dueHour: deliveryDueHour(this.getAtmosphereState(), tier),
+      delivered: false,
+      read: false,
     };
     this.addScore(-quote.total);
-    this.setFlag(PHONE_STATE_FLAG, { ...state, nextId: state.nextId + 1, cart: [], orders: [...state.orders, order] });
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state,
+      nextId: state.nextId + 1,
+      cart: [],
+      orders: [...state.orders, order],
+    });
     this.fulfillPhoneOrders(this.getAtmosphereState());
-    return { ok: true, message: tier === 'instant' ? 'Delivered to your inventory.' : 'Order placed. We will text you when it arrives.' };
+    return {
+      ok: true,
+      message:
+        tier === 'instant'
+          ? 'Delivered to your inventory.'
+          : 'Order placed. We will text you when it arrives.',
+    };
   }
 
   markPhoneNotificationsRead(actorId?: string): void {
@@ -15882,13 +15916,18 @@ export class SnakeGame implements QuestRuntime {
     const state = this.getPhoneState();
     this.setFlag(PHONE_STATE_FLAG, {
       ...state,
-      orders: actorId ? state.orders : state.orders.map((order) => order.delivered ? { ...order, read: true } : order),
-      messages: state.messages.map((message) => !actorId || message.actorId === actorId ? { ...message, read: true } : message),
+      orders: actorId
+        ? state.orders
+        : state.orders.map((order) => (order.delivered ? { ...order, read: true } : order)),
+      messages: state.messages.map((message) =>
+        !actorId || message.actorId === actorId ? { ...message, read: true } : message,
+      ),
     });
   }
 
   setPhonePreviews(enabled: boolean): void {
-    if (!this.replicaSnapshot) this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), previewsEnabled: enabled });
+    if (!this.replicaSnapshot)
+      this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), previewsEnabled: enabled });
   }
 
   private fulfillPhoneOrders(atmosphere: AtmosphereState): void {
@@ -15899,65 +15938,124 @@ export class SnakeGame implements QuestRuntime {
     const ids = new Set(due.map((order) => order.id));
     this.setFlag(PHONE_STATE_FLAG, {
       ...state,
-      orders: state.orders.map((order) => ids.has(order.id) ? { ...order, delivered: true } : order),
+      orders: state.orders.map((order) =>
+        ids.has(order.id) ? { ...order, delivered: true } : order,
+      ),
     });
-    for (const order of due) for (const line of orderLines(order)) this.addItem(line.itemId, line.quantity);
+    for (const order of due)
+      for (const line of orderLines(order)) this.addItem(line.itemId, line.quantity);
   }
 
   private phoneActorAffection(actor: Actor): number {
-    const id = typeof actor.flags.relationshipId === 'string' ? actor.flags.relationshipId : actor.id;
-    return this.relationshipController.getState(id)?.affection ?? actor.opinions.player?.affection ?? actor.mood.affection;
+    const id =
+      typeof actor.flags.relationshipId === 'string' ? actor.flags.relationshipId : actor.id;
+    return (
+      this.relationshipController.getState(id)?.affection ??
+      actor.opinions.player?.affection ??
+      actor.mood.affection
+    );
   }
 
   exchangePhoneNumbers(actorId: string): string {
-    if (this.replicaSnapshot || !this.inventory.getItemCount('weapon-snakephone')) return 'You need a SnakePhone.';
+    if (this.replicaSnapshot || !this.inventory.getItemCount('weapon-snakephone'))
+      return 'You need a SnakePhone.';
     const actor = this.actors.getActor(actorId);
-    if (!actor || !this.canInteractWithActor(actorId) || !actorCanSpeakNow(actor)) return 'They are not available.';
+    if (!actor || !this.canInteractWithActor(actorId) || !actorCanSpeakNow(actor))
+      return 'They are not available.';
     const state = this.getPhoneState();
-    if (state.contacts.some((contact) => contact.actorId === actorId)) return 'You already have their number.';
+    if (state.contacts.some((contact) => contact.actorId === actorId))
+      return 'You already have their number.';
     const affection = this.phoneActorAffection(actor);
     const trust = actor.opinions.player?.trust ?? actor.mood.trust;
-    const threshold = actor.personality.includes('kind') ? 5 : actor.personality.includes('paranoid') ? 25 : 12;
-    const accept = actor.hostility !== 'hostile' && actor.mood.anger < 50 && Math.max(affection, trust) >= threshold;
+    const threshold = actor.personality.includes('kind')
+      ? 5
+      : actor.personality.includes('paranoid')
+        ? 25
+        : 12;
+    const accept =
+      actor.hostility !== 'hostile' &&
+      actor.mood.anger < 50 &&
+      Math.max(affection, trust) >= threshold;
     if (accept) {
       const now = phoneWorldHour(this.getAtmosphereState());
-      const contact: PhoneContact = { actorId, name: actor.displayName, role: actor.role, nextTextHour: now + 6 + this._rng() * 12, nextReplyHour: now };
+      const contact: PhoneContact = {
+        actorId,
+        name: actor.displayName,
+        role: actor.role,
+        nextTextHour: now + 6 + this._rng() * 12,
+        nextReplyHour: now,
+      };
       this.setFlag(PHONE_STATE_FLAG, { ...state, contacts: [...state.contacts, contact] });
     }
     return selectPhoneVoice(actor, accept ? 'accept' : 'decline', affection, this._rng);
   }
 
   sendPhoneText(actorId: string, intent: TextIntent): string {
-    if (this.replicaSnapshot || this.inventory.getEquipped('weapon') !== 'weapon-snakephone') return 'Equip your phone first.';
+    if (this.replicaSnapshot || this.inventory.getEquipped('weapon') !== 'weapon-snakephone')
+      return 'Equip your phone first.';
     if (!['Talk', 'Ask Personally', 'Flirt'].includes(intent)) return 'Unknown interaction.';
     const state = this.getPhoneState();
     const contact = state.contacts.find((entry) => entry.actorId === actorId);
     const actor = this.actors.getActor(actorId);
-    if (!contact || !actor || actor.health?.state === 'dead' || actor.flags.dead || actor.flags.eaten || actor.hostility === 'dead') return 'This contact is unavailable.';
+    if (
+      !contact ||
+      !actor ||
+      actor.health?.state === 'dead' ||
+      actor.flags.dead ||
+      actor.flags.eaten ||
+      actor.hostility === 'dead'
+    )
+      return 'This contact is unavailable.';
     const now = phoneWorldHour(this.getAtmosphereState());
     if (now < contact.nextReplyHour) return 'Give them a little time before texting again.';
     if (!actorCanSpeakNow(actor)) return 'They are not available to reply right now.';
     const affection = this.phoneActorAffection(actor);
-    const profile = this.createActorBodyProfile(actor, actor.presence?.roomId ?? this.snake.currentRoomId);
-    const recent = state.messages.filter((message) => message.actorId === actorId && !message.outgoing).slice(-4).map((message) => message.text);
-    let reply = intent === 'Ask Personally' && affection >= 20 && actor.hostility !== 'hostile'
-      ? this.getActorConversation(actorId, 'ask-personal', 'text')?.line ?? selectPhoneVoice(actor, intent, affection, this._rng, recent)
-      : selectPhoneVoice(actor, intent, affection, this._rng, recent);
+    const profile = this.createActorBodyProfile(
+      actor,
+      actor.presence?.roomId ?? this.snake.currentRoomId,
+    );
+    const recent = state.messages
+      .filter((message) => message.actorId === actorId && !message.outgoing)
+      .slice(-4)
+      .map((message) => message.text);
+    let reply =
+      intent === 'Ask Personally' && affection >= 20 && actor.hostility !== 'hostile'
+        ? (this.getActorConversation(actorId, 'ask-personal', 'text')?.line ??
+          selectPhoneVoice(actor, intent, affection, this._rng, recent))
+        : selectPhoneVoice(actor, intent, affection, this._rng, recent);
     if (intent !== 'Flirt' && affection >= 0 && actor.hostility !== 'hostile') {
       // Reuse the same relationship controller and repetition rules as face-to-face choices.
-      const relationship = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
-      const result = this.relationshipController.applyChoice(relationship.id, 'talk', this.getRoomsVisitedCount());
+      const relationship = this.relationshipController.ensureCandidate(
+        profile,
+        this.getRoomsVisitedCount(),
+      );
+      const result = this.relationshipController.applyChoice(
+        relationship.id,
+        'talk',
+        this.getRoomsVisitedCount(),
+      );
       if (result.state) this.syncActorFromRelationshipState(actorId, result.state);
     } else if (intent === 'Flirt' && affection >= 12 && actor.hostility !== 'hostile') {
-      const relationship = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
-      const result = this.relationshipController.applyChoice(relationship.id, 'flirt', this.getRoomsVisitedCount());
+      const relationship = this.relationshipController.ensureCandidate(
+        profile,
+        this.getRoomsVisitedCount(),
+      );
+      const result = this.relationshipController.applyChoice(
+        relationship.id,
+        'flirt',
+        this.getRoomsVisitedCount(),
+      );
       if (result.state) this.syncActorFromRelationshipState(actorId, result.state);
       if (!result.ok) reply = selectPhoneVoice(actor, 'decline', affection, this._rng);
     }
     this.setFlag(PHONE_STATE_FLAG, {
-      ...state, nextId: state.nextId + 2,
-      contacts: state.contacts.map((entry) => entry.actorId === actorId ? { ...entry, nextReplyHour: now + 0.25 } : entry),
-      messages: [...state.messages,
+      ...state,
+      nextId: state.nextId + 2,
+      contacts: state.contacts.map((entry) =>
+        entry.actorId === actorId ? { ...entry, nextReplyHour: now + 0.25 } : entry,
+      ),
+      messages: [
+        ...state.messages,
         { id: state.nextId, actorId, text: intent, outgoing: true, read: true, hour: now },
         { id: state.nextId + 1, actorId, text: reply, outgoing: false, read: true, hour: now },
       ].slice(-600),
@@ -15979,15 +16077,51 @@ export class SnakeGame implements QuestRuntime {
     const actor = this.actors.getActor(contact.actorId);
     if (!actor) return;
     const affection = this.phoneActorAffection(actor);
-    const hostile = actor.hostility === 'hostile' || affection < -10 || (actor.opinions.player?.resentment ?? 0) >= 45;
-    const gift = !hostile && affection >= 55 && state.lastGiftDay !== atmosphere.worldDay && (contact.giftedDay === undefined || atmosphere.worldDay - contact.giftedDay >= 3) && this._rng() < 0.25 ? 20 : undefined;
-    const text = selectPhoneVoice(actor, hostile ? 'threat' : gift ? 'gift' : 'check-in', affection, this._rng);
+    const hostile =
+      actor.hostility === 'hostile' ||
+      affection < -10 ||
+      (actor.opinions.player?.resentment ?? 0) >= 45;
+    const gift =
+      !hostile &&
+      affection >= 55 &&
+      state.lastGiftDay !== atmosphere.worldDay &&
+      (contact.giftedDay === undefined || atmosphere.worldDay - contact.giftedDay >= 3) &&
+      this._rng() < 0.25
+        ? 20
+        : undefined;
+    const text = selectPhoneVoice(
+      actor,
+      hostile ? 'threat' : gift ? 'gift' : 'check-in',
+      affection,
+      this._rng,
+    );
     if (gift) this.setScore(this.getScore() + gift);
     this.setFlag(PHONE_STATE_FLAG, {
-      ...state, nextId: state.nextId + 1, nextSocialHour: now + 3,
+      ...state,
+      nextId: state.nextId + 1,
+      nextSocialHour: now + 3,
       lastGiftDay: gift ? atmosphere.worldDay : state.lastGiftDay,
-      contacts: state.contacts.map((entry) => entry.actorId === contact.actorId ? { ...entry, nextTextHour: now + 12 + this._rng() * 24, giftedDay: gift ? atmosphere.worldDay : entry.giftedDay } : entry),
-      messages: [...state.messages, { id: state.nextId, actorId: actor.id, text, outgoing: false, read: false, hour: now, gift }].slice(-600),
+      contacts: state.contacts.map((entry) =>
+        entry.actorId === contact.actorId
+          ? {
+              ...entry,
+              nextTextHour: now + 12 + this._rng() * 24,
+              giftedDay: gift ? atmosphere.worldDay : entry.giftedDay,
+            }
+          : entry,
+      ),
+      messages: [
+        ...state.messages,
+        {
+          id: state.nextId,
+          actorId: actor.id,
+          text,
+          outgoing: false,
+          read: false,
+          hour: now,
+          gift,
+        },
+      ].slice(-600),
     });
   }
 
@@ -17201,15 +17335,28 @@ export class SnakeGame implements QuestRuntime {
     const playerId = this.getLocalPlayerId();
     const entries = new Map<string, PhoneVehicle>();
     for (const car of this.getPhoneState().vehicleWrecks ?? []) {
-      if (car.owner?.kind === 'player' && car.owner.id === playerId) entries.set(car.id, { id: car.id, roomId: '', health: 0, busy: false, wrecked: true });
+      if (car.owner?.kind === 'player' && car.owner.id === playerId)
+        entries.set(car.id, { id: car.id, roomId: '', health: 0, busy: false, wrecked: true });
     }
     for (const { roomId, car } of this.world.getOwnedParkedVehicles(playerId)) {
-      entries.set(car.id, { id: car.id, roomId, health: car.health, busy: Boolean(car.driver || car.occupants?.length), wrecked: false });
+      entries.set(car.id, {
+        id: car.id,
+        roomId,
+        health: car.health,
+        busy: Boolean(car.driver || car.occupants?.length),
+        wrecked: false,
+      });
     }
     for (const player of this.getPlayers()) {
       const car = this.getPlayerVehicle(player);
       if (car?.owner?.kind === 'player' && car.owner.id === playerId) {
-        entries.set(car.id, { id: car.id, roomId: car.roomId, health: car.health, busy: true, wrecked: false });
+        entries.set(car.id, {
+          id: car.id,
+          roomId: car.roomId,
+          health: car.health,
+          busy: true,
+          wrecked: false,
+        });
       }
     }
     return [...entries.values()];
@@ -17220,20 +17367,30 @@ export class SnakeGame implements QuestRuntime {
     if (car.owner?.kind !== 'player') return;
     const owner = this.getPlayers().find((player) => player.id === car.owner?.id);
     if (!owner) return;
-    const state = normalizePhoneState(owner.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined);
+    const state = normalizePhoneState(
+      owner.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined,
+    );
     const wreck = { ...detachedCar(car), health: 0 };
-    owner.snake.flags[PHONE_STATE_FLAG] = { ...state, vehicleWrecks: [...(state.vehicleWrecks ?? []).filter((entry) => entry.id !== car.id), wreck] };
+    owner.snake.flags[PHONE_STATE_FLAG] = {
+      ...state,
+      vehicleWrecks: [...(state.vehicleWrecks ?? []).filter((entry) => entry.id !== car.id), wreck],
+    };
   }
 
   deliverPhoneVehicle(carId: string, repair: boolean): { ok: boolean; message: string } {
     const fail = (message: string) => ({ ok: false, message });
-    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone') return fail('Equip your phone first.');
+    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone')
+      return fail('Equip your phone first.');
     const vehicle = this.getPhoneVehicles().find((entry) => entry.id === carId);
-    if (!vehicle || vehicle.busy || this.getFlag('vehicle.active')) return fail('Vehicle unavailable or occupied.');
+    if (!vehicle || vehicle.busy || this.getFlag('vehicle.active'))
+      return fail('Vehicle unavailable or occupied.');
     if (vehicle.health <= 0 && !repair) return fail('Wreck recovery requires a repair.');
     const state = this.getPhoneState();
-    const car = this.world.getParkedVehicle(carId) ?? state.vehicleWrecks?.find((entry) => entry.id === carId);
-    if (!car || car.owner?.kind !== 'player' || car.owner.id !== this.getLocalPlayerId()) return fail('That vehicle is not registered to you.');
+    const car =
+      this.world.getParkedVehicle(carId) ??
+      state.vehicleWrecks?.find((entry) => entry.id === carId);
+    if (!car || car.owner?.kind !== 'player' || car.owner.id !== this.getLocalPlayerId())
+      return fail('That vehicle is not registered to you.');
     const price = autoCareQuote(car.health, CAR_MAX_HEARTS, repair);
     if (this.getScore() < price) return fail('Not enough score.');
     const room = this.getCurrentRoom();
@@ -17243,14 +17400,23 @@ export class SnakeGame implements QuestRuntime {
     const occupied = new Set<string>();
     for (const player of this.getPlayers()) {
       if (player.snake.currentRoomId !== room.id || !isPlayerInWorld(player)) continue;
-      for (const segment of player.snake.bodySegments) occupied.add(vectorKey(this.worldToLocalInRoom(room.id, segment)));
+      for (const segment of player.snake.bodySegments)
+        occupied.add(vectorKey(this.worldToLocalInRoom(room.id, segment)));
     }
     for (const actor of this.getActorsInCurrentRoom()) {
       if (actor.presence?.materialized) occupied.add(vectorKey(actor.presence.position));
     }
     const blocker = this.vehicleSimulation.blocker(room.id, car.id);
+    const candidate = {
+      ...detachedCar(car),
+      roomId: room.id,
+      x: local.x + 3,
+      y: local.y,
+      angle: 0,
+      health: repair ? CAR_MAX_HEARTS : car.health,
+    };
     const pose = findNearestValidCarPose(
-      { ...detachedCar(car), x: local.x + 3, y: local.y, angle: 0, health: repair ? CAR_MAX_HEARTS : car.health },
+      candidate,
       this.config.grid,
       (cell) => occupied.has(vectorKey(cell)) || blocker(cell),
       { maxRadius: 10, step: 1 },
@@ -17259,8 +17425,14 @@ export class SnakeGame implements QuestRuntime {
     // noteCarParked atomically relocates the existing indexed identity across rooms.
     this.parkCar(room.id, pose);
     this.addScore(-price);
-    this.setFlag(PHONE_STATE_FLAG, { ...state, vehicleWrecks: (state.vehicleWrecks ?? []).filter((entry) => entry.id !== carId) });
-    return { ok: true, message: repair ? 'Vehicle repaired and delivered nearby.' : 'Vehicle delivered nearby.' };
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state,
+      vehicleWrecks: (state.vehicleWrecks ?? []).filter((entry) => entry.id !== carId),
+    });
+    return {
+      ok: true,
+      message: repair ? 'Vehicle repaired and delivered nearby.' : 'Vehicle delivered nearby.',
+    };
   }
 
   spawnCarNearSnake(): ParkedCar | null {
@@ -17296,8 +17468,17 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: `A car costs ${GARAGE_CAR_PRICE_SCORE} score.` };
     }
     const id = `${garage.id}:car`;
-    if (this.getPlayers().some((player) => normalizePhoneState(player.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined).vehicleWrecks?.some((car) => car.id === id))) {
-      return { ok: false, message: 'This registered vehicle was wrecked. Recover it through AutoCare.' };
+    if (
+      this.getPlayers().some((player) =>
+        normalizePhoneState(
+          player.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined,
+        ).vehicleWrecks?.some((car) => car.id === id),
+      )
+    ) {
+      return {
+        ok: false,
+        message: 'This registered vehicle was wrecked. Recover it through AutoCare.',
+      };
     }
     const existing =
       this.world.getParkedVehicle(id) ??
@@ -19867,8 +20048,13 @@ export class SnakeGame implements QuestRuntime {
     // manufacture a quest waypoint; an unknown contact stays an exploration goal.
     let knownActors: Actor[] | undefined;
     const getKnownActors = () => {
-      knownActors ??= [...new Map([...this.visitedRooms].flatMap(id =>
-        this.actors.getActorsInRoom(id)).map(actor => [actor.id, actor] as const)).values()];
+      knownActors ??= [
+        ...new Map(
+          [...this.visitedRooms]
+            .flatMap((id) => this.actors.getActorsInRoom(id))
+            .map((actor) => [actor.id, actor] as const),
+        ).values(),
+      ];
       return knownActors;
     };
     const storyLookup = (id: string) => {
@@ -19882,32 +20068,62 @@ export class SnakeGame implements QuestRuntime {
       if (state && state.stage !== 'completed' && state.stage !== 'declined') {
         const counters = this.storyQuestWorldCounters();
         const [px = 0, py = 0, pz = 0] = this.parseRoomCoordinates(this.snake.currentRoomId);
-        const candidates: Array<{ roomId: string; actor: Actor; action: string; distance: number }> = [];
+        const candidates: Array<{
+          roomId: string;
+          actor: Actor;
+          action: string;
+          distance: number;
+        }> = [];
         for (const actor of getKnownActors()) {
-          if (actor.flags.questCrystalBound === true || actor.health?.state === 'dead' ||
-            actor.hostility === 'dead' || actor.hostility === 'hostile') continue;
+          if (
+            actor.flags.questCrystalBound === true ||
+            actor.health?.state === 'dead' ||
+            actor.hostility === 'dead' ||
+            actor.hostility === 'hostile'
+          )
+            continue;
           const targetRoomId = actor.presence?.roomId ?? actor.currentRoomId;
           if (!targetRoomId || !this.visitedRooms.has(targetRoomId)) continue;
           const targetRoom = this.world.peekCachedRoom(targetRoomId);
           const roomId = targetRoom?.layer?.parentRoomId ?? targetRoomId;
           if (!/^-?\d+,-?\d+,-?\d+$/.test(roomId)) continue;
-          const actions = availableStoryActions(definition, state, {
-            actorId: actor.id, role: actor.role, species: actor.species,
-            personality: actor.personality, trust: actor.opinions.player?.trust ?? actor.mood.trust,
-            score: this.getScore(), worldCounters: counters,
-          }, storyLookup);
-          const action = actions.find(entry => entry.nextStage !== 'declined');
+          const actions = availableStoryActions(
+            definition,
+            state,
+            {
+              actorId: actor.id,
+              role: actor.role,
+              species: actor.species,
+              personality: actor.personality,
+              trust: actor.opinions.player?.trust ?? actor.mood.trust,
+              score: this.getScore(),
+              worldCounters: counters,
+            },
+            storyLookup,
+          );
+          const action = actions.find((entry) => entry.nextStage !== 'declined');
           if (!action) continue;
           const [x = 0, y = 0, z = 0] = this.parseRoomCoordinates(roomId);
-          candidates.push({ roomId, actor, action: action.label,
-            distance: Math.abs(x - px) + Math.abs(y - py) + Math.abs(z - pz) * 10 });
+          candidates.push({
+            roomId,
+            actor,
+            action: action.label,
+            distance: Math.abs(x - px) + Math.abs(y - py) + Math.abs(z - pz) * 10,
+          });
         }
         const marked = new Set<string>();
-        for (const candidate of candidates.sort((a, b) => a.distance - b.distance || a.actor.id.localeCompare(b.actor.id))) {
+        for (const candidate of candidates.sort(
+          (a, b) => a.distance - b.distance || a.actor.id.localeCompare(b.actor.id),
+        )) {
           if (marked.has(candidate.roomId) || marked.size >= 3) continue;
           marked.add(candidate.roomId);
-          markers.push({ questId: definition.id, roomId: candidate.roomId, kind: 'target',
-            label: `${candidate.actor.displayName}: ${candidate.action}`, color: 0xffd166 });
+          markers.push({
+            questId: definition.id,
+            roomId: candidate.roomId,
+            kind: 'target',
+            label: `${candidate.actor.displayName}: ${candidate.action}`,
+            color: 0xffd166,
+          });
         }
       }
       if (
@@ -23254,10 +23470,20 @@ export class SnakeGame implements QuestRuntime {
     if (location.template !== 'home') {
       // A confirmation authorizes only this particular, still-reachable PC.
       if (confirmedUnauthorizedAccess !== location.id) return undefined;
-      const witnessed = this.actors.getActorsInRoom(location.roomId).some(actor =>
-        actor.species === 'human' && actor.health?.state !== 'dead' && actor.hostility !== 'dead' &&
-        Boolean(actor.presence && Math.abs(actor.presence.position.x - location.x) +
-          Math.abs(actor.presence.position.y - location.y) <= 6));
+      const witnessed = this.actors
+        .getActorsInRoom(location.roomId)
+        .some(
+          (actor) =>
+            actor.species === 'human' &&
+            actor.health?.state !== 'dead' &&
+            actor.hostility !== 'dead' &&
+            Boolean(
+              actor.presence &&
+              Math.abs(actor.presence.position.x - location.x) +
+                Math.abs(actor.presence.position.y - location.y) <=
+                6,
+            ),
+        );
       const crime = this.applyCurrentTownCrime('breakIn', witnessed, 1);
       if (!crime.ok) throw new Error(crime.message);
       notify(crime.message);
@@ -23266,12 +23492,28 @@ export class SnakeGame implements QuestRuntime {
   }
 
   openPhoneTerminal(notify: (message: string) => void): ComputerRuntime | undefined {
-    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone') return undefined;
-    return this.createComputerRuntime({ id: 'snakephone', roomId: this.snake.currentRoomId, x: 0, y: 0, hostname: 'snakephone', template: 'home' }, notify);
+    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone')
+      return undefined;
+    return this.createComputerRuntime(
+      {
+        id: 'snakephone',
+        roomId: this.snake.currentRoomId,
+        x: 0,
+        y: 0,
+        hostname: 'snakephone',
+        template: 'home',
+      },
+      notify,
+    );
   }
 
   persistPhoneTerminal(runtime: ComputerRuntime): boolean {
-    if (this.runtimeMode === 'client-replica' || runtime.machineId !== 'snakephone' || this.getEquippedActiveTool() !== 'snakephone') return false;
+    if (
+      this.runtimeMode === 'client-replica' ||
+      runtime.machineId !== 'snakephone' ||
+      this.getEquippedActiveTool() !== 'snakephone'
+    )
+      return false;
     this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), terminal: runtime.serialize() });
     return true;
   }
@@ -23282,8 +23524,11 @@ export class SnakeGame implements QuestRuntime {
   ): ComputerRuntime {
     const mobile = location.id === 'snakephone';
     const isHome = location.template === 'home' && !mobile;
-    const saved = mobile ? this.getPhoneState().terminal : isHome ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state :
-      this.getFlag<ComputerSaveData>(`custom.computer.${location.id}`);
+    const saved = mobile
+      ? this.getPhoneState().terminal
+      : isHome
+        ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state
+        : this.getFlag<ComputerSaveData>(`custom.computer.${location.id}`);
     return new ComputerRuntime(
       location.hostname,
       location.template,
@@ -23339,7 +23584,8 @@ export class SnakeGame implements QuestRuntime {
   persistNearbyComputer(runtime: ComputerRuntime): boolean {
     if (this.runtimeMode === 'client-replica') return false;
     const location = this.getNearbyComputer();
-    if (!location || location.id !== runtime.machineId || location.template !== runtime.template) return false;
+    if (!location || location.id !== runtime.machineId || location.template !== runtime.template)
+      return false;
     if (location.template === 'home') {
       const record = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG);
       if (!record || record.location.id !== location.id) return false;
@@ -26426,8 +26672,18 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  getEquippedActiveTool(): 'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone' | undefined {
-    if (this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>('equipment.activeTool')) {
+  getEquippedActiveTool():
+    | 'gun'
+    | 'gopro'
+    | 'bomb-slingshot'
+    | 'binoculars'
+    | 'snakephone'
+    | undefined {
+    if (
+      this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>(
+        'equipment.activeTool',
+      )
+    ) {
       return this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>(
         'equipment.activeTool',
       );

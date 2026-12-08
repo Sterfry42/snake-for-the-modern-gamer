@@ -334,8 +334,15 @@ export class StructureOperations {
     if (allowSpecial && context.geographySite && !context.townAdjacency) {
       if (context.geographySite === 'valley' && roll < 0.22) return 'village';
       if (context.geographySite === 'rock-edge' && roll < 0.16) return 'moleman-dig-site';
-      if (context.geographySite === 'rocky' && roll < 0.12) return isJadePeak ? 'tengu-camp' : 'goblin-camp';
-      if (isProvenceValley && context.geographySite === 'open' && (context.geography?.moisture ?? 0) > 50 && roll < 0.18) return 'lavender-farm';
+      if (context.geographySite === 'rocky' && roll < 0.12)
+        return isJadePeak ? 'tengu-camp' : 'goblin-camp';
+      if (
+        isProvenceValley &&
+        context.geographySite === 'open' &&
+        (context.geography?.moisture ?? 0) > 50 &&
+        roll < 0.18
+      )
+        return 'lavender-farm';
     }
     if (guaranteed) {
       if (isJadePeak) {
@@ -707,30 +714,37 @@ export class StructureOperations {
       return;
     }
     const town = this.createTownForPlacement(context);
-    const renderDistrict = (roomId: string, districtKind: TownDistrictKind) => createTownDistrictRoom({
-      town,
-      roomId,
-      districtKind,
-      grid: context.grid,
-      biomeId: context.palette.biomeId,
-      biomeTitle: context.palette.biomeTitle,
-      backgroundColor: context.palette.backgroundColor,
-      wallColor: context.palette.wallColor,
-      wallOutlineColor: context.palette.wallOutlineColor,
-      connections: this.structureResolver.getTownConnections(roomId),
-    });
+    const renderDistrict = (roomId: string, districtKind: TownDistrictKind) =>
+      createTownDistrictRoom({
+        town,
+        roomId,
+        districtKind,
+        grid: context.grid,
+        biomeId: context.palette.biomeId,
+        biomeTitle: context.palette.biomeTitle,
+        backgroundColor: context.palette.backgroundColor,
+        wallColor: context.palette.wallColor,
+        wallOutlineColor: context.palette.wallOutlineColor,
+        connections: this.structureResolver.getTownConnections(roomId),
+      });
     const room = renderDistrict(context.roomId, membership.district);
     this.replaceLayout(context, room.layout);
     if (this.structureResolver.usesGeography) {
       // Use both pristine district templates so either generation order gives
       // the same safe crossing. Prefer leaving building shells intact.
       const connections = this.structureResolver.getTownConnections(context.roomId);
-      const opposite: Record<EdgeSide, EdgeSide> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+      const opposite: Record<EdgeSide, EdgeSide> = {
+        north: 'south',
+        south: 'north',
+        east: 'west',
+        west: 'east',
+      };
       const point = (side: EdgeSide, lane: number, depth: number) => ({
         x: side === 'west' ? depth : side === 'east' ? context.grid.cols - 1 - depth : lane,
         y: side === 'north' ? depth : side === 'south' ? context.grid.rows - 1 - depth : lane,
       });
-      const passable = (tile: string | undefined) => tile !== undefined && tile !== '~' && !isSolidTile(tile);
+      const passable = (tile: string | undefined) =>
+        tile !== undefined && tile !== '~' && !isSolidTile(tile);
       const internal = new Set<EdgeSide>();
       for (const side of ['north', 'south', 'east', 'west'] as const) {
         const neighborId = connections[side];
@@ -739,11 +753,12 @@ export class StructureOperations {
         internal.add(side);
         const other = renderDistrict(neighborId, district);
         const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
-        const laneTiles = (lane: number) => Array.from({ length: 5 }, (_, depth) => {
-          const a = point(side, lane, depth);
-          const b = point(opposite[side], lane, depth);
-          return [room.layout[a.y]?.[a.x], other.layout[b.y]?.[b.x]];
-        }).flat();
+        const laneTiles = (lane: number) =>
+          Array.from({ length: 5 }, (_, depth) => {
+            const a = point(side, lane, depth);
+            const b = point(opposite[side], lane, depth);
+            return [room.layout[a.y]?.[a.x], other.layout[b.y]?.[b.x]];
+          }).flat();
         const safeLanes = new Set<number>();
         for (let lane = 5; lane < span - 5; lane += 1) {
           if (laneTiles(lane).every(passable)) safeLanes.add(lane);
@@ -756,8 +771,13 @@ export class StructureOperations {
           for (let lane = 5; lane + 2 < span - 5; lane += 1) {
             const tiles = [lane, lane + 1, lane + 2].flatMap(laneTiles);
             if (tiles.some((tile) => !passable(tile) && tile !== '#' && tile !== '~')) continue;
-            const score = tiles.filter((tile) => !passable(tile)).length * span + Math.abs(lane + 1 - Math.floor(span / 2));
-            if (score < best) { fallback = lane; best = score; }
+            const score =
+              tiles.filter((tile) => !passable(tile)).length * span +
+              Math.abs(lane + 1 - Math.floor(span / 2));
+            if (score < best) {
+              fallback = lane;
+              best = score;
+            }
           }
         }
         for (let lane = 0; lane < span; lane += 1) {
@@ -777,7 +797,9 @@ export class StructureOperations {
       }
       // Internal district seams are owned by the paired templates, not by
       // the generic biome reservation. Gate access is still handled below.
-      context.reservedEdgeAccess = context.reservedEdgeAccess?.filter((plan) => !internal.has(plan.side));
+      context.reservedEdgeAccess = context.reservedEdgeAccess?.filter(
+        (plan) => !internal.has(plan.side),
+      );
     }
     context.town = room.town;
     context.layerEntrances = room.layerEntrances;
@@ -915,16 +937,23 @@ export class StructureOperations {
         for (let along = start; along < start + size; along += 1) {
           for (let depth = 0; depth < size; depth += 1) {
             const x = horizontal ? along : side === 'west' ? depth : cols - 1 - depth;
-            const y = horizontal ? side === 'north' ? depth : rows - 1 - depth : along;
+            const y = horizontal ? (side === 'north' ? depth : rows - 1 - depth) : along;
             cells.push({ x, y });
           }
         }
         const safe = cells.every(({ x, y }) => {
-          const depth = side === 'north' ? y : side === 'south' ? rows - 1 - y :
-            side === 'west' ? x : cols - 1 - x;
+          const depth =
+            side === 'north'
+              ? y
+              : side === 'south'
+                ? rows - 1 - y
+                : side === 'west'
+                  ? x
+                  : cols - 1 - x;
           const tile = context.canvas.get(x, y);
-          return depth < 2 ? tile === '#' :
-            (tile === '.' || tile === '#') && !context.protectedCells?.has(vectorKey({ x, y }));
+          return depth < 2
+            ? tile === '#'
+            : (tile === '.' || tile === '#') && !context.protectedCells?.has(vectorKey({ x, y }));
         });
         if (!safe) continue;
         for (const cell of cells) context.canvas.set(cell.x, cell.y, '#');
@@ -985,8 +1014,12 @@ export class StructureOperations {
     forbiddenCells: ReadonlySet<string>,
     modern = false,
   ): void {
-    const radiusX = modern ? Math.min(Math.floor((grid.cols - 14) / 2), this.randomIntInRange(5, 10)) : this.randomIntInRange(3, 7);
-    const radiusY = modern ? Math.min(Math.floor((grid.rows - 14) / 2), this.randomIntInRange(3, 7)) : this.randomIntInRange(2, 5);
+    const radiusX = modern
+      ? Math.min(Math.floor((grid.cols - 14) / 2), this.randomIntInRange(5, 10))
+      : this.randomIntInRange(3, 7);
+    const radiusY = modern
+      ? Math.min(Math.floor((grid.rows - 14) / 2), this.randomIntInRange(3, 7))
+      : this.randomIntInRange(2, 5);
     if (radiusX < 2 || radiusY < 2) return;
     const runupMargin = 5;
     const centerX = this.randomIntInRange(
@@ -1011,7 +1044,9 @@ export class StructureOperations {
         const nx = (x - centerX) / Math.max(1, radiusX);
         const ny = (y - centerY) / Math.max(1, radiusY);
         const angle = Math.atan2(ny, nx);
-        const edgeNoise = modern ? .15 * Math.sin(angle * 3 + phase) + .08 * Math.cos(angle * 5 - phase) : this.rng() * .22;
+        const edgeNoise = modern
+          ? 0.15 * Math.sin(angle * 3 + phase) + 0.08 * Math.cos(angle * 5 - phase)
+          : this.rng() * 0.22;
         if (nx * nx + ny * ny <= 1 + edgeNoise) {
           if (modern) proposed.add(vectorKey({ x, y }));
           else layout[y][x] = '~';
@@ -1020,33 +1055,49 @@ export class StructureOperations {
     }
     if (!modern || proposed.size < 12) return;
     const flood = (start: string, available: (key: string) => boolean, visited: Set<string>) => {
-      const queue = [start]; visited.add(start);
+      const queue = [start];
+      visited.add(start);
       for (let i = 0; i < queue.length; i += 1) {
         const [x = 0, y = 0] = queue[i]!.split(',').map(Number);
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
           const key = vectorKey({ x: x + dx, y: y + dy });
           if (visited.has(key) || !available(key)) continue;
-          visited.add(key); queue.push(key);
+          visited.add(key);
+          queue.push(key);
         }
       }
       return queue;
     };
-    if (flood(proposed.values().next().value!, key => proposed.has(key), new Set()).length !== proposed.size) return;
+    if (
+      flood(proposed.values().next().value!, (key) => proposed.has(key), new Set()).length !==
+      proposed.size
+    )
+      return;
     const passable = (key: string) => {
       const [x = 0, y = 0] = key.split(',').map(Number);
       const tile = layout[y]?.[x];
       return tile !== undefined && tile !== '~' && !isSolidTile(tile);
     };
     // A lake may not split an existing traversable component.
-    const before = new Set<string>(), after = new Set<string>();
+    const before = new Set<string>(),
+      after = new Set<string>();
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
         const key = vectorKey({ x, y });
         if (before.has(key) || !passable(key)) continue;
         const component = flood(key, passable, before);
-        const survivors = component.filter(cell => !proposed.has(cell));
+        const survivors = component.filter((cell) => !proposed.has(cell));
         if (!survivors.length) return;
-        if (flood(survivors[0]!, cell => passable(cell) && !proposed.has(cell), after).length !== survivors.length) return;
+        if (
+          flood(survivors[0]!, (cell) => passable(cell) && !proposed.has(cell), after).length !==
+          survivors.length
+        )
+          return;
       }
     }
     for (const key of proposed) {

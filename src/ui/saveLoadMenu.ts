@@ -1,7 +1,12 @@
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { i18n } from '../i18n/i18nManager.js';
-import { saveManagerV2, type GameSaveData, type SessionInfo, type SaveKind } from '../game/saveManagerV2.js';
+import {
+  saveManagerV2,
+  type GameSaveData,
+  type SessionInfo,
+  type SaveKind,
+} from '../game/saveManagerV2.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 
 type SaveMetadata = Pick<GameSaveData, 'score'>;
@@ -62,12 +67,16 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private scrollInput?: Phaser.GameObjects.Rectangle;
   private readonly width = 520;
   private readonly entryHeight = 82;
-  private get headerHeight(): number { return this.view === 'saves' ? 154 : 90; }
+  private get headerHeight(): number {
+    return this.view === 'saves' ? 154 : 90;
+  }
   private readonly footerHeight = 44;
   private view: 'sessions' | 'saves' = 'sessions';
   private sessions: SessionInfo[] = [];
   private activeSessionId: string | null = null;
-  private activeSessionInfo(): SessionInfo | undefined { return this.sessions.find(run => run.sessionId === this.activeSessionId); }
+  private activeSessionInfo(): SessionInfo | undefined {
+    return this.sessions.find((run) => run.sessionId === this.activeSessionId);
+  }
   private saveEntries: SaveEntry<Data>[] = [];
   private currentOnLoad?: LoadGameHandler<Data>;
   private controllerLoadActions: Array<() => void> = [];
@@ -199,7 +208,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       return true;
     }
     if (command === 'map' && this.backend.setSessionStarred) {
-      const run = this.view === 'sessions' ? this.sessions[this.selectedEntryIndex] : this.activeSessionInfo();
+      const run =
+        this.view === 'sessions'
+          ? this.sessions[this.selectedEntryIndex]
+          : this.activeSessionInfo();
       if (run) void this.toggleStar(run);
       return true;
     }
@@ -296,8 +308,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       }
       for (const session of this.sessions) {
         const name = this.runName(session);
-        const label = [this.ellipsize(name, 30), `Saved ${this.shortTimestamp(session.lastSavedAt)} · ${session.saveCount} saves`,
-          `${session.latestScore === undefined ? '' : `Score ${session.latestScore.toLocaleString()}`}${session.starred ? ' · Protected' : ''}`].filter(Boolean).join('\n');
+        const label = [
+          this.ellipsize(name, 30),
+          `Saved ${this.shortTimestamp(session.lastSavedAt)} · ${session.saveCount} saves`,
+          `${session.latestScore === undefined ? '' : `Score ${session.latestScore.toLocaleString()}`}${session.starred ? ' · Protected' : ''}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
         const action = this.sessionEntryActions(session);
         const entryBox = this.createEntryBox(
           label,
@@ -319,10 +336,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       if (this.saveEntries.length === 0) {
         this.showEmpty(i18n.getFeatureString('noSaves') || 'No save files found.');
       }
-      const newest = [...this.saveEntries].sort((a,b) => b.timestamp - a.timestamp);
+      const newest = [...this.saveEntries].sort((a, b) => b.timestamp - a.timestamp);
       for (const entry of newest) {
         const latest = entry.timestamp === newest[0]?.timestamp;
-        const label = saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score, entry.kind) + (latest ? ` · Latest${this.activeSessionInfo()?.starred ? ' ★' : ''}` : '');
+        const label =
+          saveManagerV2.getSaveLabel(entry.timestamp, entry.data.score, entry.kind) +
+          (latest ? ` · Latest${this.activeSessionInfo()?.starred ? ' ★' : ''}` : '');
         const key = String(entry.timestamp);
         const action = this.saveEntryActions(entry);
         const entryBox = this.createEntryBox(
@@ -357,7 +376,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private shortTimestamp(timestamp: number): string {
-    return new Date(timestamp).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    return new Date(timestamp).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
   }
 
   private ellipsize(value: string, limit: number): string {
@@ -367,18 +391,24 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private async perform(action: () => Promise<void>): Promise<void> {
     if (this.busy || this.confirmOverlay || this.renameDialog) return;
     this.busy = true;
-    try { await action(); }
-    catch (error) {
+    try {
+      await action();
+    } catch (error) {
       console.warn('[SaveLoadMenu]', error);
-      if (this.isVisible()) this.statusText?.setText('Could not complete action. Try again or free storage.');
-    } finally { this.busy = false; }
+      if (this.isVisible())
+        this.statusText?.setText('Could not complete action. Try again or free storage.');
+    } finally {
+      this.busy = false;
+    }
   }
 
   private async continueRun(run: SessionInfo): Promise<void> {
     await this.perform(async () => {
       const data = this.backend.loadLatestSave
         ? await this.backend.loadLatestSave(run.sessionId)
-        : [...await this.backend.listSessionSaves(run.sessionId)].sort((a,b) => b.timestamp - a.timestamp)[0]?.data;
+        : [...(await this.backend.listSessionSaves(run.sessionId))].sort(
+            (a, b) => b.timestamp - a.timestamp,
+          )[0]?.data;
       if (!this.isVisible()) return;
       if (!data) {
         this.sessions = await this.backend.listSessions();
@@ -393,7 +423,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   private loadCheckpoint(sessionId: string, data: Data): void {
     const load = () => this.currentOnLoad?.(sessionId, data);
     if (this.scene.isMultiplayer) {
-      this.showConfirmation('Load this shared world checkpoint? Terrain and world progress will rewind. Attached guests keep their characters; current activities end.', async () => { load(); });
+      this.showConfirmation(
+        'Load this shared world checkpoint? Terrain and world progress will rewind. Attached guests keep their characters; current activities end.',
+        async () => {
+          load();
+        },
+      );
     } else load();
   }
 
@@ -401,7 +436,9 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     await this.perform(async () => {
       if (!this.backend.setSessionStarred) return;
       // Re-read the persisted value so rapid toggles never use stale rows.
-      const fresh = (await this.backend.listSessions()).find(item => item.sessionId === run.sessionId);
+      const fresh = (await this.backend.listSessions()).find(
+        (item) => item.sessionId === run.sessionId,
+      );
       if (!fresh) throw new Error('Run is no longer available.');
       await this.backend.setSessionStarred(run.sessionId, !fresh.starred);
       this.sessions = await this.backend.listSessions();
@@ -410,17 +447,23 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   }
 
   private confirmDeleteRun(run: SessionInfo): void {
-    this.showConfirmation(run.starred ? 'Delete this protected run and all checkpoints?' :
-      'Delete this run and all checkpoints?', () => this.deleteSession(run.sessionId));
+    this.showConfirmation(
+      run.starred
+        ? 'Delete this protected run and all checkpoints?'
+        : 'Delete this run and all checkpoints?',
+      () => this.deleteSession(run.sessionId),
+    );
   }
 
   private renameRun(run: SessionInfo): void {
-    if (!this.backend.renameSession || this.renameDialog || this.confirmOverlay || this.busy) return;
-    const commit = (value: string) => void this.perform(async () => {
-      await this.backend.renameSession?.(run.sessionId, value);
-      this.sessions = await this.backend.listSessions();
-      if (this.isVisible()) await this.refreshView();
-    });
+    if (!this.backend.renameSession || this.renameDialog || this.confirmOverlay || this.busy)
+      return;
+    const commit = (value: string) =>
+      void this.perform(async () => {
+        await this.backend.renameSession?.(run.sessionId, value);
+        this.sessions = await this.backend.listSessions();
+        if (this.isVisible()) await this.refreshView();
+      });
     // Use a native accessible text field for keyboard/IME/mobile input, without
     // registering a second game keyboard handler or writing another save layer.
     const dialog = document.createElement('dialog');
@@ -430,41 +473,84 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       return;
     }
     dialog.setAttribute('aria-label', 'Rename run');
-    Object.assign(dialog.style, { color: '#e8f0f8', background: '#0a1622', border: '2px solid #4da3ff',
-      padding: '24px', fontFamily: 'monospace', width: 'min(440px, 80vw)', maxWidth: '100%' });
+    Object.assign(dialog.style, {
+      color: '#e8f0f8',
+      background: '#0a1622',
+      border: '2px solid #4da3ff',
+      padding: '24px',
+      fontFamily: 'monospace',
+      width: 'min(440px, 80vw)',
+      maxWidth: '100%',
+    });
     const form = document.createElement('form');
     form.method = 'dialog';
     const label = document.createElement('label');
     label.textContent = 'Run name (blank restores default)';
     const input = document.createElement('input');
-    input.type = 'text'; input.maxLength = 40; input.value = run.name ?? '';
-    Object.assign(input.style, { display: 'block', width: '100%', boxSizing: 'border-box', margin: '14px 0',
-      padding: '10px', background: '#132636', color: '#e8f0f8', border: '1px solid #4da3ff', font: 'inherit' });
+    input.type = 'text';
+    input.maxLength = 40;
+    input.value = run.name ?? '';
+    Object.assign(input.style, {
+      display: 'block',
+      width: '100%',
+      boxSizing: 'border-box',
+      margin: '14px 0',
+      padding: '10px',
+      background: '#132636',
+      color: '#e8f0f8',
+      border: '1px solid #4da3ff',
+      font: 'inherit',
+    });
     label.append(input);
-    const save = document.createElement('button'); save.type = 'submit'; save.value = 'save'; save.textContent = 'Save name';
-    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.textContent = 'Cancel';
+    const save = document.createElement('button');
+    save.type = 'submit';
+    save.value = 'save';
+    save.textContent = 'Save name';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.textContent = 'Cancel';
     cancel.addEventListener('click', () => dialog.close());
-    Object.assign(save.style, { background: '#205c42', color: '#b2f2ce', padding: '8px 12px', marginRight: '12px' });
+    Object.assign(save.style, {
+      background: '#205c42',
+      color: '#b2f2ce',
+      padding: '8px 12px',
+      marginRight: '12px',
+    });
     Object.assign(cancel.style, { background: '#243747', color: '#e8f0f8', padding: '8px 12px' });
-    form.append(label, save, cancel); dialog.append(form);
-    dialog.addEventListener('keydown', event => event.stopPropagation());
-    dialog.addEventListener('keyup', event => event.stopPropagation());
-    form.addEventListener('submit', event => { event.preventDefault(); dialog.close('save'); });
-    dialog.addEventListener('close', () => {
-      const name = input.value, confirmed = dialog.returnValue === 'save';
-      dialog.remove(); if (this.renameDialog === dialog) this.renameDialog = undefined;
-      if (confirmed && this.isVisible()) commit(name);
-    }, { once: true });
+    form.append(label, save, cancel);
+    dialog.append(form);
+    dialog.addEventListener('keydown', (event) => event.stopPropagation());
+    dialog.addEventListener('keyup', (event) => event.stopPropagation());
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      dialog.close('save');
+    });
+    dialog.addEventListener(
+      'close',
+      () => {
+        const name = input.value,
+          confirmed = dialog.returnValue === 'save';
+        dialog.remove();
+        if (this.renameDialog === dialog) this.renameDialog = undefined;
+        if (confirmed && this.isVisible()) commit(name);
+      },
+      { once: true },
+    );
     document.body.append(dialog);
     this.renameDialog = dialog;
-    dialog.showModal(); input.focus(); input.select();
+    dialog.showModal();
+    input.focus();
+    input.select();
   }
 
   /** Confirm continues; primary opens history (or deletes selected runs). */
   private sessionEntryActions(session: SessionInfo): { load: () => void; delete: () => void } {
-    return { load: () => void this.continueRun(session), delete: () => {
-      if (!this.busy) void this.perform(() => this.openSession(session.sessionId));
-    } };
+    return {
+      load: () => void this.continueRun(session),
+      delete: () => {
+        if (!this.busy) void this.perform(() => this.openSession(session.sessionId));
+      },
+    };
   }
 
   /** Button + controller actions shared by the saves view. */
@@ -475,11 +561,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const message = i18n.getFeatureString('confirmDelete') || 'Delete this save?';
     return {
       load: () => {
-        if (this.activeSessionId && !this.busy && !this.confirmOverlay && !this.renameDialog) this.loadCheckpoint(this.activeSessionId, entry.data);
+        if (this.activeSessionId && !this.busy && !this.confirmOverlay && !this.renameDialog)
+          this.loadCheckpoint(this.activeSessionId, entry.data);
       },
       delete: () => {
         const id = this.activeSessionId;
-        if (id && !this.busy) this.showConfirmation(message, () => this.deleteSave(id, entry.timestamp));
+        if (id && !this.busy)
+          this.showConfirmation(message, () => this.deleteSave(id, entry.timestamp));
       },
     };
   }
@@ -499,8 +587,11 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     await this.backend.deleteSession(sessionId);
     this.selectedKeys.delete(sessionId);
     if (this.activeSessionId === sessionId) {
-      this.view = 'sessions'; this.activeSessionId = null; this.selectedKeys.clear();
-      this.scrollY = 0; this.selectedEntryIndex = 0;
+      this.view = 'sessions';
+      this.activeSessionId = null;
+      this.selectedKeys.clear();
+      this.scrollY = 0;
+      this.selectedEntryIndex = 0;
     }
     this.sessions = await this.backend.listSessions();
     await this.refreshView();
@@ -539,9 +630,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (this.view === 'saves' && this.activeSessionId) {
       const sessions = await this.backend.listSessions();
       this.sessions = sessions;
-      if (!sessions.some(run => run.sessionId === this.activeSessionId)) {
-        this.view = 'sessions'; this.activeSessionId = null; this.selectedKeys.clear();
-        this.scrollY = 0; this.selectedEntryIndex = 0;
+      if (!sessions.some((run) => run.sessionId === this.activeSessionId)) {
+        this.view = 'sessions';
+        this.activeSessionId = null;
+        this.selectedKeys.clear();
+        this.scrollY = 0;
+        this.selectedEntryIndex = 0;
       }
     }
     this.titleText?.setText(
@@ -576,9 +670,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (!this.deleteSelectedText) return;
     const count = this.selectedKeys.size;
     const button = this.deleteSelectedText;
-    button.setText(count > 0
-      ? `${i18n.getFeatureString('deleteSelected') || 'Delete Selected'} (${count})`
-      : '').setVisible(count > 0);
+    button
+      .setText(
+        count > 0
+          ? `${i18n.getFeatureString('deleteSelected') || 'Delete Selected'} (${count})`
+          : '',
+      )
+      .setVisible(count > 0);
     // setInteractive takes a hit-area/config, NOT an enabled boolean.
     // Keep the valid default Text hit area and toggle its enabled state.
     if (count > 0) button.setInteractive({ useHandCursor: true });
@@ -594,7 +692,11 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     else if (entry.y + this.entryHeight > this.scrollY + this.viewportHeight) {
       this.scrollY = entry.y + this.entryHeight - this.viewportHeight;
     }
-    this.scrollY = Phaser.Math.Clamp(this.scrollY, 0, Math.max(0, this.contentHeight - this.viewportHeight));
+    this.scrollY = Phaser.Math.Clamp(
+      this.scrollY,
+      0,
+      Math.max(0, this.contentHeight - this.viewportHeight),
+    );
     this.applyScroll(this.scrollY);
     this.refreshControllerSelection();
   }
@@ -617,16 +719,16 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     run?: SessionInfo,
   ): EntryBox {
     const loadText =
-      this.view === 'sessions'
-        ? 'Continue'
-        : i18n.getFeatureString('load') || 'Load';
+      this.view === 'sessions' ? 'Continue' : i18n.getFeatureString('load') || 'Load';
     const deleteText = run ? 'Details ›' : i18n.getFeatureString('delete') || 'Delete';
 
     const entryBoxWidth = this.width - 32;
     const entryBoxHeight = this.entryHeight;
     const actionsWidth = buttonWidth * 2 + buttonGap;
     const checkColumnWidth = run && this.backend.setSessionStarred ? 42 : 18;
-    const loadX = run ? entryBoxWidth - padding - 70 : entryBoxWidth - padding - actionsWidth + buttonWidth / 2;
+    const loadX = run
+      ? entryBoxWidth - padding - 70
+      : entryBoxWidth - padding - actionsWidth + buttonWidth / 2;
     const deleteX = run ? loadX : entryBoxWidth - padding - buttonWidth / 2;
     const labelX = padding + checkColumnWidth;
     const labelWidth = Math.max(60, loadX - (run ? 70 : buttonWidth / 2) - labelX - padding);
@@ -710,11 +812,17 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     ]);
 
     if (run && this.backend.setSessionStarred) {
-      const star = this.scene.add.text(26, btnY, run.starred ? '★' : '☆', {
-        fontFamily: 'monospace', fontSize: '23px', color: run.starred ? '#ffd166' : '#8299ab',
-      }).setOrigin(.5).setInteractive({ useHandCursor: true }).on('pointerdown', () => void this.toggleStar(run));
+      const star = this.scene.add
+        .text(26, btnY, run.starred ? '★' : '☆', {
+          fontFamily: 'monospace',
+          fontSize: '23px',
+          color: run.starred ? '#ffd166' : '#8299ab',
+        })
+        .setOrigin(0.5)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => void this.toggleStar(run));
       container.add(star);
-      if (run.starred) bg.setFillStyle(0x32302a, .65);
+      if (run.starred) bg.setFillStyle(0x32302a, 0.65);
     }
     return { container, bg, check, key };
   }
@@ -727,8 +835,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.confirmSelection = 'no';
 
     const panelHeight = this.background?.height ?? 260;
-    const blocker = this.scene.add.rectangle(0, 0, this.width, panelHeight, 0x050b12, .72)
-      .setOrigin(.5, 0).setInteractive();
+    const blocker = this.scene.add
+      .rectangle(0, 0, this.width, panelHeight, 0x050b12, 0.72)
+      .setOrigin(0.5, 0)
+      .setInteractive();
     const offset = Math.max(0, (panelHeight - 132) / 2);
     const overlayBg = this.scene.add
       .rectangle(0, offset, this.width - 16, 132, 0x0a1622, 0.98)
@@ -790,8 +900,13 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     // The overlay must live inside the menu container: it is shown over the
     // title screen (depth 220) while the menu renders at depth 9999, so a
     // scene-level overlay at a fixed depth would hide underneath the title.
-    this.confirmOverlay = this.scene.add
-      .container(0, 0, [blocker, overlayBg, confirmTxt, yesBtn, noBtn]);
+    this.confirmOverlay = this.scene.add.container(0, 0, [
+      blocker,
+      overlayBg,
+      confirmTxt,
+      yesBtn,
+      noBtn,
+    ]);
     this.container?.add(this.confirmOverlay);
     this.refreshConfirmSelection();
   }
@@ -836,8 +951,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       })
       .setOrigin(0.5);
 
-    const storageText = this.scene.add.text(244, 52, '', { fontFamily: 'monospace', fontSize: '11px', color: '#a4b7c8' }).setOrigin(1, .5);
-    const statusText = this.scene.add.text(0, 75, '', { fontFamily: 'monospace', fontSize: '10px', color: '#ffb0a0' }).setOrigin(.5);
+    const storageText = this.scene.add
+      .text(244, 52, '', { fontFamily: 'monospace', fontSize: '11px', color: '#a4b7c8' })
+      .setOrigin(1, 0.5);
+    const statusText = this.scene.add
+      .text(0, 75, '', { fontFamily: 'monospace', fontSize: '10px', color: '#ffb0a0' })
+      .setOrigin(0.5);
     const detailActions = this.scene.add.container(0, 0);
     const emptyText = this.scene.add
       .text(16, 16, i18n.getFeatureString('noSaves') || 'No save files found.', {
@@ -882,8 +1001,6 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       .rectangle(0, 0, this.width - 32, 160, 0x000000, 0)
       .setInteractive();
 
-
-
     const container = this.scene.add
       .container(x, y, [
         background,
@@ -925,33 +1042,74 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.storageText?.setVisible(!details);
     const bytes = this.backend.getStorageSizeBytes?.();
     if (details && run) {
-      this.sectionTitle?.setFontSize(12).setOrigin(0, 0).setPosition(-244, 43)
-        .setText(`${this.ellipsize(this.runName(run), 40)}\nStarted ${saveManagerV2.formatTimestamp(run.createdAt)}\nSeed: ${run.seed ?? 'Unknown'}`)
+      this.sectionTitle
+        ?.setFontSize(12)
+        .setOrigin(0, 0)
+        .setPosition(-244, 43)
+        .setText(
+          `${this.ellipsize(this.runName(run), 40)}\nStarted ${saveManagerV2.formatTimestamp(run.createdAt)}\nSeed: ${run.seed ?? 'Unknown'}`,
+        )
         .setWordWrapWidth(488);
       const actions: Array<{ label: string; color: string; click: () => void }> = [];
-      if (this.backend.setSessionStarred) actions.push({ label: run.starred ? '★ Protected' : '☆ Protect run', color: '#ffd166', click: () => void this.toggleStar(run) });
-      if (this.backend.renameSession) actions.push({ label: 'Rename', color: '#9ad1ff', click: () => this.renameRun(run) });
-      actions.push({ label: 'Delete run', color: '#ff9d9d', click: () => this.confirmDeleteRun(run) });
+      if (this.backend.setSessionStarred)
+        actions.push({
+          label: run.starred ? '★ Protected' : '☆ Protect run',
+          color: '#ffd166',
+          click: () => void this.toggleStar(run),
+        });
+      if (this.backend.renameSession)
+        actions.push({ label: 'Rename', color: '#9ad1ff', click: () => this.renameRun(run) });
+      actions.push({
+        label: 'Delete run',
+        color: '#ff9d9d',
+        click: () => this.confirmDeleteRun(run),
+      });
       actions.forEach((action, i) => {
-        const button = this.scene.add.text(-244 + (i + .5) * (488 / actions.length), 118, action.label,
-          { fontFamily: 'monospace', fontSize: '12px', color: action.color, backgroundColor: '#243747', padding: {x: 9, y: 5} })
-          .setOrigin(.5).setInteractive({useHandCursor: true}).on('pointerdown', action.click);
+        const button = this.scene.add
+          .text(-244 + (i + 0.5) * (488 / actions.length), 118, action.label, {
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            color: action.color,
+            backgroundColor: '#243747',
+            padding: { x: 9, y: 5 },
+          })
+          .setOrigin(0.5)
+          .setInteractive({ useHandCursor: true })
+          .on('pointerdown', action.click);
         this.detailActions?.add(button);
       });
     } else {
-      this.sectionTitle?.setFontSize(13).setOrigin(0, .5).setPosition(-244, 52).setText(this.backend.setSessionStarred ? 'Your runs · ★ protects latest' : 'Saved checkpoints');
+      this.sectionTitle
+        ?.setFontSize(13)
+        .setOrigin(0, 0.5)
+        .setPosition(-244, 52)
+        .setText(
+          this.backend.setSessionStarred ? 'Your runs · ★ protects latest' : 'Saved checkpoints',
+        );
       // UTF-8 serialized text size, not a percentage of a guessed quota.
-      this.storageText?.setText(bytes === undefined ? '' : `Local data ~${(bytes / (1024 * 1024)).toFixed(1)} MiB`);
+      this.storageText?.setText(
+        bytes === undefined ? '' : `Local data ~${(bytes / (1024 * 1024)).toFixed(1)} MiB`,
+      );
     }
     this.statusText?.setPosition(0, this.headerHeight - 9);
   }
 
-  private handleWheel(pointer: Phaser.Input.Pointer, _objects: unknown, _dx: number, dy: number): void {
+  private handleWheel(
+    pointer: Phaser.Input.Pointer,
+    _objects: unknown,
+    _dx: number,
+    dy: number,
+  ): void {
     if (!this.container?.visible || this.confirmOverlay || this.renameDialog || this.busy) return;
     const scale = this.container.scaleX;
     const x = (pointer.x - this.container.x) / scale;
     const y = (pointer.y - this.container.y) / scale;
-    if (Math.abs(x) > this.width / 2 || y < this.headerHeight || y > this.headerHeight + this.viewportHeight) return;
+    if (
+      Math.abs(x) > this.width / 2 ||
+      y < this.headerHeight ||
+      y > this.headerHeight + this.viewportHeight
+    )
+      return;
     this.scrollBy(dy > 0 ? this.entryHeight + 6 : -(this.entryHeight + 6));
   }
 
@@ -959,7 +1117,11 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     if (this.isVisible()) {
       // Rebuild the confirmation's panel-sized hit blocker after resize.
       const wasConfirming = Boolean(this.confirmOverlay);
-      if (wasConfirming) { this.confirmOverlay?.destroy(); this.confirmOverlay = undefined; this.pendingConfirmationAction = undefined; }
+      if (wasConfirming) {
+        this.confirmOverlay?.destroy();
+        this.confirmOverlay = undefined;
+        this.pendingConfirmationAction = undefined;
+      }
       this.layoutPopup();
     }
   }
@@ -971,9 +1133,18 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const screen = this.scene.scale.gameSize;
     const maxEntries = Math.max(3, Math.min(10, this.entryBoxes.length || 3));
     const listHeight = maxEntries * (this.entryHeight + 6);
-    const scale = Math.max(.05, Math.min(1, (screen.width - 20) / this.width,
-      (screen.height - 40) / (this.headerHeight + this.footerHeight + this.entryHeight + 12)));
-    const popupHeight = Math.min(this.headerHeight + listHeight + this.footerHeight, (screen.height - 40) / scale);
+    const scale = Math.max(
+      0.05,
+      Math.min(
+        1,
+        (screen.width - 20) / this.width,
+        (screen.height - 40) / (this.headerHeight + this.footerHeight + this.entryHeight + 12),
+      ),
+    );
+    const popupHeight = Math.min(
+      this.headerHeight + listHeight + this.footerHeight,
+      (screen.height - 40) / scale,
+    );
     const cx = screen.width / 2;
     const cy = Math.max(10, (screen.height - popupHeight * scale) / 2);
     this.container?.setScale(scale).setPosition(cx, cy);
@@ -1011,7 +1182,12 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     geometry.setScrollFactor(0).setPosition(this.container?.x ?? 0, this.container?.y ?? 0);
     geometry.setScale(this.container?.scaleX ?? 1);
     geometry.fillStyle(0xffffff, 1);
-    geometry.fillRect(-this.width / 2 + 8, this.headerHeight, this.width - 16, Math.max(0, this.viewportHeight));
+    geometry.fillRect(
+      -this.width / 2 + 8,
+      this.headerHeight,
+      this.width - 16,
+      Math.max(0, this.viewportHeight),
+    );
     this.scrollMask = new Phaser.Display.Masks.GeometryMask(this.scene, geometry);
     this.scrollContainer.setMask(this.scrollMask);
   }
@@ -1030,7 +1206,8 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     this.layoutScrollbar(y);
     // Masking does not disable Phaser input hit areas. Disable clipped rows.
     for (const entry of this.entryBoxes) {
-      const visible = entry.container.y >= y && entry.container.y + this.entryHeight <= y + this.viewportHeight;
+      const visible =
+        entry.container.y >= y && entry.container.y + this.entryHeight <= y + this.viewportHeight;
       for (const child of entry.container.list) {
         if ('input' in child && child.input) child.input.enabled = visible;
       }
@@ -1052,7 +1229,10 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
     const trackX = this.width / 2 - 10;
     g.lineStyle(3, 0x4da3ff, 0.4);
     g.lineBetween(trackX, listTop, trackX, listBottom);
-    const thumbHeight = Math.min(listHeight, Math.max(16, listHeight * this.viewportHeight / this.contentHeight));
+    const thumbHeight = Math.min(
+      listHeight,
+      Math.max(16, (listHeight * this.viewportHeight) / this.contentHeight),
+    );
     const thumbTravel = listHeight - thumbHeight;
     const ratio =
       this.contentHeight > 0 ? scrollY / Math.max(1, this.contentHeight - this.viewportHeight) : 0;

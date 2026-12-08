@@ -36,20 +36,53 @@ export class GeographyField {
       const ly = Math.floor(sy);
       const tx = smooth(sx - lx);
       const ty = smooth(sy - ly);
-      const at = (a: number, b: number) => value(a, b) +
-        (hashString(`${this.identity.seed}:geography:${label}:${a},${b},${z}`) / 0xffffffff - 0.5) * 44;
-      return mix(mix(at(lx, ly), at(lx + 1, ly), tx),
-        mix(at(lx, ly + 1), at(lx + 1, ly + 1), tx), ty);
+      const at = (a: number, b: number) =>
+        value(a, b) +
+        (hashString(`${this.identity.seed}:geography:${label}:${a},${b},${z}`) / 0xffffffff - 0.5) *
+          44;
+      return mix(
+        mix(at(lx, ly), at(lx + 1, ly), tx),
+        mix(at(lx, ly + 1), at(lx + 1, ly + 1), tx),
+        ty,
+      );
     };
-    const rockiness = clamp100(lattice('rock', 6, (lx, ly) =>
-      this.biomeMap.getBiomeForRoomId(`${lx * 6},${ly * 6},${z}`).rockiness ?? 25));
+    const rockiness = clamp100(
+      lattice(
+        'rock',
+        6,
+        (lx, ly) => this.biomeMap.getBiomeForRoomId(`${lx * 6},${ly * 6},${z}`).rockiness ?? 25,
+      ),
+    );
     const sample = {
       rockiness,
       ruggedness: clamp100(lattice('rugged', 9, () => 35 + rockiness * 0.25)),
-      moisture: clamp100(lattice('moisture', 10, (lx, ly) => 50 + 35 * sampleClimateForRegion({
-        regionX: lx, regionY: ly, z, identity: this.identity,
-      }).moisture)),
-      relief: clamp100(lattice('relief', 12, (lx, ly) => 30 + rockiness * 0.35 + 5 * sampleClimateForRegion({ regionX: lx, regionY: ly, z, identity: this.identity }).weirdness)),
+      moisture: clamp100(
+        lattice(
+          'moisture',
+          10,
+          (lx, ly) =>
+            50 +
+            35 *
+              sampleClimateForRegion({
+                regionX: lx,
+                regionY: ly,
+                z,
+                identity: this.identity,
+              }).moisture,
+        ),
+      ),
+      relief: clamp100(
+        lattice(
+          'relief',
+          12,
+          (lx, ly) =>
+            30 +
+            rockiness * 0.35 +
+            5 *
+              sampleClimateForRegion({ regionX: lx, regionY: ly, z, identity: this.identity })
+                .weirdness,
+        ),
+      ),
     };
     if (this.cache.size >= 8192) this.cache.clear();
     this.cache.set(key, sample);
@@ -58,7 +91,15 @@ export class GeographyField {
 }
 
 const GENERAL: readonly TerrainFormationKind[] = [
-  'outcrops', 'mesa', 'peninsula', 'escarpment', 'ridge', 'spurs', 'basin', 'canyon', 'mountain',
+  'outcrops',
+  'mesa',
+  'peninsula',
+  'escarpment',
+  'ridge',
+  'spurs',
+  'basin',
+  'canyon',
+  'mountain',
 ];
 const PREFERENCES: Readonly<Record<string, readonly TerrainFormationKind[]>> = {
   'jade-peak-province': ['ridge', 'ridge', 'mountain', 'spurs', 'valley', 'saddle', 'basin'],
@@ -71,10 +112,21 @@ const PREFERENCES: Readonly<Record<string, readonly TerrainFormationKind[]>> = {
   'clockwork-quarry': ['escarpment', 'mesa', 'canyon', 'basin-network'],
   'ember-caverns': ['caldera', 'ravine', 'basin-network', 'mountain'],
 };
-export function formationPalette(biomeId: string, sample: GeographySample): readonly TerrainFormationKind[] {
+export function formationPalette(
+  biomeId: string,
+  sample: GeographySample,
+): readonly TerrainFormationKind[] {
   const preferred = PREFERENCES[biomeId] ?? GENERAL;
   // Preferences are biases, not exclusive biome locks.
-  return [...preferred, ...preferred, ...GENERAL,
-    ...(sample.rockiness >= 55 ? ['mountain', 'ridge', 'valley'] as const : ['outcrops', 'meadow'] as const),
-    ...(sample.moisture >= 60 ? ['basin', 'peninsula'] as const : ['escarpment', 'ravine'] as const)];
+  return [
+    ...preferred,
+    ...preferred,
+    ...GENERAL,
+    ...(sample.rockiness >= 55
+      ? (['mountain', 'ridge', 'valley'] as const)
+      : (['outcrops', 'meadow'] as const)),
+    ...(sample.moisture >= 60
+      ? (['basin', 'peninsula'] as const)
+      : (['escarpment', 'ravine'] as const)),
+  ];
 }

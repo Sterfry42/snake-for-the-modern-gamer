@@ -146,7 +146,9 @@ export class ComputerRuntime {
     if (!this.fs.isDirectory(this.home)) throw new Error('Missing home directory');
     if (saved) {
       if (['green', 'amber', 'white'].includes(saved.theme)) this.theme = saved.theme;
-      for (const name of this.writable && !this.mobile ? saved.enabledMods.slice(0, MAX_MODS) : []) {
+      for (const name of this.writable && !this.mobile
+        ? saved.enabledMods.slice(0, MAX_MODS)
+        : []) {
         try {
           this.readHook(name);
           this.enabledMods.add(name);
@@ -239,7 +241,8 @@ export class ComputerRuntime {
       return arg;
     };
     const output = (text = ''): ShellResult => ({ output: text });
-    if (this.mobile && (command === 'mod' || command === 'run')) throw new Error('Available on a desktop PC only');
+    if (this.mobile && (command === 'mod' || command === 'run'))
+      throw new Error('Available on a desktop PC only');
     switch (command) {
       case undefined:
         return output();

@@ -15,8 +15,18 @@ export const DELIVERY_TIERS = [
 ] as const;
 export type DeliveryTier = (typeof DELIVERY_TIERS)[number]['id'];
 export type TextIntent = 'Talk' | 'Ask Personally' | 'Flirt';
-export type MarketCategory = 'Weapons' | 'Equipment' | 'Food' | 'Medicine' | 'Supplies' | 'Tools' | 'Items';
-export interface CartLine { itemId: string; quantity: number }
+export type MarketCategory =
+  | 'Weapons'
+  | 'Equipment'
+  | 'Food'
+  | 'Medicine'
+  | 'Supplies'
+  | 'Tools'
+  | 'Items';
+export interface CartLine {
+  itemId: string;
+  quantity: number;
+}
 export interface PhoneOrder {
   id: number;
   itemId: string;
@@ -52,7 +62,10 @@ export interface PhoneVehicle {
 export const AUTOCARE_DELIVERY_PRICE = 150;
 export const AUTOCARE_REPAIR_PER_HEART = 50;
 export function autoCareQuote(health: number, maxHealth: number, repair: boolean): number {
-  return AUTOCARE_DELIVERY_PRICE + (repair ? Math.ceil(Math.max(0, maxHealth - health)) * AUTOCARE_REPAIR_PER_HEART : 0);
+  return (
+    AUTOCARE_DELIVERY_PRICE +
+    (repair ? Math.ceil(Math.max(0, maxHealth - health)) * AUTOCARE_REPAIR_PER_HEART : 0)
+  );
 }
 
 export interface PhoneState {
@@ -68,7 +81,15 @@ export interface PhoneState {
   vehicleWrecks?: ParkedCar[];
 }
 export function emptyPhoneState(): PhoneState {
-  return { nextId: 1, orders: [], contacts: [], messages: [], cart: [], nextSocialHour: 0, previewsEnabled: true };
+  return {
+    nextId: 1,
+    orders: [],
+    contacts: [],
+    messages: [],
+    cart: [],
+    nextSocialHour: 0,
+    previewsEnabled: true,
+  };
 }
 export function normalizePhoneState(state?: Partial<PhoneState>): PhoneState {
   return { ...emptyPhoneState(), ...state };
@@ -85,14 +106,27 @@ export function orderLines(order: PhoneOrder): CartLine[] {
   return order.lines ?? [{ itemId: order.itemId, quantity: 1 }];
 }
 export function orderDescription(order: PhoneOrder): string {
-  return orderLines(order).map((line) => (getItem(line.itemId)?.name ?? line.itemId) + (line.quantity > 1 ? ' ×' + line.quantity : '')).join(', ');
+  return orderLines(order)
+    .map(
+      (line) =>
+        (getItem(line.itemId)?.name ?? line.itemId) +
+        (line.quantity > 1 ? ' ×' + line.quantity : ''),
+    )
+    .join(', ');
 }
-export interface MarketOffer { itemId: string; label: string; price: number; category: MarketCategory; note: string }
+export interface MarketOffer {
+  itemId: string;
+  label: string;
+  price: number;
+  category: MarketCategory;
+  note: string;
+}
 function marketCategory(item: (typeof ITEMS)[number]): MarketCategory {
   if (item.kind === 'equipment') return item.slot === 'weapon' ? 'Weapons' : 'Equipment';
   if (item.category === 'food') return 'Food';
   if (/potion|tonic|mana-crystal/.test(item.id)) return 'Medicine';
-  if (FARM_TOOLS.some((tool) => tool.id === item.id) || /computer|station/.test(item.id)) return 'Tools';
+  if (FARM_TOOLS.some((tool) => tool.id === item.id) || /computer|station/.test(item.id))
+    return 'Tools';
   if (item.category === 'material' || /bomb|bait|^seed-/.test(item.id)) return 'Supplies';
   return 'Items';
 }
@@ -101,8 +135,19 @@ export function phoneMarketOffers(): readonly MarketOffer[] {
   if (catalog) return catalog;
   const prices = new Map<string, number>();
   for (const pool of DEFAULT_SHOP_OFFER_POOLS.values()) {
-    if (pool.id.startsWith('black-market') || !['items', 'equipment', 'consumables'].includes(pool.tab)) continue;
-    for (const offer of pool.resolve({ biomeId: 'elderwood-maze', worldSeed: 'snakemart', stockPeriod: 0, priceScalar: 1, stockCountBonus: 0, hasAlchemyStation: false })) {
+    if (
+      pool.id.startsWith('black-market') ||
+      !['items', 'equipment', 'consumables'].includes(pool.tab)
+    )
+      continue;
+    for (const offer of pool.resolve({
+      biomeId: 'elderwood-maze',
+      worldSeed: 'snakemart',
+      stockPeriod: 0,
+      priceScalar: 1,
+      stockCountBonus: 0,
+      hasAlchemyStation: false,
+    })) {
       if (offer.itemId) prices.set(offer.itemId, offer.price);
     }
   }
@@ -115,9 +160,23 @@ export function phoneMarketOffers(): readonly MarketOffer[] {
   for (const tool of FARM_TOOLS) prices.set(tool.id, tool.price);
   catalog = ITEMS.flatMap((item): MarketOffer[] => {
     const retail = prices.get(item.id);
-    if (retail === undefined || retail <= 0 || item.category === 'quest' || ['weapon-snakephone', 'alchemy-station'].includes(item.id)) return [];
-    return [{ itemId: item.id, label: item.name, price: Math.ceil((referenceRetailPrice(item.id) ?? retail) * 1.4), category: marketCategory(item), note: item.description }];
-  }).sort((a,b) => a.label.localeCompare(b.label));
+    if (
+      retail === undefined ||
+      retail <= 0 ||
+      item.category === 'quest' ||
+      ['weapon-snakephone', 'alchemy-station'].includes(item.id)
+    )
+      return [];
+    return [
+      {
+        itemId: item.id,
+        label: item.name,
+        price: Math.ceil((referenceRetailPrice(item.id) ?? retail) * 1.4),
+        category: marketCategory(item),
+        note: item.description,
+      },
+    ];
+  }).sort((a, b) => a.label.localeCompare(b.label));
   return catalog;
 }
 export function phoneMarketPrice(itemId: string, tier: DeliveryTier): number | undefined {
@@ -132,7 +191,14 @@ export function quotePhoneCart(lines: readonly CartLine[], tier: DeliveryTier) {
   let subtotal = 0;
   for (const line of lines) {
     const offer = phoneMarketOffers().find((entry) => entry.itemId === line.itemId);
-    if (!offer || seen.has(line.itemId) || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99) return undefined;
+    if (
+      !offer ||
+      seen.has(line.itemId) ||
+      !Number.isInteger(line.quantity) ||
+      line.quantity < 1 ||
+      line.quantity > 99
+    )
+      return undefined;
     seen.add(line.itemId);
     subtotal += offer.price * line.quantity;
   }

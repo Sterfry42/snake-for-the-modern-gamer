@@ -56,7 +56,10 @@ export class WorldMapOverlay {
   private visible = false;
   private dragging = false;
   private known = new Set<string>();
-  private readonly terrainCache = new WeakMap<RoomSnapshot, { layout: string[]; summary: AtlasTerrain }>();
+  private readonly terrainCache = new WeakMap<
+    RoomSnapshot,
+    { layout: string[]; summary: AtlasTerrain }
+  >();
 
   private terrainFor(room: RoomSnapshot): AtlasTerrain {
     const cached = this.terrainCache.get(room);
@@ -432,19 +435,30 @@ export class WorldMapOverlay {
           .fillRect(topLeft.x + 1, topLeft.y + 1, Math.max(1, size - 2), Math.max(1, size - 2));
         if (terrain && terrain.cols && terrain.rows) {
           for (const sample of terrain.samples) {
-            const sx = topLeft.x + sample.x / terrain.cols * size;
-            const sy = topLeft.y + sample.y / terrain.rows * size;
-            const sw = sample.width / terrain.cols * size;
-            const sh = sample.height / terrain.rows * size;
-            if (sample.rock) graphics.fillStyle(0x101d23,
-              Math.min(.78, sample.rock * (room?.terrainFormation ? .9 : .48))).fillRect(sx, sy, sw, sh);
+            const sx = topLeft.x + (sample.x / terrain.cols) * size;
+            const sy = topLeft.y + (sample.y / terrain.rows) * size;
+            const sw = (sample.width / terrain.cols) * size;
+            const sh = (sample.height / terrain.rows) * size;
+            if (sample.rock)
+              graphics
+                .fillStyle(
+                  0x101d23,
+                  Math.min(0.78, sample.rock * (room?.terrainFormation ? 0.9 : 0.48)),
+                )
+                .fillRect(sx, sy, sw, sh);
             // Any water survives aggregation; coverage controls its prominence.
-            if (sample.water) graphics.fillStyle(0x3284a6,
-              Math.min(.95, .28 + sample.water * .72)).fillRect(sx, sy, sw, sh);
-            if (sample.structure) graphics.fillStyle(0xc0ad90,
-              Math.min(.7, sample.structure * .9)).fillRect(sx, sy, sw, sh);
-            if (sample.bridge) graphics.fillStyle(COLOR.road,
-              Math.min(.9, .35 + sample.bridge)).fillRect(sx, sy, sw, sh);
+            if (sample.water)
+              graphics
+                .fillStyle(0x3284a6, Math.min(0.95, 0.28 + sample.water * 0.72))
+                .fillRect(sx, sy, sw, sh);
+            if (sample.structure)
+              graphics
+                .fillStyle(0xc0ad90, Math.min(0.7, sample.structure * 0.9))
+                .fillRect(sx, sy, sw, sh);
+            if (sample.bridge)
+              graphics
+                .fillStyle(COLOR.road, Math.min(0.9, 0.35 + sample.bridge))
+                .fillRect(sx, sy, sw, sh);
           }
         }
         graphics

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { canDetectActorTarget, encounterSightRadius, trackActorTarget } from '../actorPerception.js';
+import {
+  canDetectActorTarget,
+  encounterSightRadius,
+  trackActorTarget,
+} from '../actorPerception.js';
 
 describe('shared actor perception', () => {
   const room = {
@@ -19,9 +23,10 @@ describe('shared actor perception', () => {
     expect(seen).toEqual({ visible: true, lastKnown: { x: 1, y: 4 } });
     const hidden = trackActorTarget(room, from, { x: 5, y: 2 }, seen.lastKnown, 6);
     expect(hidden).toEqual({ visible: false, lastKnown: { x: 1, y: 4 } });
-    expect(
-      trackActorTarget(room, { x: 1, y: 3 }, undefined, hidden.lastKnown, 6),
-    ).toEqual({ visible: false, lastKnown: undefined });
+    expect(trackActorTarget(room, { x: 1, y: 3 }, undefined, hidden.lastKnown, 6)).toEqual({
+      visible: false,
+      lastKnown: undefined,
+    });
   });
 
   it('allows foliage to hide a distant target but not one beside an observer', () => {

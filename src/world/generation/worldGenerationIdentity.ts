@@ -12,7 +12,10 @@ export interface WorldGenerationIdentity {
   terrainVersion?: number;
 }
 
-export function createWorldGenerationIdentity(seed = 'default-world', terrainVersion = 2): WorldGenerationIdentity {
+export function createWorldGenerationIdentity(
+  seed = 'default-world',
+  terrainVersion = 2,
+): WorldGenerationIdentity {
   const normalizedSeed = seed.trim() || 'default-world';
   const salt = (label: string) => hashString(`${normalizedSeed}:${label}`);
   return {

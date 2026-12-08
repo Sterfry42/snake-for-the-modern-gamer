@@ -17,7 +17,7 @@ export type SaveKind = 'manual' | 'autosave' | 'initial';
 // A soft character-count budget for redundant autosaves only. Actual
 // localStorage quota accounting varies by browser; never evict a run
 // or a non-autosave solely because a guessed capacity was exceeded.
-export const AUTOSAVE_SOFT_CHARS = Math.floor(5 * 1024 * 1024 * .8);
+export const AUTOSAVE_SOFT_CHARS = Math.floor(5 * 1024 * 1024 * 0.8);
 
 export { type GameSaveData } from './saveTypes.js';
 
@@ -89,11 +89,19 @@ export class SaveManagerV2 {
    * Append a save to a session, creating the session on first write.
    * Keeps two autosaves and five total checkpoints, subject to storage pressure.
    */
-  async appendSave(sessionId: string, data: GameSaveData, kind: SaveKind = 'manual'): Promise<void> {
+  async appendSave(
+    sessionId: string,
+    data: GameSaveData,
+    kind: SaveKind = 'manual',
+  ): Promise<void> {
     return this.enqueueWrite(() => this.appendSaveNow(sessionId, data, kind));
   }
 
-  private async appendSaveNow(sessionId: string, data: GameSaveData, kind: SaveKind): Promise<void> {
+  private async appendSaveNow(
+    sessionId: string,
+    data: GameSaveData,
+    kind: SaveKind,
+  ): Promise<void> {
     const existing = await this.getSession(sessionId);
     const record: SessionRecord = existing
       ? {
@@ -105,9 +113,15 @@ export class SaveManagerV2 {
     const previousTimestamp = record.saves[record.saves.length - 1]?.timestamp ?? 0;
     const timestamp = Math.max(Date.now(), previousTimestamp + 1);
     record.saves.push({ timestamp, kind, data });
-    const autos = record.saves.filter(entry => entry.kind === 'autosave');
-    const expired = new Set(autos.slice(0, Math.max(0, autos.length - MAX_AUTOSAVES_PER_SESSION)).map(entry => entry.timestamp));
-    record.saves = record.saves.filter(entry => !expired.has(entry.timestamp)).slice(-MAX_SAVES_PER_SESSION);
+    const autos = record.saves.filter((entry) => entry.kind === 'autosave');
+    const expired = new Set(
+      autos
+        .slice(0, Math.max(0, autos.length - MAX_AUTOSAVES_PER_SESSION))
+        .map((entry) => entry.timestamp),
+    );
+    record.saves = record.saves
+      .filter((entry) => !expired.has(entry.timestamp))
+      .slice(-MAX_SAVES_PER_SESSION);
 
     // The active record is an in-memory draft. Never clear or shrink its
     // durable key until the replacement write itself succeeds.
@@ -118,8 +132,12 @@ export class SaveManagerV2 {
     };
     if (this.store instanceof LocalStorageSaveStore) {
       const local = this.store;
-      while (local.estimateCharsAfterSave(this.sessionKey(sessionId), record) >= AUTOSAVE_SOFT_CHARS &&
-        await reclaim('autosaves')) { /* best-effort proactive autosave cleanup */ }
+      while (
+        local.estimateCharsAfterSave(this.sessionKey(sessionId), record) >= AUTOSAVE_SOFT_CHARS &&
+        (await reclaim('autosaves'))
+      ) {
+        /* best-effort proactive autosave cleanup */
+      }
     }
     while (true) {
       try {
@@ -161,12 +179,14 @@ export class SaveManagerV2 {
   }
 
   private async reclaimOldSave(
-    active: SessionRecord, others: SessionRecord[], tier: 'autosaves' | 'history' | 'runs',
+    active: SessionRecord,
+    others: SessionRecord[],
+    tier: 'autosaves' | 'history' | 'runs',
   ): Promise<boolean> {
     if (tier === 'runs') {
       // Exhaust redundant history before touching any run's final checkpoint.
       if (await this.reclaimOldSave(active, others, 'history')) return true;
-      const index = others.findIndex(record => !record.starred);
+      const index = others.findIndex((record) => !record.starred);
       if (index < 0) return false;
       const victim = others[index]!;
       await this.store.clear(this.sessionKey(victim.sessionId));
@@ -175,16 +195,25 @@ export class SaveManagerV2 {
       return true;
     }
     // Autosaves are always the first eligible historical checkpoints.
-    const candidates = [active, ...others].flatMap(record => record.saves.slice(0, -1)
-      .filter(entry => tier === 'history' || entry.kind === 'autosave')
-      .map(entry => ({ record, entry })))
-      .sort((a, b) => Number(a.entry.kind !== 'autosave') - Number(b.entry.kind !== 'autosave') ||
-        a.entry.timestamp - b.entry.timestamp || a.record.sessionId.localeCompare(b.record.sessionId));
+    const candidates = [active, ...others]
+      .flatMap((record) =>
+        record.saves
+          .slice(0, -1)
+          .filter((entry) => tier === 'history' || entry.kind === 'autosave')
+          .map((entry) => ({ record, entry })),
+      )
+      .sort(
+        (a, b) =>
+          Number(a.entry.kind !== 'autosave') - Number(b.entry.kind !== 'autosave') ||
+          a.entry.timestamp - b.entry.timestamp ||
+          a.record.sessionId.localeCompare(b.record.sessionId),
+      );
     const candidate = candidates[0];
     if (!candidate) return false;
     const record = candidate.record;
-    const saves = record.saves.filter(entry => entry.timestamp !== candidate.entry.timestamp);
-    if (record !== active) await this.store.save(this.sessionKey(record.sessionId), { ...record, saves });
+    const saves = record.saves.filter((entry) => entry.timestamp !== candidate.entry.timestamp);
+    if (record !== active)
+      await this.store.save(this.sessionKey(record.sessionId), { ...record, saves });
     record.saves = saves;
     return true;
   }
@@ -196,14 +225,19 @@ export class SaveManagerV2 {
   }
 
   async renameSession(sessionId: string, name: string): Promise<void> {
-    return this.updateSessionMetadata(sessionId, { name: name.trim().replace(/\s+/g, ' ').slice(0, 40) || undefined });
+    return this.updateSessionMetadata(sessionId, {
+      name: name.trim().replace(/\s+/g, ' ').slice(0, 40) || undefined,
+    });
   }
 
   async setSessionStarred(sessionId: string, starred: boolean): Promise<void> {
     return this.updateSessionMetadata(sessionId, { starred });
   }
 
-  private async updateSessionMetadata(sessionId: string, patch: Pick<SessionRecord, 'name' | 'starred'>): Promise<void> {
+  private async updateSessionMetadata(
+    sessionId: string,
+    patch: Pick<SessionRecord, 'name' | 'starred'>,
+  ): Promise<void> {
     return this.enqueueWrite(async () => {
       const record = await this.getSession(sessionId);
       if (!record) throw new Error('Run is no longer available.');
@@ -213,7 +247,7 @@ export class SaveManagerV2 {
 
   async loadLatestSave(sessionId: string): Promise<GameSaveData | null> {
     const record = await this.getSession(sessionId);
-    return record?.saves.at(-1)?.data ?? null;
+    return record?.saves[record.saves.length - 1]?.data ?? null;
   }
 
   /**
@@ -268,7 +302,11 @@ export class SaveManagerV2 {
     const record = await this.getSession(sessionId);
     return record
       ? record.saves.map(
-          (entry): SessionSaveEntry => ({ timestamp: entry.timestamp, kind: entry.kind, data: { ...entry.data } }),
+          (entry): SessionSaveEntry => ({
+            timestamp: entry.timestamp,
+            kind: entry.kind,
+            data: { ...entry.data },
+          }),
         )
       : [];
   }

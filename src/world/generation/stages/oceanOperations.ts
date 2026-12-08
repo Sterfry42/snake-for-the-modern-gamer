@@ -4,25 +4,56 @@ import { biomeCountsAs } from '../../biomes.js';
 import type { BiomeMap } from '../biomeMap.js';
 import { hashRoomCoordinates } from '../worldHash.js';
 
-export function oceanCornerDepth(biomeMap: BiomeMap, vx: number, vy: number, z: number, worldSalt: number): number {
-  const land = [[vx - 1, vy - 1], [vx, vy - 1], [vx - 1, vy], [vx, vy]]
-    .some(([x, y]) => !biomeCountsAs(biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
-  return land ? 5 + hashRoomCoordinates(vx, vy, z, 0x51a, worldSalt) % 3 : 0;
+export function oceanCornerDepth(
+  biomeMap: BiomeMap,
+  vx: number,
+  vy: number,
+  z: number,
+  worldSalt: number,
+): number {
+  const land = [
+    [vx - 1, vy - 1],
+    [vx, vy - 1],
+    [vx - 1, vy],
+    [vx, vy],
+  ].some(([x, y]) => !biomeCountsAs(biomeMap.getBiomeForRoomId(`${x},${y},${z}`).id, 'ocean'));
+  return land ? 5 + (hashRoomCoordinates(vx, vy, z, 0x51a, worldSalt) % 3) : 0;
 }
 
-export function resolveOceanDeck(biomeMap: BiomeMap, anchorX: number, anchorY: number, z: number, grid: GridConfig):
-  { orientation: 'east' | 'south'; offset: number; width: number } | null {
-  const deep = (x: number, y: number) => [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]].every(([dx, dy]) =>
-    biomeCountsAs(biomeMap.getBiomeForRoomId(`${x + dx},${y + dy},${z}`).id, 'ocean'));
+export function resolveOceanDeck(
+  biomeMap: BiomeMap,
+  anchorX: number,
+  anchorY: number,
+  z: number,
+  grid: GridConfig,
+): { orientation: 'east' | 'south'; offset: number; width: number } | null {
+  const deep = (x: number, y: number) =>
+    [
+      [0, 0],
+      [-1, 0],
+      [1, 0],
+      [0, -1],
+      [0, 1],
+    ].every(([dx, dy]) =>
+      biomeCountsAs(biomeMap.getBiomeForRoomId(`${x + dx},${y + dy},${z}`).id, 'ocean'),
+    );
   if (!deep(anchorX, anchorY)) return null;
   const hash = hashRoomCoordinates(anchorX, anchorY, z, 0x51f);
   if (hash % 100 >= 10) return null;
   const orientation = hash % 2 === 0 ? 'east' : 'south';
-  if (!deep(anchorX + Number(orientation === 'east'), anchorY + Number(orientation === 'south'))) return null;
-  const width = 5, margin = 5;
+  if (!deep(anchorX + Number(orientation === 'east'), anchorY + Number(orientation === 'south')))
+    return null;
+  const width = 5,
+    margin = 5;
   const span = orientation === 'east' ? grid.rows : grid.cols;
   const maxOffset = Math.max(margin, span - width - margin);
-  return { orientation, width, offset: margin + hashRoomCoordinates(anchorX, anchorY, z, 0x9e3) % Math.max(1, maxOffset - margin + 1) };
+  return {
+    orientation,
+    width,
+    offset:
+      margin +
+      (hashRoomCoordinates(anchorX, anchorY, z, 0x9e3) % Math.max(1, maxOffset - margin + 1)),
+  };
 }
 
 export class OceanOperations {
@@ -59,9 +90,12 @@ export class OceanOperations {
   private fillCoast(layout: string[][], grid: GridConfig, roomId: string): void {
     const [rx = 0, ry = 0, z = 0] = roomId.split(',').map(Number);
     const shores = this.getOceanTransitionShores(roomId);
-    const corner = (vx: number, vy: number) => oceanCornerDepth(this.biomeMap, vx, vy, z, this.worldSalt);
-    const nw = corner(rx, ry), ne = corner(rx + 1, ry);
-    const sw = corner(rx, ry + 1), se = corner(rx + 1, ry + 1);
+    const corner = (vx: number, vy: number) =>
+      oceanCornerDepth(this.biomeMap, vx, vy, z, this.worldSalt);
+    const nw = corner(rx, ry),
+      ne = corner(rx + 1, ry);
+    const sw = corner(rx, ry + 1),
+      se = corner(rx + 1, ry + 1);
     const depth = (lane: number, span: number, first: number, last: number, salt: number) => {
       // Full corner squares agree even if the adjacent room is all ocean.
       if (lane < first) return first;
@@ -78,10 +112,15 @@ export class OceanOperations {
     const east = Array.from({ length: grid.rows }, (_, y) => depth(y, grid.rows, ne, se, 0x661));
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
-        const land = (x < nw && y < nw) || (x >= grid.cols - ne && y < ne) ||
-          (x < sw && y >= grid.rows - sw) || (x >= grid.cols - se && y >= grid.rows - se) ||
-          (shores.north && y < north[x]!) || (shores.south && y >= grid.rows - south[x]!) ||
-          (shores.west && x < west[y]!) || (shores.east && x >= grid.cols - east[y]!);
+        const land =
+          (x < nw && y < nw) ||
+          (x >= grid.cols - ne && y < ne) ||
+          (x < sw && y >= grid.rows - sw) ||
+          (x >= grid.cols - se && y >= grid.rows - se) ||
+          (shores.north && y < north[x]!) ||
+          (shores.south && y >= grid.rows - south[x]!) ||
+          (shores.west && x < west[y]!) ||
+          (shores.east && x >= grid.cols - east[y]!);
         layout[y]![x] = land ? '.' : '~';
       }
     }

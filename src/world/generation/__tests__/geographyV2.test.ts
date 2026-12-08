@@ -8,8 +8,18 @@ import type { RoomSnapshot } from '../../types.js';
 import { townRoadCells } from '../../townRoads.js';
 import { SeededBiomeMap } from '../biomeMap.js';
 import { GeographyField, formationPalette } from '../geographyField.js';
-import { createLandscapeResolver, TerrainFormationResolver, type TerrainFormationRoomPlan } from '../terrainFormations.js';
-import { MultiRoomStructureResolver, getHumanTownDistricts, getHumanTownFootprint, getHumanTownEntranceRoomId, getHumanTownExitRoomIds } from '../townStructureResolver.js';
+import {
+  createLandscapeResolver,
+  TerrainFormationResolver,
+  type TerrainFormationRoomPlan,
+} from '../terrainFormations.js';
+import {
+  MultiRoomStructureResolver,
+  getHumanTownDistricts,
+  getHumanTownFootprint,
+  getHumanTownEntranceRoomId,
+  getHumanTownExitRoomIds,
+} from '../townStructureResolver.js';
 import type { MultiRoomStructurePlacement } from '../multiRoomStructures.js';
 import { RegionalRoadResolver } from '../regionalRoadResolver.js';
 import { TransitionContractResolver } from '../transitionContracts.js';
@@ -30,11 +40,22 @@ function flatBiome(seed: string) {
 }
 
 function fixture(seed: string) {
-  const access = (): EdgeAccessPlan[] => (['north', 'south', 'east', 'west'] as const).map((side) => ({
-    side, open: true, openingCenter: Math.floor((side === 'north' || side === 'south' ? grid.cols : grid.rows) / 2),
-    openingWidth: 7, runupDepth: 5, reason: 'normalExit',
-  }));
-  return new TerrainFormationResolver(grid, flatBiome(seed), createWorldGenerationIdentity(seed), () => true, access);
+  const access = (): EdgeAccessPlan[] =>
+    (['north', 'south', 'east', 'west'] as const).map((side) => ({
+      side,
+      open: true,
+      openingCenter: Math.floor((side === 'north' || side === 'south' ? grid.cols : grid.rows) / 2),
+      openingWidth: 7,
+      runupDepth: 5,
+      reason: 'normalExit',
+    }));
+  return new TerrainFormationResolver(
+    grid,
+    flatBiome(seed),
+    createWorldGenerationIdentity(seed),
+    () => true,
+    access,
+  );
 }
 
 function collect(resolver: TerrainFormationResolver, left = 12, top = 12) {
@@ -71,8 +92,12 @@ describe('geography version 2', () => {
     const sample = field.sample(12, 12, 0);
     const jade = formationPalette('jade-peak-province', sample);
     const liberty = formationPalette('liberty-badlands', sample);
-    expect(jade.filter((kind) => kind === 'ridge').length).toBeGreaterThan(liberty.filter((kind) => kind === 'ridge').length);
-    expect(liberty.filter((kind) => kind === 'mesa').length).toBeGreaterThan(jade.filter((kind) => kind === 'mesa').length);
+    expect(jade.filter((kind) => kind === 'ridge').length).toBeGreaterThan(
+      liberty.filter((kind) => kind === 'ridge').length,
+    );
+    expect(liberty.filter((kind) => kind === 'mesa').length).toBeGreaterThan(
+      jade.filter((kind) => kind === 'mesa').length,
+    );
     expect(jade).toContain('mesa');
   });
 
@@ -100,14 +125,26 @@ describe('geography version 2', () => {
           if (!other || other.metadata.id !== plan.metadata.id) continue;
           const span = side === 'east' ? grid.rows : grid.cols;
           for (let lane = 0; lane < span; lane += 1) {
-            const keyA = (depth: number) => vectorKey(side === 'east' ? { x: grid.cols - 1 - depth, y: lane } : { x: lane, y: grid.rows - 1 - depth });
-            const keyB = (depth: number) => vectorKey(side === 'east' ? { x: depth, y: lane } : { x: lane, y: depth });
+            const keyA = (depth: number) =>
+              vectorKey(
+                side === 'east'
+                  ? { x: grid.cols - 1 - depth, y: lane }
+                  : { x: lane, y: grid.rows - 1 - depth },
+              );
+            const keyB = (depth: number) =>
+              vectorKey(side === 'east' ? { x: depth, y: lane } : { x: lane, y: depth });
             const blocked = plan.solidCells.has(keyA(0)) || Boolean(plan.waterCells?.has(keyA(0)));
-            expect(other.solidCells.has(keyB(0)) || Boolean(other.waterCells?.has(keyB(0)))).toBe(blocked);
+            expect(other.solidCells.has(keyB(0)) || Boolean(other.waterCells?.has(keyB(0)))).toBe(
+              blocked,
+            );
             if (!blocked) {
               for (let depth = 0; depth < 5; depth += 1) {
-                expect(plan.solidCells.has(keyA(depth)) || Boolean(plan.waterCells?.has(keyA(depth)))).toBe(false);
-                expect(other.solidCells.has(keyB(depth)) || Boolean(other.waterCells?.has(keyB(depth)))).toBe(false);
+                expect(
+                  plan.solidCells.has(keyA(depth)) || Boolean(plan.waterCells?.has(keyA(depth))),
+                ).toBe(false);
+                expect(
+                  other.solidCells.has(keyB(depth)) || Boolean(other.waterCells?.has(keyB(depth))),
+                ).toBe(false);
               }
             }
           }
@@ -130,7 +167,12 @@ describe('geography version 2', () => {
         const seen = new Set(queue);
         for (let i = 0; i < queue.length; i += 1) {
           const [x = 0, y = 0, z = 0] = queue[i]!.split(',').map(Number);
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
             const next = `${x + dx},${y + dy},${z}`;
             if (!members.has(next) || seen.has(next)) continue;
             seen.add(next);
@@ -138,15 +180,22 @@ describe('geography version 2', () => {
           }
         }
         expect(seen.size).toBe(members.size);
-        for (const [side, dx, dy] of [['west', -1, 0], ['east', 1, 0], ['north', 0, -1], ['south', 0, 1]] as const) {
+        for (const [side, dx, dy] of [
+          ['west', -1, 0],
+          ['east', 1, 0],
+          ['north', 0, -1],
+          ['south', 0, 1],
+        ] as const) {
           const [x = 0, y = 0, z = 0] = id.split(',').map(Number);
           if (members.has(`${x + dx},${y + dy},${z}`)) continue;
           expect(plan.internalSides.has(side)).toBe(false);
           for (let depth = 0; depth < 5; depth += 1) {
             const span = dx ? grid.rows : grid.cols;
             for (let lane = 0; lane < span; lane += 1) {
-              const key = vectorKey({ x: dx < 0 ? depth : dx > 0 ? grid.cols - 1 - depth : lane,
-                y: dy < 0 ? depth : dy > 0 ? grid.rows - 1 - depth : lane });
+              const key = vectorKey({
+                x: dx < 0 ? depth : dx > 0 ? grid.cols - 1 - depth : lane,
+                y: dy < 0 ? depth : dy > 0 ? grid.rows - 1 - depth : lane,
+              });
               expect(plan.solidCells.has(key) || Boolean(plan.waterCells?.has(key))).toBe(false);
             }
           }
@@ -234,7 +283,8 @@ describe('geography version 2', () => {
 
   it('creates a protected water crossing and reachable island without violating room seams', () => {
     const resolver = fixture('crossing-mask');
-    const w = grid.cols * 3, h = grid.rows * 3;
+    const w = grid.cols * 3,
+      h = grid.rows * 3;
     const mask = new Uint8Array(w * h);
     // A broad lake aligned to leave the five-tile perimeter clear.
     for (let y = 7; y < h - 7; y += 1) for (let x = 7; x < w - 7; x += 1) mask[y * w + x] = 2;
@@ -242,16 +292,17 @@ describe('geography version 2', () => {
     // The synthetic lake is wider than a maximum regional bridge. Use a
     // narrower ribbon for the bridge fixture.
     const ribbon = new Uint8Array(w * h);
-    for (let y = 8; y < h - 8; y += 1) for (let x = grid.cols - 8; x < grid.cols + 8; x += 1) ribbon[y * w + x] = 2;
+    for (let y = 8; y < h - 8; y += 1)
+      for (let x = grid.cols - 8; x < grid.cols + 8; x += 1) ribbon[y * w + x] = 2;
     const deck = resolver['addWaterCrossing'](ribbon, w, h, 19);
     expect(deck).toBeDefined();
-    expect(deck?.some(value => value === 3)).toBe(true);
-    expect(deck?.some(value => value === 5)).toBe(true);
+    expect(deck?.some((value) => value === 3)).toBe(true);
+    expect(deck?.some((value) => value === 5)).toBe(true);
     expect(crossing).toBeUndefined();
     const island = resolver['addLakeIsland'](mask, w, h, 27);
     expect(island).toBeDefined();
-    expect(island?.some(value => value === 4)).toBe(true);
-    expect(island?.some(value => value === 3)).toBe(true);
+    expect(island?.some((value) => value === 4)).toBe(true);
+    expect(island?.some((value) => value === 3)).toBe(true);
     expect(resolver['validWaterSeams'](ribbon, w, h, () => true)).toBe(true);
     expect(resolver['validWaterSeams'](deck!, w, h, () => true)).toBe(true);
     expect(resolver['validWaterSeams'](island!, w, h, () => true)).toBe(true);
@@ -262,16 +313,27 @@ describe('geography version 2', () => {
     const roomIds = ['12,12,0', '13,12,0', '12,13,0', '13,13,0'];
     // Exercise the mask builder in isolation so family selection and
     // geography probabilities cannot hide regressions in lake projection.
-    const candidate = resolver['buildPlan']({
-      id: 'test-lake', kind: 'lake', bounds: { left: 12, top: 12, width: 2, height: 2, z: 0 },
-      rockiness: 30, geography: { rockiness: 30, ruggedness: 35, moisture: 80, relief: 25 },
+    const candidate = resolver['buildPlan'](
+      {
+        id: 'test-lake',
+        kind: 'lake',
+        bounds: { left: 12, top: 12, width: 2, height: 2, z: 0 },
+        rockiness: 30,
+        geography: { rockiness: 30, ruggedness: 35, moisture: 80, relief: 25 },
+        roomIds,
+      },
       roomIds,
-    }, roomIds, () => 7, false, () => undefined);
+      () => 7,
+      false,
+      () => undefined,
+    );
     expect(candidate).not.toBeNull();
     if (!candidate) throw new Error('Expected a valid regional lake');
     expect(candidate.metadata.watercourse).toBe(true);
     expect(candidate.rooms.size).toBe(4);
-    const wetRooms = [...candidate.rooms.values()].filter(plan => (plan.waterCells?.size ?? 0) > 0);
+    const wetRooms = [...candidate.rooms.values()].filter(
+      (plan) => (plan.waterCells?.size ?? 0) > 0,
+    );
     expect(wetRooms.length).toBeGreaterThan(1);
     for (const [id, plan] of candidate.rooms) {
       expect(plan.solidCells.size).toBe(0);
@@ -284,10 +346,14 @@ describe('geography version 2', () => {
         if (!other) continue;
         const span = side === 'east' ? grid.rows : grid.cols;
         for (let lane = 0; lane < span; lane += 1) {
-          const first = (depth: number) => vectorKey(side === 'east' ?
-            { x: grid.cols - 1 - depth, y: lane } : { x: lane, y: grid.rows - 1 - depth });
-          const second = (depth: number) => vectorKey(side === 'east' ?
-            { x: depth, y: lane } : { x: lane, y: depth });
+          const first = (depth: number) =>
+            vectorKey(
+              side === 'east'
+                ? { x: grid.cols - 1 - depth, y: lane }
+                : { x: lane, y: grid.rows - 1 - depth },
+            );
+          const second = (depth: number) =>
+            vectorKey(side === 'east' ? { x: depth, y: lane } : { x: lane, y: depth });
           const wet = Boolean(plan.waterCells?.has(first(0)));
           expect(Boolean(other.waterCells?.has(second(0)))).toBe(wet);
           if (!wet) {
@@ -313,7 +379,7 @@ describe('geography version 2', () => {
         const canvas = new TerrainCanvas(grid);
         ocean.fillRoom(canvas.layout, grid, id);
         canvas.ensureHardEntranceRunups(5);
-        expect(canvas.toRows().every(row => !row.includes('.'))).toBe(true);
+        expect(canvas.toRows().every((row) => !row.includes('.'))).toBe(true);
         for (const contract of transitions.resolveForRoom(id)) {
           expect(transitions.toEdgeAccessPlan(contract).open).toBe(false);
         }
@@ -325,16 +391,19 @@ describe('geography version 2', () => {
     const seed = 'canonical-shore-corner';
     const map = {
       ...flatBiome(seed),
-      getBiomeForRoomId: (id: string) => getBiomeDefinition(id === '40,40,0' ? 'jade-peak-province' : 'sunken-ocean'),
+      getBiomeForRoomId: (id: string) =>
+        getBiomeDefinition(id === '40,40,0' ? 'jade-peak-province' : 'sunken-ocean'),
     };
     const ids = ['41,40,0', '40,41,0', '41,41,0'];
     const collectOcean = (order: string[]) => {
       const ocean = new OceanOperations(map, createRng(seed), true);
-      return new Map(order.map((id) => {
-        const canvas = new TerrainCanvas(grid);
-        ocean.fillRoom(canvas.layout, grid, id);
-        return [id, canvas.toRows()];
-      }));
+      return new Map(
+        order.map((id) => {
+          const canvas = new TerrainCanvas(grid);
+          ocean.fillRoom(canvas.layout, grid, id);
+          return [id, canvas.toRows()];
+        }),
+      );
     };
     const first = collectOcean(ids);
     expect(collectOcean([...ids].reverse())).toEqual(first);
@@ -352,16 +421,26 @@ describe('geography version 2', () => {
   it('keeps all four existing district modules connected in compact and linear footprints', () => {
     for (const layoutId of ['compact', 'linear-east-west', 'linear-north-south'] as const) {
       for (const seed of [0, 1, 2, 3]) {
-        const width = layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
-        const height = layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
+        const width =
+          layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
+        const height =
+          layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
         const placement: MultiRoomStructurePlacement = {
-          id: 'fixture', kind: 'humanTown', seed, layoutId,
+          id: 'fixture',
+          kind: 'humanTown',
+          seed,
+          layoutId,
           anchor: { x: 40, y: 40, z: 0 },
           bounds: { left: 40, top: 40, width, height, z: 0 },
         };
         const footprint = getHumanTownFootprint(placement);
         const keys = Object.keys(footprint.districts);
-        expect(Object.values(footprint.districts).sort()).toEqual(['backAlley', 'marketStreet', 'residentialStreet', 'townCenter']);
+        expect(Object.values(footprint.districts).sort()).toEqual([
+          'backAlley',
+          'marketStreet',
+          'residentialStreet',
+          'townCenter',
+        ]);
         const seen = new Set([keys[0]!]);
         const queue = [keys[0]!];
         for (let i = 0; i < queue.length; i += 1) {
@@ -370,7 +449,12 @@ describe('geography version 2', () => {
           expect(y).toBeGreaterThan(0);
           expect(x).toBeLessThan(width - 1);
           expect(y).toBeLessThan(height - 1);
-          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          for (const [dx, dy] of [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ]) {
             const next = `${x + dx},${y + dy}`;
             if (!footprint.districts[next] || seen.has(next)) continue;
             seen.add(next);
@@ -416,8 +500,13 @@ describe('geography version 2', () => {
       if (z !== 0 || y !== 4 || (x !== 4 && x !== 5)) return null;
       const left = x * 10 + 2;
       const top = y * 10 + 2;
-      return { id: `fixture:${x},${y}`, kind: 'humanTown', anchor: { x: left, y: top, z },
-        seed: x === 4 ? 2 : 0, bounds: { left, top, width: 4, height: 4, z } };
+      return {
+        id: `fixture:${x},${y}`,
+        kind: 'humanTown',
+        anchor: { x: left, y: top, z },
+        seed: x === 4 ? 2 : 0,
+        bounds: { left, top, width: 4, height: 4, z },
+      };
     });
     const transitions = new TransitionContractResolver(identity, biome, grid);
     const old = new RegionalRoadResolver(grid, biome, towns, transitions);
@@ -433,7 +522,9 @@ describe('geography version 2', () => {
       return found;
     };
     const baseline = all(old);
-    const blocked = [...baseline.entries()].find(([, road]) => road.previousRoomId && road.nextRoomId)?.[0];
+    const blocked = [...baseline.entries()].find(
+      ([, road]) => road.previousRoomId && road.nextRoomId,
+    )?.[0];
     expect(blocked).toBeDefined();
     const solids = new Set<string>();
     for (let y = 0; y < grid.rows; y += 1) {
@@ -441,10 +532,20 @@ describe('geography version 2', () => {
     }
     const [bx = 0, by = 0] = blocked!.split(',').map(Number);
     const plan: TerrainFormationRoomPlan = {
-      metadata: { id: 'rock', kind: 'mountain', rockiness: 90, bounds: { left: bx, top: by, width: 1, height: 1, z: 0 } },
-      solidCells: solids, protectedCells: solids, internalSides: new Set(), internalAccess: [],
+      metadata: {
+        id: 'rock',
+        kind: 'mountain',
+        rockiness: 90,
+        bounds: { left: bx, top: by, width: 1, height: 1, z: 0 },
+      },
+      solidCells: solids,
+      protectedCells: solids,
+      internalSides: new Set(),
+      internalAccess: [],
     };
-    const modern = new RegionalRoadResolver(grid, biome, towns, transitions, undefined, (id) => id === blocked ? plan : undefined);
+    const modern = new RegionalRoadResolver(grid, biome, towns, transitions, undefined, (id) =>
+      id === blocked ? plan : undefined,
+    );
     const rerouted = all(modern);
     expect(rerouted.size).toBeGreaterThan(0);
     expect(rerouted.has(blocked!)).toBe(false);
@@ -478,7 +579,8 @@ describe('geography version 2', () => {
           expect(room.terrainFormation?.id).not.toBe(plan!.metadata.id);
         }
         for (const road of room.townRoads ?? []) {
-          for (const key of townRoadCells(road, grid)) expect(diagnostics.plannedSolid).not.toContain(key);
+          for (const key of townRoadCells(road, grid))
+            expect(diagnostics.plannedSolid).not.toContain(key);
         }
         row.push(room);
         traces.set(id, diagnostics);
@@ -491,15 +593,22 @@ describe('geography version 2', () => {
     expect(audit.blockedProtectedOpen).toBe(0);
     expect(audit.lostPlannedWater).toBe(0);
     expect(audit.routes.filter((route) => route.formationId === plan!.metadata.id)).toHaveLength(2);
-    for (const room of rooms.flat().reverse()) expect(reverse.generate(room.id).layout).toEqual(room.layout);
+    for (const room of rooms.flat().reverse())
+      expect(reverse.generate(room.id).layout).toEqual(room.layout);
   }, 60_000);
 });
 
 describe('finished atlas diagnostics', () => {
   const small = { cols: 12, rows: 12 };
   const room = (id: string, layout: string[]): RoomSnapshot => ({
-    id, layout, portals: [], biomeId: 'verdigris-basin', biomeTitle: 'test',
-    backgroundColor: 0, wallColor: 0, wallOutlineColor: 0,
+    id,
+    layout,
+    portals: [],
+    biomeId: 'verdigris-basin',
+    biomeTitle: 'test',
+    backgroundColor: 0,
+    wallColor: 0,
+    wallOutlineColor: 0,
   });
   it('reports a one-sided seam and a short run-up instead of hiding them', () => {
     const a = Array.from({ length: 12 }, () => '.'.repeat(12));
@@ -507,19 +616,36 @@ describe('finished atlas diagnostics', () => {
     a[5] = '...........#';
     b[6] = '.#..........';
     const result = auditTerrainAtlas([[room('0,0,0', a), room('1,0,0', b)]], small);
-    expect(result.seamIssues).toEqual(expect.arrayContaining([
-      expect.objectContaining({ lane: 5, kind: 'mismatch' }),
-      expect.objectContaining({ lane: 6, kind: 'runup' }),
-    ]));
+    expect(result.seamIssues).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ lane: 5, kind: 'mismatch' }),
+        expect.objectContaining({ lane: 6, kind: 'runup' }),
+      ]),
+    );
   });
   it('measures real detours, classic retention and a damaged reservation', () => {
-    const layout = Array.from({ length: 12 }, (_, y) => y >= 2 && y <= 9 ? '.....##.....' : '.'.repeat(12));
+    const layout = Array.from({ length: 12 }, (_, y) =>
+      y >= 2 && y <= 9 ? '.....##.....' : '.'.repeat(12),
+    );
     const value = room('0,0,0', layout);
-    value.terrainFormation = { id: 'ridge', kind: 'ridge', rockiness: 80, bounds: { left: 0, top: 0, width: 1, height: 1, z: 0 } };
-    const traces = new Map<string, TerrainRoomDiagnostics>([[value.id, {
-      roomId: value.id, plannedSolid: ['5,2', '2,2'], protectedOpen: ['5,3'],
-      classicObstacleCells: ['6,4'], stageMs: { 'random-obstacles': 1 },
-    }]]);
+    value.terrainFormation = {
+      id: 'ridge',
+      kind: 'ridge',
+      rockiness: 80,
+      bounds: { left: 0, top: 0, width: 1, height: 1, z: 0 },
+    };
+    const traces = new Map<string, TerrainRoomDiagnostics>([
+      [
+        value.id,
+        {
+          roomId: value.id,
+          plannedSolid: ['5,2', '2,2'],
+          protectedOpen: ['5,3'],
+          classicObstacleCells: ['6,4'],
+          stageMs: { 'random-obstacles': 1 },
+        },
+      ],
+    ]);
     const result = auditTerrainAtlas([[value]], small, traces);
     expect(result.lostPlannedSolid).toBe(1);
     expect(result.blockedProtectedOpen).toBe(1);

@@ -99,7 +99,8 @@ export const ITEMS: readonly Item[] = [
   {
     id: 'weapon-snakephone',
     name: 'SnakePhone',
-    description: 'Equip in the weapon slot and use your active tool to check the weather or shop from anywhere.',
+    description:
+      'Equip in the weapon slot and use your active tool to check the weather or shop from anywhere.',
     kind: 'equipment',
     slot: 'weapon',
     modifiers: { activeTool: 'snakephone' },

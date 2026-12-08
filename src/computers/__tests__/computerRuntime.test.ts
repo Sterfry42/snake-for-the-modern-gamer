@@ -78,7 +78,14 @@ describe('SnekOS', () => {
     const mayor = new ComputerRuntime('townhall', 'mayor', context, undefined, true, 'town:a');
     expect(mayor.execute('write notes/budget.txt changed').output).toBe('');
     expect(mayor.execute('write /etc/system.conf bad').output).toContain('Protected');
-    const restored = new ComputerRuntime('townhall', 'mayor', context, mayor.serialize(), true, 'town:a');
+    const restored = new ComputerRuntime(
+      'townhall',
+      'mayor',
+      context,
+      mayor.serialize(),
+      true,
+      'town:a',
+    );
     expect(restored.machineId).toBe('town:a');
     expect(restored.execute('cat notes/budget.txt').output).toBe('changed');
     const other = new ComputerRuntime('townhall', 'mayor', context, undefined, true, 'town:b');
@@ -87,17 +94,37 @@ describe('SnekOS', () => {
 
   it('persists mobile notes while reserving execution and hooks for desktop machines', () => {
     const { context, notifications } = setup();
-    const phone = new ComputerRuntime('snakephone', 'home', context, undefined, true, 'snakephone', true);
+    const phone = new ComputerRuntime(
+      'snakephone',
+      'home',
+      context,
+      undefined,
+      true,
+      'snakephone',
+      true,
+    );
     expect(phone.execute('write notes/hello.txt "hello"').output).toBe('');
     expect(phone.execute('run notes/hello.txt').output).toContain('desktop PC only');
     expect(phone.execute('mod enable welcome').output).toContain('desktop PC only');
-    expect(phone.execute('config set game.minimap.enabled true').output).toContain('Permission denied');
+    expect(phone.execute('config set game.minimap.enabled true').output).toContain(
+      'Permission denied',
+    );
     expect(phone.execute('snake status').output).toBe('Score: 42');
     phone.dispatch('terminal_open');
     expect(notifications).toEqual([]);
-    const restored = new ComputerRuntime('snakephone', 'home', context, phone.serialize(), true, 'snakephone', true);
+    const restored = new ComputerRuntime(
+      'snakephone',
+      'home',
+      context,
+      phone.serialize(),
+      true,
+      'snakephone',
+      true,
+    );
     expect(restored.execute('cat notes/hello.txt').output).toBe('hello');
-    expect(new ComputerRuntime('home-pc', 'home', context).execute('ls notes').output).not.toContain('hello.txt');
+    expect(
+      new ComputerRuntime('home-pc', 'home', context).execute('ls notes').output,
+    ).not.toContain('hello.txt');
   });
 
   it('bounds file size and rejects noncanonical or orphaned saved paths', () => {

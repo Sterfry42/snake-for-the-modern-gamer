@@ -23,7 +23,7 @@ function access(): EdgeAccessPlan[] {
   }));
 }
 
-function fixture(seed: string, rockiness = 80, canClaim = (_roomId: string) => true) {
+function fixture(seed: string, rockiness = 80, canClaim: (roomId: string) => boolean = () => true) {
   return new TerrainFormationResolver(
     grid,
     { getBiomeForRoomId: () => ({ ...getBiomeDefinition('jade-peak-province'), rockiness }) },
@@ -55,7 +55,11 @@ function blocked(plan: TerrainFormationRoomPlan, side: EdgeSide, lane: number, d
   return plan.solidCells.has(vectorKey(cell(side, lane, depth)));
 }
 
-function checkSeam(a: TerrainFormationRoomPlan, b: TerrainFormationRoomPlan, side: 'east' | 'south') {
+function checkSeam(
+  a: TerrainFormationRoomPlan,
+  b: TerrainFormationRoomPlan,
+  side: 'east' | 'south',
+) {
   const opposite = side === 'east' ? 'west' : 'north';
   const span = side === 'east' ? grid.rows : grid.cols;
   for (let lane = 0; lane < span; lane += 1) {
@@ -68,8 +72,15 @@ function checkSeam(a: TerrainFormationRoomPlan, b: TerrainFormationRoomPlan, sid
       }
     }
   }
-  expect(a.internalAccess.filter((plan) => plan.side === side).map(({ openingCenter, openingWidth }) => [openingCenter, openingWidth]))
-    .toEqual(b.internalAccess.filter((plan) => plan.side === opposite).map(({ openingCenter, openingWidth }) => [openingCenter, openingWidth]));
+  expect(
+    a.internalAccess
+      .filter((plan) => plan.side === side)
+      .map(({ openingCenter, openingWidth }) => [openingCenter, openingWidth]),
+  ).toEqual(
+    b.internalAccess
+      .filter((plan) => plan.side === opposite)
+      .map(({ openingCenter, openingWidth }) => [openingCenter, openingWidth]),
+  );
 }
 
 /** Measure an actual detour through the mask, not merely its solid fraction.
@@ -101,16 +112,30 @@ function maximumDetour(plans: ReadonlyMap<string, TerrainFormationRoomPlan>): nu
       const current = queue[i]!;
       const x = current % width;
       const y = Math.floor(current / width);
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
         const nx = x + dx;
         const ny = y + dy;
         const next = ny * width + nx;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height || solid[next] || distances[next] !== -1) continue;
+        if (
+          nx < 0 ||
+          ny < 0 ||
+          nx >= width ||
+          ny >= height ||
+          solid[next] ||
+          distances[next] !== -1
+        )
+          continue;
         distances[next] = distances[current]! + 1;
         queue.push(next);
       }
     }
-    const direct = Math.abs(start % width - goal % width) +
+    const direct =
+      Math.abs((start % width) - (goal % width)) +
       Math.abs(Math.floor(start / width) - Math.floor(goal / width));
     expect(distances[goal]).toBeGreaterThanOrEqual(direct);
     max = Math.max(max, distances[goal]! / direct);
@@ -192,20 +217,31 @@ describe('regional terrain formations', () => {
           for (let lx = 0; lx < grid.cols; lx += 1) {
             if (before.layout[ly]?.[lx] === after.layout[ly]?.[lx]) continue;
             expect(after.layout[ly]?.[lx]).toBe('#');
-            expect(projectedSides.some((side) => {
-              const horizontal = side === 'north' || side === 'south';
-              const along = horizontal ? lx : ly;
-              const span = horizontal ? grid.cols : grid.rows;
-              const depth = side === 'north' ? ly : side === 'south' ? grid.rows - 1 - ly :
-                side === 'west' ? lx : grid.cols - 1 - lx;
-              return depth >= 2 && depth < 4 && along >= 5 && along < span - 5;
-            })).toBe(true);
+            expect(
+              projectedSides.some((side) => {
+                const horizontal = side === 'north' || side === 'south';
+                const along = horizontal ? lx : ly;
+                const span = horizontal ? grid.cols : grid.rows;
+                const depth =
+                  side === 'north'
+                    ? ly
+                    : side === 'south'
+                      ? grid.rows - 1 - ly
+                      : side === 'west'
+                        ? lx
+                        : grid.cols - 1 - lx;
+                return depth >= 2 && depth < 4 && along >= 5 && along < span - 5;
+              }),
+            ).toBe(true);
             added += 1;
           }
         }
         // Compare geometry on an interior district with the same old identity.
-        const core = towns.getTownMembership(`${adjacency.placement.anchor.x + 1},${adjacency.placement.anchor.y + 1},0`);
-        if (core) expect(modern.generate(core.roomId).layout).toEqual(old.generate(core.roomId).layout);
+        const core = towns.getTownMembership(
+          `${adjacency.placement.anchor.x + 1},${adjacency.placement.anchor.y + 1},0`,
+        );
+        if (core)
+          expect(modern.generate(core.roomId).layout).toEqual(old.generate(core.roomId).layout);
         if (added > 0) break;
       }
       if (added > 0) break;
@@ -216,7 +252,12 @@ describe('regional terrain formations', () => {
   it('keeps a pre-formation generation identity on legacy terrain', () => {
     const identity = createWorldGenerationIdentity('terrain-legacy');
     delete identity.terrainVersion;
-    const generator = new RoomGenerator(grid, defaultGameConfig.world, createRng(identity.seed), identity);
+    const generator = new RoomGenerator(
+      grid,
+      defaultGameConfig.world,
+      createRng(identity.seed),
+      identity,
+    );
     for (const id of ['-15,6,0', '-14,6,0', '9,16,0', '10,16,0']) {
       expect(generator.generate(id).terrainFormation).toBeUndefined();
     }
@@ -225,7 +266,8 @@ describe('regional terrain formations', () => {
   it('projects real formation walls and preserves internal seam run-ups through the full pipeline', () => {
     const seed = 'terrain-pipeline-audit';
     const identity = createWorldGenerationIdentity(seed, 1);
-    const create = () => new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const create = () =>
+      new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
     const generator = create();
     let first: TerrainFormationRoomPlan | undefined;
     // Sable Depths covers much of the southern starter geography. Scan

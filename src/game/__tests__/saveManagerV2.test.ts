@@ -161,14 +161,23 @@ describe('SaveManagerV2', () => {
       await manager.appendSave(sessionId, makeSaveData({ score }), 'autosave');
     }
     const saves = await manager.listSessionSaves(sessionId);
-    expect(saves.filter(entry => entry.kind === 'autosave')).toHaveLength(MAX_AUTOSAVES_PER_SESSION);
-    expect(saves.map(entry => entry.data.score)).toEqual([100, 6, 7]);
+    expect(saves.filter((entry) => entry.kind === 'autosave')).toHaveLength(
+      MAX_AUTOSAVES_PER_SESSION,
+    );
+    expect(saves.map((entry) => entry.data.score)).toEqual([100, 6, 7]);
   });
 
   it('does not classify legacy saves as autosaves', async () => {
-    storage.set('sess:legacy', { sessionId: 'legacy', createdAt: 1, saves: [{ timestamp: 1, data: makeSaveData({ score: 42 }) }] });
-    for (let score = 0; score < 4; score++) await manager.appendSave('legacy', makeSaveData({ score }), 'autosave');
-    expect((await manager.listSessionSaves('legacy')).map(entry => entry.data.score)).toEqual([42, 2, 3]);
+    storage.set('sess:legacy', {
+      sessionId: 'legacy',
+      createdAt: 1,
+      saves: [{ timestamp: 1, data: makeSaveData({ score: 42 }) }],
+    });
+    for (let score = 0; score < 4; score++)
+      await manager.appendSave('legacy', makeSaveData({ score }), 'autosave');
+    expect((await manager.listSessionSaves('legacy')).map((entry) => entry.data.score)).toEqual([
+      42, 2, 3,
+    ]);
   });
 
   it('caps total history and keeps name/star metadata across appends and explicit checkpoint deletion', async () => {
@@ -177,12 +186,18 @@ describe('SaveManagerV2', () => {
     await manager.renameSession(id, '  Western Expedition  ');
     await manager.setSessionStarred(id, true);
     for (let score = 1; score <= 8; score++) await manager.appendSave(id, makeSaveData({ score }));
-    expect((await manager.listSessionSaves(id)).map(entry => entry.data.score)).toEqual([4, 5, 6, 7, 8]);
-    expect((await manager.listSessionSaves(id))).toHaveLength(MAX_SAVES_PER_SESSION);
+    expect((await manager.listSessionSaves(id)).map((entry) => entry.data.score)).toEqual([
+      4, 5, 6, 7, 8,
+    ]);
+    expect(await manager.listSessionSaves(id)).toHaveLength(MAX_SAVES_PER_SESSION);
     expect(await manager.loadLatestSave(id)).toMatchObject({ score: 8 });
     const [first] = await manager.listSessionSaves(id);
     await manager.deleteSave(id, first!.timestamp);
-    expect((await manager.listSessions())[0]).toMatchObject({ name: 'Western Expedition', starred: true, latestScore: 8 });
+    expect((await manager.listSessions())[0]).toMatchObject({
+      name: 'Western Expedition',
+      starred: true,
+      latestScore: 8,
+    });
     await manager.renameSession(id, '');
     expect((await manager.getSession(id))?.name).toBeUndefined();
   });
@@ -191,7 +206,10 @@ describe('SaveManagerV2', () => {
     const store = createMockStore(storage);
     const save = store.save.bind(store);
     store.save = async (key, record) => {
-      const count = [...storage.entries()].reduce((sum, [id, value]) => sum + (id === key ? 0 : value.saves.length), record.saves.length);
+      const count = [...storage.entries()].reduce(
+        (sum, [id, value]) => sum + (id === key ? 0 : value.saves.length),
+        record.saves.length,
+      );
       if (count > 3) throw new LocalStorageQuotaExceededError('full', key, 1000);
       await save(key, record);
     };
@@ -203,27 +221,32 @@ describe('SaveManagerV2', () => {
     expect(await limited.loadLatestSave('old')).toMatchObject({ score: 2 });
     expect(await limited.loadLatestSave('recent')).toMatchObject({ score: 3 });
     expect(await limited.loadLatestSave('new')).toMatchObject({ score: 4 });
-    expect((await limited.listSessionSaves('old'))).toHaveLength(1);
+    expect(await limited.listSessionSaves('old')).toHaveLength(1);
   });
 
   it('does not automatically delete starred final checkpoints even when no new run fits', async () => {
     const store = createMockStore(storage);
     const save = store.save.bind(store);
     store.save = async (key, record) => {
-      if (!storage.has(key) && storage.size >= 1) throw new LocalStorageQuotaExceededError('full', key, 1000);
+      if (!storage.has(key) && storage.size >= 1)
+        throw new LocalStorageQuotaExceededError('full', key, 1000);
       await save(key, record);
     };
     const limited = new SaveManagerV2(() => store);
     await limited.appendSave('star', makeSaveData({ score: 7 }));
     await limited.setSessionStarred('star', true);
-    await expect(limited.appendSave('new', makeSaveData())).rejects.toBeInstanceOf(LocalStorageQuotaExceededError);
+    await expect(limited.appendSave('new', makeSaveData())).rejects.toBeInstanceOf(
+      LocalStorageQuotaExceededError,
+    );
     expect(await limited.loadLatestSave('star')).toMatchObject({ score: 7 });
   });
 
   it('does not evict historical checkpoints or runs based on a guessed quota', async () => {
     const browser = new Map<string, string>();
     vi.stubGlobal('localStorage', {
-      get length() { return browser.size; },
+      get length() {
+        return browser.size;
+      },
       key: (index: number) => [...browser.keys()][index] ?? null,
       getItem: (key: string) => browser.get(key) ?? null,
       setItem: (key: string, value: string) => browser.set(key, value),
@@ -242,11 +265,18 @@ describe('SaveManagerV2', () => {
       // despite the storage implementation still accepting all writes.
       browser.set('other-origin-data', 'x'.repeat(AUTOSAVE_SOFT_CHARS + 500_000));
       await actual.appendSave('active', makeSaveData({ score: 20 }));
-      expect((await actual.listSessionSaves('protected')).map(entry => entry.data.score)).toEqual([2]);
-      expect((await actual.listSessionSaves('ordinary')).map(entry => entry.data.score)).toEqual([10, 11]);
+      expect((await actual.listSessionSaves('protected')).map((entry) => entry.data.score)).toEqual(
+        [2],
+      );
+      expect((await actual.listSessionSaves('ordinary')).map((entry) => entry.data.score)).toEqual([
+        10, 11,
+      ]);
       expect(await actual.loadLatestSave('active')).toMatchObject({ score: 20 });
       const reopened = new SaveManagerV2();
-      expect(await reopened.getSession('protected')).toMatchObject({ name: 'Keep me', starred: true });
+      expect(await reopened.getSession('protected')).toMatchObject({
+        name: 'Keep me',
+        starred: true,
+      });
       expect(reopened.getStorageSizeBytes()).toBeGreaterThan(AUTOSAVE_SOFT_CHARS);
     } finally {
       vi.unstubAllGlobals();

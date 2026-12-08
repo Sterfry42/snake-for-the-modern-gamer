@@ -18,9 +18,9 @@ function hasOverheadCover(room: PerceptionRoom, position: Vector2Like): boolean 
       const radius = Math.floor(tree.canopySize / 2);
       return Math.abs(tree.x - position.x) <= radius && Math.abs(tree.y - position.y) <= radius;
     }) ||
-      room.mosaicCoast?.canopyTrees.some((tree) =>
-        tree.canopy.some((cell) => cell.x === position.x && cell.y === position.y),
-      ),
+    room.mosaicCoast?.canopyTrees.some((tree) =>
+      tree.canopy.some((cell) => cell.x === position.x && cell.y === position.y),
+    ),
   );
 }
 
@@ -60,9 +60,7 @@ export function trackActorTarget(
   radius: number,
   extraBlocker?: ExtraBlocker,
 ): { visible: boolean; lastKnown: Vector2Like | undefined } {
-  const visible = Boolean(
-    target && canDetectActorTarget(room, from, target, radius, extraBlocker),
-  );
+  const visible = Boolean(target && canDetectActorTarget(room, from, target, radius, extraBlocker));
   return {
     visible,
     lastKnown:

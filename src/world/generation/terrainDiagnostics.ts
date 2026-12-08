@@ -3,7 +3,10 @@ import type { RoomSnapshot } from '../types.js';
 import { isSolidTile } from '../tiles.js';
 import type { GeographySample } from './geographyField.js';
 import type { EdgeAccessPlan } from './edgeAccess.js';
-import type { FormationPlanningDiagnostics, TerrainFormationMetadata } from './terrainFormations.js';
+import type {
+  FormationPlanningDiagnostics,
+  TerrainFormationMetadata,
+} from './terrainFormations.js';
 
 export interface TerrainRoomDiagnostics {
   roomId: string;
@@ -48,20 +51,39 @@ export interface TerrainRouteAudit {
   path: Array<{ x: number; y: number }>;
 }
 
-const DELTAS = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
-const passable = (tile: string | undefined) => tile !== undefined && !isSolidTile(tile) && tile !== '~';
+const DELTAS = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+] as const;
+const passable = (tile: string | undefined) =>
+  tile !== undefined && !isSolidTile(tile) && tile !== '~';
 const specialOwner = (room: RoomSnapshot): string | undefined => {
   if (room.town) return 'town';
   if (room.townPerimeter) return 'town-perimeter';
   if (room.cave) return 'cave';
   if (room.layer) return 'layer';
-  if (room.biomeId === 'home-hearth' || room.biomeId === 'elderwood-maze' ||
-      room.biomeId === 'mosaic-coast' || room.biomeId === 'sunken-ocean' || room.biomeId === 'frozen-sea') return room.biomeId;
+  if (
+    room.biomeId === 'home-hearth' ||
+    room.biomeId === 'elderwood-maze' ||
+    room.biomeId === 'mosaic-coast' ||
+    room.biomeId === 'sunken-ocean' ||
+    room.biomeId === 'frozen-sea'
+  )
+    return room.biomeId;
   return undefined;
 };
 const specialRoom = (room: RoomSnapshot) => Boolean(specialOwner(room));
 
-function shortestPath(mask: Uint8Array, w: number, h: number, start: number, end: number, excluded = -1): number[] | null {
+function shortestPath(
+  mask: Uint8Array,
+  w: number,
+  h: number,
+  start: number,
+  end: number,
+  excluded = -1,
+): number[] | null {
   if (!mask[start] || !mask[end] || start === excluded || end === excluded) return null;
   const parent = new Int32Array(mask.length).fill(-1);
   parent[start] = start;
@@ -79,7 +101,16 @@ function shortestPath(mask: Uint8Array, w: number, h: number, start: number, end
       const nx = x + dx;
       const ny = y + dy;
       const next = ny * w + nx;
-      if (nx < 0 || ny < 0 || nx >= w || ny >= h || next === excluded || !mask[next] || parent[next] !== -1) continue;
+      if (
+        nx < 0 ||
+        ny < 0 ||
+        nx >= w ||
+        ny >= h ||
+        next === excluded ||
+        !mask[next] ||
+        parent[next] !== -1
+      )
+        continue;
       parent[next] = n;
       queue.push(next);
     }
@@ -132,7 +163,8 @@ export function auditTerrainAtlas(
       const room = rooms[ry]?.[rx];
       if (!room) continue;
       const trace = traces.get(room.id);
-      if (trace?.formationPlanning) planningRegions.set(trace.formationPlanning.regionId, trace.formationPlanning);
+      if (trace?.formationPlanning)
+        planningRegions.set(trace.formationPlanning.regionId, trace.formationPlanning);
       if ((trace?.geography?.rockiness ?? 0) >= 45) {
         rockyRooms += 1;
         if (room.terrainFormation) rockyFormationRooms += 1;
@@ -148,7 +180,14 @@ export function auditTerrainAtlas(
           const tile = room.layout[y]?.[x];
           if (tile === '~') waterCells += 1;
           mask[n] = passable(tile) ? 1 : 0;
-          ordinaryFloor[n] = tile === '.' && !specialRoom(room) && !room.village && !room.goblinCamp && !room.questGiver ? 1 : 0;
+          ordinaryFloor[n] =
+            tile === '.' &&
+            !specialRoom(room) &&
+            !room.village &&
+            !room.goblinCamp &&
+            !room.questGiver
+              ? 1
+              : 0;
         }
       }
       if (trace) {
@@ -202,30 +241,62 @@ export function auditTerrainAtlas(
         const other = side === 'east' ? rooms[ry]?.[rx + 1] : rooms[ry + 1]?.[rx];
         if (!other) continue;
         const span = side === 'east' ? rows : cols;
-        const sameFormation = Boolean(room.terrainFormation && room.terrainFormation.id === other.terrainFormation?.id);
+        const sameFormation = Boolean(
+          room.terrainFormation && room.terrainFormation.id === other.terrainFormation?.id,
+        );
         const special = specialRoom(room) || specialRoom(other);
         for (let lane = 0; lane < span; lane += 1) {
-          const a = (depth: number) => side === 'east' ? room.layout[lane]?.[cols - 1 - depth] : room.layout[rows - 1 - depth]?.[lane];
-          const b = (depth: number) => side === 'east' ? other.layout[lane]?.[depth] : other.layout[depth]?.[lane];
+          const a = (depth: number) =>
+            side === 'east'
+              ? room.layout[lane]?.[cols - 1 - depth]
+              : room.layout[rows - 1 - depth]?.[lane];
+          const b = (depth: number) =>
+            side === 'east' ? other.layout[lane]?.[depth] : other.layout[depth]?.[lane];
           if (a(0) === '~' && b(0) === '~') sharedWaterLanes += 1;
           else if ((a(0) === '~') !== (b(0) === '~')) mismatchedWaterLanes += 1;
           const openA = passable(a(0));
           const openB = passable(b(0));
           const mismatch = openA !== openB;
-          const badRunup = openA && openB && Array.from({ length: 5 }, (_, depth) => depth).some((depth) => !passable(a(depth)) || !passable(b(depth)));
+          const badRunup =
+            openA &&
+            openB &&
+            Array.from({ length: 5 }, (_, depth) => depth).some(
+              (depth) => !passable(a(depth)) || !passable(b(depth)),
+            );
           if (!mismatch && !badRunup) continue;
-          const reserved = (plans: readonly EdgeAccessPlan[] | undefined, edge: string) => plans?.find((plan) =>
-            plan.side === edge && plan.open && lane >= plan.openingCenter - Math.floor(plan.openingWidth / 2) &&
-            lane < plan.openingCenter - Math.floor(plan.openingWidth / 2) + plan.openingWidth);
+          const reserved = (plans: readonly EdgeAccessPlan[] | undefined, edge: string) =>
+            plans?.find(
+              (plan) =>
+                plan.side === edge &&
+                plan.open &&
+                lane >= plan.openingCenter - Math.floor(plan.openingWidth / 2) &&
+                lane < plan.openingCenter - Math.floor(plan.openingWidth / 2) + plan.openingWidth,
+            );
           const first = reserved(trace?.edgeAccess, side);
-          const second = reserved(traces.get(other.id)?.edgeAccess, side === 'east' ? 'west' : 'north');
-          const contractExpectation = first?.reason === 'townGate' || second?.reason === 'townGate' ? 'gate' :
-            first && second ? 'both-reserved' : first || second ? 'one-reserved' : 'unreserved';
+          const second = reserved(
+            traces.get(other.id)?.edgeAccess,
+            side === 'east' ? 'west' : 'north',
+          );
+          const contractExpectation =
+            first?.reason === 'townGate' || second?.reason === 'townGate'
+              ? 'gate'
+              : first && second
+                ? 'both-reserved'
+                : first || second
+                  ? 'one-reserved'
+                  : 'unreserved';
           seamIssues.push({
             contractExpectation,
             specialOwners: [specialOwner(room) ?? 'ordinary', specialOwner(other) ?? 'ordinary'],
-            roomId: room.id, neighborId: other.id, side, lane, sameFormation, special,
-            roomBiome: room.biomeId, neighborBiome: other.biomeId, edgeTiles: [a(0), b(0)],
+            roomId: room.id,
+            neighborId: other.id,
+            side,
+            lane,
+            sameFormation,
+            special,
+            roomBiome: room.biomeId,
+            neighborBiome: other.biomeId,
+            edgeTiles: [a(0), b(0)],
             kind: mismatch ? 'mismatch' : 'runup',
             x: rx * cols + (side === 'east' ? cols : lane),
             y: ry * rows + (side === 'south' ? rows : lane),
@@ -249,8 +320,14 @@ export function auditTerrainAtlas(
     openCells += 1;
     const x = n % w;
     const y = Math.floor(n / w);
-    if (x > 0 && y > 0 && x < w - 1 && y < h - 1 &&
-        [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => mask[(y + dy) * w + x + dx]))) wideCells += 1;
+    if (
+      x > 0 &&
+      y > 0 &&
+      x < w - 1 &&
+      y < h - 1 &&
+      [-1, 0, 1].every((dy) => [-1, 0, 1].every((dx) => mask[(y + dy) * w + x + dx]))
+    )
+      wideCells += 1;
     if (seen[n]) continue;
     components += 1;
     let touchesOutside = false;
@@ -294,20 +371,35 @@ export function auditTerrainAtlas(
       local.set(mask.subarray((oy + y) * w + ox, (oy + y) * w + ox + fw), y * fw);
     }
     const pairs = [
-      { axis: 'east-west' as const, start: Math.floor(fh / 2) * fw, end: Math.floor(fh / 2) * fw + fw - 1, direct: fw - 1 },
-      { axis: 'north-south' as const, start: Math.floor(fw / 2), end: (fh - 1) * fw + Math.floor(fw / 2), direct: fh - 1 },
+      {
+        axis: 'east-west' as const,
+        start: Math.floor(fh / 2) * fw,
+        end: Math.floor(fh / 2) * fw + fw - 1,
+        direct: fw - 1,
+      },
+      {
+        axis: 'north-south' as const,
+        start: Math.floor(fw / 2),
+        end: (fh - 1) * fw + Math.floor(fw / 2),
+        direct: fh - 1,
+      },
     ];
     for (const pair of pairs) {
       const path = shortestPath(local, fw, fh, pair.start, pair.end);
       // Blocking one midpoint probes local alternative routing; not a claim
       // that this produces a completely disjoint regional route.
-      const alternative = path && path.length > 2 ? shortestPath(local, fw, fh, pair.start, pair.end, path[Math.floor(path.length / 2)]!) : null;
+      const alternative =
+        path && path.length > 2
+          ? shortestPath(local, fw, fh, pair.start, pair.end, path[Math.floor(path.length / 2)]!)
+          : null;
       routes.push({
-        formationId: formation.id, axis: pair.axis, direct: pair.direct,
+        formationId: formation.id,
+        axis: pair.axis,
+        direct: pair.direct,
         distance: path ? path.length - 1 : null,
         ratio: path ? (path.length - 1) / pair.direct : null,
         alternativeDistance: alternative ? alternative.length - 1 : null,
-        path: (path ?? []).map((cell) => ({ x: ox + cell % fw, y: oy + Math.floor(cell / fw) })),
+        path: (path ?? []).map((cell) => ({ x: ox + (cell % fw), y: oy + Math.floor(cell / fw) })),
       });
     }
   }
@@ -318,22 +410,53 @@ export function auditTerrainAtlas(
     specialSeamGroups[key] = (specialSeamGroups[key] ?? 0) + 1;
   }
   return {
-    planningRegions: [...planningRegions.values()], rockyRooms, rockyFormationRooms, specialSeamGroups,
-    footprintSizes: [...formations.values()].map((formation) => ({ id: formation.id, kind: formation.kind,
+    planningRegions: [...planningRegions.values()],
+    rockyRooms,
+    rockyFormationRooms,
+    specialSeamGroups,
+    footprintSizes: [...formations.values()].map((formation) => ({
+      id: formation.id,
+      kind: formation.kind,
       claimedRooms: formation.roomIds?.length ?? formation.bounds.width * formation.bounds.height,
       boundingRooms: formation.bounds.width * formation.bounds.height,
-      watercourse: Boolean(formation.watercourse), island: Boolean(formation.island), crossing: Boolean(formation.crossing) })),
-    waterRooms: riverRooms, waterCells, sharedWaterLanes, mismatchedWaterLanes,
-    roomCount: roomWidth * roomHeight, formationRooms, formationCount: formations.size,
-    landscapeCount: new Set([...formations.values()].map((formation) => formation.landscapeId ?? formation.id)).size,
-    classicObstacleCells, formationClassicCells, formationRoomsWithClassic,
-    lostPlannedSolid, lostPlannedWater, formationWaterCells, formationBridgeCells, formationIslandCells, lostPlannedBridge, blockedProtectedOpen, damagedPlanCells,
-    seamIssues, formationSeamIssues: seamIssues.filter((issue) => issue.sameFormation).length,
+      watercourse: Boolean(formation.watercourse),
+      island: Boolean(formation.island),
+      crossing: Boolean(formation.crossing),
+    })),
+    waterRooms: riverRooms,
+    waterCells,
+    sharedWaterLanes,
+    mismatchedWaterLanes,
+    roomCount: roomWidth * roomHeight,
+    formationRooms,
+    formationCount: formations.size,
+    landscapeCount: new Set(
+      [...formations.values()].map((formation) => formation.landscapeId ?? formation.id),
+    ).size,
+    classicObstacleCells,
+    formationClassicCells,
+    formationRoomsWithClassic,
+    lostPlannedSolid,
+    lostPlannedWater,
+    formationWaterCells,
+    formationBridgeCells,
+    formationIslandCells,
+    lostPlannedBridge,
+    blockedProtectedOpen,
+    damagedPlanCells,
+    seamIssues,
+    formationSeamIssues: seamIssues.filter((issue) => issue.sameFormation).length,
     ordinarySeamIssues: seamIssues.filter((issue) => !issue.special).length,
     specialSeamIssues: seamIssues.filter((issue) => issue.special).length,
-    components, enclosedComponents, enclosedOrdinaryFloor, enclosedCells,
+    components,
+    enclosedComponents,
+    enclosedOrdinaryFloor,
+    enclosedCells,
     wideFloorFraction: openCells ? wideCells / openCells : 0,
-    routes, stageTotals, stageMax, regionalStageTotals, regionalStageMax,
+    routes,
+    stageTotals,
+    stageMax,
+    regionalStageTotals,
+    regionalStageMax,
   };
 }
-

@@ -64,7 +64,8 @@ export class LocalStorageSaveStore<TSaveData> implements SaveStore<TSaveData> {
     let chars = key.length + JSON.stringify(data).length;
     for (let i = 0; i < storage.length; i += 1) {
       const existingKey = storage.key(i);
-      if (existingKey !== null && existingKey !== key) chars += existingKey.length + (storage.getItem(existingKey)?.length ?? 0);
+      if (existingKey !== null && existingKey !== key)
+        chars += existingKey.length + (storage.getItem(existingKey)?.length ?? 0);
     }
     return chars;
   }
@@ -77,7 +78,8 @@ export class LocalStorageSaveStore<TSaveData> implements SaveStore<TSaveData> {
     let bytes = 0;
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
-      if (key !== null) bytes += encoder.encode(key).length + encoder.encode(storage.getItem(key) ?? '').length;
+      if (key !== null)
+        bytes += encoder.encode(key).length + encoder.encode(storage.getItem(key) ?? '').length;
     }
     return bytes;
   }

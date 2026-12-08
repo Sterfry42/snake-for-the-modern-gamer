@@ -1,71 +1,617 @@
-.snakephone{position:fixed;z-index:10000;right:max(12px,env(safe-area-inset-right));bottom:max(10px,env(safe-area-inset-bottom));width:min(304px,calc(100vw - 24px));height:min(590px,calc(100dvh - 24px));box-sizing:border-box;padding:7px;border:2px solid #858b96;border-radius:35px;background:#12151b;box-shadow:0 12px 36px #0009;color:#f4f7ff;font:14px/1.4 system-ui,sans-serif;transform:translateY(calc(100% + 30px));transition:transform 220ms ease,visibility 220ms;pointer-events:none;visibility:hidden}
-.snakephone.open{transform:translateY(0);pointer-events:auto;visibility:visible}
-.snakephone-display{height:100%;display:flex;flex-direction:column;overflow:hidden;border-radius:26px;background:linear-gradient(155deg,#21324e,#456d84 65%,#22354e)}
-.snakephone-status{position:relative;padding:13px 13px 10px;font-size:11px;text-align:right;flex-shrink:0}
-.snakephone-status::before{content:'';position:absolute;width:58px;height:14px;border-radius:9px;background:#10141a;top:8px;left:calc(50% - 29px)}
-.snakephone-content{flex:1;min-height:0;overflow-y:auto;padding:12px;scrollbar-width:thin}
-.snakephone h2,.snakephone h3{margin:8px 0;font-weight:700}
-.snakephone h2{font-size:24px}.snakephone h3{font-size:17px}.snakephone p{margin:8px 0}
-.snakephone button{display:block;width:100%;margin:5px 0;padding:9px;border:2px solid transparent;border-radius:12px;background:#ffffff20;color:inherit;font:inherit;text-align:left;cursor:pointer;box-sizing:border-box;white-space:normal}
-.snakephone button.selected,.snakephone button:focus-visible{border-color:#f9d079;outline:2px solid #473f2c;outline-offset:-2px}
-.snakephone button:disabled{opacity:.5;cursor:default}
-.snakephone-apps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-.snakephone-apps button{text-align:center;white-space:pre-line;min-height:76px;font-size:11px;font-weight:600;padding:5px}
-.snakephone-apps .weather{background:#347fb9}.snakephone-apps .market{background:#9b632a}.snakephone-apps .settings{background:#626875}.snakephone-apps .messages{background:#2d9f59}.snakephone-apps .contacts{background:#71859e}
-.snakephone-controls{text-align:center;font-size:10px;padding:5px;opacity:.85}
-.snakephone button.snakephone-close{text-align:center;width:100%;margin:0;padding:0 0 5px;background:transparent}
-.snakephone button.phone-back{width:auto;background:transparent;padding:3px 7px;margin:0 0 5px}
-.phone-market{background:#f7f4ed;color:#25372d}
-.phone-market .snakephone-status{background:#243b34;color:#fff}
-.phone-shop-header{display:flex;align-items:center;justify-content:space-between;background:#243b34;color:#fff3dc;padding:9px 10px;border-radius:12px}
-.phone-shop-brand{font-size:25px;letter-spacing:-1.5px}.phone-gold{color:#efb756}
-.snakephone button.phone-cart-button{width:auto;background:#ffffff1a;padding:5px 9px}
-.phone-muted{font-size:12px;opacity:.75}
-.phone-departments,.phone-product-grid,.phone-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
-.phone-departments button{white-space:pre-line;text-align:center;background:#e8e3d9;min-height:63px}
-.phone-product{display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid #dfdbd2;padding:7px;border-radius:12px;min-width:0}
-.phone-product strong{font-size:12px;min-height:32px;overflow-wrap:anywhere}
-.phone-product small{font-weight:700}
-.phone-product-icon{background:#ece8df;border-radius:8px;text-align:center;font-size:32px;padding:7px}
-.snakephone button.phone-gold-button{background:#efbe65;color:#47381c;font-weight:700;text-align:center;font-size:11px;padding:6px;margin-top:auto}
-.snakephone button.phone-primary{background:#285c48;color:#fff;text-align:center;font-weight:700}
-.phone-sticky{position:sticky;bottom:0;box-shadow:0 2px 12px #0002}
-.phone-cart-row,.phone-receipt,.phone-panel{background:#fff;border-radius:12px;padding:10px;margin:6px 0}
-.phone-qty,.phone-receipt-row{display:flex;align-items:center;gap:7px}
-.phone-qty button{width:32px;text-align:center;background:#e6e4dd;padding:5px}
-.phone-qty strong,.phone-receipt-row strong{margin-left:auto}
-.phone-receipt-row{padding:6px 0}
-.phone-receipt-row:last-child{border-top:1px solid #ddd;font-size:17px}
-.phone-confirm-icon{font-size:45px;color:#397952;text-align:center;margin:25px auto 10px}
-.phone-error{color:#9b392c}
-.phone-market button:not(.phone-primary):not(.phone-gold-button):not(.phone-cart-button):not(.phone-back){background:#eae6dc}
-.phone-wx{color:#fff;background:linear-gradient(#2477b7,#82b8df)}
-.phone-wx.wx-rain{background:linear-gradient(#203954,#7793a6)}.phone-wx.wx-storm{background:linear-gradient(#252338,#626680)}.phone-wx.wx-snow{background:linear-gradient(#416587,#93b4c9)}.phone-wx.wx-fog{background:linear-gradient(#536974,#8e9fa5)}.phone-wx.wx-heat{background:linear-gradient(#94482e,#d99948)}.phone-wx.wx-night{background:linear-gradient(#1a2346,#4d597f)}.phone-wx.wx-hazard{background:linear-gradient(#344a36,#728357)}
-.phone-weather-hero{text-align:center;padding:8px 0 16px}.phone-weather-hero h2{font-weight:400;font-size:30px}.phone-weather-icon{font-size:64px;line-height:1.3}.phone-weather-hero small{opacity:.85}
-.phone-wx .phone-panel{background:#10243d40;color:white}.phone-forecast{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:9px 0}
-.phone-forecast-cell{display:flex;flex-direction:column;align-items:center;gap:3px}.phone-forecast-cell span{font-size:23px}
-.phone-detail-grid .phone-panel{display:flex;flex-direction:column;gap:5px;margin:0}.phone-detail-grid small{font-size:10px}
-.phone-social{background:#f5f6fa;color:#222630}.phone-social .snakephone-status{color:#222630}
-.phone-social button{background:#e7eaf0}.phone-social button.phone-back{background:transparent;color:#236db8}
-.phone-social button.phone-contact{display:flex;align-items:center;gap:9px;background:transparent;border-radius:7px;border-bottom:1px solid #dfe2e9;padding:9px 5px}
-.phone-avatar{width:36px;height:36px;flex-shrink:0;display:grid;place-items:center;border-radius:50%;background:#74899e;color:#fff;font-weight:700}
-.phone-large-avatar{width:62px;height:62px;margin:9px auto;font-size:27px}
-.phone-contact-detail{display:flex;flex-direction:column;min-width:0}.phone-contact-detail small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.7}
-.phone-centered{text-align:center}
-.phone-chat{display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;padding:5px 0}
-.phone-bubble{border-radius:15px;padding:8px 11px;max-width:85%;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:5px;font-size:13px}
-.phone-bubble.incoming{align-self:flex-start;background:#e3e6ed}.phone-bubble.outgoing{align-self:flex-end;background:#36a65c;color:white;font-style:italic}
-.phone-gift{background:#fff;color:#377b50;border-radius:8px;padding:6px}
-.phone-text-actions{display:grid;grid-template-columns:1fr 1fr;gap:4px;position:sticky;bottom:0;background:#f5f6fa}
-.phone-text-actions button{font-size:12px;text-align:center;padding:6px}.phone-text-actions button:last-child{grid-column:span 2}
-.phone-social button.phone-notice{white-space:pre-line;background:#fff}
-.snakephone-preview{position:fixed;bottom:0;right:16px;z-index:10000;max-width:min(260px,calc(100vw - 32px));padding:15px 16px;border:5px solid #13161d;border-radius:24px 24px 0 0;background:#344c65;color:white;font:14px/1.4 system-ui,sans-serif;transform:translateY(110%);transition:transform 220ms ease;pointer-events:none;display:flex;flex-direction:column;gap:3px}
-.snakephone-preview small{font-size:10px;color:#d0deeb}.snakephone-preview.open{transform:translateY(0)}
-@media(prefers-reduced-motion:reduce){.snakephone,.snakephone-preview{transition:none}}
+.snakephone {
+  position: fixed;
+  z-index: 10000;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(304px, calc(100vw - 24px));
+  height: min(590px, calc(100dvh - 24px));
+  box-sizing: border-box;
+  padding: 7px;
+  border: 2px solid #858b96;
+  border-radius: 35px;
+  background: #12151b;
+  box-shadow: 0 12px 36px #0009;
+  color: #f4f7ff;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  transform: translateY(calc(100% + 30px));
+  transition:
+    transform 220ms ease,
+    visibility 220ms;
+  pointer-events: none;
+  visibility: hidden;
+}
+.snakephone.open {
+  transform: translateY(0);
+  pointer-events: auto;
+  visibility: visible;
+}
+.snakephone-display {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 26px;
+  background: linear-gradient(155deg, #21324e, #456d84 65%, #22354e);
+}
+.snakephone-status {
+  position: relative;
+  padding: 13px 13px 10px;
+  font-size: 11px;
+  text-align: right;
+  flex-shrink: 0;
+}
+.snakephone-status::before {
+  content: '';
+  position: absolute;
+  width: 58px;
+  height: 14px;
+  border-radius: 9px;
+  background: #10141a;
+  top: 8px;
+  left: calc(50% - 29px);
+}
+.snakephone-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  scrollbar-width: thin;
+}
+.snakephone h2,
+.snakephone h3 {
+  margin: 8px 0;
+  font-weight: 700;
+}
+.snakephone h2 {
+  font-size: 24px;
+}
+.snakephone h3 {
+  font-size: 17px;
+}
+.snakephone p {
+  margin: 8px 0;
+}
+.snakephone button {
+  display: block;
+  width: 100%;
+  margin: 5px 0;
+  padding: 9px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: #ffffff20;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  box-sizing: border-box;
+  white-space: normal;
+}
+.snakephone button.selected,
+.snakephone button:focus-visible {
+  border-color: #f9d079;
+  outline: 2px solid #473f2c;
+  outline-offset: -2px;
+}
+.snakephone button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.snakephone-apps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.snakephone-apps button {
+  text-align: center;
+  white-space: pre-line;
+  min-height: 76px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px;
+}
+.snakephone-apps .weather {
+  background: #347fb9;
+}
+.snakephone-apps .market {
+  background: #9b632a;
+}
+.snakephone-apps .settings {
+  background: #626875;
+}
+.snakephone-apps .messages {
+  background: #2d9f59;
+}
+.snakephone-apps .contacts {
+  background: #71859e;
+}
+.snakephone-controls {
+  text-align: center;
+  font-size: 10px;
+  padding: 5px;
+  opacity: 0.85;
+}
+.snakephone button.snakephone-close {
+  text-align: center;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 5px;
+  background: transparent;
+}
+.snakephone button.phone-back {
+  width: auto;
+  background: transparent;
+  padding: 3px 7px;
+  margin: 0 0 5px;
+}
+.phone-market {
+  background: #f7f4ed;
+  color: #25372d;
+}
+.phone-market .snakephone-status {
+  background: #243b34;
+  color: #fff;
+}
+.phone-shop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #243b34;
+  color: #fff3dc;
+  padding: 9px 10px;
+  border-radius: 12px;
+}
+.phone-shop-brand {
+  font-size: 25px;
+  letter-spacing: -1.5px;
+}
+.phone-gold {
+  color: #efb756;
+}
+.snakephone button.phone-cart-button {
+  width: auto;
+  background: #ffffff1a;
+  padding: 5px 9px;
+}
+.phone-muted {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.phone-departments,
+.phone-product-grid,
+.phone-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+.phone-departments button {
+  white-space: pre-line;
+  text-align: center;
+  background: #e8e3d9;
+  min-height: 63px;
+}
+.phone-product {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fff;
+  border: 1px solid #dfdbd2;
+  padding: 7px;
+  border-radius: 12px;
+  min-width: 0;
+}
+.phone-product strong {
+  font-size: 12px;
+  min-height: 32px;
+  overflow-wrap: anywhere;
+}
+.phone-product small {
+  font-weight: 700;
+}
+.phone-product-icon {
+  background: #ece8df;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 32px;
+  padding: 7px;
+}
+.snakephone button.phone-gold-button {
+  background: #efbe65;
+  color: #47381c;
+  font-weight: 700;
+  text-align: center;
+  font-size: 11px;
+  padding: 6px;
+  margin-top: auto;
+}
+.snakephone button.phone-primary {
+  background: #285c48;
+  color: #fff;
+  text-align: center;
+  font-weight: 700;
+}
+.phone-sticky {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 2px 12px #0002;
+}
+.phone-cart-row,
+.phone-receipt,
+.phone-panel {
+  background: #fff;
+  border-radius: 12px;
+  padding: 10px;
+  margin: 6px 0;
+}
+.phone-qty,
+.phone-receipt-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.phone-qty button {
+  width: 32px;
+  text-align: center;
+  background: #e6e4dd;
+  padding: 5px;
+}
+.phone-qty strong,
+.phone-receipt-row strong {
+  margin-left: auto;
+}
+.phone-receipt-row {
+  padding: 6px 0;
+}
+.phone-receipt-row:last-child {
+  border-top: 1px solid #ddd;
+  font-size: 17px;
+}
+.phone-confirm-icon {
+  font-size: 45px;
+  color: #397952;
+  text-align: center;
+  margin: 25px auto 10px;
+}
+.phone-error {
+  color: #9b392c;
+}
+.phone-market
+  button:not(.phone-primary):not(.phone-gold-button):not(.phone-cart-button):not(.phone-back) {
+  background: #eae6dc;
+}
+.phone-wx {
+  color: #fff;
+  background: linear-gradient(#2477b7, #82b8df);
+}
+.phone-wx.wx-rain {
+  background: linear-gradient(#203954, #7793a6);
+}
+.phone-wx.wx-storm {
+  background: linear-gradient(#252338, #626680);
+}
+.phone-wx.wx-snow {
+  background: linear-gradient(#416587, #93b4c9);
+}
+.phone-wx.wx-fog {
+  background: linear-gradient(#536974, #8e9fa5);
+}
+.phone-wx.wx-heat {
+  background: linear-gradient(#94482e, #d99948);
+}
+.phone-wx.wx-night {
+  background: linear-gradient(#1a2346, #4d597f);
+}
+.phone-wx.wx-hazard {
+  background: linear-gradient(#344a36, #728357);
+}
+.phone-weather-hero {
+  text-align: center;
+  padding: 8px 0 16px;
+}
+.phone-weather-hero h2 {
+  font-weight: 400;
+  font-size: 30px;
+}
+.phone-weather-icon {
+  font-size: 64px;
+  line-height: 1.3;
+}
+.phone-weather-hero small {
+  opacity: 0.85;
+}
+.phone-wx .phone-panel {
+  background: #10243d40;
+  color: white;
+}
+.phone-forecast {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin: 9px 0;
+}
+.phone-forecast-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.phone-forecast-cell span {
+  font-size: 23px;
+}
+.phone-detail-grid .phone-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 0;
+}
+.phone-detail-grid small {
+  font-size: 10px;
+}
+.phone-social {
+  background: #f5f6fa;
+  color: #222630;
+}
+.phone-social .snakephone-status {
+  color: #222630;
+}
+.phone-social button {
+  background: #e7eaf0;
+}
+.phone-social button.phone-back {
+  background: transparent;
+  color: #236db8;
+}
+.phone-social button.phone-contact {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  border-radius: 7px;
+  border-bottom: 1px solid #dfe2e9;
+  padding: 9px 5px;
+}
+.phone-avatar {
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #74899e;
+  color: #fff;
+  font-weight: 700;
+}
+.phone-large-avatar {
+  width: 62px;
+  height: 62px;
+  margin: 9px auto;
+  font-size: 27px;
+}
+.phone-contact-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.phone-contact-detail small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.7;
+}
+.phone-centered {
+  text-align: center;
+}
+.phone-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+  padding: 5px 0;
+}
+.phone-bubble {
+  border-radius: 15px;
+  padding: 8px 11px;
+  max-width: 85%;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+}
+.phone-bubble.incoming {
+  align-self: flex-start;
+  background: #e3e6ed;
+}
+.phone-bubble.outgoing {
+  align-self: flex-end;
+  background: #36a65c;
+  color: white;
+  font-style: italic;
+}
+.phone-gift {
+  background: #fff;
+  color: #377b50;
+  border-radius: 8px;
+  padding: 6px;
+}
+.phone-text-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  position: sticky;
+  bottom: 0;
+  background: #f5f6fa;
+}
+.phone-text-actions button {
+  font-size: 12px;
+  text-align: center;
+  padding: 6px;
+}
+.phone-text-actions button:last-child {
+  grid-column: span 2;
+}
+.phone-social button.phone-notice {
+  white-space: pre-line;
+  background: #fff;
+}
+.snakephone-preview {
+  position: fixed;
+  bottom: 0;
+  right: 16px;
+  z-index: 10000;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 15px 16px;
+  border: 5px solid #13161d;
+  border-radius: 24px 24px 0 0;
+  background: #344c65;
+  color: white;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  transform: translateY(110%);
+  transition: transform 220ms ease;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.snakephone-preview small {
+  font-size: 10px;
+  color: #d0deeb;
+}
+.snakephone-preview.open {
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .snakephone,
+  .snakephone-preview {
+    transition: none;
+  }
+}
 
-.snakephone-apps .terminal{background:#161d1a;color:#b8f6c8}.snakephone-apps .youtube{background:#c93032}.snakephone-apps .autocare{background:#6556a0}
-.phone-terminal{background:#101713;color:#a7f3b6;font-family:monospace}.phone-terminal h2{font-family:monospace}.phone-terminal-log{white-space:pre-wrap;overflow-wrap:anywhere;max-height:270px;min-height:115px;overflow:auto;font:12px/1.5 monospace;margin:10px 0;padding:7px;background:#0b100d;border-radius:8px}.phone-terminal-prompt{overflow-wrap:anywhere}.phone-terminal input,.phone-terminal textarea,.phone-youtube input{width:100%;box-sizing:border-box;border-radius:8px;padding:9px;font:inherit;outline-offset:2px}.phone-terminal input,.phone-terminal textarea{background:#15201a;color:inherit;border:1px solid #66776c}.phone-terminal textarea{min-height:110px;resize:vertical}.phone-terminal-editor{margin-top:10px}
-.phone-youtube{background:#f7f7f7;color:#242424}.phone-youtube-brand{color:#c93032}.phone-youtube input{background:white;border:1px solid #ccc;color:#222}.phone-youtube-slot{min-height:140px;background:#141414;border-radius:9px;overflow:hidden;margin:12px 0}.phone-youtube button.phone-youtube-load{background:#c93032;color:white;text-align:center}.phone-youtube button{background:#e9e9e9}
-.phone-autocare{background:linear-gradient(#ede8ff,#f8f6ff);color:#30294b}.phone-autocare-brand{color:#6556a0;font-style:italic}.phone-autocare-card{background:#fff;border-radius:15px;padding:14px;text-align:center;margin:8px 0}.phone-car-icon{font-size:65px}.phone-car-health{height:8px;background:#ddd;border-radius:8px;margin:9px 0;overflow:hidden}.phone-car-health-fill{height:100%;background:#6b9c75}.phone-autocare button.phone-primary{background:#6556a0}
+.snakephone-apps .terminal {
+  background: #161d1a;
+  color: #b8f6c8;
+}
+.snakephone-apps .youtube {
+  background: #c93032;
+}
+.snakephone-apps .autocare {
+  background: #6556a0;
+}
+.phone-terminal {
+  background: #101713;
+  color: #a7f3b6;
+  font-family: monospace;
+}
+.phone-terminal h2 {
+  font-family: monospace;
+}
+.phone-terminal-log {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 270px;
+  min-height: 115px;
+  overflow: auto;
+  font: 12px/1.5 monospace;
+  margin: 10px 0;
+  padding: 7px;
+  background: #0b100d;
+  border-radius: 8px;
+}
+.phone-terminal-prompt {
+  overflow-wrap: anywhere;
+}
+.phone-terminal input,
+.phone-terminal textarea,
+.phone-youtube input {
+  width: 100%;
+  box-sizing: border-box;
+  border-radius: 8px;
+  padding: 9px;
+  font: inherit;
+  outline-offset: 2px;
+}
+.phone-terminal input,
+.phone-terminal textarea {
+  background: #15201a;
+  color: inherit;
+  border: 1px solid #66776c;
+}
+.phone-terminal textarea {
+  min-height: 110px;
+  resize: vertical;
+}
+.phone-terminal-editor {
+  margin-top: 10px;
+}
+.phone-youtube {
+  background: #f7f7f7;
+  color: #242424;
+}
+.phone-youtube-brand {
+  color: #c93032;
+}
+.phone-youtube input {
+  background: white;
+  border: 1px solid #ccc;
+  color: #222;
+}
+.phone-youtube-slot {
+  min-height: 140px;
+  background: #141414;
+  border-radius: 9px;
+  overflow: hidden;
+  margin: 12px 0;
+}
+.phone-youtube button.phone-youtube-load {
+  background: #c93032;
+  color: white;
+  text-align: center;
+}
+.phone-youtube button {
+  background: #e9e9e9;
+}
+.phone-autocare {
+  background: linear-gradient(#ede8ff, #f8f6ff);
+  color: #30294b;
+}
+.phone-autocare-brand {
+  color: #6556a0;
+  font-style: italic;
+}
+.phone-autocare-card {
+  background: #fff;
+  border-radius: 15px;
+  padding: 14px;
+  text-align: center;
+  margin: 8px 0;
+}
+.phone-car-icon {
+  font-size: 65px;
+}
+.phone-car-health {
+  height: 8px;
+  background: #ddd;
+  border-radius: 8px;
+  margin: 9px 0;
+  overflow: hidden;
+}
+.phone-car-health-fill {
+  height: 100%;
+  background: #6b9c75;
+}
+.phone-autocare button.phone-primary {
+  background: #6556a0;
+}
 
-.phone-youtube-slot{height:148px}.phone-youtube-slot iframe{width:100%;height:100%;border:0}
+.phone-youtube-slot {
+  height: 148px;
+}
+.phone-youtube-slot iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
