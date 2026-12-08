@@ -270,7 +270,6 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
     group: 'system',
   },
   { id: 'spotify', i18nKey: 'tabInfo', label: 'Spotify', group: 'system' },
-  { id: 'youtube', i18nKey: 'tabInfo', label: 'YouTube', group: 'system' },
   { id: 'info', i18nKey: 'tabInfo', group: 'system' },
 ];
 
@@ -486,6 +485,7 @@ export class SkillTreeOverlay {
   };
   private readonly spotifyPanel: SpotifyPanel | null;
   private readonly youtubePanel: YouTubePanel | null;
+  private youtubePhoneActive = false;
 
   constructor(
     private readonly scene: SnakeScene,
@@ -5546,8 +5546,17 @@ export class SkillTreeOverlay {
     });
   }
 
+  getPhoneYouTubeManager() {
+    return this.youtubePanel?.getManager();
+  }
+
+  setPhoneYouTubeActive(active: boolean): void {
+    this.youtubePhoneActive = active;
+    if (!active) this.updateYouTubePanelVisibility();
+  }
+
   private updateYouTubePanelVisibility(): void {
-    if (!this.youtubePanel) {
+    if (!this.youtubePanel || this.youtubePhoneActive) {
       return;
     }
     if (!this.visible) {

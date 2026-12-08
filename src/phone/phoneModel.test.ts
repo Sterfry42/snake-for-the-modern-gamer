@@ -1,3 +1,4 @@
+import { autoCareQuote } from './phoneModel.js';
 import { describe, expect, it } from 'vitest';
 import { deliveryDueHour, phoneMarketPrice, quotePhoneCart, normalizePhoneState } from './phoneModel.js';
 import type { AtmosphereState } from '../world/atmosphereTypes.js';
@@ -21,5 +22,14 @@ describe('SnakePhone Marketplace', () => {
     expect(deliveryDueHour(state, 'express')).toBe(60);
     expect(deliveryDueHour(state, 'morning')).toBe(72);
     expect(normalizePhoneState({nextId: 4, orders: []}).contacts).toEqual([]);
+  });
+});
+
+describe('AutoCare pricing', () => {
+  it('charges delivery plus missing-heart repair only when requested', () => {
+    expect(autoCareQuote(5, 5, true)).toBe(150);
+    expect(autoCareQuote(3, 5, false)).toBe(150);
+    expect(autoCareQuote(3, 5, true)).toBe(250);
+    expect(autoCareQuote(0, 5, true)).toBe(400);
   });
 });

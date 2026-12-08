@@ -1,3 +1,5 @@
+import type { ComputerSaveData } from '../computers/computerRuntime.js';
+import type { ParkedCar } from '../vehicles/car.js';
 import { getItem, ITEMS } from '../inventory/itemRegistry.js';
 import { DEFAULT_SHOP_OFFER_POOLS, referenceRetailPrice } from '../shops/shopProfiles.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
@@ -40,6 +42,19 @@ export interface PhoneMessage {
   hour: number;
   gift?: number;
 }
+export interface PhoneVehicle {
+  id: string;
+  roomId: string;
+  health: number;
+  busy: boolean;
+  wrecked: boolean;
+}
+export const AUTOCARE_DELIVERY_PRICE = 150;
+export const AUTOCARE_REPAIR_PER_HEART = 50;
+export function autoCareQuote(health: number, maxHealth: number, repair: boolean): number {
+  return AUTOCARE_DELIVERY_PRICE + (repair ? Math.ceil(Math.max(0, maxHealth - health)) * AUTOCARE_REPAIR_PER_HEART : 0);
+}
+
 export interface PhoneState {
   nextId: number;
   orders: PhoneOrder[];
@@ -49,6 +64,8 @@ export interface PhoneState {
   nextSocialHour: number;
   lastGiftDay?: number;
   previewsEnabled: boolean;
+  terminal?: ComputerSaveData;
+  vehicleWrecks?: ParkedCar[];
 }
 export function emptyPhoneState(): PhoneState {
   return { nextId: 1, orders: [], contacts: [], messages: [], cart: [], nextSocialHour: 0, previewsEnabled: true };

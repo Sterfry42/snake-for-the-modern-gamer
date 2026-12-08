@@ -1,19 +1,27 @@
+import type { ComputerRuntime } from '../computers/computerRuntime.js';
+import type { YouTubeEmbedManager } from '../ui/youtube/youtubeEmbedManager.js';
+import { CAR_MAX_HEARTS } from '../vehicles/car.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import { DAY_PHASE_ORDER, type ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import {
   DELIVERY_TIERS, phoneMarketOffers, quotePhoneCart, orderDescription, phoneWorldHour,
-  type CartLine, type DeliveryTier, type MarketCategory, type PhoneState, type TextIntent,
+  type CartLine, type DeliveryTier, type MarketCategory, type PhoneState, type TextIntent, type PhoneVehicle, autoCareQuote,
 } from './phoneModel.js';
 import './phone.css';
 
-type Screen = 'home' | 'weather' | 'market' | 'browse' | 'cart' | 'checkout' | 'confirmed' | 'orders' | 'notifications' | 'settings' | 'messages' | 'contacts' | 'profile' | 'thread';
+type Screen = 'home' | 'weather' | 'market' | 'browse' | 'cart' | 'checkout' | 'confirmed' | 'orders' | 'notifications' | 'settings' | 'messages' | 'contacts' | 'profile' | 'thread' | 'terminal' | 'youtube' | 'autocare';
 interface PhoneOptions {
-  read: () => { weather: ResolvedAtmosphereView; score: number; state: PhoneState; remote: boolean; controls: string };
+  read: () => { weather: ResolvedAtmosphereView; score: number; state: PhoneState; vehicles: PhoneVehicle[]; remote: boolean; controls: string };
   setCart: (cart: CartLine[]) => void;
   checkout: (tier: DeliveryTier) => { ok: boolean; message: string };
   sendText: (actorId: string, intent: TextIntent) => string;
   markRead: (actorId?: string) => void;
   setPreviews: (enabled: boolean) => void;
+  openTerminal: () => ComputerRuntime | undefined;
+  saveTerminal: (runtime: ComputerRuntime) => void;
+  youtube: () => YouTubeEmbedManager | undefined;
+  youtubeActive: (active: boolean) => void;
+  deliverVehicle: (id: string, repair: boolean) => { ok: boolean; message: string };
 }
 const CATEGORY_ICONS: Record<MarketCategory, string> = {
   Weapons: '⚔', Equipment: '🛡', Food: '🍜', Medicine: '🧪', Supplies: '📦', Tools: '🛠', Items: '🎒',
@@ -64,6 +72,13 @@ export class PhoneOverlay {
   private nextRefresh = 0;
   private pendingPreviews: Notice[] = [];
   private buttons: HTMLButtonElement[] = [];
+  private terminal: ComputerRuntime | undefined;
+  private terminalLog = '';
+  private terminalHistory: string[] = [];
+  private youtubeAttached = false;
+  private selectedCar = '';
+  private repairCar = true;
+  private vehicleFeedback = '';
 
   constructor(private readonly options: PhoneOptions) {
     this.root.className = 'snakephone';
@@ -75,6 +90,15 @@ export class PhoneOverlay {
     document.body.append(this.root, this.preview);
   }
   isOpen(): boolean { return this.open; }
+  isTextInputActive(): boolean {
+    const active = document.activeElement;
+    return this.open && this.root.contains(active) && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement);
+  }
+  private releaseYouTube(): void {
+    if (!this.youtubeAttached) return;
+    this.youtubeAttached = false;
+    this.options.youtubeActive(false);
+  }
   show(): void {
     this.open = true;
     this.root.classList.add('open');
@@ -84,11 +108,15 @@ export class PhoneOverlay {
     this.home();
   }
   close(): void {
+    if (!this.open) return;
+    this.releaseYouTube();
+    if (this.root.contains(document.activeElement) && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    this.terminal = undefined;
     this.open = false;
     this.root.classList.remove('open');
     this.root.setAttribute('aria-hidden', 'true');
   }
-  destroy(): void { this.root.remove(); this.preview.remove(); }
+  destroy(): void { this.close(); this.root.remove(); this.preview.remove(); }
   update(now: number): void {
     if (now < this.nextRefresh) return;
     this.nextRefresh = now + 150;
@@ -117,10 +145,10 @@ export class PhoneOverlay {
         this.previewUntil = now + 5000;
       }
     }
-    if (this.open && this.dataSignature(this.options.read()) !== this.signature) this.render();
+    if (this.open && this.screen !== 'terminal' && this.screen !== 'youtube' && this.dataSignature(this.options.read()) !== this.signature) this.render();
   }
   private dataSignature(data: ReturnType<PhoneOptions['read']>): string {
-    return JSON.stringify([data.weather.playerSummary, data.weather.weatherIcon, data.weather.effects, data.weather.state.remainingWeatherPhaseTicks, data.weather.state.worldDay, Math.floor(phoneWorldHour(data.weather.state) * 4), data.score, data.state, data.controls, data.remote]);
+    return JSON.stringify([data.weather.playerSummary, data.weather.weatherIcon, data.weather.effects, data.weather.state.remainingWeatherPhaseTicks, data.weather.state.worldDay, Math.floor(phoneWorldHour(data.weather.state) * 4), data.score, data.state, data.vehicles, data.controls, data.remote]);
   }
   navigate(command: ControllerNavCommand): boolean {
     if (!this.open) return false;
@@ -149,12 +177,16 @@ export class PhoneOverlay {
     return true;
   }
   private home(): void {
+    this.releaseYouTube();
+    this.terminal = undefined;
     this.stack = []; this.screen = 'home'; this.status = ''; this.selected = 0; this.render();
   }
   private go(screen: Screen): void {
     this.stack.push(this.screen); this.screen = screen; this.status = ''; this.selected = 0; this.render();
   }
   private back(): void {
+    this.releaseYouTube();
+    if (this.screen === 'terminal') this.terminal = undefined;
     if (this.screen === 'home') { this.close(); return; }
     this.screen = this.stack.pop() ?? 'home'; this.selected = 0; this.status = ''; this.render();
   }
@@ -356,6 +388,118 @@ export class PhoneOverlay {
       }
     }
   }
+  private renderTerminal(content: HTMLElement): void {
+    this.text(content, 'h2', 'Terminal');
+    this.text(content, 'small', 'SnekOS Mobile · Local shell');
+    this.terminal ??= this.options.openTerminal();
+    const runtime = this.terminal;
+    if (!runtime) { this.text(content, 'p', 'Terminal unavailable on this connection.'); return; }
+    const output = this.text(content, 'pre', this.terminalLog || 'SnekOS Mobile 0.1\\nType help to get started.', 'phone-terminal-log');
+    const prompt = this.text(content, 'small', runtime.prompt(), 'phone-terminal-prompt');
+    const form = document.createElement('form');
+    form.className = 'phone-terminal-form';
+    const input = document.createElement('input');
+    input.type = 'text'; input.maxLength = 4096; input.autocomplete = 'off'; input.spellcheck = false;
+    input.setAttribute('aria-label', 'Shell command');
+    input.placeholder = 'Enter command';
+    form.append(input); content.append(form);
+    const colors = { green: '#a7f3b6', amber: '#ffc66b', white: '#e7eae8' };
+    const refresh = () => { prompt.textContent = runtime.prompt(); content.style.color = colors[runtime.getTheme()]; output.scrollTop = output.scrollHeight; };
+    const append = (line: string) => { this.terminalLog = ((output.textContent ?? '') + '\\n' + line).slice(-65536); output.textContent = this.terminalLog; refresh(); };
+    let historyIndex = this.terminalHistory.length;
+    input.addEventListener('keydown', (event) => {
+      event.stopPropagation();
+      if (event.key === 'Escape') { event.preventDefault(); input.blur(); return; }
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        historyIndex = Math.max(0, Math.min(this.terminalHistory.length, historyIndex + (event.key === 'ArrowUp' ? -1 : 1)));
+        input.value = this.terminalHistory[historyIndex] ?? '';
+      }
+    });
+    const run = () => {
+      if (!input.value.trim()) return;
+      const command = input.value; input.value = '';
+      this.terminalHistory = [...this.terminalHistory, command].slice(-100);
+      historyIndex = this.terminalHistory.length;
+      append(runtime.prompt() + command);
+      const result = runtime.execute(command);
+      if (result.clear) { this.terminalLog = ''; output.textContent = ''; }
+      if (result.output) append(result.output);
+      this.options.saveTerminal(runtime); refresh();
+      if (result.edit) {
+        const edit = result.edit;
+        const editor = this.box(content, 'phone-terminal-editor');
+        this.text(editor, 'small', 'Editing ' + edit.path);
+        const area = document.createElement('textarea');
+        area.value = edit.content; area.maxLength = 16384; area.spellcheck = false;
+        area.addEventListener('keydown', (event) => event.stopPropagation());
+        editor.append(area);
+        const finish = () => { editor.remove(); this.buttons = this.buttons.filter((button) => button.isConnected); this.selected = 0; this.highlight(); input.disabled = false; input.focus(); };
+        this.button(editor, 'Save file', () => {
+          try { runtime.saveEdit(edit.path, area.value); this.options.saveTerminal(runtime); append('Saved ' + edit.path); finish(); }
+          catch (error) { append(error instanceof Error ? error.message : 'Save failed'); }
+        });
+        this.button(editor, 'Cancel edit', finish);
+        input.disabled = true; area.focus();
+      }
+    };
+    form.addEventListener('submit', (event) => { event.preventDefault(); run(); });
+    this.button(content, 'Type command', () => input.focus());
+    this.button(content, 'Run', run);
+    refresh();
+  }
+
+  private renderYouTube(content: HTMLElement): void {
+    this.text(content, 'h2', '▶ YouTube', 'phone-youtube-brand');
+    this.text(content, 'p', 'Watch videos or keep the player running while you explore.');
+    const manager = this.options.youtube();
+    if (!manager) { this.text(content, 'p', 'YouTube unavailable.'); return; }
+    const input = document.createElement('input');
+    input.type = 'url'; input.placeholder = 'Paste a YouTube URL'; input.value = manager.getLastUrl() ?? '';
+    input.setAttribute('aria-label', 'YouTube URL');
+    input.addEventListener('keydown', (event) => { event.stopPropagation(); if (event.key === 'Escape') input.blur(); });
+    content.append(input);
+    const status = this.text(content, 'p', '', 'phone-muted');
+    const slot = this.box(content, 'phone-youtube-slot');
+    this.options.youtubeActive(true); this.youtubeAttached = true;
+    manager.showInPanel(slot);
+    const load = () => {
+      try { manager.loadUrl(input.value); status.textContent = 'Ready to play.'; }
+      catch (error) { status.textContent = error instanceof Error ? error.message : 'Could not load video.'; }
+    };
+    input.addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); load(); } });
+    this.button(content, 'Enter video link', () => input.focus());
+    this.button(content, 'Load video', load, 'phone-youtube-load');
+    if (input.value && !manager.hasEmbed()) load();
+    this.text(content, 'small', 'Video, Shorts, live and playlist links supported. Playback controls are provided by YouTube.');
+  }
+
+  private renderAutoCare(content: HTMLElement, data: ReturnType<PhoneOptions['read']>): void {
+    this.text(content, 'h2', 'AutoCare', 'phone-autocare-brand');
+    this.text(content, 'p', 'Your ride. Wherever you are.');
+    if (!data.vehicles.length) { this.text(content, 'p', 'No registered vehicles.'); return; }
+    const selected = data.vehicles.find((car) => car.id === this.selectedCar) ?? data.vehicles[0];
+    this.selectedCar = selected.id;
+    for (const [index, car] of data.vehicles.entries()) {
+      this.button(content, (car.id === selected.id ? '● ' : '○ ') + 'Personal vehicle ' + (index + 1) + ' · ' + (car.wrecked ? 'Wrecked' : car.busy ? 'In use' : car.health + '/' + CAR_MAX_HEARTS + ' hearts'), () => { this.selectedCar = car.id; this.vehicleFeedback = ''; this.render(); });
+    }
+    const panel = this.box(content, 'phone-autocare-card');
+    this.text(panel, 'div', '🚗', 'phone-car-icon');
+    this.text(panel, 'strong', selected.wrecked ? 'Recovery required' : 'Condition: ' + selected.health + '/' + CAR_MAX_HEARTS);
+    const bar = this.box(panel, 'phone-car-health');
+    this.box(bar, 'phone-car-health-fill').style.width = (selected.health / CAR_MAX_HEARTS * 100) + '%';
+    const repair = selected.wrecked || this.repairCar;
+    this.button(content, (repair ? '✓ ' : '○ ') + 'Repair vehicle', () => { this.repairCar = !this.repairCar; this.render(); }, '', selected.wrecked);
+    const price = autoCareQuote(selected.health, CAR_MAX_HEARTS, repair);
+    this.text(content, 'p', 'Instant delivery · ' + price + ' score');
+    this.text(content, 'small', 'Available balance: ' + data.score + ' score');
+    this.button(content, 'Request vehicle', () => {
+      this.vehicleFeedback = this.options.deliverVehicle(selected.id, repair).message;
+      this.render();
+    }, 'phone-primary', selected.busy || data.remote || data.score < price);
+    if (this.vehicleFeedback) this.text(content, 'p', this.vehicleFeedback, 'phone-panel');
+  }
+
   private render(): void {
     const data = this.options.read();
     const oldContent = this.root.querySelector('.snakephone-content');
@@ -363,10 +507,11 @@ export class PhoneOverlay {
     const sameScreen = this.root.dataset.screen === this.screen;
     this.root.dataset.screen = this.screen;
     this.signature = this.dataSignature(data);
+    this.releaseYouTube();
     this.root.replaceChildren(); this.buttons = [];
     const market = ['market','browse','cart','checkout','confirmed','orders'].includes(this.screen);
     const social = ['messages','contacts','profile','thread','notifications'].includes(this.screen);
-    const display = this.box(this.root, 'snakephone-display ' + (market ? 'phone-market' : social ? 'phone-social' : this.screen === 'weather' ? 'phone-wx wx-' + weatherVisual(data.weather).theme : ''));
+    const display = this.box(this.root, 'snakephone-display ' + (market ? 'phone-market' : social ? 'phone-social' : this.screen === 'weather' ? 'phone-wx wx-' + weatherVisual(data.weather).theme : this.screen === 'terminal' ? 'phone-terminal' : this.screen === 'youtube' ? 'phone-youtube' : this.screen === 'autocare' ? 'phone-autocare' : ''));
     this.text(display, 'div', clock(phoneWorldHour(data.weather.state)) + '   ▮▮▮  ▰', 'snakephone-status');
     const content = this.box(display, 'snakephone-content');
     if (this.screen !== 'home') this.button(content, '‹ Back', () => this.back(), 'phone-back');
@@ -380,9 +525,15 @@ export class PhoneOverlay {
       this.button(grid, '👤\nContacts', () => this.go('contacts'), 'contacts');
       this.button(grid, '☀\nWeather', () => this.go('weather'), 'weather');
       this.button(grid, '🛒\nMarketplace', () => this.go('market'), 'market');
+      this.button(grid, '⌨\nTerminal', () => this.go('terminal'), 'terminal');
+      this.button(grid, '▶\nYouTube', () => this.go('youtube'), 'youtube');
+      if (data.vehicles.length) this.button(grid, '🚗\nAutoCare', () => this.go('autocare'), 'autocare');
       this.button(grid, '⚙\nSettings', () => this.go('settings'), 'settings');
     } else if (market) this.renderMarket(content, data);
     else if (this.screen === 'weather') this.renderWeather(content, data.weather);
+    else if (this.screen === 'terminal') this.renderTerminal(content);
+    else if (this.screen === 'youtube') this.renderYouTube(content);
+    else if (this.screen === 'autocare') this.renderAutoCare(content, data);
     else if (this.screen === 'notifications') {
       this.text(content, 'h2', 'Notifications');
       const entries = notices(data.state);

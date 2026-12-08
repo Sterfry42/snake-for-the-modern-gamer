@@ -85,6 +85,21 @@ describe('SnekOS', () => {
     expect(other.execute('cat notes/budget.txt').output).toContain('statue');
   });
 
+  it('persists mobile notes while reserving execution and hooks for desktop machines', () => {
+    const { context, notifications } = setup();
+    const phone = new ComputerRuntime('snakephone', 'home', context, undefined, true, 'snakephone', true);
+    expect(phone.execute('write notes/hello.txt "hello"').output).toBe('');
+    expect(phone.execute('run notes/hello.txt').output).toContain('desktop PC only');
+    expect(phone.execute('mod enable welcome').output).toContain('desktop PC only');
+    expect(phone.execute('config set game.minimap.enabled true').output).toContain('Permission denied');
+    expect(phone.execute('snake status').output).toBe('Score: 42');
+    phone.dispatch('terminal_open');
+    expect(notifications).toEqual([]);
+    const restored = new ComputerRuntime('snakephone', 'home', context, phone.serialize(), true, 'snakephone', true);
+    expect(restored.execute('cat notes/hello.txt').output).toBe('hello');
+    expect(new ComputerRuntime('home-pc', 'home', context).execute('ls notes').output).not.toContain('hello.txt');
+  });
+
   it('bounds file size and rejects noncanonical or orphaned saved paths', () => {
     const fs = new VirtualFileSystem();
     expect(() => fs.write('/big', 'a'.repeat(16_385))).toThrow('File too large');

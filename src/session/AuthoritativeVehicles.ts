@@ -150,6 +150,7 @@ export class AuthoritativeVehicles {
   }
 
   private destroy(car: DrivingCarState): void {
+    this.game.rememberDestroyedOwnedCar(car);
     this.game.setFlag('vehicle.active', undefined);
     this.game.setFlag('vehicle.driving', undefined);
     this.game.explodeCar(car.roomId, VehicleSimulation.center(car));

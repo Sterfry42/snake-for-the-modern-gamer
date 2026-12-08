@@ -238,6 +238,12 @@ export class WorldService {
     return this.roadPoliceStops;
   }
 
+  getOwnedParkedVehicles(playerId: string): Array<{ roomId: string; car: ParkedCar }> {
+    return [...this.roadTrafficParking.values()].filter(
+      ({ car }) => car.owner?.kind === 'player' && car.owner.id === playerId,
+    );
+  }
+
   getParkedVehicle(carId: string): ParkedCar | undefined {
     return this.roadTrafficParking.get(carId)?.car;
   }

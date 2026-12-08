@@ -67,6 +67,10 @@ export class YouTubePanel {
     this.embedSlot = null;
   }
 
+  getManager(): YouTubeEmbedManager {
+    return this.manager;
+  }
+
   getManagerForTest(): YouTubeEmbedManager {
     return this.manager;
   }

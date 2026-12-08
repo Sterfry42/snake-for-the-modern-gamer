@@ -1,7 +1,7 @@
 import {
   PHONE_STATE_FLAG, normalizePhoneState, deliveryDueHour, phoneWorldHour,
   quotePhoneCart, orderLines, type CartLine, type DeliveryTier, type PhoneState,
-  type TextIntent, type PhoneContact,
+  type TextIntent, type PhoneContact, type PhoneVehicle, autoCareQuote,
 } from '../phone/phoneModel.js';
 import { selectPhoneVoice, selectPhonePersonalConversation } from '../actors/voice/voiceSelector.js';
 import type { WorldWork } from '../world/WorldWork.js';
@@ -293,6 +293,7 @@ import { tryPlaceMolemanDigSite } from '../world/molemanDigSite.js';
 import { tryPlaceGarage } from '../world/garage.js';
 import {
   CAR_HEIGHT_TILES,
+  CAR_MAX_HEARTS,
   CAR_IMPACT_DAMAGE_HEARTS,
   CAR_WIDTH_TILES,
   createParkedCar,
@@ -17195,6 +17196,73 @@ export class SnakeGame implements QuestRuntime {
     return true;
   }
 
+  getPhoneVehicles(): PhoneVehicle[] {
+    if (this.runtimeMode === 'client-replica') return [];
+    const playerId = this.getLocalPlayerId();
+    const entries = new Map<string, PhoneVehicle>();
+    for (const car of this.getPhoneState().vehicleWrecks ?? []) {
+      if (car.owner?.kind === 'player' && car.owner.id === playerId) entries.set(car.id, { id: car.id, roomId: '', health: 0, busy: false, wrecked: true });
+    }
+    for (const { roomId, car } of this.world.getOwnedParkedVehicles(playerId)) {
+      entries.set(car.id, { id: car.id, roomId, health: car.health, busy: Boolean(car.driver || car.occupants?.length), wrecked: false });
+    }
+    for (const player of this.getPlayers()) {
+      const car = this.getPlayerVehicle(player);
+      if (car?.owner?.kind === 'player' && car.owner.id === playerId) {
+        entries.set(car.id, { id: car.id, roomId: car.roomId, health: car.health, busy: true, wrecked: false });
+      }
+    }
+    return [...entries.values()];
+  }
+
+  /** Record wrecks only on actual destruction, never on vehicle entry or ordinary removal. */
+  rememberDestroyedOwnedCar(car: ParkedCar): void {
+    if (car.owner?.kind !== 'player') return;
+    const owner = this.getPlayers().find((player) => player.id === car.owner?.id);
+    if (!owner) return;
+    const state = normalizePhoneState(owner.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined);
+    const wreck = { ...detachedCar(car), health: 0 };
+    owner.snake.flags[PHONE_STATE_FLAG] = { ...state, vehicleWrecks: [...(state.vehicleWrecks ?? []).filter((entry) => entry.id !== car.id), wreck] };
+  }
+
+  deliverPhoneVehicle(carId: string, repair: boolean): { ok: boolean; message: string } {
+    const fail = (message: string) => ({ ok: false, message });
+    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone') return fail('Equip your phone first.');
+    const vehicle = this.getPhoneVehicles().find((entry) => entry.id === carId);
+    if (!vehicle || vehicle.busy || this.getFlag('vehicle.active')) return fail('Vehicle unavailable or occupied.');
+    if (vehicle.health <= 0 && !repair) return fail('Wreck recovery requires a repair.');
+    const state = this.getPhoneState();
+    const car = this.world.getParkedVehicle(carId) ?? state.vehicleWrecks?.find((entry) => entry.id === carId);
+    if (!car || car.owner?.kind !== 'player' || car.owner.id !== this.getLocalPlayerId()) return fail('That vehicle is not registered to you.');
+    const price = autoCareQuote(car.health, CAR_MAX_HEARTS, repair);
+    if (this.getScore() < price) return fail('Not enough score.');
+    const room = this.getCurrentRoom();
+    const head = this.snake.bodySegments[0];
+    if (!head) return fail('No delivery location.');
+    const local = this.worldToLocal(room.id, head);
+    const occupied = new Set<string>();
+    for (const player of this.getPlayers()) {
+      if (player.snake.currentRoomId !== room.id || !isPlayerInWorld(player)) continue;
+      for (const segment of player.snake.bodySegments) occupied.add(vectorKey(this.worldToLocalInRoom(room.id, segment)));
+    }
+    for (const actor of this.getActorsInCurrentRoom()) {
+      if (actor.presence?.materialized) occupied.add(vectorKey(actor.presence.position));
+    }
+    const blocker = this.vehicleSimulation.blocker(room.id, car.id);
+    const pose = findNearestValidCarPose(
+      { ...detachedCar(car), x: local.x + 3, y: local.y, angle: 0, health: repair ? CAR_MAX_HEARTS : car.health },
+      this.config.grid,
+      (cell) => occupied.has(vectorKey(cell)) || blocker(cell),
+      { maxRadius: 10, step: 1 },
+    );
+    if (!pose) return fail('No safe parking space in this room.');
+    // noteCarParked atomically relocates the existing indexed identity across rooms.
+    this.parkCar(room.id, pose);
+    this.addScore(-price);
+    this.setFlag(PHONE_STATE_FLAG, { ...state, vehicleWrecks: (state.vehicleWrecks ?? []).filter((entry) => entry.id !== carId) });
+    return { ok: true, message: repair ? 'Vehicle repaired and delivered nearby.' : 'Vehicle delivered nearby.' };
+  }
+
   spawnCarNearSnake(): ParkedCar | null {
     const room = this.getCurrentRoom();
     const head = this.snake.bodySegments[0];
@@ -17796,6 +17864,7 @@ export class SnakeGame implements QuestRuntime {
     if (moving || this.world.getRoadPoliceStops().has(vehicle.id)) {
       this.queuePoliceReplacement(vehicle, driver);
     }
+    this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
     if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
     this.explodeCar(roomId, VehicleSimulation.center(vehicle));
@@ -23193,12 +23262,24 @@ export class SnakeGame implements QuestRuntime {
     return this.createComputerRuntime(location, notify);
   }
 
+  openPhoneTerminal(notify: (message: string) => void): ComputerRuntime | undefined {
+    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone') return undefined;
+    return this.createComputerRuntime({ id: 'snakephone', roomId: this.snake.currentRoomId, x: 0, y: 0, hostname: 'snakephone', template: 'home' }, notify);
+  }
+
+  persistPhoneTerminal(runtime: ComputerRuntime): boolean {
+    if (this.runtimeMode === 'client-replica' || runtime.machineId !== 'snakephone' || this.getEquippedActiveTool() !== 'snakephone') return false;
+    this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), terminal: runtime.serialize() });
+    return true;
+  }
+
   private createComputerRuntime(
     location: ComputerLocation,
     notify: (message: string) => void,
   ): ComputerRuntime {
-    const isHome = location.template === 'home';
-    const saved = isHome ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state :
+    const mobile = location.id === 'snakephone';
+    const isHome = location.template === 'home' && !mobile;
+    const saved = mobile ? this.getPhoneState().terminal : isHome ? this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.state :
       this.getFlag<ComputerSaveData>(`custom.computer.${location.id}`);
     return new ComputerRuntime(
       location.hostname,
@@ -23248,6 +23329,7 @@ export class SnakeGame implements QuestRuntime {
       saved,
       true,
       location.id,
+      mobile,
     );
   }
 

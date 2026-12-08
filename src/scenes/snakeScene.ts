@@ -2633,6 +2633,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.inputModeManager.markKeyboardInput();
       const key = event.key.toLowerCase();
       if (this.phone?.isOpen()) {
+        if (this.phone.isTextInputActive()) return;
         const actions: ControlActionId[] = ['move.up', 'move.down', 'move.left', 'move.right', 'interact.confirm', 'back.cancel', 'menu.pause'];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
         if (action && !(event.repeat && action === 'interact.confirm')) {
@@ -3277,6 +3278,7 @@ export default class SnakeScene extends Phaser.Scene {
         weather: this.snakeGame.getAtmosphereForRoom(),
         score: this.snakeGame.getScore(),
         state: this.snakeGame.getPhoneState(),
+        vehicles: this.snakeGame.getPhoneVehicles(),
         remote: Boolean(this.sceneClient),
         controls: [
           getPrimaryBindingLabelForDisplay('interact.confirm', this.inputModeManager.getMode()) + ' Select',
@@ -3296,6 +3298,15 @@ export default class SnakeScene extends Phaser.Scene {
       },
       markRead: (actorId) => this.snakeGame.markPhoneNotificationsRead(actorId),
       setPreviews: (enabled) => this.snakeGame.setPhonePreviews(enabled),
+      openTerminal: () => this.snakeGame.openPhoneTerminal((message) => this.showQuestHintPopup(message, '#9ad1ff')),
+      saveTerminal: (runtime) => { if (this.snakeGame.persistPhoneTerminal(runtime)) this.isDirty = true; },
+      youtube: () => this.skillTree.getOverlay().getPhoneYouTubeManager(),
+      youtubeActive: (active) => this.skillTree.getOverlay().setPhoneYouTubeActive(active),
+      deliverVehicle: (id, repair) => {
+        const result = this.snakeGame.deliverPhoneVehicle(id, repair);
+        if (result.ok) { this.isDirty = true; this.gameSession.refreshSnapshot(); }
+        return result;
+      },
     });
     return this.phone;
   }

@@ -137,6 +137,7 @@ export class ComputerRuntime {
     saved?: ComputerSaveData,
     private readonly writable = template === 'home',
     readonly machineId = hostname,
+    private readonly mobile = false,
   ) {
     this.username = template === 'home' ? 'snake' : template;
     this.home = `/home/${this.username}`;
@@ -145,7 +146,7 @@ export class ComputerRuntime {
     if (!this.fs.isDirectory(this.home)) throw new Error('Missing home directory');
     if (saved) {
       if (['green', 'amber', 'white'].includes(saved.theme)) this.theme = saved.theme;
-      for (const name of this.writable ? saved.enabledMods.slice(0, MAX_MODS) : []) {
+      for (const name of this.writable && !this.mobile ? saved.enabledMods.slice(0, MAX_MODS) : []) {
         try {
           this.readHook(name);
           this.enabledMods.add(name);
@@ -206,7 +207,7 @@ export class ComputerRuntime {
   }
 
   dispatch(event: ComputerEvent, value?: string): string[] {
-    if (!this.writable) return [];
+    if (!this.writable || this.mobile) return [];
     const errors: string[] = [];
     for (const name of this.enabledMods) {
       try {
@@ -238,12 +239,15 @@ export class ComputerRuntime {
       return arg;
     };
     const output = (text = ''): ShellResult => ({ output: text });
+    if (this.mobile && (command === 'mod' || command === 'run')) throw new Error('Available on a desktop PC only');
     switch (command) {
       case undefined:
         return output();
       case 'help':
         return output(
-          'help pwd ls cd mkdir touch cat echo write rm cp mv edit run clear whoami hostname snake config mod\nUse quotes for spaces; run executes up to 64 lines. mod help explains hooks.',
+          this.mobile
+            ? 'help pwd ls cd mkdir touch cat echo write rm cp mv edit clear whoami hostname snake config\nUse quotes for spaces. Scripts and mods require a desktop PC.'
+            : 'help pwd ls cd mkdir touch cat echo write rm cp mv edit run clear whoami hostname snake config mod\nUse quotes for spaces; run executes up to 64 lines. mod help explains hooks.',
         );
       case 'pwd':
         return output(this.cwd);
@@ -368,7 +372,7 @@ export class ComputerRuntime {
           return output(entry.slice(key.length + 1));
         }
         if (arg === 'set' && args[1] === 'game.minimap.enabled') {
-          if (!this.writable) throw new Error('Permission denied');
+          if (this.mobile || !this.writable) throw new Error('Permission denied');
           if (!this.context.setMinimapEnabled) throw new Error('Setting unavailable');
           const value = args[2];
           if (value !== 'true' && value !== 'false') throw new Error('Expected true or false');
