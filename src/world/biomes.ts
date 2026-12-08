@@ -137,6 +137,8 @@ export interface BiomeDefinition {
   animalSpawnBias: Record<string, number>;
   /** Density: 0–100, percentage of eligible floor cells that roll for vegetation. 0 means no vegetation. */
   vegetationDensity?: number;
+  /** 0–100 bias toward regional rock formations, not a target percentage of solid tiles. */
+  rockiness?: number;
   generation?: BiomeGenerationProfile;
   transition?: BiomeTransitionProfile;
   peakZThreshold?: number;
@@ -190,6 +192,7 @@ const CAVE_TRANSITION: BiomeTransitionProfile = {
 const BIOMES: Record<BiomeId, BiomeDefinition> = {
   'verdigris-basin': {
     id: 'verdigris-basin',
+    rockiness: 20,
     title: 'Verdigris Basin',
     family: 'grassland',
     tags: ['temperate', 'wet', 'starter'],
@@ -222,6 +225,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'ember-waste': {
     id: 'ember-waste',
+    rockiness: 55,
     title: 'Ember Waste',
     family: 'desert',
     tags: ['hot', 'dry', 'dangerous', 'starter'],
@@ -265,6 +269,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'moonlit-parish': {
     id: 'moonlit-parish',
+    rockiness: 30,
     title: 'Moonlit Parish',
     family: 'weird',
     tags: ['cold', 'haunted', 'magical', 'starter'],
@@ -305,6 +310,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'sable-depths': {
     id: 'sable-depths',
+    rockiness: 70,
     title: 'Sable Depths',
     family: 'cave',
     tags: ['cold', 'underground', 'dangerous', 'cave', 'starter'],
@@ -350,6 +356,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'gloam-garden': {
     id: 'gloam-garden',
+    rockiness: 30,
     title: 'Gloam Garden',
     family: 'wetland',
     countsAs: ['forest'],
@@ -383,6 +390,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'elderwood-maze': {
     id: 'elderwood-maze',
+    rockiness: 20,
     title: 'Elderwood Maze',
     family: 'forest',
     tags: ['temperate', 'forest', 'dense', 'magical', 'dangerous', 'starter'],
@@ -429,6 +437,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'sunken-ocean': {
     id: 'sunken-ocean',
+    rockiness: 0,
     title: 'Sunken Ocean',
     family: 'ocean',
     tags: ['wet', 'oceanic', 'starter'],
@@ -472,6 +481,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'mosaic-coast': {
     id: 'mosaic-coast',
+    rockiness: 0,
     title: 'Mosaic Coast',
     family: 'town',
     countsAs: ['grassland'],
@@ -522,6 +532,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'home-hearth': {
     id: 'home-hearth',
+    rockiness: 0,
     title: 'Home Hearth',
     family: 'town',
     tags: ['warm', 'civilized', 'starter', 'special'],
@@ -554,6 +565,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'jade-peak-province': {
     id: 'jade-peak-province',
+    rockiness: 80,
     title: 'Jade Peak Province',
     family: 'mountain',
     tags: ['cold', 'wet', 'high-altitude', 'civilized', 'starter'],
@@ -604,6 +616,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'liberty-badlands': {
     id: 'liberty-badlands',
+    rockiness: 55,
     title: 'Liberty Badlands',
     family: 'desert',
     tags: ['hot', 'dry', 'sparse', 'starter'],
@@ -656,6 +669,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   rainforest: {
     id: 'rainforest',
+    rockiness: 25,
     title: 'Rainforest',
     family: 'forest',
     tags: ['hot', 'humid', 'wet', 'forest', 'dense'],
@@ -700,6 +714,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'wintergreen-forest': {
     id: 'wintergreen-forest',
+    rockiness: 45,
     title: 'Wintergreen Forest',
     family: 'forest',
     tags: ['cold', 'wet', 'forest', 'dense', 'high-altitude'],
@@ -734,6 +749,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'warm-coast': {
     id: 'warm-coast',
+    rockiness: 20,
     title: 'Warm Coast',
     family: 'ocean',
     tags: ['warm', 'wet', 'oceanic', 'shore'],
@@ -778,6 +794,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'frozen-sea': {
     id: 'frozen-sea',
+    rockiness: 0,
     title: 'Frozen Sea',
     family: 'ocean',
     tags: ['frigid', 'wet', 'oceanic', 'high-altitude'],
@@ -812,6 +829,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'ember-caverns': {
     id: 'ember-caverns',
+    rockiness: 85,
     title: 'Ember Caverns',
     family: 'cave',
     tags: ['hot', 'dry', 'underground', 'dangerous', 'cave'],
@@ -848,6 +866,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'fungal-grotto': {
     id: 'fungal-grotto',
+    rockiness: 50,
     title: 'Fungal Grotto',
     family: 'cave',
     tags: ['wet', 'humid', 'underground', 'cave', 'magical'],
@@ -894,6 +913,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'root-buried-tunnels': {
     id: 'root-buried-tunnels',
+    rockiness: 55,
     title: 'Root-Buried Tunnels',
     family: 'cave',
     countsAs: ['forest'],
@@ -941,6 +961,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'ash-steppe': {
     id: 'ash-steppe',
+    rockiness: 60,
     title: 'Ash Steppe',
     family: 'desert',
     tags: ['warm', 'dry', 'sparse', 'dangerous'],
@@ -975,6 +996,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'neon-underpass': {
     id: 'neon-underpass',
+    rockiness: 25,
     title: 'Neon Underpass',
     family: 'weird',
     countsAs: ['town'],
@@ -1024,6 +1046,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'glass-desert': {
     id: 'glass-desert',
+    rockiness: 65,
     title: 'Glass Desert',
     family: 'desert',
     tags: ['hot', 'dry', 'sparse', 'dangerous'],
@@ -1070,6 +1093,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'amber-dunes': {
     id: 'amber-dunes',
+    rockiness: 25,
     title: 'Amber Dunes',
     family: 'desert',
     tags: ['hot', 'dry', 'sparse', 'warm'],
@@ -1118,6 +1142,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'titan-ribcage': {
     id: 'titan-ribcage',
+    rockiness: 65,
     title: 'Titan Ribcage',
     family: 'cave',
     tags: ['cold', 'dry', 'underground', 'dangerous', 'cave'],
@@ -1163,6 +1188,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'radioactive-orchard': {
     id: 'radioactive-orchard',
+    rockiness: 35,
     title: 'Radioactive Orchard',
     family: 'forest',
     tags: ['warm', 'humid', 'forest', 'dangerous', 'magical'],
@@ -1211,6 +1237,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'clockwork-quarry': {
     id: 'clockwork-quarry',
+    rockiness: 90,
     title: 'Clockwork Quarry',
     family: 'mountain',
     tags: ['temperate', 'dry', 'high-altitude', 'civilized', 'dangerous'],
@@ -1258,6 +1285,7 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
   },
   'provence-valley': {
     id: 'provence-valley',
+    rockiness: 25,
     title: 'Provence Valley',
     family: 'grassland',
     tags: ['warm', 'temperate', 'civilized'],

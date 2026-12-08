@@ -1,3 +1,4 @@
+import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
 import {
   drainAchievementEvents,
@@ -1252,7 +1253,7 @@ const SIMULATION_MODE_RULES: Record<GameMode, Record<string, ClockRule>> = {
 
 interface VillageResidentRetainedTarget {
   sprite: Phaser.GameObjects.Image;
-  textures: { idle: string; blink: string };
+  textures: { idle: string; blink: string; dig?: string };
   blinkOffset: number;
   indicator: Phaser.GameObjects.Text;
   speechText: Phaser.GameObjects.Text;
@@ -1306,6 +1307,7 @@ export default class SnakeScene extends Phaser.Scene {
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
   private closeComputerTerminal: (() => void) | null = null;
+  private phone: PhoneOverlay | null = null;
   private questHud!: QuestHud;
   private questPopup!: QuestPopup;
   private villageShopPopup!: ChoicePopup;
@@ -1761,6 +1763,8 @@ export default class SnakeScene extends Phaser.Scene {
         sceneVehicle: Boolean(this.drivingCar),
         activeVehicle: Boolean(this.snakeGame?.getFlag('vehicle.active')),
         manualResumePending: Boolean(this.snakeGame?.getFlag('traversal.manualResumePending')),
+        awaitingLevelUpDirection: this.awaitingLevelUpDirection,
+        sidewinderPrimed: this.sidewinderPrimed,
         vehicleReconciliations: this.vehicleMovementReconciliations,
       },
     };
@@ -2632,6 +2636,24 @@ export default class SnakeScene extends Phaser.Scene {
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
       const key = event.key.toLowerCase();
+      if (this.phone?.isOpen()) {
+        if (this.phone.isTextInputActive()) return;
+        const actions: ControlActionId[] = [
+          'move.up',
+          'move.down',
+          'move.left',
+          'move.right',
+          'interact.confirm',
+          'back.cancel',
+          'menu.pause',
+        ];
+        const action = actions.find((id) => isKeyboardEventForAction(event, id));
+        if (action && !(event.repeat && action === 'interact.confirm')) {
+          this.routePhoneAction(action);
+        }
+        event.preventDefault();
+        return;
+      }
       if (
         this.sceneClient &&
         !this.remoteDeath &&
@@ -2647,6 +2669,10 @@ export default class SnakeScene extends Phaser.Scene {
             this.skillTree.hideOverlay();
           }
         });
+        return;
+      }
+      if (isKeyboardEventForAction(event, 'aim.fire') && !event.repeat && this.openPhone()) {
+        event.preventDefault();
         return;
       }
       const controlDirection = this.getKeyboardControlDirection(event);
@@ -3091,6 +3117,7 @@ export default class SnakeScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.markPointerInputMode(pointer);
+      if (this.phone?.isOpen()) return;
       if (this.deathCutscene) {
         if (this.questPopup.isVisible() || this.villageShopPopup.isVisible()) {
           return;
@@ -3103,6 +3130,16 @@ export default class SnakeScene extends Phaser.Scene {
       }
       if (pointer.button !== 0) {
         return;
+      }
+      if (!this.sceneClient && !this.minecraftMode && !this.choicePopupVisible) {
+        const computer = this.snakeGame.getNearbyComputer();
+        if (
+          computer &&
+          Math.floor(pointer.worldX / this.grid.cell) === computer.x &&
+          Math.floor(pointer.worldY / this.grid.cell) === computer.y &&
+          this.tryInteractComputer()
+        )
+          return;
       }
       // Handle Minecraft mode pointer events
       if (this.minecraftMode && this.minecraftFeature) {
@@ -3165,6 +3202,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleActiveToolClick(direction: Vector2Like, aim: Vector2Like): void {
+    if (this.snakeGame.getEquippedActiveTool() === 'snakephone') {
+      this.openPhone();
+      return;
+    }
     if (this.sceneClient) {
       const tool = this.snakeGame.getEquippedActiveTool();
       if (tool === 'gopro') {
@@ -3239,6 +3280,81 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.snakeGame.firePlayerShot(direction)) {
       this.isDirty = true;
     }
+  }
+
+  private openPhone(): boolean {
+    if (
+      this.paused ||
+      this.titleVisible ||
+      this.deathCutscene ||
+      this.drivingCar ||
+      this.isModalPopupVisible()
+    )
+      return false;
+    if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
+    this.ensurePhoneOverlay().show();
+    return true;
+  }
+
+  private ensurePhoneOverlay(): PhoneOverlay {
+    this.phone ??= new PhoneOverlay({
+      read: () => ({
+        weather: this.snakeGame.getAtmosphereForRoom(),
+        score: this.snakeGame.getScore(),
+        state: this.snakeGame.getPhoneState(),
+        vehicles: this.snakeGame.getPhoneVehicles(),
+        remote: Boolean(this.sceneClient),
+        controls: [
+          getPrimaryBindingLabelForDisplay('interact.confirm', this.inputModeManager.getMode()) +
+            ' Select',
+          getPrimaryBindingLabelForDisplay('back.cancel', this.inputModeManager.getMode()) +
+            ' Back',
+        ].join(' · '),
+      }),
+      setCart: (cart) => this.snakeGame.setPhoneCart(cart),
+      checkout: (tier) => {
+        const result = this.snakeGame.checkoutPhoneCart(tier);
+        this.isDirty = true;
+        return result;
+      },
+      sendText: (actorId, intent) => {
+        const result = this.snakeGame.sendPhoneText(actorId, intent);
+        this.isDirty = true;
+        return result;
+      },
+      markRead: (actorId) => this.snakeGame.markPhoneNotificationsRead(actorId),
+      setPreviews: (enabled) => this.snakeGame.setPhonePreviews(enabled),
+      openTerminal: () =>
+        this.snakeGame.openPhoneTerminal((message) => this.showQuestHintPopup(message, '#9ad1ff')),
+      saveTerminal: (runtime) => {
+        if (this.snakeGame.persistPhoneTerminal(runtime)) this.isDirty = true;
+      },
+      youtube: () => this.skillTree.getOverlay().getPhoneYouTubeManager(),
+      youtubeActive: (active) => this.skillTree.getOverlay().setPhoneYouTubeActive(active),
+      deliverVehicle: (id, repair) => {
+        const result = this.snakeGame.deliverPhoneVehicle(id, repair);
+        if (result.ok) {
+          this.isDirty = true;
+          this.gameSession.refreshSnapshot();
+        }
+        return result;
+      },
+    });
+    return this.phone;
+  }
+
+  private routePhoneAction(action: ControlActionId): boolean {
+    const commands: Partial<Record<ControlActionId, ControllerNavCommand>> = {
+      'move.up': 'up',
+      'move.down': 'down',
+      'move.left': 'left',
+      'move.right': 'right',
+      'interact.confirm': 'confirm',
+      'back.cancel': 'cancel',
+      'menu.pause': 'menu',
+    };
+    const command = commands[action];
+    return command ? (this.phone?.navigate(command) ?? false) : false;
   }
 
   private toggleGoProRecording(): void {
@@ -3632,6 +3748,11 @@ export default class SnakeScene extends Phaser.Scene {
   private handleMobileControlAction(actionId: ControlActionId): void {
     this.inputModeManager.markTouchInput();
     this.emitInputActionDebug(actionId, 'touch');
+    if (this.phone?.isOpen()) {
+      this.routePhoneAction(actionId);
+      return;
+    }
+    if (actionId === 'aim.fire' && this.openPhone()) return;
 
     if (this.snakeGame.getFarmTool()) {
       if (actionId === 'interact.confirm') void this.performInteractAction();
@@ -3706,6 +3827,11 @@ export default class SnakeScene extends Phaser.Scene {
       onDirection: (x: number, y: number) => {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
+        if (this.phone?.isOpen()) {
+          const action = directionToMoveAction({ x, y });
+          if (action) this.routePhoneAction(action);
+          return;
+        }
         if (this.awaitingLevelUpDirection && !this.resumeAfterLevelUpDirection()) {
           return;
         }
@@ -3730,6 +3856,10 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
         this.emitInputActionDebug('menu.pause', 'touch');
+        if (this.phone?.isOpen()) {
+          this.phone.close();
+          return;
+        }
         if (this.snakeGame.getStructurePlacement()) {
           this.cancelStructurePlacement();
           return;
@@ -4265,6 +4395,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private initGame(startPaused = true, resetAchievements = false): void {
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     this.setBossStepIntervalMs(this.baseBossStepIntervalMs);
     this.setActorStepIntervalMs(this.baseActorStepIntervalMs);
     this.setBulletStepIntervalMs(this.baseBulletStepIntervalMs);
@@ -5949,7 +6081,9 @@ export default class SnakeScene extends Phaser.Scene {
         this.questPopup.setDepth(70);
         this.juice.stopHeavenMusic();
         this.juice.stopHellMusic();
+        this.clearDeathReturnControls();
         this.paused = false;
+        this.syncRemoteMovementHold();
         getDebugBus()?.setRunPhase('playing');
         const position = this.tileToWorld(this.snakeGame.getSnakeBody()[0] ?? null);
         this.juice.revivalGhostStart(position.x, position.y);
@@ -6227,14 +6361,34 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
+  /** Clear presentation-only locks left by a previous action/level-up. */
+  private clearDeathReturnControls(): void {
+    this.sidewinderPrimed = false;
+    this.awaitingLevelUpDirection = false;
+    this.levelUpDirectionUnlocked = false;
+    this.levelUpDirectionUnlockTimer?.remove(false);
+    this.levelUpDirectionUnlockTimer = null;
+    if (this.levelUpPrompt) {
+      this.tweens.killTweensOf(this.levelUpPrompt);
+      this.levelUpPrompt.destroy(true);
+      this.levelUpPrompt = null;
+    }
+    this.drivingCar = this.snakeGame.getFlag<DrivingCarState>('vehicle.active') ?? null;
+    this.resetCarControls();
+    this.setChoicePopupVisible(false);
+    this.simulationScheduler.resetClock('action');
+  }
+
   private finalizeDeathCutscene(cutscene: DeathCutsceneState): void {
     if (this.sceneClient) {
       void this.submitDeathChoice('return');
       return;
     }
+    if (cutscene.completed) return;
     cutscene.completed = true;
     this.questPopup.hide();
     this.villageShopPopup.hide();
+    this.setChoicePopupVisible(false);
     this.tweens.add({
       targets: cutscene.container,
       alpha: 0,
@@ -6257,6 +6411,12 @@ export default class SnakeScene extends Phaser.Scene {
               angelKind: cutscene.rescuer === 'goblin-angel' ? 'goblin' : 'normal',
             });
           }
+          this.gameSession.finishLocalDeathRecovery();
+          this.clearDeathReturnControls();
+          // A deliberate direction is still required after a local rescue.
+          this.setFlag('traversal.manualResumePending', true);
+          this.setChoicePopupVisible(false);
+          this.resetCarControls();
           this.paused = false;
           getDebugBus()?.setRunPhase('playing');
           this.currentApple = this.snakeGame.getApple(this.snakeGame.getCurrentRoom().id);
@@ -6269,6 +6429,9 @@ export default class SnakeScene extends Phaser.Scene {
         ) {
           this.skillTree.setExtraLifeCharges(1);
           this.grantHellEscapeRewards();
+          this.gameSession.finishLocalDeathRecovery();
+          this.clearDeathReturnControls();
+          this.setChoicePopupVisible(false);
           this.recordAchievementEvent({
             type: 'divine:escapedHell',
             itemId: HELL_ESCAPE_ITEM_ID,
@@ -7107,7 +7270,7 @@ export default class SnakeScene extends Phaser.Scene {
       },
     });
     saveManagerV2
-      .appendSave(sessionId, data)
+      .appendSave(sessionId, data, 'autosave')
       .then(() => {
         this.persistentAutosaveFailureKey = null;
         getDebugBus()?.emit({
@@ -7154,7 +7317,7 @@ export default class SnakeScene extends Phaser.Scene {
     error: unknown,
   ): void {
     const serialized = serializeErrorLike(error);
-    const key = `${saveType}:${serialized.name ?? 'Error'}:${serialized.message ?? 'unknown'}`;
+    const key = `${saveType}:${serialized.name ?? 'Error'}`;
     if (this.persistentAutosaveFailureKey === key) {
       this.emitNotificationLifecycle('notification.replaced', {
         notificationId: 'save-failure-warning',
@@ -7185,6 +7348,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     this.partyOverlay?.destroy();
     this.partyOverlay = null;
     this.serverConnectionMenu?.destroy();
@@ -8507,15 +8672,12 @@ export default class SnakeScene extends Phaser.Scene {
     return this.achievementManager.getState();
   }
 
-  saveGameToSession(
+  async saveGameToSession(
     _religionChoice?: unknown,
     _classChoice?: unknown,
     _backgroundChoice?: unknown,
-  ): void {
-    if (this.sceneClient) {
-      void this.saveRemoteCheckpoint();
-      return;
-    }
+  ): Promise<boolean> {
+    if (this.sceneClient) return this.saveRemoteCheckpoint();
     void _religionChoice;
     void _classChoice;
     void _backgroundChoice;
@@ -8545,8 +8707,8 @@ export default class SnakeScene extends Phaser.Scene {
         saveSizeBreakdown: saveSize.breakdown,
       },
     });
-    saveManagerV2
-      .appendSave(sessionId, data)
+    const saved = await saveManagerV2
+      .appendSave(sessionId, data, 'manual')
       .then(() => {
         this.persistentAutosaveFailureKey = null;
         getDebugBus()?.emit({
@@ -8567,6 +8729,7 @@ export default class SnakeScene extends Phaser.Scene {
           },
         });
         this.showQuestHintPopup('Game saved.', '#5dd6a2');
+        return true;
       })
       .catch((err: unknown) => {
         console.error('[SnakeScene] Failed to save game:', err);
@@ -8586,8 +8749,10 @@ export default class SnakeScene extends Phaser.Scene {
             error: serializeErrorLike(err),
           },
         });
+        return false;
       });
     this.currentSnapshot = this.gameSession.getSnapshot();
+    return saved;
   }
 
   async saveRemoteCheckpoint(): Promise<boolean> {
@@ -9056,7 +9221,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.currentSessionId = sessionId;
       this.prepareCharacterSave();
       const data = this.snakeGame.getSaveData();
-      await saveManagerV2.appendSave(sessionId, data);
+      await saveManagerV2.appendSave(sessionId, data, 'initial');
       this.setFlag('run.startChoicesReady', true);
       this.hideTitleScreen();
       this.featureManager.call('onRunStarted', this);
@@ -9073,7 +9238,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private loadGameFromTitle(): void {
-    this.saveLoadMenu?.hide();
+    this.saveLoadMenu?.destroy();
     this.saveLoadMenu = new SaveLoadMenu(this, saveManagerV2);
     this.saveLoadMenu.setControllerMode(this.inputModeManager.getMode() === 'controller');
     this.saveLoadMenu.setDepth(9999);
@@ -9086,11 +9251,11 @@ export default class SnakeScene extends Phaser.Scene {
           return;
         }
         this.hideTitleScreen();
-        this.saveLoadMenu?.hide();
+        this.saveLoadMenu?.destroy();
         this.saveLoadMenu = null;
       },
       () => {
-        this.saveLoadMenu?.hide();
+        this.saveLoadMenu?.destroy();
         this.saveLoadMenu = null;
         this.showTitleScreen('main');
       },
@@ -9104,7 +9269,7 @@ export default class SnakeScene extends Phaser.Scene {
   openSaveLoadMenuFromGame(): void {
     if (this.sceneClient) {
       this.paused = true;
-      this.saveLoadMenu?.hide();
+      this.saveLoadMenu?.destroy();
       this.saveLoadMenu = new SaveLoadMenu(this, new RemoteCheckpointBrowser(this.sceneClient));
       void this.saveLoadMenu.show(
         () => {
@@ -9113,20 +9278,21 @@ export default class SnakeScene extends Phaser.Scene {
             playerId: this.snakeGame.getLocalPlayerId(),
           }).then((result) => {
             if (result.ok) {
-              this.saveLoadMenu?.hide();
+              this.saveLoadMenu?.destroy();
               this.saveLoadMenu = null;
               this.paused = false;
             }
           });
         },
         () => {
+          this.saveLoadMenu?.destroy();
           this.saveLoadMenu = null;
           this.paused = false;
         },
       );
       return;
     }
-    this.saveLoadMenu?.hide();
+    this.saveLoadMenu?.destroy();
     this.saveLoadMenu = new SaveLoadMenu(this, saveManagerV2);
     this.saveLoadMenu.setControllerMode(this.inputModeManager.getMode() === 'controller');
     this.saveLoadMenu.setDepth(9999);
@@ -9135,7 +9301,7 @@ export default class SnakeScene extends Phaser.Scene {
       async (sessionId: string, data: GameSaveData) => {
         const menu = this.saveLoadMenu;
         this.saveLoadMenu = null;
-        menu?.hide();
+        menu?.destroy();
         if (!this.applyLoadedGame(sessionId, data)) {
           this.titleMessageText?.setText('Failed to load game.');
           this.showTitleScreen('main');
@@ -9146,7 +9312,7 @@ export default class SnakeScene extends Phaser.Scene {
         // No back target in-game: just close the menu and keep playin' on.
         const menu = this.saveLoadMenu;
         this.saveLoadMenu = null;
-        menu?.hide();
+        menu?.destroy();
         this.paused = false;
       },
     );
@@ -9155,6 +9321,8 @@ export default class SnakeScene extends Phaser.Scene {
   /** Apply a loaded save to the live game; returns false when the load fails. */
   private applyLoadedGame(sessionId: string, data: GameSaveData): boolean {
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     // Loading reuses the unique session this save belongs to.
     this.currentSessionId = sessionId;
     const success = this.snakeGame.loadFromSaveData(data);
@@ -10950,6 +11118,7 @@ export default class SnakeScene extends Phaser.Scene {
   private isModalPopupVisible(): boolean {
     return Boolean(
       this.closeComputerTerminal ||
+      this.phone?.isOpen() ||
       this.questPopup?.isVisible() ||
       this.choicePopupVisible ||
       this.datingScenePopup?.isVisible() ||
@@ -11715,6 +11884,21 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
+      const phone = this.ensurePhoneOverlay();
+      if (
+        this.deathCutscene ||
+        this.remoteDeath ||
+        this.paused ||
+        this.snakeGame.getEquippedActiveTool() !== 'snakephone'
+      ) {
+        phone.close();
+      }
+      phone.update(this.time.now);
+    } else if (this.phone) {
+      this.phone.destroy();
+      this.phone = null;
+    }
     this.updatePerformanceHud(delta);
     const firstPersonActive = this.isFirstPersonPresentationActive();
     const dlss5PresentationActive = this.shouldUseDlss5Presentation();
@@ -11936,6 +12120,11 @@ export default class SnakeScene extends Phaser.Scene {
         this.playControllerFeedback('confirm');
         continue;
       }
+      if (this.phone?.isOpen()) {
+        if (event.actionId) this.routePhoneAction(event.actionId);
+        else if (!event.bindingLabel && event.command) this.phone.navigate(event.command);
+        continue;
+      }
       const wasUiContext = this.isControllerUiContext();
       if (!wasUiContext && event.actionId && this.handleControllerAction(event.actionId)) {
         this.playControllerFeedback('confirm');
@@ -11990,10 +12179,11 @@ export default class SnakeScene extends Phaser.Scene {
       case 'save.quick':
         this.saveUI.save();
         return true;
+      case 'aim.fire':
+        return this.openPhone();
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
-      case 'aim.fire':
       case 'move.up':
       case 'move.down':
       case 'move.left':
@@ -12004,6 +12194,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private isControllerUiContext(): boolean {
     return Boolean(
+      this.phone?.isOpen() ||
       this.titleVisible ||
       this.paused ||
       this.saveLoadMenu?.isVisible() ||
@@ -16463,7 +16654,9 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.offeredQuest) return null;
     const computer = !this.sceneClient && this.snakeGame.getNearbyComputer();
     if (computer) {
-      return { text: `Use ${computer.hostname} (${this.getInteractPromptText()})` };
+      return {
+        text: `${computer.template === 'home' ? 'Use' : 'Inspect'} ${computer.hostname} (${this.getInteractPromptText()})`,
+      };
     }
     if (this.isInHouse()) return null;
     const questActorHint = this.snakeGame.getNearbyQuestActorHint();
@@ -16764,12 +16957,44 @@ export default class SnakeScene extends Phaser.Scene {
 
   /** The station is selected in inventory, then deployed through a validated world intent. */
   private tryInteractComputer(): boolean {
-    if (this.sceneClient || this.paused || this.offeredQuest || this.choicePopupVisible) {
+    if (
+      this.sceneClient ||
+      this.paused ||
+      this.offeredQuest ||
+      this.choicePopupVisible ||
+      this.villageShopPopup.isVisible() ||
+      this.questPopup.isVisible()
+    )
       return false;
+    const location = this.snakeGame.getNearbyComputer();
+    if (!location) return false;
+    if (location.template !== 'home') {
+      this.villageShopPopup.show(
+        location.hostname,
+        [
+          { id: 'leave', title: 'Leave', description: 'Respect the owner’s computer.' },
+          {
+            id: 'access',
+            title: 'Access computer',
+            description: 'Use the terminal with write access. Unauthorized access is a crime.',
+          },
+        ],
+        (id) => {
+          if (id === 'access') this.openComputerSession(location.id);
+        },
+      );
+      return true;
     }
+    this.openComputerSession();
+    return true;
+  }
+
+  private openComputerSession(confirmedUnauthorizedAccess?: string): boolean {
+    if (this.sceneClient || this.closeComputerTerminal) return false;
     try {
-      const runtime = this.snakeGame.openNearbyComputer((message) =>
-        this.showQuestHintPopup(message, '#9ad1ff'),
+      const runtime = this.snakeGame.openNearbyComputer(
+        (message) => this.showQuestHintPopup(message, '#9ad1ff'),
+        confirmedUnauthorizedAccess,
       );
       if (!runtime) return false;
       this.paused = true;
@@ -17052,7 +17277,7 @@ export default class SnakeScene extends Phaser.Scene {
       {
         id: 'guild-black-market',
         title: 'Find Black Market',
-        description: 'Browse the same market table with town-sized stock and worse lighting.',
+        description: 'Browse contraband and specialized equipment from the guild’s stock.',
       },
     ];
     for (const job of freshTown.guildJobs.filter((entry) => entry.status === 'available')) {
@@ -17251,6 +17476,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.skillTree?.isOverlayVisible()) stack.push('skill-tree');
     if (this.pauseUI?.isVisible()) stack.push('pause-menu');
     if (this.closeComputerTerminal) stack.push('computer-terminal');
+    if (this.phone?.isOpen()) stack.push('snakephone');
     const panel = stack[stack.length - 1] ?? null;
     const pauseOwner = this.deathCutscene
       ? 'death-cutscene'
@@ -22718,14 +22944,6 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const candidates: Array<RelationshipCandidateProfile & { x: number; y: number }> =
       this.snakeGame.getPresentRelationshipProfilesForRoom(room.id);
-    if (room.molemanDigSite) {
-      const foreman = room.molemanDigSite.foreman;
-      candidates.push({
-        ...this.getMolemanRelationshipProfile(room),
-        x: foreman.x,
-        y: foreman.y,
-      });
-    }
     const nearest = candidates
       .filter((candidate) => {
         const state = this.snakeGame.getRelationshipState(candidate);
@@ -22764,11 +22982,13 @@ export default class SnakeScene extends Phaser.Scene {
         )),
     );
     if (!profile.actorId) {
+      this.setChoicePopupVisible(false);
       this.paused = false;
       return;
     }
     const begun = await this.beginActorInteraction(profile.actorId, !skipBark);
     if (!begun.ok) {
+      this.setChoicePopupVisible(false);
       this.paused = false;
       return;
     }
@@ -22800,6 +23020,22 @@ export default class SnakeScene extends Phaser.Scene {
           : undefined;
         if (id === 'leave') {
           this.resumeGameplayAfterModal();
+          return;
+        }
+        if (id === 'exchange-numbers' && profile.actorId && !this.sceneClient) {
+          const reply = this.snakeGame.exchangePhoneNumbers(profile.actorId);
+          this.showQuestDialogue(
+            profile.displayName,
+            [reply],
+            {
+              onClose: () => {
+                this.closeQuestPopup();
+                void this.showRelationshipRoot(profile, true);
+              },
+            },
+            { closeLabel: 'Talk', nextLabel: 'Listen' },
+            this.speakerForRelationshipProfile(profile, conversationPortraitId),
+          );
           return;
         }
         if (
@@ -22882,8 +23118,10 @@ export default class SnakeScene extends Phaser.Scene {
           this.paused = false;
           return;
         }
-        if (id.startsWith('pay-fine:')) {
-          const response = await this.actorIntent('pay-fine');
+        if (id.startsWith('pay-fine:') || id === 'refuse-fine') {
+          const response = await this.actorIntent(
+            id === 'refuse-fine' ? 'refuse-fine' : 'pay-fine',
+          );
           this.showQuestHintPopup(
             response.message ?? response.reason ?? 'Unavailable.',
             response.ok ? '#b6ff6a' : '#ff6b6b',
@@ -23046,6 +23284,23 @@ export default class SnakeScene extends Phaser.Scene {
     profile: RelationshipCandidateProfile,
     canPickpocket: boolean,
   ): Array<{ id: string; title: string; description: string }> {
+    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
+    if (fine?.pursuing) {
+      return [
+        {
+          id: `pay-fine:${fine.cost}`,
+          title: `Pay Fine - ${fine.cost} score`,
+          description: 'Lower the issuing town’s wanted level by one.',
+        },
+        {
+          id: 'refuse-fine',
+          title: 'Refuse',
+          description: fine.refusalEscalates
+            ? 'Refusal will raise your wanted level and trigger the alarm.'
+            : 'The fine remains outstanding.',
+        },
+      ];
+    }
     const actorMenu = profile.actorId
       ? this.snakeGame.getActorInteractionMenu(profile.actorId)
       : null;
@@ -23084,6 +23339,21 @@ export default class SnakeScene extends Phaser.Scene {
         { id: 'leave', title: 'Leave', description: 'Keep things safely ordinary.' },
       ];
     }
+    const phoneOptions =
+      !this.sceneClient &&
+      profile.actorId &&
+      this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
+      !this.snakeGame
+        .getPhoneState()
+        .contacts.some((contact) => contact.actorId === profile.actorId)
+        ? [
+            {
+              id: 'exchange-numbers',
+              title: 'Exchange Numbers',
+              description: 'Ask to stay in touch by phone.',
+            },
+          ]
+        : [];
     const options = actorMenu.options
       .filter((option) => isSnakeSceneSupportedActorInteraction(option.id))
       .filter((option) => option.enabled || option.id === 'shop')
@@ -23096,6 +23366,7 @@ export default class SnakeScene extends Phaser.Scene {
     return [
       ...weddingOptions,
       ...this.townSpecialistInteractionOptions(profile),
+      ...phoneOptions,
       ...options.filter((option) => !this.shouldSuppressGenericTownOption(profile, option.id)),
     ];
   }
@@ -23142,15 +23413,11 @@ export default class SnakeScene extends Phaser.Scene {
         });
       }
     }
-    if (
-      town &&
-      town.wantedLevel > 0 &&
-      (actorRole === 'guard' || actorRole === 'gateGuard' || actorRole === 'resident')
-    ) {
-      const fine = 8 + town.wantedLevel * 7;
+    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
+    if (fine) {
       options.push({
-        id: `pay-fine:${fine}`,
-        title: `Pay Fine - ${fine} score`,
+        id: `pay-fine:${fine.cost}`,
+        title: `Pay Fine - ${fine.cost} score`,
         description: 'Lower wanted by one and give paperwork a brief victory.',
       });
     }
@@ -24227,12 +24494,50 @@ export default class SnakeScene extends Phaser.Scene {
 
   private lastPresentedEncounterToken: number | null = null;
   private encounterDecisionPending = false;
+  private lastLawPromptKey = '';
+  private lastLawPromptAtMs = -Infinity;
+
+  private maybePresentLawEncounter(): void {
+    const pursuit =
+      this.snakeGame.getFlag<import('../world/regionalLaw.js').RegionalPursuit>('law.pursuit');
+    if (!pursuit || pursuit.responseLevel >= 3) {
+      this.lastLawPromptKey = '';
+      this.lastLawPromptAtMs = -Infinity;
+      return;
+    }
+    if (
+      this.paused ||
+      this.offeredQuest ||
+      this.choicePopupVisible ||
+      this.questPopup.isVisible() ||
+      this.villageShopPopup.isVisible()
+    ) {
+      return;
+    }
+    const profile = this.snakeGame
+      .getPresentRelationshipProfilesForRoom()
+      .find(
+        (candidate) =>
+          pursuit.officerIds.includes(candidate.actorId) &&
+          this.distanceFromHeadToLocal(candidate) <= 1 &&
+          this.snakeGame.canInteractWithActor(candidate.actorId) &&
+          this.snakeGame.getActorFineOffer(candidate.actorId)?.pursuing,
+      );
+    if (!profile) return;
+    const key = `${pursuit.originTownId}:${pursuit.responseLevel}`;
+    if (key === this.lastLawPromptKey && this.time.now - this.lastLawPromptAtMs < 10_000) return;
+    this.lastLawPromptKey = key;
+    this.lastLawPromptAtMs = this.time.now;
+    void this.showRelationshipRoot(profile);
+  }
+
   private maybePresentRandomEncounter(): void {
     const forced = this.sceneClient
       ? this.sceneClient.getSnapshot().forcedEncounter
       : this.snakeGame.beginAdjacentRandomEncounter();
     if (!forced) {
       this.lastPresentedEncounterToken = null;
+      this.maybePresentLawEncounter();
       return;
     }
     if (
@@ -24461,7 +24766,7 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const room = this.snakeGame.getCurrentRoom();
-    const giver = room.questGiver ?? room.molemanDigSite?.foreman;
+    const giver = room.questGiver;
     if (!giver) {
       this.questGiverSprite.setVisible(false);
       return;
@@ -24478,53 +24783,28 @@ export default class SnakeScene extends Phaser.Scene {
       this.questGiverSprite.setVisible(false);
       return;
     }
-    const isMoleman = giver.portraitId === 'moleman-foreman';
-    const palette =
-      giver.portraitId === 'moleman-foreman'
-        ? {
-            robeColor: '#5b4630',
-            trimColor: '#d6b36a',
-            outlineColor: '#1b130c',
-            eyeColor: '#fff7cf',
-          }
-        : giver.portraitId?.startsWith('goblin-')
-          ? this.paletteForGoblinResident(
-              disposition.hostility === 'hostile'
-                ? 'violent'
-                : disposition.hostility === 'warning'
-                  ? 'wary'
-                  : this.snakeGame.getFactionAlignment('goblin-camps').standing,
-            )
-          : this.paletteForQuestGiverDisposition(disposition.hostility);
+    const palette = giver.portraitId?.startsWith('goblin-')
+      ? this.paletteForGoblinResident(
+          disposition.hostility === 'hostile'
+            ? 'violent'
+            : disposition.hostility === 'warning'
+              ? 'wary'
+              : this.snakeGame.getFactionAlignment('goblin-camps').standing,
+        )
+      : this.paletteForQuestGiverDisposition(disposition.hostility);
     const spriteSize = Math.max(18, Math.floor(this.grid.cell * 0.92));
-    const textures = isMoleman
-      ? this.runtimeSpriteFactory.ensureRecipe(molemanSpriteRecipe, spriteSize, {
-          furColor: '#5b4630',
-          bellyColor: '#e0c089',
-          clawColor: '#fff2ba',
-          helmetColor: '#54706f',
-          outlineColor: '#1b130c',
-          eyeColor: '#fff7cf',
-        } satisfies MolemanSpritePalette)
-      : this.runtimeSpriteFactory.ensureRecipe(questGiverSpriteRecipe, spriteSize, palette);
-    const animKey = isMoleman
-      ? `moleman-${room.id}-idle`
-      : `quest-giver-${disposition.hostility}-idle`;
-    const animFrames = isMoleman
-      ? [
-          { key: textures.idle },
-          {
-            key: (textures as Record<'idle' | 'blink' | 'dig', string>).dig,
-          },
-          { key: textures.idle },
-          { key: textures.blink },
-        ]
-      : [{ key: textures.idle }, { key: textures.blink }];
+    const textures = this.runtimeSpriteFactory.ensureRecipe(
+      questGiverSpriteRecipe,
+      spriteSize,
+      palette,
+    );
+    const animKey = `quest-giver-${disposition.hostility}-idle`;
+    const animFrames = [{ key: textures.idle }, { key: textures.blink }];
     if (!this.anims.exists(animKey)) {
       this.anims.create({
         key: animKey,
         frames: animFrames,
-        frameRate: isMoleman ? 3 : disposition.hostility === 'hostile' ? 4 : 2,
+        frameRate: disposition.hostility === 'hostile' ? 4 : 2,
         repeat: -1,
       });
     }
@@ -24555,6 +24835,33 @@ export default class SnakeScene extends Phaser.Scene {
       .setAlpha(hostileAlpha)
       .setFlipX(flipX)
       .setVisible(true);
+  }
+
+  private getMolemanWorldTextures() {
+    return this.runtimeSpriteFactory.ensureRecipe(
+      molemanSpriteRecipe,
+      Math.max(18, Math.floor(this.grid.cell * 0.92)),
+      {
+        furColor: '#5b4630',
+        bellyColor: '#e0c089',
+        clawColor: '#fff2ba',
+        helmetColor: '#54706f',
+        outlineColor: '#1b130c',
+        eyeColor: '#fff7cf',
+      } satisfies MolemanSpritePalette,
+    );
+  }
+
+  private actorWorldTextureAt(
+    textures: VillageResidentRetainedTarget['textures'],
+    blinkOffset: number,
+  ): string {
+    const phase = this.time.now + blinkOffset;
+    if (textures.dig) {
+      const frame = Math.floor(phase / 333) % 4;
+      return frame === 1 ? textures.dig : frame === 3 ? textures.blink : textures.idle;
+    }
+    return phase % 4_500 < 180 ? textures.blink : textures.idle;
   }
 
   private updateVillageResidentSprites(): void {
@@ -24637,17 +24944,19 @@ export default class SnakeScene extends Phaser.Scene {
         : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
       const palette = actorFacePalette(resident.actorId, base, isGoblin);
-      const textures = this.runtimeSpriteFactory.ensureRecipe(
-        actorFaceSpriteRecipe,
-        actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-        palette,
-      );
+      const textures =
+        actor.species === 'moleman'
+          ? this.getMolemanWorldTextures()
+          : this.runtimeSpriteFactory.ensureRecipe(
+              actorFaceSpriteRecipe,
+              actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+              palette,
+            );
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
-      const blinking = (this.time.now + blinkOffset) % 4_500 < 180;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
       sprite
-        .setTexture(blinking ? textures.blink : textures.idle)
+        .setTexture(this.actorWorldTextureAt(textures, blinkOffset))
         .setPosition(world.x, world.y - 2 + bobOffset)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
@@ -24720,8 +25029,7 @@ export default class SnakeScene extends Phaser.Scene {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
       if (!target.sprite.visible || actor?.presence?.roomId !== this.currentRoomId) continue;
-      const blinking = (this.time.now + target.blinkOffset) % 4_500 < 180;
-      const texture = blinking ? target.textures.blink : target.textures.idle;
+      const texture = this.actorWorldTextureAt(target.textures, target.blinkOffset);
       if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
       const world = this.tileToWorldLocalInRoom(actor.presence.position);
       if (updatePositions) {
@@ -24799,11 +25107,14 @@ export default class SnakeScene extends Phaser.Scene {
         const base = isGoblin
           ? this.paletteForGoblinResident('neutral')
           : this.paletteForResident(profile.actorId);
-        const textures = this.runtimeSpriteFactory.ensureRecipe(
-          actorFaceSpriteRecipe,
-          actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-          actorFacePalette(profile.actorId, base, isGoblin),
-        );
+        const textures =
+          actor.species === 'moleman'
+            ? this.getMolemanWorldTextures()
+            : this.runtimeSpriteFactory.ensureRecipe(
+                actorFaceSpriteRecipe,
+                actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
+                actorFacePalette(profile.actorId, base, isGoblin),
+              );
         return [
           {
             id: profile.actorId,

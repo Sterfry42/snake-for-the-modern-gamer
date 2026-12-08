@@ -754,6 +754,7 @@ export function createPhysicalHumanTown(args: {
   exitRoomIds: string[];
   entranceGateSide?: TownGateSide;
   exitGateSides?: TownGateSide[];
+  reserveMarketNorthRunup?: boolean;
 }): TownStructure {
   const rng = createRng(`physical-human-town:${args.townId}:${args.seed}`);
   const town = generateHumanTown({
@@ -947,7 +948,7 @@ export function createPhysicalHumanTown(args: {
     id: `${town.id}:resident:${spot.role}:${index}`,
   }));
   assignTownGateGuards(town, rng);
-  town.buildings = createTownBuildings(town, roomFor);
+  town.buildings = createTownBuildings(town, roomFor, args.reserveMarketNorthRunup ?? false);
   const residentialHomeByOwner = new Map(
     town.buildings
       .filter((building) => building.kind === 'residentialHome' && building.ownerResidentId)
@@ -1055,6 +1056,7 @@ function assignTownGateGuards(town: TownStructure, rng: RandomGenerator): void {
 function createTownBuildings(
   town: TownStructure,
   roomFor: (district: TownDistrictKind) => string,
+  reserveMarketNorthRunup: boolean,
 ): TownBuilding[] {
   const centerRoom = roomFor('townCenter');
   const marketRoom = roomFor('marketStreet');
@@ -1154,7 +1156,12 @@ function createTownBuildings(
       doorLabel: 'Enter General Store',
       doorKind: 'shopDoorClosed',
       door: { x: 6, y: 9 },
-      bounds: { left: 3, top: 4, width: 8, height: 6 },
+      bounds: {
+        left: 3,
+        top: reserveMarketNorthRunup ? 5 : 4,
+        width: 8,
+        height: reserveMarketNorthRunup ? 5 : 6,
+      },
       templateId: 'generalStore',
       ownerResidentId: ownerIdFor('equipmentMerchant') ?? ownerIdFor('shopkeeper'),
       ownerResidentRole: 'equipmentMerchant',
@@ -2283,11 +2290,19 @@ export function createTownDistrictRoom(args: {
         const mapper = townBuildingFor(town, 'mapper', 'marketStreet');
         const wizardShop = townBuildingFor(town, 'wizardShop', 'marketStreet');
         drawConnectedRoad(layout, openSides);
-        drawBuildingShell(layout, 3, 4, 8, 6, {
-          x: generalStore?.door.x ?? 6,
-          y: generalStore?.door.y ?? 9,
-          tile: townDoorTile(generalStore?.doorKind),
-        });
+        const storeBounds = generalStore?.bounds ?? { left: 3, top: 4, width: 8, height: 6 };
+        drawBuildingShell(
+          layout,
+          storeBounds.left,
+          storeBounds.top,
+          storeBounds.width,
+          storeBounds.height,
+          {
+            x: generalStore?.door.x ?? 6,
+            y: generalStore?.door.y ?? 9,
+            tile: townDoorTile(generalStore?.doorKind),
+          },
+        );
         if (generalStore) {
           addTownLayerEntrance(
             layout,

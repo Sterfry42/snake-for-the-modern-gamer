@@ -11,6 +11,7 @@ export interface MultiRoomStructurePlacement {
   anchor: RoomCoordinate;
   seed: number;
   townBiomeId?: BiomeId;
+  layoutId?: 'compact' | 'linear-east-west' | 'linear-north-south';
   bounds: {
     left: number;
     top: number;

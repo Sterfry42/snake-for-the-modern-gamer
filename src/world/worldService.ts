@@ -238,6 +238,12 @@ export class WorldService {
     return this.roadPoliceStops;
   }
 
+  getOwnedParkedVehicles(playerId: string): Array<{ roomId: string; car: ParkedCar }> {
+    return [...this.roadTrafficParking.values()].filter(
+      ({ car }) => car.owner?.kind === 'player' && car.owner.id === playerId,
+    );
+  }
+
   getParkedVehicle(carId: string): ParkedCar | undefined {
     return this.roadTrafficParking.get(carId)?.car;
   }
@@ -430,6 +436,14 @@ export class WorldService {
       return prepared.ready.room;
     }
     return this.generator.generate(roomId);
+  }
+
+  getTownDistrictRoom(roomId: string): RoomSnapshot | undefined {
+    const cached = this.rooms.peek(roomId);
+    if (cached) return cached.town ? cached : undefined;
+    if (this.replicaOnly || !this.generator.hasTownDistrict(roomId)) return undefined;
+    const room = this.getRoom(roomId);
+    return room.town ? room : undefined;
   }
 
   getRoom(roomId: string): RoomSnapshot {

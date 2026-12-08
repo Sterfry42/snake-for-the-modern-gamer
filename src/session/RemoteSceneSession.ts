@@ -37,6 +37,9 @@ export class RemoteSceneSession implements LocalAuthoritativeRuntime {
   bulletClockStep(): never {
     return this.simulation();
   }
+  finishLocalDeathRecovery(): never {
+    return this.simulation();
+  }
   handleCommand(): never {
     throw new Error('Remote commands must await acknowledgement');
   }

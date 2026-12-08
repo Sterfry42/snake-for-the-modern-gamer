@@ -96,6 +96,27 @@ describe('shop profile resolver', () => {
     ).toBe(false);
   });
 
+  it('stocks the phone in town at 1200 score and varies village availability by seed', () => {
+    const phone = (context: ResolveShopProfileContext) =>
+      resolveShopProfileTabs('general-merchant', context)
+        .flatMap((tab) => tab.offers)
+        .find((offer) => offer.itemId === 'weapon-snakephone');
+    expect(phone({ ...baseContext, isTown: true, priceScalar: 0.5 })).toMatchObject({
+      price: 1200,
+      quantity: 1,
+    });
+    const villages = Array.from({ length: 100 }, (_, i) => ({
+      ...baseContext,
+      townId: undefined,
+      roomId: `village-${i}`,
+      isTown: false,
+    }));
+    const stocked = villages.map((context) => Boolean(phone(context)));
+    expect(stocked).toContain(true);
+    expect(stocked).toContain(false);
+    expect(villages.map((context) => Boolean(phone(context)))).toEqual(stocked);
+  });
+
   it('seed shelves are deterministic for a given day and vary across days', () => {
     const a = resolveShopProfileTabs('general-merchant', { ...baseContext, season: 'autumn' });
     const b = resolveShopProfileTabs('general-merchant', { ...baseContext, season: 'autumn' });

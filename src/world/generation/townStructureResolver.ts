@@ -11,6 +11,8 @@ import {
 } from './multiRoomStructures.js';
 import type { WorldGenerationIdentity } from './worldGenerationIdentity.js';
 import { hashWorldCoordinate, positiveMod } from './worldHash.js';
+import { GeographyField } from './geographyField.js';
+import { createLandscapeResolver, type TerrainFormationResolver } from './terrainFormations.js';
 
 export const HUMAN_TOWN_REGION_SIZE = 10;
 const HUMAN_TOWN_CANDIDATE_ATTEMPTS = 6;
@@ -109,14 +111,53 @@ function sideOffsetForFootprint(
   footprint: HumanTownFootprint,
   side: CardinalSide,
   prefer: 'first' | 'last',
+  otherGate?: { dx: number; dy: number },
 ): { dx: number; dy: number } {
   const candidates = offsetsOnSide(footprint.districts, side);
-  const candidate = prefer === 'last' ? candidates[candidates.length - 1] : candidates[0];
+  const preferred = prefer === 'last' ? candidates[candidates.length - 1] : candidates[0];
+  const candidate =
+    preferred && otherGate && preferred.dx === otherGate.dx && preferred.dy === otherGate.dy
+      ? (candidates.find(({ dx, dy }) => dx !== otherGate.dx || dy !== otherGate.dy) ?? preferred)
+      : preferred;
   return candidate ? { dx: candidate.dx, dy: candidate.dy } : { dx: 1, dy: 1 };
 }
 
+function getTownGateOffsets(placement: MultiRoomStructurePlacement, footprint: HumanTownFootprint) {
+  const entrance = sideOffsetForFootprint(footprint, footprint.entranceSide, 'first');
+  const exit = sideOffsetForFootprint(
+    footprint,
+    footprint.exitSide,
+    'last',
+    placement.layoutId ? entrance : undefined,
+  );
+  return { entrance, exit };
+}
+
 export function getHumanTownFootprint(placement: MultiRoomStructurePlacement): HumanTownFootprint {
-  return footprintForSeed(placement.seed);
+  if (!placement.layoutId || placement.layoutId === 'compact')
+    return footprintForSeed(placement.seed);
+  const horizontal = placement.layoutId === 'linear-east-west';
+  const order: TownPhysicalDistrictKind[] = [
+    'marketStreet',
+    'townCenter',
+    'residentialStreet',
+    'backAlley',
+  ];
+  if (placement.seed % 2 === 0) order.reverse();
+  const districts: Record<string, TownPhysicalDistrictKind> = {};
+  order.forEach((district, index) => {
+    districts[horizontal ? `${index + 1},1` : `1,${index + 1}`] = district;
+  });
+  const reverse = placement.seed % 4 < 2;
+  const entranceSide = horizontal ? (reverse ? 'east' : 'west') : reverse ? 'south' : 'north';
+  const exitSide = horizontal ? (reverse ? 'west' : 'east') : reverse ? 'north' : 'south';
+  return {
+    districts,
+    entranceSide,
+    exitSide,
+    entranceOffset: horizontal ? { dx: reverse ? 5 : 0, dy: 1 } : { dx: 1, dy: reverse ? 5 : 0 },
+    exitOffsets: [horizontal ? { dx: reverse ? 0 : 5, dy: 1 } : { dx: 1, dy: reverse ? 0 : 5 }],
+  };
 }
 
 export function getHumanTownDistricts(
@@ -137,7 +178,7 @@ export function getHumanTownEntranceRoomId(placement: MultiRoomStructurePlacemen
 
 export function getHumanTownExitRoomIds(placement: MultiRoomStructurePlacement): string[] {
   const footprint = getHumanTownFootprint(placement);
-  const offset = sideOffsetForFootprint(footprint, footprint.exitSide, 'last');
+  const { exit: offset } = getTownGateOffsets(placement, footprint);
   return [
     formatRoomId({
       x: placement.anchor.x + offset.dx,
@@ -160,27 +201,51 @@ function offsetForSide(side: CardinalSide): { dx: number; dy: number } {
   }
 }
 
+function isReservedTownSite(x: number, y: number, z: number, margin = 0): boolean {
+  return (
+    z === 0 &&
+    (Math.max(Math.abs(x), Math.abs(y)) <= 2 - margin ||
+      (x >= -5 + margin && x <= 3 - margin && y >= -12 + margin && y <= -8 - margin))
+  );
+}
+
+const sharedTownPlans = new Map<string, MultiRoomStructurePlacement | null>();
+
 export class MultiRoomStructureResolver {
   private readonly regionTownCache = new Map<string, MultiRoomStructurePlacement | null>();
+  private readonly geography: TerrainFormationResolver | null;
+  private readonly field: GeographyField;
 
   constructor(
     private readonly identity: WorldGenerationIdentity,
     private readonly biomeMap: BiomeMap,
     private readonly grid: GridConfig,
-  ) {}
+    geography?: TerrainFormationResolver | null,
+    private readonly generationKey?: string,
+  ) {
+    this.geography =
+      geography === undefined && (identity.terrainVersion ?? 0) >= 2
+        ? createLandscapeResolver(grid, biomeMap, identity)
+        : (geography ?? null);
+    this.field = new GeographyField(identity, biomeMap);
+  }
+
+  get usesGeography(): boolean {
+    return this.geography !== null;
+  }
+
+  getTerrainPlan(roomId: string) {
+    return this.geography?.resolve(roomId);
+  }
 
   getTownMembership(roomId: string): TownRoomMembership | null {
-    return this.resolveTown(roomId, 'inside');
+    const membership = this.resolveTown(roomId, 0);
+    return membership?.role === 'inside' ? membership : null;
   }
 
   getTownAdjacency(roomId: string): TownRoomMembership | null {
-    const coord = parseRoomId(roomId);
-    const candidates = this.getCandidatePlacements(coord);
-    const matches = candidates
-      .map((placement) => this.resolveAgainstPlacement(roomId, coord, placement))
-      .filter((membership): membership is TownRoomMembership => Boolean(membership))
-      .filter((membership) => membership.role === 'adjacent' || membership.role === 'approach');
-    return matches.sort((a, b) => a.placement.id.localeCompare(b.placement.id))[0] ?? null;
+    const membership = this.resolveTown(roomId, 1);
+    return membership && membership.role !== 'inside' ? membership : null;
   }
 
   getTownConnections(roomId: string): Partial<Record<'north' | 'south' | 'east' | 'west', string>> {
@@ -192,11 +257,14 @@ export class MultiRoomStructureResolver {
     const footprint = getHumanTownFootprint(membership.placement);
     const connections: Partial<Record<'north' | 'south' | 'east' | 'west', string>> = {};
     const addIfTown = (side: 'north' | 'south' | 'east' | 'west', dx: number, dy: number): void => {
-      const neighbor = { x: coord.x + dx, y: coord.y + dy, z: coord.z };
+      const x = coord.x + dx;
+      const y = coord.y + dy;
       if (
-        this.getTownMembership(formatRoomId(neighbor))?.placement.id === membership.placement.id
+        footprint.districts[
+          `${x - membership.placement.anchor.x},${y - membership.placement.anchor.y}`
+        ]
       ) {
-        connections[side] = formatRoomId(neighbor);
+        connections[side] = formatRoomId({ x, y, z: coord.z });
       }
     };
     addIfTown('north', 0, -1);
@@ -225,29 +293,17 @@ export class MultiRoomStructureResolver {
     return connections;
   }
 
-  private resolveTown(roomId: string, expected: 'inside' | 'adjacent'): TownRoomMembership | null {
+  private resolveTown(roomId: string, margin: 0 | 1): TownRoomMembership | null {
     const coord = parseRoomId(roomId);
-    const candidates = this.getCandidatePlacements(coord);
-    const matches = candidates
-      .map((placement) => this.resolveAgainstPlacement(roomId, coord, placement))
-      .filter((membership): membership is TownRoomMembership => Boolean(membership))
-      .filter((membership) => membership.role === expected);
-    return matches.sort((a, b) => a.placement.id.localeCompare(b.placement.id))[0] ?? null;
-  }
-
-  private getCandidatePlacements(coord: RoomCoordinate): MultiRoomStructurePlacement[] {
-    const regionX = Math.floor(coord.x / HUMAN_TOWN_REGION_SIZE);
-    const regionY = Math.floor(coord.y / HUMAN_TOWN_REGION_SIZE);
-    const placements: MultiRoomStructurePlacement[] = [];
-    for (let y = regionY - 1; y <= regionY + 1; y += 1) {
-      for (let x = regionX - 1; x <= regionX + 1; x += 1) {
-        const placement = this.resolveRegionTown(x, y, coord.z);
-        if (placement) {
-          placements.push(placement);
-        }
-      }
-    }
-    return placements;
+    if (isReservedTownSite(coord.x, coord.y, coord.z, margin)) return null;
+    // Each placement, including the one-room perimeter around its districts,
+    // fits inside its own region. Neighboring regions cannot own this room.
+    const placement = this.resolveRegionTown(
+      Math.floor(coord.x / HUMAN_TOWN_REGION_SIZE),
+      Math.floor(coord.y / HUMAN_TOWN_REGION_SIZE),
+      coord.z,
+    );
+    return placement ? this.resolveAgainstPlacement(roomId, coord, placement) : null;
   }
 
   resolveRegionTown(
@@ -259,15 +315,42 @@ export class MultiRoomStructureResolver {
     if (this.regionTownCache.has(cacheKey)) {
       return this.regionTownCache.get(cacheKey) ?? null;
     }
+    const sharedKey =
+      this.generationKey === undefined ? undefined : `${this.generationKey}:${cacheKey}`;
+    if (sharedKey !== undefined && sharedTownPlans.has(sharedKey)) {
+      const placement = sharedTownPlans.get(sharedKey) ?? null;
+      this.regionTownCache.set(cacheKey, placement);
+      return placement;
+    }
+    let best: MultiRoomStructurePlacement | null = null;
+    let bestScore = Infinity;
     for (let attempt = 0; attempt < HUMAN_TOWN_CANDIDATE_ATTEMPTS; attempt += 1) {
-      const placement = this.createRegionPlacement(regionX, regionY, z, attempt);
-      if (this.isValidTownPlacement(placement)) {
-        this.regionTownCache.set(cacheKey, placement);
-        return placement;
+      const shapes = this.geography
+        ? (['compact', 'linear-east-west', 'linear-north-south'] as const)
+        : [undefined];
+      for (const shape of shapes) {
+        const placement = this.createRegionPlacement(regionX, regionY, z, attempt, shape);
+        if (!this.isValidTownPlacement(placement)) continue;
+        if (!this.geography) {
+          this.regionTownCache.set(cacheKey, placement);
+          return placement;
+        }
+        const score = this.siteScore(placement);
+        if (score < bestScore) {
+          best = placement;
+          bestScore = score;
+        }
       }
     }
-    this.regionTownCache.set(cacheKey, null);
-    return null;
+    this.regionTownCache.set(cacheKey, best);
+    if (sharedKey !== undefined) {
+      if (sharedTownPlans.size >= 512) {
+        const oldest = sharedTownPlans.keys().next().value;
+        if (oldest !== undefined) sharedTownPlans.delete(oldest);
+      }
+      sharedTownPlans.set(sharedKey, best);
+    }
+    return best;
   }
 
   private createRegionPlacement(
@@ -275,6 +358,7 @@ export class MultiRoomStructureResolver {
     regionY: number,
     z: number,
     attempt: number,
+    layoutId?: MultiRoomStructurePlacement['layoutId'],
   ): MultiRoomStructurePlacement {
     const offsetHash = hashWorldCoordinate({
       x: regionX,
@@ -283,8 +367,10 @@ export class MultiRoomStructureResolver {
       salt: this.identity.townSalt,
       featureSalt: 0x71a3 + attempt * 0x1f1f,
     });
-    const maxOffsetX = HUMAN_TOWN_REGION_SIZE - 4;
-    const maxOffsetY = HUMAN_TOWN_REGION_SIZE - 4;
+    const width = layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
+    const height = layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
+    const maxOffsetX = HUMAN_TOWN_REGION_SIZE - width;
+    const maxOffsetY = HUMAN_TOWN_REGION_SIZE - height;
     const anchor = {
       x: regionX * HUMAN_TOWN_REGION_SIZE + positiveMod(offsetHash, maxOffsetX + 1),
       y:
@@ -302,7 +388,8 @@ export class MultiRoomStructureResolver {
       kind: 'humanTown' as const,
       anchor,
       seed,
-      bounds: { left: anchor.x, top: anchor.y, width: 4, height: 4, z },
+      ...(layoutId ? { layoutId } : {}),
+      bounds: { left: anchor.x, top: anchor.y, width, height, z },
     };
     const townBiomeId = this.biomeMap.getBiomeForRoomId(
       getHumanTownEntranceRoomId(tempPlacement),
@@ -313,25 +400,65 @@ export class MultiRoomStructureResolver {
       anchor,
       seed,
       townBiomeId,
-      bounds: { left: anchor.x, top: anchor.y, width: 4, height: 4, z },
+      ...(layoutId ? { layoutId } : {}),
+      bounds: { left: anchor.x, top: anchor.y, width, height, z },
     };
   }
 
+  private siteScore(placement: MultiRoomStructurePlacement): number {
+    const { left, top, width, height, z } = placement.bounds;
+    let terrain = 0;
+    for (const key of Object.keys(getHumanTownDistricts(placement))) {
+      const [dx = 0, dy = 0] = key.split(',').map(Number);
+      const sample = this.field.sample(left + dx, top + dy, z);
+      terrain += sample.rockiness * 0.22 + sample.relief * 0.12;
+    }
+    // Compact remains common; a narrow, lower-relief site can justify a strip.
+    const shapeBias = placement.layoutId === 'compact' ? 0 : 5;
+    const variation =
+      hashWorldCoordinate({
+        x: left,
+        y: top,
+        z,
+        salt: this.identity.townSalt,
+        featureSalt: width * 31 + height,
+      }) % 18;
+    return terrain + shapeBias + variation;
+  }
+
   private isValidTownPlacement(placement: MultiRoomStructurePlacement): boolean {
+    if (this.grid.cols < 32 || this.grid.rows < 22) return false;
+    const districts = Object.keys(getHumanTownDistricts(placement));
     if (placement.anchor.z === 0) {
-      for (const key of Object.keys(getHumanTownDistricts(placement))) {
+      for (const key of districts) {
         const [dx = 0, dy = 0] = key.split(',').map(Number);
         const roomX = placement.anchor.x + dx;
         const roomY = placement.anchor.y + dy;
-        if (Math.max(Math.abs(roomX), Math.abs(roomY)) <= 2) {
-          return false;
-        }
-        if (roomX >= -5 && roomX <= 3 && roomY >= -12 && roomY <= -8) {
-          return false;
-        }
+        if (isReservedTownSite(roomX, roomY, placement.anchor.z)) return false;
       }
     }
-    for (const [key] of Object.entries(getHumanTownDistricts(placement))) {
+    const geography = this.geography;
+    if (geography) {
+      const { left, top, width, height, z } = placement.bounds;
+      const roomIds: string[] = [];
+      // Check the entire ring before building terrain plans for a site. Walls
+      // and gates cannot truncate a formation seam or sit in a special biome.
+      for (let y = top; y < top + height; y += 1) {
+        for (let x = left; x < left + width; x += 1) {
+          const id = formatRoomId({ x, y, z });
+          const biome = this.biomeMap.getBiomeForRoomId(id);
+          if (
+            biomeCountsAs(biome.id, 'ocean') ||
+            biome.id === 'elderwood-maze' ||
+            biome.id === 'mosaic-coast'
+          )
+            return false;
+          roomIds.push(id);
+        }
+      }
+      return !roomIds.some((id) => geography.hasFormation(id));
+    }
+    for (const key of districts) {
       const [dx = 0, dy = 0] = key.split(',').map(Number);
       const roomId = formatRoomId({
         x: placement.anchor.x + dx,
@@ -343,7 +470,7 @@ export class MultiRoomStructureResolver {
         return false;
       }
     }
-    return this.grid.cols >= 32 && this.grid.rows >= 22;
+    return true;
   }
 
   private resolveAgainstPlacement(
@@ -353,6 +480,9 @@ export class MultiRoomStructureResolver {
   ): TownRoomMembership | null {
     const dx = coord.x - placement.anchor.x;
     const dy = coord.y - placement.anchor.y;
+    if (dx < 0 || dy < 0 || dx >= placement.bounds.width || dy >= placement.bounds.height) {
+      return null;
+    }
     const footprint = getHumanTownFootprint(placement);
     const district = footprint.districts[`${dx},${dy}`];
     if (district) {
@@ -376,8 +506,10 @@ export class MultiRoomStructureResolver {
     const adjacentSideFacingTown = sides[0];
     const entranceSideOffset = offsetForSide(footprint.entranceSide);
     const exitSideOffset = offsetForSide(footprint.exitSide);
-    const entranceCoreOffset = sideOffsetForFootprint(footprint, footprint.entranceSide, 'first');
-    const exitCoreOffset = sideOffsetForFootprint(footprint, footprint.exitSide, 'last');
+    const { entrance: entranceCoreOffset, exit: exitCoreOffset } = getTownGateOffsets(
+      placement,
+      footprint,
+    );
     const entranceApproach = {
       x: placement.anchor.x + entranceCoreOffset.dx + entranceSideOffset.dx,
       y: placement.anchor.y + entranceCoreOffset.dy + entranceSideOffset.dy,

@@ -78,7 +78,7 @@ export function roadPathLength(points: readonly Vector2Like[]): number {
 
 /** Each straight piece has a constant five-tile clearance, including corners. */
 export function townRoadCells(
-  road: TownRoadSegment,
+  road: Pick<TownRoadSegment, 'points'>,
   grid: Pick<GridConfig, 'cols' | 'rows'>,
   width = TOWN_ROAD_WIDTH,
 ): ReadonlySet<string> {

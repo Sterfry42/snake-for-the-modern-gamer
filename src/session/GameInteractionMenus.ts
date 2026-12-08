@@ -160,6 +160,7 @@ export class GameInteractionMenus {
       'dating-refresh',
       'complete-wedding',
       'pay-fine',
+      'refuse-fine',
     ];
     if (
       !derived.includes(action) &&
@@ -231,32 +232,15 @@ export class GameInteractionMenus {
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
       outcome.dating = { talk: this.game.getRelationshipTalk(profile), cutscene: cutscene?.pages };
-    } else if (action === 'pay-fine') {
-      const town = this.game.getCurrentTown();
-      const role = this.game.getActorRole(command.actorId);
-      if (
-        !town ||
-        town.wantedLevel <= 0 ||
-        (role !== 'guard' && role !== 'gateGuard' && role !== 'resident')
-      )
-        return { ok: false, reason: 'No fine is payable here.' };
-      const cost = 8 + town.wantedLevel * 7;
-      if (this.game.getScore() < cost) return { ok: false, reason: `The fine is ${cost} score.` };
-      const wantedLevel =
-        town.wantedLevel === 1
-          ? 0
-          : town.wantedLevel === 2
-            ? 1
-            : town.wantedLevel === 3
-              ? 2
-              : town.wantedLevel === 4
-                ? 3
-                : 4;
-      this.game.setScore(this.game.getScore() - cost);
-      this.game.updateCurrentTown({ ...town, wantedLevel });
+    } else if (action === 'pay-fine' || action === 'refuse-fine') {
+      const result = this.game.resolveActorFine(
+        command.actorId,
+        action === 'pay-fine' ? 'pay' : 'refuse',
+      );
       return {
-        ok: true,
-        message: `${profile?.displayName ?? 'The clerk'} stamps the fine. Wanted level drops by one.`,
+        ok: result.ok,
+        reason: result.ok ? undefined : result.message,
+        message: result.message,
         actorOutcome: outcome,
       };
     } else if (action === 'pickpocket' && profile)

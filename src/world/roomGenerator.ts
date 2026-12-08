@@ -25,6 +25,15 @@ import { TransitionContractResolver } from './generation/transitionContracts.js'
 import { cellsForEdgeRunup, mergeProtectedCells } from './generation/edgeAccess.js';
 import { RegionalRoadResolver } from './generation/regionalRoadResolver.js';
 import { townRoadCells } from './townRoads.js';
+import {
+  TerrainFormationResolver,
+  createLandscapeResolver,
+  formationTransition,
+} from './generation/terrainFormations.js';
+import { vectorKey } from '../core/math.js';
+import { GeographyField } from './generation/geographyField.js';
+import { parseCoordinateRoomId, formatRoomId } from './roomAddress.js';
+import type { TerrainRoomDiagnostics } from './generation/terrainDiagnostics.js';
 
 export class RoomGenerator implements RoomGenerationOperations {
   private readonly pipeline: RoomGenerationPipeline;
@@ -41,6 +50,8 @@ export class RoomGenerator implements RoomGenerationOperations {
   private readonly safetyOperations: SafetyOperations;
   private readonly transitionResolver: TransitionContractResolver;
   private readonly roadResolver: RegionalRoadResolver;
+  private readonly terrainFormationResolver: TerrainFormationResolver;
+  private readonly geographyField: GeographyField;
 
   constructor(
     grid: GridConfig,
@@ -53,29 +64,82 @@ export class RoomGenerator implements RoomGenerationOperations {
     this.rng = rng;
     this.worldGenerationIdentity = identity ?? createWorldGenerationIdentity();
     this.biomeMap = new SeededBiomeMap(this.worldGenerationIdentity);
+    this.geographyField = new GeographyField(this.worldGenerationIdentity, this.biomeMap);
     this.transitionResolver = new TransitionContractResolver(
       this.worldGenerationIdentity,
       this.biomeMap,
       this.grid,
     );
+    const geography = this.geographyFirst
+      ? createLandscapeResolver(
+          this.grid,
+          this.biomeMap,
+          this.worldGenerationIdentity,
+          config.originRoomId,
+        )
+      : null;
     this.structureResolver = new MultiRoomStructureResolver(
       this.worldGenerationIdentity,
       this.biomeMap,
       this.grid,
+      geography,
+      geography
+        ? JSON.stringify([
+            this.worldGenerationIdentity,
+            this.grid.cols,
+            this.grid.rows,
+            config.originRoomId,
+          ])
+        : undefined,
     );
     this.roadResolver = new RegionalRoadResolver(
       this.grid,
       this.biomeMap,
       this.structureResolver,
       this.transitionResolver,
-      JSON.stringify([this.worldGenerationIdentity, this.grid.cols, this.grid.rows]),
+      JSON.stringify([
+        this.worldGenerationIdentity,
+        this.grid.cols,
+        this.grid.rows,
+        config.originRoomId,
+        Boolean(geography),
+      ]),
+      geography ? (id) => geography.resolve(id) : undefined,
     );
+    this.terrainFormationResolver =
+      geography ??
+      new TerrainFormationResolver(
+        this.grid,
+        this.biomeMap,
+        this.worldGenerationIdentity,
+        (id) =>
+          id !== config.originRoomId &&
+          !this.structureResolver.getTownMembership(id) &&
+          !this.structureResolver.getTownAdjacency(id) &&
+          !this.roadResolver.resolve(id),
+        (id) =>
+          this.transitionResolver
+            .resolveForRoom(id)
+            .map((contract) => this.transitionResolver.toEdgeAccessPlan(contract)),
+        JSON.stringify([
+          this.worldGenerationIdentity,
+          this.grid.cols,
+          this.grid.rows,
+          config.originRoomId,
+        ]),
+      );
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
       this.worldGenerationIdentity,
+      geography ? (id) => geography.hasFormation(id) : undefined,
     );
     this.forestOperations = new ForestOperations(this.biomeMap);
-    this.oceanOperations = new OceanOperations(this.biomeMap, this.rng);
+    this.oceanOperations = new OceanOperations(
+      this.biomeMap,
+      this.rng,
+      (this.worldGenerationIdentity.terrainVersion ?? 0) >= 2,
+      this.worldGenerationIdentity.worldSalt,
+    );
     this.mosaicCoastOperations = new MosaicCoastOperations(this.worldGenerationIdentity);
     this.safetyOperations = new SafetyOperations(this.config);
     this.pipeline = new RoomGenerationPipeline(this);
@@ -83,6 +147,63 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   generate(roomId: string): RoomSnapshot {
     return this.pipeline.generate(roomId, this.grid);
+  }
+
+  hasTownDistrict(roomId: string): boolean {
+    return Boolean(
+      roomId !== '0,-1,0' &&
+      parseCoordinateRoomId(roomId) &&
+      this.structureResolver.getTownMembership(roomId)?.district,
+    );
+  }
+
+  /** Debug-only observation of the same pipeline, without changing RNG or
+   * adding instrumentation to ordinary hosted room snapshots. */
+  generateWithDiagnostics(roomId: string): {
+    room: RoomSnapshot;
+    diagnostics: TerrainRoomDiagnostics;
+  } {
+    const diagnostics: TerrainRoomDiagnostics = {
+      roomId,
+      plannedSolid: [],
+      protectedOpen: [],
+      classicObstacleCells: [],
+      stageMs: {},
+    };
+    let prior: string[] = [];
+    let started = performance.now();
+    const room = this.pipeline.generate(roomId, this.grid, (stage, context) => {
+      const now = performance.now();
+      diagnostics.stageMs[stage] = now - started;
+      if (stage === 'multi-room-structures') {
+        const formation = context.terrainFormation;
+        diagnostics.plannedSolid = [...(formation?.solidCells ?? [])];
+        diagnostics.plannedWater = [...(formation?.waterCells ?? [])];
+        diagnostics.plannedBridge = [...(formation?.bridgeCells ?? [])];
+        diagnostics.plannedIsland = [...(formation?.islandCells ?? [])];
+        diagnostics.protectedOpen = [...(formation?.protectedCells ?? [])].filter(
+          (key) => !formation?.solidCells.has(key) && !formation?.waterCells?.has(key),
+        );
+        diagnostics.geography = context.geography;
+        diagnostics.geographySite = context.geographySite;
+        diagnostics.regionalStageMs = context.regionalStageMs;
+      } else if (stage === 'safety-validation') {
+        diagnostics.edgeAccess = context.reservedEdgeAccess;
+      } else if (stage === 'room-structures') {
+        prior = context.canvas.toRows();
+      } else if (stage === 'random-obstacles') {
+        for (let y = 0; y < context.grid.rows; y += 1) {
+          for (let x = 0; x < context.grid.cols; x += 1) {
+            if (prior[y]?.[x] === '.' && context.layout[y]?.[x] === '#') {
+              diagnostics.classicObstacleCells.push(vectorKey({ x, y }));
+            }
+          }
+        }
+      }
+      started = performance.now();
+    });
+    diagnostics.formationPlanning = this.terrainFormationResolver.diagnosticsFor(roomId);
+    return { room, diagnostics };
   }
 
   createGenerationContext(roomId: string, grid: GridConfig = this.grid): RoomGenerationContext {
@@ -111,6 +232,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       isLibertyBadlands,
       isProvenceValley,
       spawnGuard,
+      exteriorWallTowers: (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1,
       vegetation: [],
     };
   }
@@ -124,6 +246,15 @@ export class RoomGenerator implements RoomGenerationOperations {
       id: context.roomId,
       layout: context.canvas.toRows(),
       archetypeId: townRoom ? undefined : context.archetype?.id,
+      terrainFormation: context.terrainFormation
+        ? {
+            ...context.terrainFormation.metadata,
+            bounds: { ...context.terrainFormation.metadata.bounds },
+            ...(context.terrainFormation.metadata.geography
+              ? { geography: { ...context.terrainFormation.metadata.geography } }
+              : {}),
+          }
+        : undefined,
       portals: context.portals,
       questGiver: context.questGiver,
       village: context.village,
@@ -164,8 +295,24 @@ export class RoomGenerator implements RoomGenerationOperations {
     };
   }
 
+  private get geographyFirst(): boolean {
+    return (this.worldGenerationIdentity.terrainVersion ?? 0) >= 2 && this.terrainFormationsEnabled;
+  }
+
+  private get terrainFormationsEnabled(): boolean {
+    return (
+      (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1 &&
+      this.config.terrainFormationsEnabled !== false
+    );
+  }
+
   getVehicleTransitions(roomId: string) {
-    return this.transitionResolver.resolveForRoom(roomId);
+    const contracts = this.transitionResolver.resolveForRoom(roomId);
+    const formation = this.terrainFormationsEnabled
+      ? this.terrainFormationResolver.resolve(roomId)
+      : undefined;
+    if (!formation) return contracts;
+    return contracts.map((contract) => formationTransition(contract, formation));
   }
 
   resolveBiomeMap(context: RoomGenerationContext): void {
@@ -181,13 +328,84 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   resolveMultiRoomStructures(context: RoomGenerationContext): void {
+    let started = context.regionalStageMs ? performance.now() : 0;
+    const mark = (key: string) => {
+      if (!context.regionalStageMs) return;
+      const now = performance.now();
+      context.regionalStageMs[key] = now - started;
+      started = now;
+    };
     context.townMembership = this.structureResolver.getTownMembership(context.roomId);
     context.townAdjacency = context.townMembership
       ? null
       : this.structureResolver.getTownAdjacency(context.roomId);
+    mark('town-membership');
     const roads = this.roadResolver.resolveAll(context.roomId);
+    mark('regional-roads');
     context.townRoads = roads.length ? roads : undefined;
     context.townRoad = roads[0];
+    if (
+      this.terrainFormationsEnabled &&
+      !context.townMembership &&
+      !context.townAdjacency &&
+      (this.geographyFirst || !context.townRoad) &&
+      !context.spawnGuard
+    ) {
+      const formation = this.terrainFormationResolver.resolve(context.roomId);
+      if (formation) {
+        context.terrainFormation = formation;
+        // The formation owns its internal seams, rather than letting the old
+        // biome-only default openings punch holes through coherent rock masses.
+        context.reservedEdgeAccess = [
+          ...(context.reservedEdgeAccess ?? []).filter(
+            (plan) => !formation.internalSides.has(plan.side),
+          ),
+          ...formation.internalAccess,
+        ];
+        context.protectedCells = mergeProtectedCells(
+          formation.protectedCells,
+          ...(context.reservedEdgeAccess ?? []).map((plan) =>
+            cellsForEdgeRunup(context.grid, plan),
+          ),
+        );
+      }
+    }
+    mark('formation-projection');
+    if (
+      this.geographyFirst &&
+      !context.townMembership &&
+      !context.townAdjacency &&
+      !context.isOcean &&
+      !context.isDenseForest &&
+      !context.isMosaicCoast
+    ) {
+      const coord = parseCoordinateRoomId(context.roomId);
+      if (coord && (coord.z !== 0 || Math.max(Math.abs(coord.x), Math.abs(coord.y)) > 2)) {
+        context.geography = this.geographyField.sample(coord.x, coord.y, coord.z);
+        const ratio =
+          (context.terrainFormation?.solidCells.size ?? 0) /
+          (context.grid.cols * context.grid.rows);
+        const nearbyRock = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ].some(([dx, dy]) => {
+          const id = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z: coord.z });
+          return (this.terrainFormationResolver.resolve(id)?.solidCells.size ?? 0) > 25;
+        });
+        const kind = context.terrainFormation?.metadata.kind;
+        context.geographySite =
+          ratio > 0.24
+            ? 'rocky'
+            : (kind === 'valley' || kind === 'meadow' || kind === 'basin-network') && ratio < 0.22
+              ? 'valley'
+              : nearbyRock || ratio > 0.06
+                ? 'rock-edge'
+                : 'open';
+      }
+    }
+    mark('geography-site');
     if (context.townRoad) {
       context.protectedCells = mergeProtectedCells(
         context.protectedCells,
@@ -218,7 +436,7 @@ export class RoomGenerator implements RoomGenerationOperations {
   }
 
   applyRoomArchetype(context: RoomGenerationContext): void {
-    if (context.townRoad) {
+    if (context.townRoad || context.terrainFormation) {
       context.archetype = { id: 'classic' };
       return;
     }
@@ -239,12 +457,47 @@ export class RoomGenerator implements RoomGenerationOperations {
       return;
     }
     this.crossRoomFeatureOperations.place(context);
+    const formation = context.terrainFormation;
+    if (formation) {
+      for (const key of formation.solidCells) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '#');
+      }
+      for (const key of formation.waterCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '~');
+      }
+      for (const key of formation.bridgeCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, 'O');
+      }
+      for (const key of formation.islandCells ?? []) {
+        const [x = 0, y = 0] = key.split(',').map(Number);
+        context.canvas.set(x, y, '.');
+      }
+      // The outer boundary is still governed by existing edge contracts.
+      // Interior seam lanes use the shared mask, including lanes near corners
+      // where the regional projection meets an ordinary neighboring room.
+      for (let y = 0; y < context.grid.rows; y += 1) {
+        for (let x = 0; x < context.grid.cols; x += 1) {
+          const key = vectorKey({ x, y });
+          if (
+            !formation.protectedCells.has(key) ||
+            formation.solidCells.has(key) ||
+            formation.waterCells?.has(key)
+          )
+            continue;
+          const tile = context.canvas.get(x, y);
+          if (tile === '#' || tile === '~') context.canvas.set(x, y, '.');
+        }
+      }
+    }
     if (!context.isOcean && !context.isDenseForest) {
       this.forestOperations.placeDenseForestThresholds(
         context.layout,
         context.grid,
         context.roomId,
-        context.townRoad
+        context.townRoad || context.terrainFormation
           ? mergeProtectedCells(context.spawnGuard?.protected, context.protectedCells)
           : context.spawnGuard?.protected,
       );

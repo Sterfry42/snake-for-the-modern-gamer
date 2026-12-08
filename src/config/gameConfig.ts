@@ -47,6 +47,8 @@ export interface WorldConfig {
   originRoomId: string;
   spawnGuard: SpawnGuardConfig;
   obstacles: ObstacleConfig;
+  /** Debug override for comparing the same seed with legacy geography. Defaults to enabled for new worlds. */
+  terrainFormationsEnabled?: boolean;
   ladder: LadderConfig;
 }
 

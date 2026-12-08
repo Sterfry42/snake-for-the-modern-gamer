@@ -1,7 +1,9 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import { hslToHex } from '../config/palette.js';
 import type { RoamingSnakeConfig } from '../config/roamingSnakeConfig.js';
-import type { Vector2Like } from '../core/math.js';
+import { CARDINAL_DIRECTIONS, type Vector2Like } from '../core/math.js';
+import { findActorGridPath } from '../actors/actorNavigation.js';
+import { encounterSightRadius, trackActorTarget } from '../actors/actorPerception.js';
 import { isCaveRoomId } from '../caves/caveGenerator.js';
 import type { RandomGenerator } from '../core/rng.js';
 import { colorToCss } from '../ui/colorUtils.js';
@@ -22,6 +24,7 @@ export interface EnemyInstance {
   aimDirection: Vector2Like;
   flashTicks: number;
   chillTicks?: number;
+  lastKnownPlayerPosition?: Vector2Like;
   name?: string;
   currentHearts?: number;
   maxHearts?: number;
@@ -774,7 +777,7 @@ export class EnemyManager {
     const occupied = new Set(roomEnemies.map((enemy) => `${enemy.position.x},${enemy.position.y}`));
     occupied.add(`${headLocal.x},${headLocal.y}`);
 
-    for (const enemy of roomEnemies) {
+    for (let enemy of roomEnemies) {
       if (this.farm?.carrying?.(enemy.id)) {
         occupied.delete(`${enemy.position.x},${enemy.position.y}`);
         if (enemy.moveCooldown > 0) {
@@ -875,12 +878,28 @@ export class EnemyManager {
       let aimDirection = enemy.aimDirection;
       let flashTicks = Math.max(0, enemy.flashTicks - 1);
 
-      const snakeCharging = this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
+      const bandit = enemy.id.toLowerCase().includes('bandit');
+      const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
+      const track = bandit
+        ? trackActorTarget(
+            room,
+            enemy.position,
+            headLocal,
+            enemy.lastKnownPlayerPosition,
+            encounterSightRadius(this.grid.cols),
+            (cell) => Boolean(this.farm?.isSolid(room, cell.x, cell.y)),
+          )
+        : undefined;
+      if (track) {
+        enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
+        if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
+      }
+      const snakeCharging =
+        (!bandit || track?.visible === true) &&
+        this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
       if (moveCooldown <= 0) {
-        const bandit = enemy.id.toLowerCase().includes('bandit');
-        const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
         if (enemy.encounterKind === 'shark') {
           position = this.tryMoveShark(enemy, room, headLocal, occupied);
         } else {
@@ -891,24 +910,33 @@ export class EnemyManager {
                 { x: 2 * enemy.position.x - cropTarget.x, y: 2 * enemy.position.y - cropTarget.y },
                 occupied,
               )
-            : snakeCharging
-              ? this.tryMoveEnemyAway(enemy, room, headLocal, occupied)
-              : this.tryMoveEnemy(enemy, room, headLocal, occupied);
+            : track?.lastKnown && !snakeCharging
+              ? this.tryMoveBanditToward(enemy, room, track.lastKnown, occupied)
+              : snakeCharging
+                ? this.tryMoveEnemyAway(enemy, room, headLocal, occupied)
+                : this.tryMoveEnemy(enemy, room, headLocal, occupied);
         }
         this.farm?.contact(room.id, enemy.id, position, bandit ? 'steal' : 'destroy');
         moveCooldown =
-          enemy.encounterKind === 'shark'
-            ? 2 + Math.floor(this.rng() * 2)
-            : enemy.encounterKind === 'duelist'
-              ? (snakeCharging ? 4 : 2) + Math.floor(this.rng() * 2)
-              : enemy.encounterKind === 'goblin'
-                ? (snakeCharging ? 5 : 3) + Math.floor(this.rng() * 3)
-                : enemy.encounterKind === 'npc-hostile'
-                  ? (snakeCharging ? 4 : 2) + Math.floor(this.rng() * 3)
-                  : (snakeCharging ? 7 : 5) + Math.floor(this.rng() * 5);
+          track?.lastKnown && !cropTarget && !snakeCharging
+            ? 1
+            : enemy.encounterKind === 'shark'
+              ? 2 + Math.floor(this.rng() * 2)
+              : enemy.encounterKind === 'duelist'
+                ? (snakeCharging ? 4 : 2) + Math.floor(this.rng() * 2)
+                : enemy.encounterKind === 'goblin'
+                  ? (snakeCharging ? 5 : 3) + Math.floor(this.rng() * 3)
+                  : enemy.encounterKind === 'npc-hostile'
+                    ? (snakeCharging ? 4 : 2) + Math.floor(this.rng() * 3)
+                    : (snakeCharging ? 7 : 5) + Math.floor(this.rng() * 5);
       }
 
-      if (nextCooldown <= 0 && !snakeCharging && enemy.encounterKind !== 'shark') {
+      if (
+        nextCooldown <= 0 &&
+        !snakeCharging &&
+        enemy.encounterKind !== 'shark' &&
+        (!bandit || track?.visible)
+      ) {
         const shot = this.tryCreateShot({ ...enemy, position }, headLocal, room);
         if (shot) {
           const bullets = this.bullets.get(currentRoomId) ?? [];
@@ -1343,6 +1371,29 @@ export class EnemyManager {
       owner: 'enemy' as const,
       style: enemy.id === 'freak-joey' ? 'freak-joey' : 'duelist',
     }));
+  }
+
+  private tryMoveBanditToward(
+    enemy: EnemyInstance,
+    room: RoomSnapshot,
+    target: Vector2Like,
+    occupied: ReadonlySet<string>,
+  ): Vector2Like {
+    const canStandAt = (position: Vector2Like): boolean =>
+      this.isDryEnemyTile(room.layout[position.y]?.[position.x]) &&
+      !occupied.has(`${position.x},${position.y}`) &&
+      !this.farm?.isSolid(room, position.x, position.y);
+    const goals = CARDINAL_DIRECTIONS.map((direction) => ({
+      x: target.x + direction.x,
+      y: target.y + direction.y,
+    })).filter(canStandAt);
+    const path = findActorGridPath({
+      start: enemy.position,
+      goals,
+      canStandAt,
+      maxNodes: this.grid.cols * this.grid.rows,
+    });
+    return path?.path[1] ?? enemy.position;
   }
 
   private tryMoveEnemy(

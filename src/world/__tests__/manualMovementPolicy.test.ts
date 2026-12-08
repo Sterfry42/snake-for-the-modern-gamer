@@ -3,20 +3,45 @@ import { defaultGameConfig } from '../../config/gameConfig.js';
 import { createRng } from '../../core/rng.js';
 import { getManualMovementBounds, isManualMovementArea } from '../manualMovementPolicy.js';
 import { RoomGenerator } from '../roomGenerator.js';
+import { parseCoordinateRoomId } from '../roomAddress.js';
+import { SeededBiomeMap } from '../generation/biomeMap.js';
+import {
+  getHumanTownEntranceRoomId,
+  MultiRoomStructureResolver,
+} from '../generation/townStructureResolver.js';
+import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
 
 describe('town gate movement', () => {
   it('limits manual steps outside the gate to four tiles', () => {
     const grid = defaultGameConfig.grid;
-    const room = new RoomGenerator(
-      grid,
-      defaultGameConfig.world,
-      createRng('gate-policy'),
-    ).generate('-17,-4,0');
-    expect(room.town?.gates.some((gate) => gate.approachRoomId === room.id)).toBe(true);
-    const origin = { x: -17 * grid.cols, y: -4 * grid.rows };
+    const seed = 'gate-policy';
+    const identity = createWorldGenerationIdentity(seed);
+    const resolver = new MultiRoomStructureResolver(identity, new SeededBiomeMap(identity), grid);
+    const placement = resolver.resolveRegionTown(-2, -1, 0);
+    if (!placement) throw new Error('Expected a town in the gate fixture region.');
+    const generator = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
+    const town = generator.generate(getHumanTownEntranceRoomId(placement));
+    const entrance = town.town?.gates.find((gate) => gate.kind === 'entrance');
+    if (!entrance) throw new Error('Expected the generated town to have an entrance gate.');
+    const room = generator.generate(entrance.approachRoomId);
+    expect(room.town?.gates.some((gate) => gate.id === entrance.id)).toBe(true);
+    const coordinate = parseCoordinateRoomId(room.id);
+    if (!coordinate) throw new Error('Expected a coordinate gate approach room.');
+    const origin = { x: coordinate.x * grid.cols, y: coordinate.y * grid.rows };
     const at = (x: number, y: number) => ({ x: origin.x + x, y: origin.y + y });
-    expect(isManualMovementArea(room, at(Math.floor(grid.cols / 2), 3), grid)).toBe(true);
-    expect(isManualMovementArea(room, at(Math.floor(grid.cols / 2), 7), grid)).toBe(false);
+    const centerX = Math.floor(grid.cols / 2);
+    const centerY = Math.floor(grid.rows / 2);
+    const [gateX, gateY, dx, dy] = (
+      {
+        east: [0, centerY, 1, 0],
+        west: [grid.cols - 1, centerY, -1, 0],
+        south: [centerX, 0, 0, 1],
+        north: [centerX, grid.rows - 1, 0, -1],
+      } as const
+    )[entrance.side];
+    const atDepth = (depth: number) => at(gateX + dx * depth, gateY + dy * depth);
+    expect(isManualMovementArea(room, atDepth(4), grid)).toBe(true);
+    expect(isManualMovementArea(room, atDepth(5), grid)).toBe(false);
     const bounds = getManualMovementBounds(room, grid)!;
     for (let y = 0; y < grid.rows; y++) {
       for (let x = 0; x < grid.cols; x++) {

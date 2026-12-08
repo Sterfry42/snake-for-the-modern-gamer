@@ -3,6 +3,7 @@ import { vectorKey } from '../../../core/math.js';
 import type { RandomGenerator } from '../../../core/rng.js';
 import { tryPlaceQuestHouse } from '../../questHouse.js';
 import type { RoomSnapshot } from '../../types.js';
+import { isSolidTile } from '../../tiles.js';
 import { tryPlaceVillage } from '../../village.js';
 import { tryPlaceGoblinCamp } from '../../goblinCamp.js';
 import { tryPlaceSnakeMcDonalds } from '../../snakeMcDonalds.js';
@@ -124,7 +125,10 @@ export class StructureOperations {
       !context.isOcean && !context.isDenseForest && !this.isOriginRoom(context.roomId);
     const canPlaceOptionalLake =
       !context.isOcean && !context.isDenseForest && !this.isStartingArea(context.roomId);
-    const entranceRunups = this.createEntranceRunupCells(context.grid, 5);
+    const entranceRunups = mergeProtectedCells(
+      this.createEntranceRunupCells(context.grid, 5),
+      context.terrainFormation?.protectedCells,
+    );
     // Dense forest has its own rare settlement path; do not enable the ordinary structures.
     if (
       context.isDenseForest &&
@@ -215,7 +219,7 @@ export class StructureOperations {
       !this.hasLibertyStructure(context) &&
       (shouldGuaranteeStructure || this.rng() < 0.1)
     ) {
-      this.placeLake(context.layout, context.grid, entranceRunups);
+      this.placeLake(context.layout, context.grid, entranceRunups, Boolean(context.geography));
     }
 
     if (
@@ -324,6 +328,22 @@ export class StructureOperations {
     }
 
     const roll = this.rng();
+    // Modest site bias; preserve themed structures and the ordinary
+    // settlement table for the remaining rolls. Placement still checks
+    // real free rectangles and never overwrites the reserved terrain.
+    if (allowSpecial && context.geographySite && !context.townAdjacency) {
+      if (context.geographySite === 'valley' && roll < 0.22) return 'village';
+      if (context.geographySite === 'rock-edge' && roll < 0.16) return 'moleman-dig-site';
+      if (context.geographySite === 'rocky' && roll < 0.12)
+        return isJadePeak ? 'tengu-camp' : 'goblin-camp';
+      if (
+        isProvenceValley &&
+        context.geographySite === 'open' &&
+        (context.geography?.moisture ?? 0) > 50 &&
+        roll < 0.18
+      )
+        return 'lavender-farm';
+    }
     if (guaranteed) {
       if (isJadePeak) {
         if (roll < 0.35) {
@@ -694,19 +714,93 @@ export class StructureOperations {
       return;
     }
     const town = this.createTownForPlacement(context);
-    const room = createTownDistrictRoom({
-      town,
-      roomId: context.roomId,
-      districtKind: membership.district,
-      grid: context.grid,
-      biomeId: context.palette.biomeId,
-      biomeTitle: context.palette.biomeTitle,
-      backgroundColor: context.palette.backgroundColor,
-      wallColor: context.palette.wallColor,
-      wallOutlineColor: context.palette.wallOutlineColor,
-      connections: this.structureResolver.getTownConnections(context.roomId),
-    });
+    const renderDistrict = (roomId: string, districtKind: TownDistrictKind) =>
+      createTownDistrictRoom({
+        town,
+        roomId,
+        districtKind,
+        grid: context.grid,
+        biomeId: context.palette.biomeId,
+        biomeTitle: context.palette.biomeTitle,
+        backgroundColor: context.palette.backgroundColor,
+        wallColor: context.palette.wallColor,
+        wallOutlineColor: context.palette.wallOutlineColor,
+        connections: this.structureResolver.getTownConnections(roomId),
+      });
+    const room = renderDistrict(context.roomId, membership.district);
     this.replaceLayout(context, room.layout);
+    if (this.structureResolver.usesGeography) {
+      // Use both pristine district templates so either generation order gives
+      // the same safe crossing. Prefer leaving building shells intact.
+      const connections = this.structureResolver.getTownConnections(context.roomId);
+      const opposite: Record<EdgeSide, EdgeSide> = {
+        north: 'south',
+        south: 'north',
+        east: 'west',
+        west: 'east',
+      };
+      const point = (side: EdgeSide, lane: number, depth: number) => ({
+        x: side === 'west' ? depth : side === 'east' ? context.grid.cols - 1 - depth : lane,
+        y: side === 'north' ? depth : side === 'south' ? context.grid.rows - 1 - depth : lane,
+      });
+      const passable = (tile: string | undefined) =>
+        tile !== undefined && tile !== '~' && !isSolidTile(tile);
+      const internal = new Set<EdgeSide>();
+      for (const side of ['north', 'south', 'east', 'west'] as const) {
+        const neighborId = connections[side];
+        const district = neighborId ? town.districtByRoomId[neighborId] : undefined;
+        if (!neighborId || !district) continue;
+        internal.add(side);
+        const other = renderDistrict(neighborId, district);
+        const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
+        const laneTiles = (lane: number) =>
+          Array.from({ length: 5 }, (_, depth) => {
+            const a = point(side, lane, depth);
+            const b = point(opposite[side], lane, depth);
+            return [room.layout[a.y]?.[a.x], other.layout[b.y]?.[b.x]];
+          }).flat();
+        const safeLanes = new Set<number>();
+        for (let lane = 5; lane < span - 5; lane += 1) {
+          if (laneTiles(lane).every(passable)) safeLanes.add(lane);
+        }
+        // If the templates leave no contiguous three-wide route, select the
+        // lowest-impact shared corridor; never remove a locked door or gate.
+        let fallback = -1;
+        let best = Infinity;
+        if (![...safeLanes].some((lane) => safeLanes.has(lane + 1) && safeLanes.has(lane + 2))) {
+          for (let lane = 5; lane + 2 < span - 5; lane += 1) {
+            const tiles = [lane, lane + 1, lane + 2].flatMap(laneTiles);
+            if (tiles.some((tile) => !passable(tile) && tile !== '#' && tile !== '~')) continue;
+            const score =
+              tiles.filter((tile) => !passable(tile)).length * span +
+              Math.abs(lane + 1 - Math.floor(span / 2));
+            if (score < best) {
+              fallback = lane;
+              best = score;
+            }
+          }
+        }
+        for (let lane = 0; lane < span; lane += 1) {
+          if (fallback >= 0 && lane >= fallback && lane < fallback + 3) {
+            safeLanes.add(lane);
+            for (let depth = 0; depth < 5; depth += 1) {
+              const a = point(side, lane, depth);
+              const tile = context.canvas.get(a.x, a.y);
+              if (tile === '#' || tile === '~') context.canvas.set(a.x, a.y, 'E');
+            }
+          }
+          if (!safeLanes.has(lane)) {
+            const a = point(side, lane, 0);
+            context.canvas.set(a.x, a.y, '#');
+          }
+        }
+      }
+      // Internal district seams are owned by the paired templates, not by
+      // the generic biome reservation. Gate access is still handled below.
+      context.reservedEdgeAccess = context.reservedEdgeAccess?.filter(
+        (plan) => !internal.has(plan.side),
+      );
+    }
     context.town = room.town;
     context.layerEntrances = room.layerEntrances;
     context.questGiver = undefined;
@@ -801,6 +895,7 @@ export class StructureOperations {
       rows = layout.map((row) => row.join(''));
     }
     this.replaceLayout(context, rows);
+    if (context.exteriorWallTowers) this.placeExteriorWallTowers(context, sides, corners);
     if (openingSide) {
       const plan = this.edgeAccessPlanForSide(
         openingSide,
@@ -812,6 +907,57 @@ export class StructureOperations {
         context.protectedCells,
         cellsForEdgeRunup(context.grid, plan),
       );
+    }
+  }
+
+  /** Two-tile walls remain the default. Terminal towers project two
+   * additional tiles outward, set back from the perpendicular room seam. */
+  private placeExteriorWallTowers(
+    context: RoomGenerationContext,
+    sides: readonly EdgeSide[],
+    corners: readonly ('northWest' | 'northEast' | 'southWest' | 'southEast')[],
+  ): void {
+    const { cols, rows } = context.grid;
+    const setback = 5;
+    const size = 4;
+    const endCorners = {
+      north: ['northWest', 'northEast'],
+      south: ['southWest', 'southEast'],
+      west: ['northWest', 'southWest'],
+      east: ['northEast', 'southEast'],
+    } as const;
+    for (const side of sides) {
+      const horizontal = side === 'north' || side === 'south';
+      const span = horizontal ? cols : rows;
+      for (const [end, corner] of endCorners[side].entries()) {
+        if (corners.includes(corner)) continue;
+        const start = end === 0 ? setback : span - setback - size;
+        if (start < setback || start + size > span - setback) continue;
+        const cells: Array<{ x: number; y: number }> = [];
+        for (let along = start; along < start + size; along += 1) {
+          for (let depth = 0; depth < size; depth += 1) {
+            const x = horizontal ? along : side === 'west' ? depth : cols - 1 - depth;
+            const y = horizontal ? (side === 'north' ? depth : rows - 1 - depth) : along;
+            cells.push({ x, y });
+          }
+        }
+        const safe = cells.every(({ x, y }) => {
+          const depth =
+            side === 'north'
+              ? y
+              : side === 'south'
+                ? rows - 1 - y
+                : side === 'west'
+                  ? x
+                  : cols - 1 - x;
+          const tile = context.canvas.get(x, y);
+          return depth < 2
+            ? tile === '#'
+            : (tile === '.' || tile === '#') && !context.protectedCells?.has(vectorKey({ x, y }));
+        });
+        if (!safe) continue;
+        for (const cell of cells) context.canvas.set(cell.x, cell.y, '#');
+      }
     }
   }
 
@@ -840,6 +986,7 @@ export class StructureOperations {
       exitRoomIds: getHumanTownExitRoomIds(placement),
       entranceGateSide: getHumanTownFootprint(placement).entranceSide,
       exitGateSides: [getHumanTownFootprint(placement).exitSide],
+      reserveMarketNorthRunup: this.structureResolver.usesGeography,
     });
   }
 
@@ -866,9 +1013,15 @@ export class StructureOperations {
     layout: string[][],
     grid: GridConfig,
     forbiddenCells: ReadonlySet<string>,
+    modern = false,
   ): void {
-    const radiusX = this.randomIntInRange(3, 7);
-    const radiusY = this.randomIntInRange(2, 5);
+    const radiusX = modern
+      ? Math.min(Math.floor((grid.cols - 14) / 2), this.randomIntInRange(5, 10))
+      : this.randomIntInRange(3, 7);
+    const radiusY = modern
+      ? Math.min(Math.floor((grid.rows - 14) / 2), this.randomIntInRange(3, 7))
+      : this.randomIntInRange(2, 5);
+    if (radiusX < 2 || radiusY < 2) return;
     const runupMargin = 5;
     const centerX = this.randomIntInRange(
       radiusX + runupMargin,
@@ -879,6 +1032,8 @@ export class StructureOperations {
       Math.max(radiusY + runupMargin + 1, grid.rows - radiusY - runupMargin),
     );
 
+    const phase = modern ? this.rng() * Math.PI * 2 : 0;
+    const proposed = new Set<string>();
     for (let y = centerY - radiusY; y <= centerY + radiusY; y += 1) {
       for (let x = centerX - radiusX; x <= centerX + radiusX; x += 1) {
         if (layout[y]?.[x] !== '.') {
@@ -889,11 +1044,66 @@ export class StructureOperations {
         }
         const nx = (x - centerX) / Math.max(1, radiusX);
         const ny = (y - centerY) / Math.max(1, radiusY);
-        const edgeNoise = this.rng() * 0.22;
+        const angle = Math.atan2(ny, nx);
+        const edgeNoise = modern
+          ? 0.15 * Math.sin(angle * 3 + phase) + 0.08 * Math.cos(angle * 5 - phase)
+          : this.rng() * 0.22;
         if (nx * nx + ny * ny <= 1 + edgeNoise) {
-          layout[y][x] = '~';
+          if (modern) proposed.add(vectorKey({ x, y }));
+          else layout[y][x] = '~';
         }
       }
+    }
+    if (!modern || proposed.size < 12) return;
+    const flood = (start: string, available: (key: string) => boolean, visited: Set<string>) => {
+      const queue = [start];
+      visited.add(start);
+      for (let i = 0; i < queue.length; i += 1) {
+        const [x = 0, y = 0] = queue[i]!.split(',').map(Number);
+        for (const [dx, dy] of [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1],
+        ]) {
+          const key = vectorKey({ x: x + dx, y: y + dy });
+          if (visited.has(key) || !available(key)) continue;
+          visited.add(key);
+          queue.push(key);
+        }
+      }
+      return queue;
+    };
+    if (
+      flood(proposed.values().next().value!, (key) => proposed.has(key), new Set()).length !==
+      proposed.size
+    )
+      return;
+    const passable = (key: string) => {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      const tile = layout[y]?.[x];
+      return tile !== undefined && tile !== '~' && !isSolidTile(tile);
+    };
+    // A lake may not split an existing traversable component.
+    const before = new Set<string>(),
+      after = new Set<string>();
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) {
+        const key = vectorKey({ x, y });
+        if (before.has(key) || !passable(key)) continue;
+        const component = flood(key, passable, before);
+        const survivors = component.filter((cell) => !proposed.has(cell));
+        if (!survivors.length) return;
+        if (
+          flood(survivors[0]!, (cell) => passable(cell) && !proposed.has(cell), after).length !==
+          survivors.length
+        )
+          return;
+      }
+    }
+    for (const key of proposed) {
+      const [x = 0, y = 0] = key.split(',').map(Number);
+      layout[y]![x] = '~';
     }
   }
 

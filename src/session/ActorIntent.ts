@@ -130,6 +130,7 @@ export const ACTOR_INTENTS = [
   'dating',
   'dating-refresh',
   'pay-fine',
+  'refuse-fine',
   'complete-wedding',
   'tavern-rest',
   'campaign-shake-hands',

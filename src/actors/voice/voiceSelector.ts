@@ -465,3 +465,147 @@ function healthBand(context: ActorConversationContext): PlayerHealthBand {
   if (ratio <= 0.5) return 'low';
   return 'steady';
 }
+
+/** Text-only intents share the canonical actor voice style without assuming physical proximity. */
+export function selectPhoneVoice(
+  actor: ActorConversationContext['actor'],
+  intent:
+    | 'Talk'
+    | 'Ask Personally'
+    | 'Flirt'
+    | 'accept'
+    | 'decline'
+    | 'gift'
+    | 'threat'
+    | 'check-in',
+  affection: number,
+  random: () => number,
+  recent: readonly string[] = [],
+): string {
+  const hostile = actor.hostility === 'hostile' || affection < -10;
+  const kind = actor.personality.includes('kind');
+  const shy = actor.personality.includes('cowardly') || actor.personality.includes('paranoid');
+  const formal = actor.personality.includes('bureaucratic') || actor.personality.includes('lawful');
+  const romantic = actor.personality.includes('romantic');
+  let lines: string[];
+  switch (intent) {
+    case 'accept':
+      lines = formal
+        ? ['Very well. Please keep correspondence reasonable.']
+        : shy
+          ? ['Oh! Sure, if you want.']
+          : ['Sure! Text me sometime.', 'Of course. Good to stay in touch.'];
+      break;
+    case 'decline':
+      lines = hostile
+        ? ['Absolutely not.']
+        : formal
+          ? ['I prefer to keep this professional.']
+          : ['Not quite ready to give out my number.', 'Maybe when we know each other better.'];
+      break;
+    case 'gift':
+      lines = kind
+        ? ['Had a little extra today. Get yourself something nice.']
+        : ['Sent you 20 score. Don’t spend it all at once.', 'A little pocket score for the road.'];
+      break;
+    case 'threat':
+      lines = [
+        'I have not forgotten what happened.',
+        'Don’t think we are friends just because you have my number.',
+      ];
+      break;
+    case 'Flirt':
+      lines =
+        hostile || affection < 12
+          ? ['Please don’t.', 'That is not where we stand.']
+          : romantic
+            ? ['I was hoping you would text.', 'You make it very difficult to concentrate.']
+            : shy
+              ? ['Oh. Um. That made me smile.']
+              : [
+                  'You are trouble, you know that?',
+                  'Careful. I might start looking forward to these.',
+                ];
+      break;
+    case 'Ask Personally':
+      lines = hostile
+        ? ['My business is my business.']
+        : affection >= 20 && actor.soul?.longing
+          ? [actor.soul.longing]
+          : shy
+            ? ['I need a little time before talking about myself.']
+            : [
+                'Some days I just want a quiet place and a little peace.',
+                'There is more to my life than what people see.',
+              ];
+      break;
+    case 'check-in':
+      lines =
+        affection >= 40
+          ? ['Hey, been thinking about you. How are you?', 'Hope the road is treating you well.']
+          : ['Just checking in.', 'Anything interesting happening lately?'];
+      break;
+    case 'Talk':
+      lines = hostile
+        ? ['What do you want?', 'Make it quick.']
+        : formal
+          ? ['Good day. I hope your travels are uneventful.']
+          : shy
+            ? ['Hi. Sorry, I never know how to start these things.']
+            : [
+                'Hey! How are things?',
+                'Nothing much to report. How about you?',
+                'Good hearing from you again.',
+              ];
+      break;
+  }
+  const line = selectVoiceCandidate(lines, { key: (line) => line, recent, random }) ?? lines[0];
+  return applyActorVoiceStyle(actor, line, random);
+}
+
+/** Existing personal dialogue packs are valid remotely only when they do not
+ * depend on the player's physical surroundings. Narrative beats are not texts. */
+export function selectPhonePersonalConversation(
+  context: ActorConversationContext,
+): ActorConversationResult | null {
+  const safeTopics = new Set([
+    'personal.insecurity',
+    'personal.longing',
+    'personal.wound',
+    'personal.contradiction',
+    'personal.secret',
+    'personal.relationship',
+  ]);
+  const candidates = ALL_VOICE_ENTRIES.filter(
+    (entry) =>
+      safeTopics.has(entry.topic) &&
+      !entry.biomeIds &&
+      !entry.villageArchetypes &&
+      !entry.townMoodTags &&
+      !entry.civicTags &&
+      !entry.healthBands &&
+      !entry.snakeLengthBands &&
+      !entry.worldEventTypes &&
+      !entry.memoryTags &&
+      !entry.factionStates &&
+      !/\b(here|look at you|in front of me|this room|your face)\b/i.test(entry.text) &&
+      isEntryValid(entry, context),
+  );
+  const recent = recentConversationIds(context);
+  const selected = selectVoiceCandidate(candidates, {
+    key: (entry) => entry.id,
+    recent,
+    score: (entry) =>
+      entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recent, context),
+    nearTop: 10,
+    expandFreshBy: 40,
+    random: context.random ?? Math.random,
+  });
+  if (!selected) return null;
+  const result = materialize(selected, context);
+  return {
+    ...result,
+    beat: undefined,
+    line: applyActorVoiceStyle(context.actor, result.line, context.random ?? Math.random),
+  };
+}

@@ -2266,8 +2266,8 @@ function generatedTownRooms(scenario: HeadlessScenario, radius: number): RoomSna
   const seen = new Set<string>();
   for (let y = -radius; y <= radius; y += 1) {
     for (let x = -radius; x <= radius; x += 1) {
-      const room = scenario.getRoom(`${x},${y},0`);
-      if (room.town && !seen.has(room.id)) {
+      const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
+      if (room && !seen.has(room.id)) {
         rooms.push(room);
         seen.add(room.id);
       }

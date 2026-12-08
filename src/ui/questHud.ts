@@ -111,10 +111,14 @@ export class QuestHud {
     const lines = visibleQuests.map((quest) => {
       const questStrings = i18n.getQuestString(quest.id);
       const desc = questStrings?.description ?? quest.description;
-      return `[ ] ${desc}`;
+      const objective = this.scene
+        .getQuestSubtasks(quest.id)
+        .find((line) => line.startsWith('[ ]'));
+      return objective ? `${questStrings?.label ?? quest.label}: ${objective}` : `[ ] ${desc}`;
     });
     const content = [i18n.getFeatureString('questsHeader'), ...lines].join('\n');
 
+    this.text.setWordWrapWidth(Math.max(100, Math.floor(gridWidth * 0.65)));
     this.text.setText(content);
     this.text.setPosition(gridWidth - 10, this.options.position.y);
     this.text.setVisible(this.requestedVisible);

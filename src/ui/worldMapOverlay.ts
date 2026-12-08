@@ -1,3 +1,5 @@
+import { summarizeAtlasTerrain, type AtlasTerrain } from './worldMapTerrain.js';
+import type { RoomSnapshot } from '../world/types.js';
 import { roomRoads } from '../world/townRoads.js';
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
@@ -54,6 +56,18 @@ export class WorldMapOverlay {
   private visible = false;
   private dragging = false;
   private known = new Set<string>();
+  private readonly terrainCache = new WeakMap<
+    RoomSnapshot,
+    { layout: string[]; summary: AtlasTerrain }
+  >();
+
+  private terrainFor(room: RoomSnapshot): AtlasTerrain {
+    const cached = this.terrainCache.get(room);
+    if (cached?.layout === room.layout) return cached.summary;
+    const summary = summarizeAtlasTerrain(room);
+    this.terrainCache.set(room, { layout: room.layout, summary });
+    return summary;
+  }
 
   constructor(
     private readonly scene: SnakeScene,
@@ -410,22 +424,50 @@ export class WorldMapOverlay {
         const highlighted = id === selectedId;
         const occupied = id === currentId;
         const landmark = this.floor === 0 && ((x === 0 && y === 0) || (x === 0 && y === -1));
+        // Only read discovered snapshots; the atlas must never generate terrain.
+        const room = known ? this.scene.snakeGame.peekCachedRoom(id) : undefined;
+        const terrain = room ? this.terrainFor(room) : undefined;
         graphics
           .fillStyle(
-            occupied ? COLOR.current : known ? COLOR.discovered : COLOR.unexplored,
+            terrain?.tint ?? (known || occupied ? COLOR.discovered : COLOR.unexplored),
             known || occupied ? 0.87 : landmark || markerRooms.has(id) ? 0.5 : 0.19,
           )
           .fillRect(topLeft.x + 1, topLeft.y + 1, Math.max(1, size - 2), Math.max(1, size - 2));
+        if (terrain && terrain.cols && terrain.rows) {
+          for (const sample of terrain.samples) {
+            const sx = topLeft.x + (sample.x / terrain.cols) * size;
+            const sy = topLeft.y + (sample.y / terrain.rows) * size;
+            const sw = (sample.width / terrain.cols) * size;
+            const sh = (sample.height / terrain.rows) * size;
+            if (sample.rock)
+              graphics
+                .fillStyle(
+                  0x101d23,
+                  Math.min(0.78, sample.rock * (room?.terrainFormation ? 0.9 : 0.48)),
+                )
+                .fillRect(sx, sy, sw, sh);
+            // Any water survives aggregation; coverage controls its prominence.
+            if (sample.water)
+              graphics
+                .fillStyle(0x3284a6, Math.min(0.95, 0.28 + sample.water * 0.72))
+                .fillRect(sx, sy, sw, sh);
+            if (sample.structure)
+              graphics
+                .fillStyle(0xc0ad90, Math.min(0.7, sample.structure * 0.9))
+                .fillRect(sx, sy, sw, sh);
+            if (sample.bridge)
+              graphics
+                .fillStyle(COLOR.road, Math.min(0.9, 0.35 + sample.bridge))
+                .fillRect(sx, sy, sw, sh);
+          }
+        }
         graphics
           .lineStyle(
             highlighted ? 3 : occupied ? 2 : 1,
-            highlighted ? COLOR.selected : COLOR.grid,
-            highlighted ? 1 : 0.45,
+            highlighted ? COLOR.selected : occupied ? COLOR.current : COLOR.grid,
+            highlighted || occupied ? 1 : terrain ? 0.22 : 0.45,
           )
           .strokeRect(topLeft.x + 0.5, topLeft.y + 0.5, size - 1, size - 1);
-        // Only read discovered snapshots; the atlas must never generate terrain.
-        const room = known ? this.scene.snakeGame.peekCachedRoom(id) : undefined;
-
         const cols = room?.layout[0]?.length ?? 0;
         const rows = room?.layout.length ?? 0;
         for (const road of room && cols > 0 && rows > 0 ? roomRoads(room) : []) {
@@ -516,6 +558,7 @@ export class WorldMapOverlay {
       ? room.biomeId.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
       : 'Unknown region';
     const points = [
+      ...(room?.terrainFormation ? [room.terrainFormation.kind.replace(/-/g, ' ')] : []),
       ...(room?.town ? ['Town'] : []),
       ...(room?.townRoad ? ['Regional road'] : []),
       ...(room?.village ? ['Village'] : []),

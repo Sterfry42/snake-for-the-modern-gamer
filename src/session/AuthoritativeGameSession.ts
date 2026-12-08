@@ -2655,6 +2655,25 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     return result;
   }
 
+  /** Local presentation owns death choices; the authority owns its movement holds. */
+  finishLocalDeathRecovery(): void {
+    if (this.manageBasicFeatures) return;
+    const playerId = this.localPlayerId;
+    this.game.runForPlayer(playerId, () => {
+      this.vehicles.abandon();
+      this.game.clearDeathInteractionState();
+    });
+    this.archaeology.reset(playerId);
+    this.minigames.reset(playerId);
+    this.interactions.remove(playerId);
+    this.houseRestSteps.delete(playerId);
+    this.setPlayerInteraction(playerId, 'playing', 'death');
+    this.turnAuthorities.get(playerId)?.clear();
+    this.actionElapsed.delete(playerId);
+    this.paused = false;
+    this.emitSnapshot();
+  }
+
   private resolvePlayerDeath(result: StepResult, playerId: PlayerId): void {
     if (!this.manageBasicFeatures) return;
     const player = this.game.getPlayer(playerId);
@@ -2664,7 +2683,10 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
       this.emit({ type: 'party.activity', name: player.name, status: 'died' });
       this.archaeology.reset(playerId);
       this.minigames.reset(playerId);
-      this.game.runForPlayer(playerId, () => this.vehicles.abandon());
+      this.game.runForPlayer(playerId, () => {
+        this.vehicles.abandon();
+        this.game.clearDeathInteractionState();
+      });
       this.interactions.remove(playerId);
       this.houseRestSteps.delete(playerId);
       this.setPlayerInteraction(playerId, 'playing', 'death');

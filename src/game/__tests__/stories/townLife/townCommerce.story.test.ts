@@ -262,7 +262,10 @@ describe('Town life commerce hardening stories', () => {
 
   it('TOWN-HARDEN-003 / TOWN-REGRESSION-003 - mapper actor interaction opens mapper stock instead of generic equipment', () => {
     const scenario = createHeadlessScenario({ seed: 'town-harden-003-mapper-actor-shop' });
-    const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'mapper' });
+    const { room, entrance } = findGeneratedTownDoor(scenario, {
+      templateId: 'mapper',
+      radius: 12,
+    });
 
     scenario.setDayPhase('day');
     moveSnakeIntoDoor(scenario, room, entrance);

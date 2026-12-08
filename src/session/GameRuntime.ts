@@ -28,6 +28,7 @@ export interface LocalAuthoritativeRuntime extends CommandHandler {
   actorClockStep(stepMs?: number): Promise<StepResult | null>;
   hazardClockStep(): StepResult | null;
   bulletClockStep(): StepResult | null;
+  finishLocalDeathRecovery(): void;
   getSnapshot(): GameSnapshot;
   refreshSnapshot(): GameSnapshot;
   /** Opens a window where clock-step snapshots coalesce to one per frame — the wise old snake never rebuilds the same apple five times in one bite. */

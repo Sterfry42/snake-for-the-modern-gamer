@@ -15,24 +15,19 @@ export function executeGuildAction(
     (!town.discoveredGuild && !town.thievesGuild?.discovered)
   )
     return { ok: false, reason: 'The guild is still only a rumor.' };
-  const contact = game
+  const contacts = game
     .getActorSystem()
     .getActorsInRoom(game.getCurrentRoom().id)
-    .some((actor) => isTownCriminalRole(actor.role) && game.canInteractWithActor(actor.id));
-  if (!contact) return { ok: false, reason: 'Move closer to a guild contact.' };
+    .filter((actor) => isTownCriminalRole(actor.role) && game.canInteractWithActor(actor.id))
+    .sort(
+      (a, b) =>
+        Number(b.role === 'blackMarketMerchant') - Number(a.role === 'blackMarketMerchant') ||
+        a.id.localeCompare(b.id),
+    );
+  if (!contacts.length) return { ok: false, reason: 'Move closer to a guild contact.' };
   if (command.action === 'market' || command.action === 'purchase') {
-    const merchant = game
-      .getActorSystem()
-      .getActorsInRoom(game.getCurrentRoom().id)
-      .find(
-        (actor) =>
-          actor.role === 'blackMarketMerchant' &&
-          actor.health?.state !== 'dead' &&
-          actor.hostility !== 'dead' &&
-          actor.flags.dead !== true &&
-          actor.flags.eaten !== true,
-      );
-    const shop = merchant && game.getActorShopView(merchant.id);
+    const shops = contacts.map((actor) => game.getActorShopView(actor.id));
+    const shop = shops.find((view) => view?.open) ?? shops.find((view) => view !== null);
     if (!shop?.open)
       return { ok: false, reason: shop?.closedReason ?? 'No black market is available here.' };
     if (command.action === 'market') return { ok: true, shop };

@@ -1,4 +1,6 @@
 import type { GridConfig } from '../../config/gameConfig.js';
+import { biomeCountsAs } from '../biomes.js';
+import { oceanCornerDepth, resolveOceanDeck } from './stages/oceanOperations.js';
 import { areBiomesCompatible } from './biomeCompatibility.js';
 import type { BiomeMap } from './biomeMap.js';
 import type { EdgeAccessPlan, EdgeSide } from './edgeAccess.js';
@@ -15,6 +17,8 @@ export interface TransitionContract {
   openingCenter: number;
   openingWidth: number;
   runupDepth: number;
+  /** Physical terrain already supplies the run-up; never carve generic floor here. */
+  geometryOwned?: boolean;
 }
 
 const SIDES: readonly EdgeSide[] = ['north', 'south', 'west', 'east'];
@@ -92,6 +96,46 @@ export class TransitionContractResolver {
       featureSalt: edge.orientation === 'vertical' ? 0xedd1 : 0xedd2,
     });
     const transition = transitionKind({ roomId, side, biomeMap: this.biomeMap });
+    const neighbor = neighborForSide(room, side);
+    const oceanPair =
+      (this.identity.terrainVersion ?? 0) >= 2 &&
+      biomeCountsAs(this.biomeMap.getBiomeForRoomId(roomId).id, 'ocean') &&
+      biomeCountsAs(
+        this.biomeMap.getBiomeForRoomId(`${neighbor.x},${neighbor.y},${neighbor.z}`).id,
+        'ocean',
+      );
+    if (oceanPair) {
+      const span = edge.orientation === 'vertical' ? this.grid.rows : this.grid.cols;
+      const vx = edge.x + Number(edge.orientation === 'vertical');
+      const vy = edge.y + Number(edge.orientation === 'horizontal');
+      const first = oceanCornerDepth(this.biomeMap, vx, vy, edge.z, this.identity.worldSalt);
+      const last = oceanCornerDepth(
+        this.biomeMap,
+        vx + Number(edge.orientation === 'horizontal'),
+        vy + Number(edge.orientation === 'vertical'),
+        edge.z,
+        this.identity.worldSalt,
+      );
+      const deck = resolveOceanDeck(this.biomeMap, edge.x, edge.y, edge.z, this.grid);
+      const deckMatches =
+        deck?.orientation === (edge.orientation === 'vertical' ? 'east' : 'south');
+      // Ocean geometry owns these lanes. No synthetic land reservation.
+      const lanes = [
+        { start: 0, width: first },
+        { start: span - last, width: last },
+      ];
+      if (deck && deckMatches) lanes.push({ start: deck.offset, width: deck.width });
+      const lane = lanes.sort((a, b) => b.width - a.width || a.start - b.start)[0]!;
+      return {
+        side,
+        kind: lane.width ? 'shoreline' : 'blocked',
+        passable: lane.width > 0,
+        openingCenter: lane.start + Math.floor(lane.width / 2),
+        openingWidth: lane.width,
+        runupDepth: 5,
+        geometryOwned: true,
+      };
+    }
     return {
       side,
       kind: transition.kind,
@@ -106,7 +150,7 @@ export class TransitionContractResolver {
   toEdgeAccessPlan(contract: TransitionContract): EdgeAccessPlan {
     return {
       side: contract.side,
-      open: contract.passable,
+      open: contract.passable && !contract.geometryOwned,
       openingCenter: contract.openingCenter,
       openingWidth: contract.openingWidth,
       runupDepth: contract.runupDepth,

@@ -478,8 +478,12 @@ describe('Headless user-story harness', () => {
   it('a visible Actor does not use an unrelated town door as a cross-room shortcut', async () => {
     const scenario = createHeadlessScenario({ seed: 'story-cross-town-ignores-shop-door' });
     const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'generalStore' });
-    const [roomX, roomY, roomZ] = room.id.split(',').map(Number);
-    const destinationRoomId = `${roomX + 1},${roomY},${roomZ}`;
+    const [roomX = 0, roomY = 0, roomZ = 0] = room.id.split(',').map(Number);
+    const destinationRoomId = room.town?.physicalRoomIds.find((id) => {
+      const [x = 0, y = 0, z = 0] = id.split(',').map(Number);
+      return z === roomZ && Math.abs(x - roomX) + Math.abs(y - roomY) === 1;
+    });
+    if (!destinationRoomId) throw new Error('Expected the market to connect to another district.');
     scenario.getRoom(destinationRoomId);
     const traveler = ensureScenarioActor(scenario, {
       id: 'door-ignoring-traveler',

@@ -9,6 +9,7 @@ import {
   BLACK_MARKET_EQUIPMENT,
   BLACK_MARKET_SUPPLIES,
   VILLAGE_SHOP_EQUIPMENT,
+  SNAKEPHONE_SHOP_OFFER,
   VILLAGE_SHOP_SUPPLIES,
   type VillageShopEquipmentOffer,
   type VillageShopSupplyOffer,
@@ -68,6 +69,8 @@ export interface ShopProfile {
 export interface ResolveShopProfileContext {
   biomeId: BiomeId;
   townId?: string;
+  isTown?: boolean;
+  roomId?: string;
   worldSeed: string;
   stockPeriod: number;
   season?: import('../world/atmosphereTypes.js').Season;
@@ -616,6 +619,23 @@ export function resolveShopProfileTabs(
       tabs.push({ id: tabId, offers });
     }
   }
+  if (!context.profiles && profileId === 'general-merchant') {
+    const stockSeed = `${context.worldSeed}:${context.roomId ?? context.townId ?? 'village'}:${context.stockPeriod}:snakephone`;
+    if (context.isTown === true || (context.isTown === false && stableFraction(stockSeed) < 0.25)) {
+      const phone: ShopOfferView = {
+        id: SNAKEPHONE_SHOP_OFFER.id,
+        category: 'equipment',
+        label: getItem(SNAKEPHONE_SHOP_OFFER.itemId)?.name ?? 'SnakePhone',
+        itemId: SNAKEPHONE_SHOP_OFFER.itemId,
+        price: SNAKEPHONE_SHOP_OFFER.price,
+        note: SNAKEPHONE_SHOP_OFFER.note,
+        quantity: 1,
+      };
+      const equipment = tabs.find((tab) => tab.id === 'equipment');
+      if (equipment) equipment.offers.push(phone);
+      else tabs.push({ id: 'equipment', offers: [phone] });
+    }
+  }
   if (!context.profiles && (profileId === 'general-merchant' || profileId === 'black-market')) {
     const eligible = CROPS.filter((crop) =>
       profileId === 'black-market'
@@ -809,6 +829,7 @@ export function referenceRetailPrice(itemId: string): number | undefined {
   const offers = [
     ...VILLAGE_SHOP_SUPPLIES,
     ...VILLAGE_SHOP_EQUIPMENT,
+    SNAKEPHONE_SHOP_OFFER,
     ...BLACK_MARKET_SUPPLIES,
     ...BLACK_MARKET_EQUIPMENT,
     ...POTION_MAKER_SUPPLIES,

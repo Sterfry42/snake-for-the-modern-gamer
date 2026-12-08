@@ -3,6 +3,7 @@
  */
 import type { Rect, Vector2Like } from '../core/math.js';
 import type { BiomeId } from './biomes.js';
+import type { TerrainFormationMetadata } from './generation/terrainFormations.js';
 import type { TownStructure } from './town.js';
 import type { TownRoadSegment } from './townRoads.js';
 import type {
@@ -119,6 +120,7 @@ export interface RoomSnapshot {
   id: string;
   layout: string[];
   archetypeId?: string;
+  terrainFormation?: TerrainFormationMetadata;
   portals: PortalConfig[];
   apple?: Vector2Like;
   apples?: Vector2Like[];

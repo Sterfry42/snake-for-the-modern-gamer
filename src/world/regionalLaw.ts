@@ -23,6 +23,15 @@ export function getLawTier(level: WantedLevel): LawTier {
   return LAW_TIERS[level];
 }
 
+export function lawEnforcementMode(level: number): 'none' | 'fine' | 'combat' {
+  const wanted = clampWanted(level);
+  return wanted >= 3 ? 'combat' : wanted > 0 ? 'fine' : 'none';
+}
+
+export function lawFineCost(level: number): number {
+  return 8 + clampWanted(level) * 7;
+}
+
 export function formatWantedStars(level: number): string {
   const wanted = clampWanted(level);
   return '★'.repeat(wanted) + '☆'.repeat(6 - wanted);
