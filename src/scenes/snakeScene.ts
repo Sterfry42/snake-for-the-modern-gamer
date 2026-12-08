@@ -4777,6 +4777,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('equipment.itemPhoenixConsumed', undefined);
     }
 
+    if (this.getFlag<boolean>('ui.chasmFall')) {
+      this.playDaggerfellTransition();
+      this.setFlag('ui.chasmFall', undefined);
+    }
     const questInteraction = this.getFlag<{ message?: string }>('ui.questInteraction');
     if (questInteraction?.message) {
       this.showQuestHintPopup(questInteraction.message, '#9ad1ff');
@@ -14435,11 +14439,11 @@ export default class SnakeScene extends Phaser.Scene {
     for (let y = minY; y <= maxY; y += 1) {
       for (let x = minX; x <= maxX; x += 1) {
         const roomId = `${x},${y},${center.z}`;
-        roomIds.add(roomId);
         const room =
-          roomId === centerRoomId
-            ? (centerSnapshot?.room ?? this.snakeGame.getRoom(roomId))
-            : this.snakeGame.getRoom(roomId);
+          (roomId === centerRoomId ? centerSnapshot?.room : undefined) ??
+          (this.sceneClient ? this.snakeGame.peekCachedRoom(roomId) : this.snakeGame.getRoom(roomId));
+        if (!room) continue;
+        roomIds.add(roomId);
         rooms.push({
           room,
           roomId,

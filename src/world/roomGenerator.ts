@@ -2,6 +2,7 @@ import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
 import { createRng, type RandomGenerator } from '../core/rng.js';
 import { biomeCountsAs } from './biomes.js';
 import type { RoomSnapshot } from './types.js';
+import { buildChasmTerrain } from './chasms.js';
 import { SeededBiomeMap } from './generation/biomeMap.js';
 import { RoomGenerationPipeline } from './generation/roomGenerationPipeline.js';
 import type { RoomGenerationContext, RoomGenerationOperations } from './generation/types.js';
@@ -239,12 +240,18 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   finalizeGenerationContext(context: RoomGenerationContext): RoomSnapshot {
     const townRoom = Boolean(context.town);
+    const layout = context.canvas.toRows();
+    const formation = context.terrainFormation;
+    const chasm = this.geographyFirst && !townRoom && parseCoordinateRoomId(context.roomId)?.z === 0 && formation?.waterCells
+      ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
+      : undefined;
     const vegetation = context.vegetation.filter(
       (entry) => !entry.ambientTree || context.layout[entry.y]?.[entry.x] === '#',
     );
     return {
       id: context.roomId,
-      layout: context.canvas.toRows(),
+      layout,
+      ...(chasm ? { chasm } : {}),
       archetypeId: townRoom ? undefined : context.archetype?.id,
       terrainFormation: context.terrainFormation
         ? {

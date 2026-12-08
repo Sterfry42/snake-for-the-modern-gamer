@@ -10,6 +10,7 @@ import { positiveMod } from '../world/generation/worldHash.js';
 import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
+import { isChasmTile } from '../world/chasms.js';
 import type { AppleSnapshot } from '../apples/types.js';
 import { RuntimeSpriteFactory } from './runtimeSpriteFactory.js';
 import { getBiomeDefinition } from '../world/biomes.js';
@@ -792,7 +793,7 @@ export class SnakeRenderer {
       for (let y = 0; y < room.layout.length; y++) {
         for (let x = 0; x < room.layout[y].length; x++) {
           const tile = room.layout[y][x];
-          if ((tile === '~' || tile === 'O') && (x * 11 + y * 7 + roomHash) % 5 === 0) {
+          if ((tile === '~' || tile === 'O') && !isChasmTile(room, x, y) && (x * 11 + y * 7 + roomHash) % 5 === 0) {
             const pulse = 0.75 + Math.sin(renderTimeMs / 420 + x * 0.7 + y * 0.4) * 0.25;
             this.graphics.strokeEllipse(
               x * cell + cell / 2,
@@ -1105,6 +1106,8 @@ export class SnakeRenderer {
       '|' +
       room.layout.join('|') +
       '|' +
+      JSON.stringify(room.chasm ?? null) +
+      '|' +
       roomRoads(room)
         .map((road) => road.id)
         .join('|') +
@@ -1318,6 +1321,19 @@ export class SnakeRenderer {
           this.drawCaveExitTile(rectX, rectY);
         } else if (tile === 'Q') {
           this.drawCaveEntranceTile(rectX, rectY, true);
+        } else if (isChasmTile(room, x, y)) {
+          const cell = this.grid.cell;
+          const preview = room.chasm?.preview;
+          const below = preview?.layout[y]?.[x];
+          const color = below === '#' ? preview?.wallColor : below === '~' ? 0x376985 : preview?.backgroundColor;
+          this.graphics.fillStyle(0x090b13, 1).fillRect(rectX, rectY, cell, cell);
+          if (color !== undefined) this.graphics.fillStyle(color, 0.28).fillRect(rectX, rectY, cell, cell);
+          this.graphics.fillStyle(0x08090f, 0.6);
+          const rim = Math.max(2, cell * 0.2);
+          if (x > 0 && !isChasmTile(room, x - 1, y)) this.graphics.fillRect(rectX, rectY, rim, cell);
+          if (x + 1 < room.layout[y].length && !isChasmTile(room, x + 1, y)) this.graphics.fillRect(rectX + cell - rim, rectY, rim, cell);
+          if (y > 0 && !isChasmTile(room, x, y - 1)) this.graphics.fillRect(rectX, rectY, cell, rim);
+          if (y + 1 < room.layout.length && !isChasmTile(room, x, y + 1)) this.graphics.fillRect(rectX, rectY + cell - rim, cell, rim);
         } else if (tile === '~') {
           this.drawWaterTile(rectX, rectY, x, y, room.biomeId === 'sunken-ocean');
         } else if (tile === 'O') {

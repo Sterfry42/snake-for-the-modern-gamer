@@ -2,6 +2,7 @@ import { vectorKey, type Vector2Like } from '../core/math.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import { isBlockingTownTile } from '../world/town.js';
 import type { RoomSnapshot } from '../world/types.js';
+import { isChasmTile } from '../world/chasms.js';
 import {
   CAR_COLLISION_DAMAGE_HEARTS,
   CAR_HEIGHT_TILES,
@@ -37,7 +38,7 @@ export function createVehicleMotionRuntime(): VehicleMotionRuntime {
 
 export function isVehicleTerrainBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
   const tile = room.layout[cell.y]?.[cell.x];
-  return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile);
+  return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile) || isChasmTile(room, cell.x, cell.y);
 }
 
 export class VehicleSimulation {

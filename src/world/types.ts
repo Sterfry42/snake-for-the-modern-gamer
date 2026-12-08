@@ -121,6 +121,7 @@ export interface RoomSnapshot {
   layout: string[];
   archetypeId?: string;
   terrainFormation?: TerrainFormationMetadata;
+  chasm?: import('./chasms.js').ChasmTerrain;
   portals: PortalConfig[];
   apple?: Vector2Like;
   apples?: Vector2Like[];

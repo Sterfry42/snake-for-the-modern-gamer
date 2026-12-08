@@ -846,3 +846,8 @@ Geography 2.3: modern ocean edges are terrain-owned (shared variable shore corne
 
 
 - **Story quest guidance / death-return input:** Story quest HUDs display current subtasks rather than just flavor text; known visited dialogue targets receive map markers using existing available story actions, with no room generation. Local death-return resets authority interactions, vehicle, and action holds through `finishLocalDeathRecovery`; the scene clears level-up/sidewinder presentation locks and retains intentional directional resume. Hosted death lifecycle remains authoritative.
+
+
+### Regional chasms
+
+A deterministic subset of surface regional water formations becomes chasms. They keep the validated water footprint, bridges and runups; a separate mask distinguishes the fall hazard from water. A chasm shows a dim terrain snapshot from the actual room one depth below, without rendering or simulating its occupants. Entering with the snake head transfers the complete snake to the nearest safe landing in that lower room, including across room seams. Ground vehicles cannot enter chasm tiles, while airborne helicopters can cross them. Ordinary apple and underwater treasure spawns exclude chasm tiles.

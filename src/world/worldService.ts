@@ -6,6 +6,8 @@ import type { RandomGenerator } from '../core/rng.js';
 import { RoomGenerator } from './roomGenerator.js';
 import { RoomSnapshotCache } from './roomSnapshotCache.js';
 import type { PortalConfig, RoomSnapshot } from './types.js';
+import { isChasmTile } from './chasms.js';
+import { parseCoordinateRoomId } from './roomAddress.js';
 import {
   getTownRoadTraffic,
   roomRoads,
@@ -553,6 +555,17 @@ export class WorldService {
       this.stampRollercoasterStation(room);
 
       this.addReciprocalPortalsForRoom(room);
+      if (room.chasm) {
+        const address = parseCoordinateRoomId(roomId);
+        if (address) {
+          const below = this.getRoom(`${address.x},${address.y},${address.z - 1}`);
+          room.chasm.preview = {
+            layout: [...below.layout],
+            backgroundColor: below.backgroundColor,
+            wallColor: below.wallColor,
+          };
+        }
+      }
       this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
     }
     return this.rooms.get(roomId)!;
@@ -1695,7 +1708,7 @@ export class WorldService {
     const water: Vector2Like[] = [];
     for (let y = 1; y < room.layout.length - 1; y += 1) {
       for (let x = 1; x < (room.layout[y]?.length ?? 0) - 1; x += 1) {
-        if (room.layout[y]?.[x] === '~') water.push({ x, y });
+        if (room.layout[y]?.[x] === '~' && !isChasmTile(room, x, y)) water.push({ x, y });
       }
     }
     return water.length > 0 ? water[Math.floor(this.rng() * water.length)]! : null;

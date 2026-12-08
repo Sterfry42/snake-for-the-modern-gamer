@@ -551,6 +551,7 @@ import { ALL_EMOTICON_IDS } from '../emoticons/emoticonCatalog.js';
 import { createDebugTransactionId } from '../debug/debugContext.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { isChasmTile } from '../world/chasms.js';
 import { serializeErrorLike, serializeRoomSnapshot } from '../debug/debugSerializers.js';
 
 type GuildInitiationStatus = {
@@ -4703,6 +4704,7 @@ export class SnakeGame implements QuestRuntime {
 
   private isLayerStepBoundary(room: RoomSnapshot, x: number, y: number): boolean {
     return (
+      isChasmTile(room, x, y) ||
       Boolean(room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) ||
       Boolean(room.layerEntrances?.some((entry) => entry.x === x && entry.y === y)) ||
       isTownBuildingExterior(room, x, y)
@@ -4715,6 +4717,18 @@ export class SnakeGame implements QuestRuntime {
     y: number,
     roomsChanged: Set<string>,
   ): SnakeStepOutcome['traversal'] {
+    const address = parseCoordinateRoomId(room.id);
+    if (address && !room.layer && !room.cave && address.z === 0) {
+      const { cols, rows } = this.config.grid;
+      const dx = Math.floor(x / cols);
+      const dy = Math.floor(y / rows);
+      const target = dx || dy ? this.world.getRoom(`${address.x + dx},${address.y + dy},${address.z}`) : room;
+      const localX = x - dx * cols;
+      const localY = y - dy * rows;
+      if (isChasmTile(target, localX, localY)) {
+        return this.fallIntoChasm(target, localX, localY, roomsChanged);
+      }
+    }
     if (room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) {
       return this.exitCurrentLayer(roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
     }
@@ -4742,6 +4756,55 @@ export class SnakeGame implements QuestRuntime {
       return 'blocked';
     }
     return this.enterLayer(entrance, roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
+  }
+
+  private fallIntoChasm(
+    room: RoomSnapshot,
+    x: number,
+    y: number,
+    roomsChanged: Set<string>,
+  ): SnakeStepOutcome['traversal'] {
+    const address = parseCoordinateRoomId(room.id);
+    if (!address) return 'blocked';
+    const below = this.world.getRoom(`${address.x},${address.y},${address.z - 1}`);
+    const direction = this.snake.directionVector;
+    const blocked = [
+      ...this.collectActorOccupancy(below.id),
+      ...this.collectEnemyOccupancy(below.id),
+      ...this.collectBossOccupancy(below.id),
+      ...below.portals.map((portal) => ({ x: portal.x, y: portal.y })),
+    ];
+    const vehicles = this.getVehicleObstacleCells(below.id);
+    for (let row = 0; row < below.layout.length; row++) {
+      for (let col = 0; col < below.layout[row].length; col++) {
+        if (this.isEffectivelySolidCell(below, col, row) || vehicles.has(vectorKey({ x: col, y: row }))) {
+          blocked.push({ x: col, y: row });
+        }
+      }
+    }
+    for (const facing of [direction, ...CARDINAL_DIRECTIONS]) {
+      try {
+        const spawn = findSafePlayerSpawn({
+          room: below,
+          preferredBody: [{ x, y }],
+          preferredDirection: facing,
+          blocked,
+          players: this.layerPeerOccupancy(below.id),
+          forwardClearance: 3,
+        });
+        const landing = spawn.body[0];
+        this.snake.teleportTo(below.id, landing, spawn.direction);
+        roomsChanged.add(room.id);
+        roomsChanged.add(below.id);
+        this.setFlag('ui.chasmFall', true);
+        this.lastBlockedTraversal.delete(this.localPlayerId);
+        return 'transitioned';
+      } catch (error) {
+        if (!(error instanceof SpawnAreaUnavailable)) throw error;
+      }
+    }
+    this.showTraversalRejection('There is no safe landing below.', 'movement');
+    return 'blocked';
   }
 
   private enterLayer(
