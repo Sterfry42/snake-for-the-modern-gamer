@@ -2635,7 +2635,9 @@ export default class SnakeScene extends Phaser.Scene {
       if (this.phone?.isOpen()) {
         const actions: ControlActionId[] = ['move.up', 'move.down', 'move.left', 'move.right', 'interact.confirm', 'back.cancel', 'menu.pause'];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
-        if (action) this.routePhoneAction(action);
+        if (action && !(event.repeat && action === 'interact.confirm')) {
+          this.routePhoneAction(action);
+        }
         event.preventDefault();
         return;
       }
@@ -2654,6 +2656,10 @@ export default class SnakeScene extends Phaser.Scene {
             this.skillTree.hideOverlay();
           }
         });
+        return;
+      }
+      if (isKeyboardEventForAction(event, 'aim.fire') && !event.repeat && this.openPhone()) {
+        event.preventDefault();
         return;
       }
       const controlDirection = this.getKeyboardControlDirection(event);
@@ -3261,6 +3267,11 @@ export default class SnakeScene extends Phaser.Scene {
   private openPhone(): boolean {
     if (this.paused || this.titleVisible || this.deathCutscene || this.drivingCar || this.isModalPopupVisible()) return false;
     if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
+    this.ensurePhoneOverlay().show();
+    return true;
+  }
+
+  private ensurePhoneOverlay(): PhoneOverlay {
     this.phone ??= new PhoneOverlay({
       read: () => ({
         weather: this.snakeGame.getAtmosphereForRoom(),
@@ -3280,8 +3291,7 @@ export default class SnakeScene extends Phaser.Scene {
       },
       markRead: () => { if (!this.sceneClient) this.snakeGame.markPhoneNotificationsRead(); },
     });
-    this.phone.show();
-    return true;
+    return this.phone;
   }
 
   private routePhoneAction(action: ControlActionId): boolean {
@@ -11806,9 +11816,20 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
-    if (this.phone) {
-      if (this.deathCutscene || this.remoteDeath || this.paused || this.snakeGame.getEquippedActiveTool() !== 'snakephone') this.phone.close();
-      this.phone.update(this.time.now);
+    if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
+      const phone = this.ensurePhoneOverlay();
+      if (
+        this.deathCutscene ||
+        this.remoteDeath ||
+        this.paused ||
+        this.snakeGame.getEquippedActiveTool() !== 'snakephone'
+      ) {
+        phone.close();
+      }
+      phone.update(this.time.now);
+    } else if (this.phone) {
+      this.phone.destroy();
+      this.phone = null;
     }
     this.updatePerformanceHud(delta);
     const firstPersonActive = this.isFirstPersonPresentationActive();

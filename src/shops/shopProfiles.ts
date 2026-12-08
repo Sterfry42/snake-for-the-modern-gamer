@@ -621,7 +621,7 @@ export function resolveShopProfileTabs(
   }
   if (!context.profiles && profileId === 'general-merchant') {
     const stockSeed = `${context.worldSeed}:${context.roomId ?? context.townId ?? 'village'}:${context.stockPeriod}:snakephone`;
-    if (context.isTown || stableFraction(stockSeed) < 0.25) {
+    if (context.isTown === true || (context.isTown === false && stableFraction(stockSeed) < 0.25)) {
       const phone: ShopOfferView = {
         id: SNAKEPHONE_SHOP_OFFER.id,
         category: 'equipment',

@@ -9851,7 +9851,7 @@ export class SnakeGame implements QuestRuntime {
     return resolveShopProfileTabs(profileId, {
       biomeId: room.biomeId,
       townId: actor.townId ?? room.town?.id,
-      isTown: Boolean(room.town),
+      isTown: room.town ? true : room.village ? false : undefined,
       roomId: room.id,
       worldSeed: this.worldSeed,
       stockPeriod: this.getAtmosphereState().worldDay,

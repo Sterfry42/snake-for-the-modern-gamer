@@ -35,6 +35,8 @@ export class PhoneOverlay {
   private signature = '';
   private seen = new Set<number>();
   private previewUntil = 0;
+  private nextRefresh = 0;
+  private pendingPreviews: string[] = [];
   private previewsEnabled = true;
   private buttons: HTMLButtonElement[] = [];
 
@@ -59,6 +61,8 @@ export class PhoneOverlay {
     this.root.classList.add('open');
     this.root.setAttribute('aria-hidden', 'false');
     this.preview.classList.remove('open');
+    this.pendingPreviews = [];
+    this.previewUntil = 0;
     this.screen = 'home';
     this.selected = 0;
     this.render();
@@ -76,18 +80,27 @@ export class PhoneOverlay {
   }
 
   update(now: number): void {
+    if (now < this.nextRefresh) return;
+    this.nextRefresh = now + 150;
     const data = this.options.read();
     for (const order of data.state.orders) {
       if (!order.delivered || this.seen.has(order.id)) continue;
       this.seen.add(order.id);
       if (!order.read && !this.open && this.previewsEnabled) {
-        this.preview.textContent =
-          'Marketplace · ' + (getItem(order.itemId)?.name ?? order.itemId) + ' delivered!';
+        this.pendingPreviews.push(
+          'Marketplace · ' + (getItem(order.itemId)?.name ?? order.itemId) + ' delivered!',
+        );
+      }
+    }
+    if (now >= this.previewUntil) {
+      this.preview.classList.remove('open');
+      const next = !this.open && this.previewsEnabled ? this.pendingPreviews.shift() : undefined;
+      if (next) {
+        this.preview.textContent = next;
         this.preview.classList.add('open');
         this.previewUntil = now + 5000;
       }
     }
-    if (now >= this.previewUntil) this.preview.classList.remove('open');
     if (!this.open) return;
     if (this.dataSignature(data) !== this.signature) this.render();
   }
@@ -163,7 +176,10 @@ export class PhoneOverlay {
       element.type = 'button';
       element.className = className;
       element.textContent = label;
-      element.addEventListener('click', action);
+      element.addEventListener('click', () => {
+        this.selected = this.buttons.indexOf(element);
+        action();
+      });
       parent.append(element);
       this.buttons.push(element);
       return element;
@@ -257,6 +273,7 @@ export class PhoneOverlay {
       } else {
         button(content, 'Notification previews: ' + (this.previewsEnabled ? 'On' : 'Off'), () => {
           this.previewsEnabled = !this.previewsEnabled;
+          if (!this.previewsEnabled) this.pendingPreviews = [];
           this.render();
         });
       }
