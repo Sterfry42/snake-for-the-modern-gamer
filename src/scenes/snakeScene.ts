@@ -3283,13 +3283,19 @@ export default class SnakeScene extends Phaser.Scene {
           getPrimaryBindingLabelForDisplay('back.cancel', this.inputModeManager.getMode()) + ' Back',
         ].join(' · '),
       }),
-      purchase: (itemId, tier) => {
-        if (this.sceneClient) return 'Remote ordering is unavailable.';
-        const result = this.snakeGame.purchasePhoneOrder(itemId, tier);
+      setCart: (cart) => this.snakeGame.setPhoneCart(cart),
+      checkout: (tier) => {
+        const result = this.snakeGame.checkoutPhoneCart(tier);
         this.isDirty = true;
         return result;
       },
-      markRead: () => { if (!this.sceneClient) this.snakeGame.markPhoneNotificationsRead(); },
+      sendText: (actorId, intent) => {
+        const result = this.snakeGame.sendPhoneText(actorId, intent);
+        this.isDirty = true;
+        return result;
+      },
+      markRead: (actorId) => this.snakeGame.markPhoneNotificationsRead(actorId),
+      setPreviews: (enabled) => this.snakeGame.setPhonePreviews(enabled),
     });
     return this.phone;
   }
@@ -22926,6 +22932,17 @@ export default class SnakeScene extends Phaser.Scene {
           this.resumeGameplayAfterModal();
           return;
         }
+        if (id === 'exchange-numbers' && profile.actorId && !this.sceneClient) {
+          const reply = this.snakeGame.exchangePhoneNumbers(profile.actorId);
+          this.showQuestDialogue(
+            profile.displayName,
+            [reply],
+            { onClose: () => { this.closeQuestPopup(); void this.showRelationshipRoot(profile, true); } },
+            { closeLabel: 'Talk', nextLabel: 'Listen' },
+            this.speakerForRelationshipProfile(profile, conversationPortraitId),
+          );
+          return;
+        }
         if (
           id === 'wake' ||
           id === 'talk' ||
@@ -23225,6 +23242,11 @@ export default class SnakeScene extends Phaser.Scene {
         { id: 'leave', title: 'Leave', description: 'Keep things safely ordinary.' },
       ];
     }
+    const phoneOptions = !this.sceneClient && profile.actorId &&
+      this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
+      !this.snakeGame.getPhoneState().contacts.some((contact) => contact.actorId === profile.actorId)
+      ? [{ id: 'exchange-numbers', title: 'Exchange Numbers', description: 'Ask to stay in touch by phone.' }]
+      : [];
     const options = actorMenu.options
       .filter((option) => isSnakeSceneSupportedActorInteraction(option.id))
       .filter((option) => option.enabled || option.id === 'shop')
@@ -23237,6 +23259,7 @@ export default class SnakeScene extends Phaser.Scene {
     return [
       ...weddingOptions,
       ...this.townSpecialistInteractionOptions(profile),
+      ...phoneOptions,
       ...options.filter((option) => !this.shouldSuppressGenericTownOption(profile, option.id)),
     ];
   }

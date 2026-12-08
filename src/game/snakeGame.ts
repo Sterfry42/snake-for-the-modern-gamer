@@ -1,4 +1,9 @@
-import { PHONE_STATE_FLAG, emptyPhoneState, deliveryDueHour, phoneWorldHour, phoneMarketPrice, type DeliveryTier, type PhoneState } from '../phone/phoneModel.js';
+import {
+  PHONE_STATE_FLAG, normalizePhoneState, deliveryDueHour, phoneWorldHour,
+  quotePhoneCart, orderLines, type CartLine, type DeliveryTier, type PhoneState,
+  type TextIntent, type PhoneContact,
+} from '../phone/phoneModel.js';
+import { selectPhoneVoice } from '../actors/voice/voiceSelector.js';
 import type { WorldWork } from '../world/WorldWork.js';
 import { ComputerRuntime, type ComputerEvent, type ComputerSaveData } from '../computers/computerRuntime.js';
 import {
@@ -15836,41 +15841,50 @@ export class SnakeGame implements QuestRuntime {
       this.handleWorldTimeTransition(before, after);
     }
     this.fulfillPhoneOrders(after);
+    this.tickPhoneSocial(after);
     return after;
   }
 
   getPhoneState(): PhoneState {
-    return this.getFlag<PhoneState>(PHONE_STATE_FLAG) ?? emptyPhoneState();
+    return normalizePhoneState(this.getFlag<PhoneState>(PHONE_STATE_FLAG));
   }
 
-  purchasePhoneOrder(itemId: string, tier: DeliveryTier): string {
-    if (this.replicaSnapshot) return 'Marketplace is unavailable on remote servers.';
-    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone') {
-      return 'Equip your SnakePhone first.';
-    }
-    const price = phoneMarketPrice(itemId, tier);
-    if (price === undefined) return 'That offer is unavailable.';
-    if (this.getScore() < price) return 'Not enough score.';
+  setPhoneCart(cart: CartLine[]): void {
+    if (this.replicaSnapshot || !this.inventory.getItemCount('weapon-snakephone')) return;
+    if (cart.length && !quotePhoneCart(cart, 'morning')) return;
+    this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), cart });
+  }
+
+  checkoutPhoneCart(tier: DeliveryTier): { ok: boolean; message: string } {
+    const fail = (message: string) => ({ ok: false, message });
+    if (this.replicaSnapshot) return fail('Marketplace is unavailable on remote servers.');
+    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone') return fail('Equip your SnakePhone first.');
     const state = this.getPhoneState();
+    const quote = quotePhoneCart(state.cart, tier);
+    if (!quote) return fail('Your cart is empty or unavailable.');
+    if (this.getScore() < quote.total) return fail('Not enough score.');
     const order = {
-      id: state.nextId,
-      itemId,
-      dueHour: deliveryDueHour(this.getAtmosphereState(), tier),
-      delivered: false,
-      read: false,
+      id: state.nextId, itemId: state.cart[0].itemId, lines: state.cart.map((line) => ({ ...line })),
+      dueHour: deliveryDueHour(this.getAtmosphereState(), tier), delivered: false, read: false,
     };
-    this.addScore(-price);
-    this.setFlag(PHONE_STATE_FLAG, { nextId: state.nextId + 1, orders: [...state.orders, order] });
+    this.addScore(-quote.total);
+    this.setFlag(PHONE_STATE_FLAG, { ...state, nextId: state.nextId + 1, cart: [], orders: [...state.orders, order] });
     this.fulfillPhoneOrders(this.getAtmosphereState());
-    return tier === 'instant' ? 'Delivered to your inventory.' : 'Order placed.';
+    return { ok: true, message: tier === 'instant' ? 'Delivered to your inventory.' : 'Order placed. We will text you when it arrives.' };
   }
 
-  markPhoneNotificationsRead(): void {
+  markPhoneNotificationsRead(actorId?: string): void {
+    if (this.replicaSnapshot) return;
     const state = this.getPhoneState();
     this.setFlag(PHONE_STATE_FLAG, {
       ...state,
-      orders: state.orders.map((order) => order.delivered ? { ...order, read: true } : order),
+      orders: actorId ? state.orders : state.orders.map((order) => order.delivered ? { ...order, read: true } : order),
+      messages: state.messages.map((message) => !actorId || message.actorId === actorId ? { ...message, read: true } : message),
     });
+  }
+
+  setPhonePreviews(enabled: boolean): void {
+    if (!this.replicaSnapshot) this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), previewsEnabled: enabled });
   }
 
   private fulfillPhoneOrders(atmosphere: AtmosphereState): void {
@@ -15883,7 +15897,90 @@ export class SnakeGame implements QuestRuntime {
       ...state,
       orders: state.orders.map((order) => ids.has(order.id) ? { ...order, delivered: true } : order),
     });
-    for (const order of due) this.addItem(order.itemId, 1);
+    for (const order of due) for (const line of orderLines(order)) this.addItem(line.itemId, line.quantity);
+  }
+
+  private phoneActorAffection(actor: Actor): number {
+    const id = typeof actor.flags.relationshipId === 'string' ? actor.flags.relationshipId : actor.id;
+    return this.relationshipController.getState(id)?.affection ?? actor.opinions.player?.affection ?? actor.mood.affection;
+  }
+
+  exchangePhoneNumbers(actorId: string): string {
+    if (this.replicaSnapshot || !this.inventory.getItemCount('weapon-snakephone')) return 'You need a SnakePhone.';
+    const actor = this.actors.getActor(actorId);
+    if (!actor || !this.canInteractWithActor(actorId) || !actorCanSpeakNow(actor)) return 'They are not available.';
+    const state = this.getPhoneState();
+    if (state.contacts.some((contact) => contact.actorId === actorId)) return 'You already have their number.';
+    const affection = this.phoneActorAffection(actor);
+    const trust = actor.opinions.player?.trust ?? actor.mood.trust;
+    const threshold = actor.personality.includes('kind') ? 5 : actor.personality.includes('paranoid') ? 25 : 12;
+    const accept = actor.hostility !== 'hostile' && actor.mood.anger < 50 && Math.max(affection, trust) >= threshold;
+    if (accept) {
+      const now = phoneWorldHour(this.getAtmosphereState());
+      const contact: PhoneContact = { actorId, name: actor.displayName, role: actor.role, nextTextHour: now + 6 + this._rng() * 12, nextReplyHour: now };
+      this.setFlag(PHONE_STATE_FLAG, { ...state, contacts: [...state.contacts, contact] });
+    }
+    return selectPhoneVoice(actor, accept ? 'accept' : 'decline', affection, this._rng);
+  }
+
+  sendPhoneText(actorId: string, intent: TextIntent): string {
+    if (this.replicaSnapshot || this.inventory.getEquipped('weapon') !== 'weapon-snakephone') return 'Equip your phone first.';
+    if (!['Talk', 'Ask Personally', 'Flirt'].includes(intent)) return 'Unknown interaction.';
+    const state = this.getPhoneState();
+    const contact = state.contacts.find((entry) => entry.actorId === actorId);
+    const actor = this.actors.getActor(actorId);
+    if (!contact || !actor || actor.health?.state === 'dead' || actor.flags.dead || actor.flags.eaten || actor.hostility === 'dead') return 'This contact is unavailable.';
+    const now = phoneWorldHour(this.getAtmosphereState());
+    if (now < contact.nextReplyHour) return 'Give them a little time before texting again.';
+    if (!actorCanSpeakNow(actor)) return 'They are not available to reply right now.';
+    const affection = this.phoneActorAffection(actor);
+    const profile = this.createActorBodyProfile(actor, actor.presence?.roomId ?? this.snake.currentRoomId);
+    let reply = selectPhoneVoice(actor, intent, affection, this._rng);
+    if (intent !== 'Flirt' && affection >= 0 && actor.hostility !== 'hostile') {
+      // Reuse the same relationship controller and repetition rules as face-to-face choices.
+      const relationship = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
+      const result = this.relationshipController.applyChoice(relationship.id, 'talk', this.getRoomsVisitedCount());
+      if (result.state) this.syncActorFromRelationshipState(actorId, result.state);
+    } else if (intent === 'Flirt' && affection >= 12 && actor.hostility !== 'hostile') {
+      const relationship = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
+      const result = this.relationshipController.applyChoice(relationship.id, 'flirt', this.getRoomsVisitedCount());
+      if (result.state) this.syncActorFromRelationshipState(actorId, result.state);
+      if (!result.ok) reply = selectPhoneVoice(actor, 'decline', affection, this._rng);
+    }
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state, nextId: state.nextId + 2,
+      contacts: state.contacts.map((entry) => entry.actorId === actorId ? { ...entry, nextReplyHour: now + 0.25 } : entry),
+      messages: [...state.messages,
+        { id: state.nextId, actorId, text: intent, outgoing: true, read: true, hour: now },
+        { id: state.nextId + 1, actorId, text: reply, outgoing: false, read: true, hour: now },
+      ].slice(-600),
+    });
+    return '';
+  }
+
+  private tickPhoneSocial(atmosphere: AtmosphereState): void {
+    if (!this.inventory.getItemCount('weapon-snakephone')) return;
+    const state = this.getPhoneState();
+    const now = phoneWorldHour(atmosphere);
+    if (now < state.nextSocialHour) return;
+    const contact = state.contacts.find((entry) => {
+      if (entry.nextTextHour > now) return false;
+      const actor = this.actors.getActor(entry.actorId);
+      return actor && actorCanSpeakNow(actor) && !actor.flags.dead && !actor.flags.eaten;
+    });
+    if (!contact) return;
+    const actor = this.actors.getActor(contact.actorId);
+    if (!actor) return;
+    const affection = this.phoneActorAffection(actor);
+    const hostile = actor.hostility === 'hostile' || affection < -10 || (actor.opinions.player?.resentment ?? 0) >= 45;
+    const gift = !hostile && affection >= 55 && (contact.giftedDay === undefined || atmosphere.worldDay - contact.giftedDay >= 3) && this._rng() < 0.25 ? 20 : undefined;
+    const text = selectPhoneVoice(actor, hostile ? 'threat' : gift ? 'gift' : 'check-in', affection, this._rng);
+    if (gift) this.setScore(this.getScore() + gift);
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state, nextId: state.nextId + 1, nextSocialHour: now + 3,
+      contacts: state.contacts.map((entry) => entry.actorId === contact.actorId ? { ...entry, nextTextHour: now + 12 + this._rng() * 24, giftedDay: gift ? atmosphere.worldDay : entry.giftedDay } : entry),
+      messages: [...state.messages, { id: state.nextId, actorId: actor.id, text, outgoing: false, read: false, hour: now, gift }].slice(-600),
+    });
   }
 
   private handleWorldTimeTransition(before: AtmosphereState, after: AtmosphereState): void {
