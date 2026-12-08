@@ -1215,7 +1215,7 @@ export class SnakeRenderer {
       .setScale(this.renderScale)
       .setDepth(this.wallGraphics.depth - 0.01)
       .setVisible(true);
-    while (this.staticRoomLayers.size > 9) {
+    while (this.staticRoomLayers.size > 25) {
       const oldest = this.staticRoomLayers.keys().next().value;
       if (oldest === undefined) break;
       const evicted = this.staticRoomLayers.get(oldest);
@@ -4613,7 +4613,7 @@ export class SnakeRenderer {
     roomPlacements?: ReadonlyMap<string, RoomPlacement>,
   ): Vector2Like | null {
     const [, , z] = this.parseRoomCoordinates(currentRoomId);
-    if (roomPlacements && roomPlacements.size > 1) {
+    if (roomPlacements && roomPlacements.size > 0 && this.isCoordinateRoomId(currentRoomId)) {
       const roomX = Math.floor(position.x / this.grid.cols);
       const roomY = Math.floor(position.y / this.grid.rows);
       const roomId = `${roomX},${roomY},${z}`;
@@ -4657,7 +4657,7 @@ export class SnakeRenderer {
     fallbackRoom: RoomSnapshot,
     roomPlacements?: ReadonlyMap<string, RoomPlacement>,
   ): { room: RoomSnapshot; localX: number; localY: number } | null {
-    if (roomPlacements && roomPlacements.size > 1) {
+    if (roomPlacements && roomPlacements.size > 0 && this.isCoordinateRoomId(fallbackRoom.id)) {
       for (const placement of roomPlacements.values()) {
         const localX = x - placement.offset.x;
         const localY = y - placement.offset.y;

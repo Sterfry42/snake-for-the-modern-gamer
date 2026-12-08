@@ -1299,6 +1299,10 @@ export default class SnakeScene extends Phaser.Scene {
   private deathChoicePending = false;
   private remoteCreationStage = '';
   private binocularsViewportActive = false;
+  private surveyScale = 1;
+  private surveyFocus: Vector2Like | null = null;
+  private surveyLayer: number | null = null;
+  private surveyAnimating = false;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
@@ -3632,6 +3636,7 @@ export default class SnakeScene extends Phaser.Scene {
     return (
       this.isFirstPersonPresentationRequested() &&
       !this.binocularsViewportActive &&
+      !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
       this.snakeGame.getCharacterMode() !== 'raccoon'
@@ -3642,6 +3647,7 @@ export default class SnakeScene extends Phaser.Scene {
     return (
       this.isFirstPersonPresentationRequested() &&
       !this.binocularsViewportActive &&
+      !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
       this.snakeGame.getCharacterMode() !== 'raccoon'
@@ -7323,6 +7329,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.surveyScale = 1;
+    this.surveyFocus = null;
+    this.surveyLayer = null;
+    this.surveyAnimating = false;
     this.thermalVignette?.destroy();
     this.thermalVignette = null;
     this.thermalVignetteLevel = 0;
@@ -11830,6 +11840,9 @@ export default class SnakeScene extends Phaser.Scene {
       this.maneuverHud?.setVisible(false);
       this.thermalVignette?.setVisible(false);
       this.thermalVignetteLevel = 0;
+      this.surveyScale = 1;
+      this.surveyFocus = null;
+      this.surveyAnimating = false;
       this.radiationHud?.setVisible(false);
       this.villageHud?.setVisible(false);
       this.wantedHud?.setVisible(false);
@@ -11910,7 +11923,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.flushArchipelagoTrapQueue();
       this.cleanupExpiredMasonryBlocks();
     }
-    if (this.isDirty || (dlss5PresentationActive && firstPersonActive)) {
+    if (this.isDirty || this.surveyAnimating || (dlss5PresentationActive && firstPersonActive)) {
       this.draw();
       this.isDirty = false;
     }
@@ -13720,8 +13733,8 @@ export default class SnakeScene extends Phaser.Scene {
         ? { id: visibleRoomId, room: cachedPredictedRoom, layout: cachedPredictedRoom.layout }
         : undefined);
     const binocularsView =
-      this.binocularsViewportActive && localPlayer
-        ? this.buildBinocularsRenderView(localPlayer.roomId, roomSnapshot)
+      (this.binocularsViewportActive || this.surveyScale < 1) && localPlayer
+        ? this.buildBinocularsRenderView(localPlayer.roomId, localPlayer.body[0], roomSnapshot)
         : null;
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
@@ -13948,7 +13961,7 @@ export default class SnakeScene extends Phaser.Scene {
         lightningStrike: binocularsView ? null : this.snakeGame.getLightningStrikeView(room.id),
         renderTimeMs: this.time.now,
         renderRooms: binocularsView?.rooms,
-        renderScale: binocularsView ? 1 / 3 : 1,
+        renderScale: binocularsView?.scale ?? 1,
       });
     }
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
@@ -14348,23 +14361,62 @@ export default class SnakeScene extends Phaser.Scene {
 
   private buildBinocularsRenderView(
     centerRoomId: string,
+    head: Vector2Like | undefined,
     centerSnapshot?: ClientRoomSnapshot,
   ): {
     roomIds: ReadonlySet<string>;
     rooms: readonly RoomRenderEntry[];
+    scale: number;
   } | null {
     const center = parseCoordinateRoomId(centerRoomId);
     if (!center) {
+      this.surveyScale = 1;
+      this.surveyFocus = null;
+      this.surveyLayer = null;
+      this.surveyAnimating = false;
       return null;
     }
-
-    const roomOffsets = [-1, 0, 1] as const;
+    const { cols, rows } = this.grid;
+    const roomCenter = { x: (center.x + 0.5) * cols, y: (center.y + 0.5) * rows };
+    const targetScale = this.binocularsViewportActive ? 1 / 3 : 1;
+    const targetFocus = this.binocularsViewportActive && head
+      ? { x: head.x + 0.5, y: head.y + 0.5 }
+      : roomCenter;
+    if (!this.surveyFocus || this.surveyLayer !== center.z) {
+      this.surveyFocus = roomCenter;
+      this.surveyLayer = center.z;
+    }
+    const blend = 1 - Math.exp(-Math.min(this.ambientFrameMs, 100) / 105);
+    this.surveyScale += (targetScale - this.surveyScale) * blend;
+    this.surveyFocus.x += (targetFocus.x - this.surveyFocus.x) * blend;
+    this.surveyFocus.y += (targetFocus.y - this.surveyFocus.y) * blend;
+    const scaleSettled = Math.abs(this.surveyScale - targetScale) < 0.002;
+    const focusSettled = Math.hypot(
+      this.surveyFocus.x - targetFocus.x,
+      this.surveyFocus.y - targetFocus.y,
+    ) < 0.04;
+    if (scaleSettled) this.surveyScale = targetScale;
+    if (focusSettled) this.surveyFocus = targetFocus;
+    this.surveyAnimating = !scaleSettled || !focusSettled;
+    if (!this.binocularsViewportActive && scaleSettled && focusSettled) {
+      this.surveyFocus = null;
+      return null;
+    }
+    // Use world coordinates: crossing a seam changes room IDs, not camera position.
+    // Binary fractions keep room-local tile lookups exact while allowing sub-tile motion.
+    const left = Math.round((this.surveyFocus.x - cols / (2 * this.surveyScale)) * 16) / 16;
+    const top = Math.round((this.surveyFocus.y - rows / (2 * this.surveyScale)) * 16) / 16;
+    const right = left + cols / this.surveyScale;
+    const bottom = top + rows / this.surveyScale;
+    const minX = Math.min(center.x, Math.floor(left / cols));
+    const maxX = Math.max(center.x, Math.ceil(right / cols) - 1);
+    const minY = Math.min(center.y, Math.floor(top / rows));
+    const maxY = Math.max(center.y, Math.ceil(bottom / rows) - 1);
     const roomIds = new Set<string>();
     const rooms: RoomRenderEntry[] = [];
-
-    for (const dy of roomOffsets) {
-      for (const dx of roomOffsets) {
-        const roomId = `${center.x + dx},${center.y + dy},${center.z}`;
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const roomId = `${x},${y},${center.z}`;
         roomIds.add(roomId);
         const room =
           roomId === centerRoomId
@@ -14374,8 +14426,8 @@ export default class SnakeScene extends Phaser.Scene {
           room,
           roomId,
           offset: {
-            x: (dx + 1) * this.grid.cols,
-            y: (dy + 1) * this.grid.rows,
+            x: x * cols - left,
+            y: y * rows - top,
           },
           apple:
             roomId === centerRoomId
@@ -14409,6 +14461,7 @@ export default class SnakeScene extends Phaser.Scene {
     return {
       roomIds,
       rooms,
+      scale: this.surveyScale,
     };
   }
 
