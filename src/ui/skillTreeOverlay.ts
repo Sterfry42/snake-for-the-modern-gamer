@@ -9045,7 +9045,7 @@ export class SkillTreeOverlay {
   }
 
   private isTabAvailable(tabId: TabId): boolean {
-    if (tabId === 'inventory') {
+    if (tabId === 'inventory' || tabId === 'youtube') {
       return false;
     }
     if (tabId !== 'destiny') {

@@ -394,7 +394,7 @@ export class PhoneOverlay {
     this.terminal ??= this.options.openTerminal();
     const runtime = this.terminal;
     if (!runtime) { this.text(content, 'p', 'Terminal unavailable on this connection.'); return; }
-    const output = this.text(content, 'pre', this.terminalLog || 'SnekOS Mobile 0.1\\nType help to get started.', 'phone-terminal-log');
+    const output = this.text(content, 'pre', this.terminalLog || 'SnekOS Mobile 0.1\nType help to get started.', 'phone-terminal-log');
     const prompt = this.text(content, 'small', runtime.prompt(), 'phone-terminal-prompt');
     const form = document.createElement('form');
     form.className = 'phone-terminal-form';
@@ -405,7 +405,7 @@ export class PhoneOverlay {
     form.append(input); content.append(form);
     const colors = { green: '#a7f3b6', amber: '#ffc66b', white: '#e7eae8' };
     const refresh = () => { prompt.textContent = runtime.prompt(); content.style.color = colors[runtime.getTheme()]; output.scrollTop = output.scrollHeight; };
-    const append = (line: string) => { this.terminalLog = ((output.textContent ?? '') + '\\n' + line).slice(-65536); output.textContent = this.terminalLog; refresh(); };
+    const append = (line: string) => { this.terminalLog = ((output.textContent ?? '') + '\n' + line).slice(-65536); output.textContent = this.terminalLog; refresh(); };
     let historyIndex = this.terminalHistory.length;
     input.addEventListener('keydown', (event) => {
       event.stopPropagation();
@@ -417,7 +417,7 @@ export class PhoneOverlay {
       }
     });
     const run = () => {
-      if (!input.value.trim()) return;
+      if (input.disabled || !input.value.trim()) return;
       const command = input.value; input.value = '';
       this.terminalHistory = [...this.terminalHistory, command].slice(-100);
       historyIndex = this.terminalHistory.length;

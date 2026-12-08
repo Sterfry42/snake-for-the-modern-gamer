@@ -17296,6 +17296,9 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: `A car costs ${GARAGE_CAR_PRICE_SCORE} score.` };
     }
     const id = `${garage.id}:car`;
+    if (this.getPlayers().some((player) => normalizePhoneState(player.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined).vehicleWrecks?.some((car) => car.id === id))) {
+      return { ok: false, message: 'This registered vehicle was wrecked. Recover it through AutoCare.' };
+    }
     const existing =
       this.world.getParkedVehicle(id) ??
       this.getPlayers()
