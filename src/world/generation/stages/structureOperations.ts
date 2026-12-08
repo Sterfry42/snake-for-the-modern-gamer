@@ -986,6 +986,7 @@ export class StructureOperations {
       exitRoomIds: getHumanTownExitRoomIds(placement),
       entranceGateSide: getHumanTownFootprint(placement).entranceSide,
       exitGateSides: [getHumanTownFootprint(placement).exitSide],
+      reserveMarketNorthRunup: this.structureResolver.usesGeography,
     });
   }
 

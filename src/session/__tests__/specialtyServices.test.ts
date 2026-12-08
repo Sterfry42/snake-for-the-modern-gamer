@@ -429,6 +429,7 @@ describe('specialty services on the shared authority', () => {
       ok: false,
     });
     expect(game.getPlayer(bob)!.snake.score).toBe(0);
+    game.getCurrentTown()!.districtByRoomId[room.id] = 'guildHideout';
     const merchant = createBaseActor({
       id: 'guild-merchant',
       displayName: 'Black Market Merchant',
@@ -440,11 +441,14 @@ describe('specialty services on the shared authority', () => {
     });
     merchant.presence = {
       roomId: room.id,
-      position: { x: 18, y: 12 },
+      position: { x: 5, y: 6 },
       materialized: true,
       stationary: true,
     };
+    merchant.townId = town.id;
     game.getActorSystem().registry.upsert(merchant);
+    const marketApproach = { x: 5, y: 5 };
+    game.placeSnakeBodyAtLocal(room.id, marketApproach, { x: 1, y: 0 });
     game.setScore(10000);
     const market = await session.executeCommand({
       type: 'guildAction',
@@ -452,8 +456,9 @@ describe('specialty services on the shared authority', () => {
       townId: town.id,
       playerId: alice,
     });
-    expect(market.ok).toBe(true);
+    expect(market.ok, market.reason).toBe(true);
     const offer = market.shop!.offers.find((entry) => entry.itemId)!;
+    game.placeSnakeBodyAtLocal(room.id, { x: 18, y: 12 }, { x: 1, y: 0 });
     expect(
       await session.executeCommand({
         type: 'purchase',
@@ -462,6 +467,7 @@ describe('specialty services on the shared authority', () => {
         playerId: alice,
       }),
     ).toMatchObject({ ok: false });
+    game.placeSnakeBodyAtLocal(room.id, marketApproach, { x: 1, y: 0 });
     const owned = game.getInventory().getItemCount(offer.itemId!);
     expect(
       await session.executeCommand({

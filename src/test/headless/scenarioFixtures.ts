@@ -123,7 +123,8 @@ export function findGeneratedTownDoor(
   const radius = options.radius ?? 8;
   for (let y = -radius; y <= radius; y += 1) {
     for (let x = -radius; x <= radius; x += 1) {
-      const room = scenario.getRoom(`${x},${y},0`);
+      const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
+      if (!room) continue;
       const entrance = room.layerEntrances?.find(
         (entry) =>
           entry.kind === 'townInterior' &&

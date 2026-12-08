@@ -149,6 +149,14 @@ export class RoomGenerator implements RoomGenerationOperations {
     return this.pipeline.generate(roomId, this.grid);
   }
 
+  hasTownDistrict(roomId: string): boolean {
+    return Boolean(
+      roomId !== '0,-1,0' &&
+      parseCoordinateRoomId(roomId) &&
+      this.structureResolver.getTownMembership(roomId)?.district,
+    );
+  }
+
   /** Debug-only observation of the same pipeline, without changing RNG or
    * adding instrumentation to ordinary hosted room snapshots. */
   generateWithDiagnostics(roomId: string): {

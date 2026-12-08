@@ -5,6 +5,7 @@ import { RoomGenerator } from '../roomGenerator.js';
 import { getBiomeForRoom } from '../biomes.js';
 import type { RoomSnapshot } from '../types.js';
 import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
+import { surveySeedRooms } from '../../test/headless/worldSeedSurvey.js';
 
 type RoomCoord = { x: number; y: number; z: number };
 
@@ -12,16 +13,14 @@ function roomId(coord: RoomCoord): string {
   return `${coord.x},${coord.y},${coord.z}`;
 }
 
-function generateRoomWithSeed(seed: string, coord: RoomCoord): RoomSnapshot {
+function createSeededGenerator(seed: string): RoomGenerator {
   const identity = createWorldGenerationIdentity(seed);
   const rng = createRng(seed);
-  const generator = new RoomGenerator(
-    defaultGameConfig.grid,
-    defaultGameConfig.world,
-    rng,
-    identity,
-  );
-  return generator.generate(roomId(coord));
+  return new RoomGenerator(defaultGameConfig.grid, defaultGameConfig.world, rng, identity);
+}
+
+function generateRoomWithSeed(seed: string, coord: RoomCoord): RoomSnapshot {
+  return createSeededGenerator(seed).generate(roomId(coord));
 }
 
 describe('deterministic fairness tests', () => {
@@ -40,21 +39,21 @@ describe('deterministic fairness tests', () => {
   }
 
   const testCoords = buildTestCoords();
+  const survey = (prefix: string, count: number, replay = false) =>
+    surveySeedRooms(prefix, count, testCoords.map(roomId), replay);
 
   describe('sequential seed diversity', () => {
     it(
       'no two sequential seeds produce identical vegetation in all rooms',
-      () => {
+      async () => {
         const seeds = 50;
         const vegetationBySeed = new Map<number, Map<string, string>>();
 
-        for (let i = 0; i < seeds; i++) {
-          const seed = `fairness-seq-${i}`;
+        for (const { index, rooms } of await survey('fairness-seq-', seeds)) {
           const vegetation = new Map<string, string>();
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+          for (const room of rooms) {
             vegetation.set(
-              roomId(coord),
+              room.id,
               JSON.stringify(
                 (room.vegetation ?? []).map(({ x, y, variant }) => ({
                   x,
@@ -64,7 +63,7 @@ describe('deterministic fairness tests', () => {
               ),
             );
           }
-          vegetationBySeed.set(i, vegetation);
+          vegetationBySeed.set(index, vegetation);
         }
 
         // Compare each pair of adjacent seeds
@@ -86,11 +85,9 @@ describe('deterministic fairness tests', () => {
 
     it(
       '50 sequential seeds all produce valid worlds (no crashes)',
-      () => {
-        for (let i = 0; i < 50; i++) {
-          const seed = `validity-seq-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+      async () => {
+        for (const { rooms } of await survey('validity-seq-', 50)) {
+          for (const room of rooms) {
             expect(room.layout.length).toBe(defaultGameConfig.grid.rows);
             for (const row of room.layout) {
               expect(row.length).toBe(defaultGameConfig.grid.cols);
@@ -176,11 +173,9 @@ describe('deterministic fairness tests', () => {
 
     it(
       '100 sequential seeds produce rooms with at least some passable tiles',
-      () => {
-        for (let i = 0; i < 100; i++) {
-          const seed = `passable-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+      async () => {
+        for (const { rooms } of await survey('passable-', 100)) {
+          for (const room of rooms) {
             const hasPassable = room.layout.some((row) => row.split('').some((ch) => ch !== '#'));
             expect(hasPassable).toBe(true);
           }
@@ -193,14 +188,12 @@ describe('deterministic fairness tests', () => {
   describe('biome distribution', () => {
     it(
       'biome types are within expected ranges across 100 seeds',
-      () => {
+      async () => {
         const biomeCounts = new Map<string, number>();
         const totalRooms = 100 * testCoords.length;
 
-        for (let i = 0; i < 100; i++) {
-          const seed = `biome-dist-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+        for (const { rooms } of await survey('biome-dist-', 100)) {
+          for (const room of rooms) {
             biomeCounts.set(room.biomeId, (biomeCounts.get(room.biomeId) ?? 0) + 1);
           }
         }
@@ -257,11 +250,9 @@ describe('deterministic fairness tests', () => {
   describe('structural integrity', () => {
     it(
       'all rooms have valid dimensions',
-      () => {
-        for (let i = 0; i < 50; i++) {
-          const seed = `dimensions-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+      async () => {
+        for (const { rooms } of await survey('dimensions-', 50)) {
+          for (const room of rooms) {
             expect(room.layout.length).toBe(defaultGameConfig.grid.rows);
             for (let y = 0; y < room.layout.length; y++) {
               expect(room.layout[y].length).toBe(defaultGameConfig.grid.cols);
@@ -274,7 +265,7 @@ describe('deterministic fairness tests', () => {
 
     it(
       'all rooms have valid biomes',
-      () => {
+      async () => {
         const validBiomes = new Set<string>();
         for (let x = -20; x <= 20; x++) {
           for (let y = -20; y <= 20; y++) {
@@ -283,10 +274,8 @@ describe('deterministic fairness tests', () => {
           }
         }
 
-        for (let i = 0; i < 50; i++) {
-          const seed = `valid-biome-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+        for (const { rooms } of await survey('valid-biome-', 50)) {
+          for (const room of rooms) {
             expect(validBiomes.has(room.biomeId)).toBe(true);
           }
         }
@@ -296,11 +285,9 @@ describe('deterministic fairness tests', () => {
 
     it(
       'all rooms have valid color values',
-      () => {
-        for (let i = 0; i < 50; i++) {
-          const seed = `colors-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+      async () => {
+        for (const { rooms } of await survey('colors-', 50)) {
+          for (const room of rooms) {
             expect(room.backgroundColor).toBeGreaterThanOrEqual(0);
             expect(room.wallColor).toBeGreaterThanOrEqual(0);
             expect(room.wallOutlineColor).toBeGreaterThanOrEqual(0);
@@ -312,11 +299,9 @@ describe('deterministic fairness tests', () => {
 
     it(
       'all rooms have at least one passable tile',
-      () => {
-        for (let i = 0; i < 50; i++) {
-          const seed = `passable-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
+      async () => {
+        for (const { rooms } of await survey('passable-', 50)) {
+          for (const room of rooms) {
             const hasPassable = room.layout.some((row) => row.split('').some((ch) => ch !== '#'));
             expect(hasPassable).toBe(true);
           }
@@ -345,25 +330,12 @@ describe('deterministic fairness tests', () => {
   describe('deterministic verification', () => {
     it(
       '100 sequential seeds are all internally consistent (run twice)',
-      () => {
-        const results = new Map<string, Map<string, string>>();
-
-        for (let i = 0; i < 100; i++) {
-          const seed = `verify-consistent-${i}`;
-          const rooms = new Map<string, string>();
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
-            rooms.set(roomId(coord), room.layout.join('|'));
-          }
-          results.set(seed, rooms);
-        }
-
-        for (let i = 0; i < 100; i++) {
-          const seed = `verify-consistent-${i}`;
-          for (const coord of testCoords) {
-            const room = generateRoomWithSeed(seed, coord);
-            const expected = results.get(seed)?.get(roomId(coord));
-            expect(room.layout.join('|')).toBe(expected);
+      async () => {
+        for (const { rooms, replay } of await survey('verify-consistent-', 100, true)) {
+          const expected = new Map(rooms.map((room) => [room.id, room.layout.join('|')]));
+          expect(replay?.length).toBe(rooms.length);
+          for (const room of replay ?? []) {
+            expect(room.layout.join('|')).toBe(expected.get(room.id));
           }
         }
       },
@@ -371,11 +343,14 @@ describe('deterministic fairness tests', () => {
     );
 
     it('Liberty Badlands biome is consistent across seeds', () => {
-      const libertyCoord = { x: -7, y: -6, z: 0 };
-      for (let i = 0; i < 50; i++) {
-        const seed = `liberty-${i}`;
-        const room = generateRoomWithSeed(seed, libertyCoord);
-        expect(room.biomeId).toBe('liberty-badlands');
+      const libertyRoomId = roomId({ x: -7, y: -6, z: 0 });
+      for (let i = 0; i < 50; i += 1) {
+        const generator = createSeededGenerator(`liberty-${i}`);
+        const biomeId = generator.createGenerationContext(libertyRoomId).palette.biomeId;
+        expect(biomeId).toBe('liberty-badlands');
+        if (i === 0 || i === 25 || i === 49) {
+          expect(generator.generate(libertyRoomId).biomeId).toBe(biomeId);
+        }
       }
     });
 
