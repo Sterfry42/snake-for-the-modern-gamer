@@ -331,17 +331,16 @@ describe('geography version 2', () => {
     if (!candidate) throw new Error('Expected a valid regional lake');
     expect(candidate.metadata.watercourse).toBe(true);
     expect(candidate.rooms.size).toBe(4);
-    const wetRooms = [...candidate.rooms.values()].filter(
-      (plan) => (plan.waterCells?.size ?? 0) > 0,
-    );
+    const rooms = new Map([...candidate.rooms].map(([id, project]) => [id, project()]));
+    const wetRooms = [...rooms.values()].filter((plan) => (plan.waterCells?.size ?? 0) > 0);
     expect(wetRooms.length).toBeGreaterThan(1);
-    for (const [id, plan] of candidate.rooms) {
+    for (const [id, plan] of rooms) {
       expect(plan.solidCells.size).toBe(0);
       for (const key of plan.waterCells ?? []) expect(plan.protectedCells.has(key)).toBe(true);
       const [x = 0, y = 0] = id.split(',').map(Number);
       for (const [side, other] of [
-        ['east', candidate.rooms.get(`${x + 1},${y},0`)],
-        ['south', candidate.rooms.get(`${x},${y + 1},0`)],
+        ['east', rooms.get(`${x + 1},${y},0`)],
+        ['south', rooms.get(`${x},${y + 1},0`)],
       ] as const) {
         if (!other) continue;
         const span = side === 'east' ? grid.rows : grid.cols;

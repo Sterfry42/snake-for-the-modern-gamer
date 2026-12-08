@@ -425,7 +425,7 @@ export class MultiRoomStructureResolver {
           const id = formatRoomId({ x, y, z });
           const biome = this.biomeMap.getBiomeForRoomId(id);
           if (
-            this.geography.resolve(id) ||
+            this.geography.hasFormation(id) ||
             biomeCountsAs(biome.id, 'ocean') ||
             biome.id === 'elderwood-maze' ||
             biome.id === 'mosaic-coast'

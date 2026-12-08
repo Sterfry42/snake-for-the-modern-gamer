@@ -131,7 +131,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     this.crossRoomFeatureOperations = new CrossRoomFeatureOperations(
       this.biomeMap,
       this.worldGenerationIdentity,
-      geography ? (id) => Boolean(geography.resolve(id)) : undefined,
+      geography ? (id) => geography.hasFormation(id) : undefined,
     );
     this.forestOperations = new ForestOperations(this.biomeMap);
     this.oceanOperations = new OceanOperations(
