@@ -22,7 +22,7 @@ export interface ParkedCar {
   driver?: VehicleDriver;
   occupants?: readonly VehicleDriver[];
   fleet?: { routeId: string; slotId: string };
-  activity?: 'parked' | 'driving' | 'patrol' | 'pursuit';
+  activity?: 'parked' | 'driving' | 'patrol' | 'pursuit' | 'roadblock';
   /** Active emergency lighting belongs to the autonomous patrol, not its paint. */
   policeSiren?: true;
   /** Present only while an autonomous vehicle follows its regional route. */

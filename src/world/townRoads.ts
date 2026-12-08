@@ -21,6 +21,7 @@ export interface SimulatedRoadCar extends DrivingCarState {
   fleetDepotRoomId?: string;
   navigationRouteId?: string;
   junctionRoomId?: string;
+  roadblock?: { roomId: string; position: Vector2Like; angle: number; playerId: string; expiresAt: number };
   search?: {
     roomId: string;
     position: Vector2Like;

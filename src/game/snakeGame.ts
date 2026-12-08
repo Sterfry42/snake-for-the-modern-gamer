@@ -337,6 +337,7 @@ import {
   type VehicleMotionRuntime,
 } from '../vehicles/vehicleSimulation.js';
 import {
+  findPoliceRoadblock,
   localVehicleWaypoint,
   roadDrivingTarget,
   steerVehicleTo,
@@ -18135,8 +18136,14 @@ export class SnakeGame implements QuestRuntime {
           a.player.id.localeCompare(b.player.id),
       );
     const target = targets[0];
+    if (car.roadblock && (car.roadblock.expiresAt <= nowMs || car.roadblock.roomId !== room.id)) {
+      car.roadblock = undefined;
+    }
     if (!target) {
-      if (car.search && car.search.expiresAt <= nowMs) car.search = undefined;
+      if (car.search && car.search.expiresAt <= nowMs) {
+        car.search = undefined;
+        car.roadblock = undefined;
+      }
       const followed = players.find((player) => player.id === car.search?.playerId);
       if (
         car.search &&
@@ -18192,6 +18199,23 @@ export class SnakeGame implements QuestRuntime {
       expiresAt: nowMs + getLawTier(response.responseLevel).searchMs,
     };
     const targetCar = this.getPlayerVehicle(player);
+    if (car.roadblock && (car.roadblock.playerId !== player.id || response.responseLevel < 4 ||
+      manhattanDistance(car.roadblock.position, position) < 3)) car.roadblock = undefined;
+    if (!car.roadblock && response.responseLevel >= 4 && targetCar && targetCar.kind !== 'helicopter' && Math.abs(targetCar.speed) > 2) {
+      const peers = this.world.getSimulatedRoadCarsInRoom(room.id).filter((other) =>
+        other.id !== car.id && other.kind === 'police' && other.search?.playerId === player.id && other.search.expiresAt > nowMs,
+      );
+      if (peers.length && !peers.some((other) => other.roadblock)) {
+        const forward = carForwardVector(targetCar.angle);
+        const direction = targetCar.speed < 0 ? { x: -forward.x, y: -forward.y } : forward;
+        const blocked = this.vehicleSimulation.blocker(room.id, car.id);
+        const site = findPoliceRoadblock(
+          room, position, direction, car, this.config.grid,
+          (cell) => blocked(cell) || room.layout[cell.y]?.[cell.x] === '~',
+        );
+        if (site) car.roadblock = { ...site, roomId: room.id, playerId: player.id, expiresAt: nowMs + 12000 };
+      }
+    }
     return this.runForPlayer(player.id, () => {
       const pursuit = this.getRegionalPursuit();
       if (!pursuit || pursuit.originTownId !== response.originTownId) {
@@ -18209,7 +18233,7 @@ export class SnakeGame implements QuestRuntime {
           if (guard && this.lawOfficerAvailable(guard)) this.directLawOfficer(guard, next);
         }
       }
-      if (distance > 5 || Math.abs(car.speed) > 1 || (targetCar && Math.abs(targetCar.speed) > 1))
+      if (car.roadblock || targetCar?.kind === 'helicopter' || distance > 5 || Math.abs(car.speed) > 1 || (targetCar && Math.abs(targetCar.speed) > 1))
         return false;
       const cells = getCarCollisionCells(car);
       const blocked = this.vehicleSimulation.blocker(room.id, car.id);
@@ -18342,7 +18366,7 @@ export class SnakeGame implements QuestRuntime {
       if (
         replacement.readyAt > nowMs ||
         players.some(
-          (player) => vehicleRoomDistance(player.snake.currentRoomId, replacement.depotRoomId) <= 2,
+          (player) => vehicleRoomDistance(player.snake.currentRoomId, replacement.depotRoomId) <= 1,
         )
       )
         continue;
@@ -18465,9 +18489,10 @@ export class SnakeGame implements QuestRuntime {
       car.patrolRoomId = room.id;
     }
     const search = car.search;
-    car.activity = search ? 'pursuit' : car.kind === 'police' ? 'patrol' : 'driving';
+    const roadblock = search && car.roadblock?.roomId === room.id ? car.roadblock : undefined;
+    car.activity = roadblock ? 'roadblock' : search ? 'pursuit' : car.kind === 'police' ? 'patrol' : 'driving';
     car.policeSiren = search ? true : undefined;
-    let target = search
+    let target = roadblock ? roadblock.position : search
       ? search.roomId === room.id
         ? { x: search.position.x + 0.5, y: search.position.y + 0.5 }
         : vehicleExitToward(room, search.roomId, this.config.grid, (id) =>
@@ -18502,7 +18527,15 @@ export class SnakeGame implements QuestRuntime {
     });
     if (target) {
       const distance = Math.hypot(target.x - center.x, target.y - center.y);
-      if (search?.roomId === room.id && distance <= 3.6) yielding = true;
+      if (roadblock && distance <= 0.85) {
+        yielding = true;
+        if (Math.abs(car.speed) <= 0.4) {
+          const pose = { ...car, angle: roadblock.angle };
+          if (!getCarCollisionCells(pose).some(terrainBlocked)) car.angle = roadblock.angle;
+        }
+      } else if (!roadblock && search?.roomId === room.id && distance <= 3.6) {
+        yielding = true;
+      }
       if (!yielding) {
         target = localVehicleWaypoint(
           car,

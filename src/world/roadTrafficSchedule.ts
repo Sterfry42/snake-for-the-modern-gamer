@@ -8,7 +8,7 @@ import { hashString, positiveMod } from './generation/worldHash.js';
 import { roadPathLength, sampleRoad, type TownRoadSegment } from './townRoads.js';
 
 export const TOWN_ROAD_TRAFFIC_SPEED = 3.5;
-export const POLICE_PURSUIT_SPEED = TOWN_ROAD_TRAFFIC_SPEED * 1.5;
+export const POLICE_PURSUIT_SPEED = TOWN_ROAD_TRAFFIC_SPEED * 2.2;
 
 /**
  * Scheduled poses of the shared road fleet. WorldService filters retired IDs;
