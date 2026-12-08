@@ -1,3 +1,4 @@
+import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
 import {
   drainAchievementEvents,
@@ -1302,6 +1303,7 @@ export default class SnakeScene extends Phaser.Scene {
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
   private closeComputerTerminal: (() => void) | null = null;
+  private phone: PhoneOverlay | null = null;
   private questHud!: QuestHud;
   private questPopup!: QuestPopup;
   private villageShopPopup!: ChoicePopup;
@@ -2630,6 +2632,13 @@ export default class SnakeScene extends Phaser.Scene {
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
       const key = event.key.toLowerCase();
+      if (this.phone?.isOpen()) {
+        const actions: ControlActionId[] = ['move.up', 'move.down', 'move.left', 'move.right', 'interact.confirm', 'back.cancel', 'menu.pause'];
+        const action = actions.find((id) => isKeyboardEventForAction(event, id));
+        if (action) this.routePhoneAction(action);
+        event.preventDefault();
+        return;
+      }
       if (
         this.sceneClient &&
         !this.remoteDeath &&
@@ -3089,6 +3098,7 @@ export default class SnakeScene extends Phaser.Scene {
 
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.markPointerInputMode(pointer);
+      if (this.phone?.isOpen()) return;
       if (this.deathCutscene) {
         if (this.questPopup.isVisible() || this.villageShopPopup.isVisible()) {
           return;
@@ -3168,6 +3178,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleActiveToolClick(direction: Vector2Like, aim: Vector2Like): void {
+    if (this.snakeGame.getEquippedActiveTool() === 'snakephone') {
+      this.openPhone();
+      return;
+    }
     if (this.sceneClient) {
       const tool = this.snakeGame.getEquippedActiveTool();
       if (tool === 'gopro') {
@@ -3242,6 +3256,46 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.snakeGame.firePlayerShot(direction)) {
       this.isDirty = true;
     }
+  }
+
+  private openPhone(): boolean {
+    if (this.paused || this.titleVisible || this.deathCutscene || this.drivingCar || this.isModalPopupVisible()) return false;
+    if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
+    this.phone ??= new PhoneOverlay({
+      read: () => ({
+        weather: this.snakeGame.getAtmosphereForRoom(),
+        score: this.snakeGame.getScore(),
+        state: this.snakeGame.getPhoneState(),
+        remote: Boolean(this.sceneClient),
+        controls: [
+          getPrimaryBindingLabelForDisplay('interact.confirm', this.inputModeManager.getMode()) + ' Select',
+          getPrimaryBindingLabelForDisplay('back.cancel', this.inputModeManager.getMode()) + ' Back',
+        ].join(' · '),
+      }),
+      purchase: (itemId, tier) => {
+        if (this.sceneClient) return 'Remote ordering is unavailable.';
+        const result = this.snakeGame.purchasePhoneOrder(itemId, tier);
+        this.isDirty = true;
+        return result;
+      },
+      markRead: () => { if (!this.sceneClient) this.snakeGame.markPhoneNotificationsRead(); },
+    });
+    this.phone.show();
+    return true;
+  }
+
+  private routePhoneAction(action: ControlActionId): boolean {
+    const commands: Partial<Record<ControlActionId, ControllerNavCommand>> = {
+      'move.up': 'up',
+      'move.down': 'down',
+      'move.left': 'left',
+      'move.right': 'right',
+      'interact.confirm': 'confirm',
+      'back.cancel': 'cancel',
+      'menu.pause': 'menu',
+    };
+    const command = commands[action];
+    return command ? (this.phone?.navigate(command) ?? false) : false;
   }
 
   private toggleGoProRecording(): void {
@@ -3635,6 +3689,8 @@ export default class SnakeScene extends Phaser.Scene {
   private handleMobileControlAction(actionId: ControlActionId): void {
     this.inputModeManager.markTouchInput();
     this.emitInputActionDebug(actionId, 'touch');
+    if (this.phone?.isOpen()) { this.routePhoneAction(actionId); return; }
+    if (actionId === 'aim.fire' && this.openPhone()) return;
 
     if (this.snakeGame.getFarmTool()) {
       if (actionId === 'interact.confirm') void this.performInteractAction();
@@ -3709,6 +3765,11 @@ export default class SnakeScene extends Phaser.Scene {
       onDirection: (x: number, y: number) => {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
+        if (this.phone?.isOpen()) {
+          const action = directionToMoveAction({ x, y });
+          if (action) this.routePhoneAction(action);
+          return;
+        }
         if (this.awaitingLevelUpDirection && !this.resumeAfterLevelUpDirection()) {
           return;
         }
@@ -3733,6 +3794,7 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
         this.emitInputActionDebug('menu.pause', 'touch');
+        if (this.phone?.isOpen()) { this.phone.close(); return; }
         if (this.snakeGame.getStructurePlacement()) {
           this.cancelStructurePlacement();
           return;
@@ -4268,6 +4330,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private initGame(startPaused = true, resetAchievements = false): void {
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     this.setBossStepIntervalMs(this.baseBossStepIntervalMs);
     this.setActorStepIntervalMs(this.baseActorStepIntervalMs);
     this.setBulletStepIntervalMs(this.baseBulletStepIntervalMs);
@@ -7206,6 +7270,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     this.partyOverlay?.destroy();
     this.partyOverlay = null;
     this.serverConnectionMenu?.destroy();
@@ -9177,6 +9243,8 @@ export default class SnakeScene extends Phaser.Scene {
   /** Apply a loaded save to the live game; returns false when the load fails. */
   private applyLoadedGame(sessionId: string, data: GameSaveData): boolean {
     this.closeComputerTerminal?.();
+    this.phone?.destroy();
+    this.phone = null;
     // Loading reuses the unique session this save belongs to.
     this.currentSessionId = sessionId;
     const success = this.snakeGame.loadFromSaveData(data);
@@ -10972,6 +11040,7 @@ export default class SnakeScene extends Phaser.Scene {
   private isModalPopupVisible(): boolean {
     return Boolean(
       this.closeComputerTerminal ||
+      this.phone?.isOpen() ||
       this.questPopup?.isVisible() ||
       this.choicePopupVisible ||
       this.datingScenePopup?.isVisible() ||
@@ -11737,6 +11806,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    if (this.phone) {
+      if (this.deathCutscene || this.remoteDeath || this.paused || this.snakeGame.getEquippedActiveTool() !== 'snakephone') this.phone.close();
+      this.phone.update(this.time.now);
+    }
     this.updatePerformanceHud(delta);
     const firstPersonActive = this.isFirstPersonPresentationActive();
     const dlss5PresentationActive = this.shouldUseDlss5Presentation();
@@ -11956,6 +12029,11 @@ export default class SnakeScene extends Phaser.Scene {
         this.playControllerFeedback('confirm');
         continue;
       }
+      if (this.phone?.isOpen()) {
+        if (event.actionId) this.routePhoneAction(event.actionId);
+        else if (!event.bindingLabel && event.command) this.phone.navigate(event.command);
+        continue;
+      }
       const wasUiContext = this.isControllerUiContext();
       if (!wasUiContext && event.actionId && this.handleControllerAction(event.actionId)) {
         this.playControllerFeedback('confirm');
@@ -12010,10 +12088,11 @@ export default class SnakeScene extends Phaser.Scene {
       case 'save.quick':
         this.saveUI.save();
         return true;
+      case 'aim.fire':
+        return this.openPhone();
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
-      case 'aim.fire':
       case 'move.up':
       case 'move.down':
       case 'move.left':
@@ -12024,6 +12103,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private isControllerUiContext(): boolean {
     return Boolean(
+      this.phone?.isOpen() ||
       this.titleVisible ||
       this.paused ||
       this.saveLoadMenu?.isVisible() ||
@@ -17279,6 +17359,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.skillTree?.isOverlayVisible()) stack.push('skill-tree');
     if (this.pauseUI?.isVisible()) stack.push('pause-menu');
     if (this.closeComputerTerminal) stack.push('computer-terminal');
+    if (this.phone?.isOpen()) stack.push('snakephone');
     const panel = stack[stack.length - 1] ?? null;
     const pauseOwner = this.deathCutscene
       ? 'death-cutscene'

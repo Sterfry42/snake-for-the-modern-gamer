@@ -91,6 +91,14 @@ export interface VillageShopFishSaleOffer {
   sellPrice: number;
 }
 
+export const SNAKEPHONE_SHOP_OFFER: VillageShopEquipmentOffer = {
+  id: 'snakephone',
+  itemId: 'weapon-snakephone',
+  price: 1200,
+  slot: 'weapon',
+  note: 'A pocket-sized connection to civilization.',
+};
+
 export const VILLAGE_SHOP_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
   {
     id: 'half-price-revolver',

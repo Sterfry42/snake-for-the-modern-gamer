@@ -1,0 +1,145 @@
+.snakephone {
+  position: fixed;
+  z-index: 10000;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(10px, env(safe-area-inset-bottom));
+  width: min(286px, calc(100vw - 24px));
+  height: min(540px, calc(100dvh - 24px));
+  box-sizing: border-box;
+  padding: 8px;
+  border: 2px solid #858b96;
+  border-radius: 34px;
+  background: #12151b;
+  box-shadow: 0 12px 36px #0009;
+  color: #f4f7ff;
+  font: 14px/1.4 system-ui, sans-serif;
+  transform: translateY(calc(100% + 30px));
+  transition: transform 220ms ease, visibility 220ms;
+  pointer-events: none;
+  visibility: hidden;
+}
+.snakephone.open {
+  transform: translateY(0);
+  pointer-events: auto;
+  visibility: visible;
+}
+.snakephone-display {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 25px;
+  background: linear-gradient(160deg, #21324e, #456d84 65%, #22354e);
+}
+.snakephone-status {
+  position: relative;
+  padding: 13px 13px 10px;
+  font-size: 11px;
+  text-align: right;
+}
+.snakephone-status::before {
+  content: '';
+  position: absolute;
+  width: 48px;
+  height: 11px;
+  border-radius: 9px;
+  background: #10141a;
+  top: 8px;
+  left: 12px;
+}
+.snakephone-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+}
+.snakephone h2 {
+  margin: 12px 0;
+  font-size: 21px;
+}
+.snakephone p {
+  margin: 8px 0;
+}
+.snakephone button {
+  display: block;
+  width: 100%;
+  margin: 5px 0;
+  padding: 9px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: #ffffff20;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.snakephone button.selected,
+.snakephone button:focus-visible {
+  border-color: #f9f5d4;
+  outline: none;
+}
+.snakephone-apps {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+.snakephone-apps button {
+  text-align: center;
+  white-space: pre-line;
+  min-height: 76px;
+  font-weight: 600;
+}
+.snakephone-apps .weather {
+  background: #347fb9;
+}
+.snakephone-apps .market {
+  background: #9b632a;
+}
+.snakephone-apps .settings {
+  background: #626875;
+}
+.snakephone-weather {
+  font-size: 25px;
+  font-weight: 700;
+}
+.snakephone-feedback {
+  color: #f9e5aa;
+}
+.snakephone-controls {
+  text-align: center;
+  font-size: 10px;
+  padding: 5px;
+  color: #dce7f4;
+}
+.snakephone button.snakephone-close {
+  text-align: center;
+  width: 100%;
+  margin: 0;
+  padding: 0 0 5px;
+  background: transparent;
+}
+.snakephone-preview {
+  position: fixed;
+  bottom: 0;
+  right: 16px;
+  z-index: 10000;
+  max-width: min(260px, calc(100vw - 32px));
+  padding: 20px 16px;
+  border: 5px solid #13161d;
+  border-radius: 24px 24px 0 0;
+  background: #344c65;
+  color: white;
+  font: 14px/1.4 system-ui, sans-serif;
+  transform: translateY(110%);
+  transition: transform 220ms ease;
+  pointer-events: none;
+}
+.snakephone-preview.open {
+  transform: translateY(0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .snakephone,
+  .snakephone-preview {
+    transition: none;
+  }
+}

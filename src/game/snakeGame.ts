@@ -1,3 +1,4 @@
+import { PHONE_STATE_FLAG, emptyPhoneState, deliveryDueHour, phoneWorldHour, phoneMarketPrice, type DeliveryTier, type PhoneState } from '../phone/phoneModel.js';
 import type { WorldWork } from '../world/WorldWork.js';
 import { ComputerRuntime, type ComputerEvent, type ComputerSaveData } from '../computers/computerRuntime.js';
 import {
@@ -9850,6 +9851,8 @@ export class SnakeGame implements QuestRuntime {
     return resolveShopProfileTabs(profileId, {
       biomeId: room.biomeId,
       townId: actor.townId ?? room.town?.id,
+      isTown: Boolean(room.town),
+      roomId: room.id,
       worldSeed: this.worldSeed,
       stockPeriod: this.getAtmosphereState().worldDay,
       season: this.getAtmosphereState().season,
@@ -15832,7 +15835,55 @@ export class SnakeGame implements QuestRuntime {
       this.actors.markSchedulesDirty();
       this.handleWorldTimeTransition(before, after);
     }
+    this.fulfillPhoneOrders(after);
     return after;
+  }
+
+  getPhoneState(): PhoneState {
+    return this.getFlag<PhoneState>(PHONE_STATE_FLAG) ?? emptyPhoneState();
+  }
+
+  purchasePhoneOrder(itemId: string, tier: DeliveryTier): string {
+    if (this.replicaSnapshot) return 'Marketplace is unavailable on remote servers.';
+    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone') {
+      return 'Equip your SnakePhone first.';
+    }
+    const price = phoneMarketPrice(itemId, tier);
+    if (price === undefined) return 'That offer is unavailable.';
+    if (this.getScore() < price) return 'Not enough score.';
+    const state = this.getPhoneState();
+    const order = {
+      id: state.nextId,
+      itemId,
+      dueHour: deliveryDueHour(this.getAtmosphereState(), tier),
+      delivered: false,
+      read: false,
+    };
+    this.addScore(-price);
+    this.setFlag(PHONE_STATE_FLAG, { nextId: state.nextId + 1, orders: [...state.orders, order] });
+    this.fulfillPhoneOrders(this.getAtmosphereState());
+    return tier === 'instant' ? 'Delivered to your inventory.' : 'Order placed.';
+  }
+
+  markPhoneNotificationsRead(): void {
+    const state = this.getPhoneState();
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state,
+      orders: state.orders.map((order) => order.delivered ? { ...order, read: true } : order),
+    });
+  }
+
+  private fulfillPhoneOrders(atmosphere: AtmosphereState): void {
+    const state = this.getPhoneState();
+    const now = phoneWorldHour(atmosphere);
+    const due = state.orders.filter((order) => !order.delivered && order.dueHour <= now);
+    if (!due.length) return;
+    const ids = new Set(due.map((order) => order.id));
+    this.setFlag(PHONE_STATE_FLAG, {
+      ...state,
+      orders: state.orders.map((order) => ids.has(order.id) ? { ...order, delivered: true } : order),
+    });
+    for (const order of due) this.addItem(order.itemId, 1);
   }
 
   private handleWorldTimeTransition(before: AtmosphereState, after: AtmosphereState): void {
@@ -24834,6 +24885,7 @@ export class SnakeGame implements QuestRuntime {
       'highlightReel.state',
       'expeditionBoard.state',
       'modernSynergy.state',
+      PHONE_STATE_FLAG,
       ALCHEMY_STATE_FLAG,
     ]) {
       const value = this.getFlag(key);
@@ -26185,9 +26237,9 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  getEquippedActiveTool(): 'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | undefined {
-    if (this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars'>('equipment.activeTool')) {
-      return this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars'>(
+  getEquippedActiveTool(): 'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone' | undefined {
+    if (this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>('equipment.activeTool')) {
+      return this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>(
         'equipment.activeTool',
       );
     }
