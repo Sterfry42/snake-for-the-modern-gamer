@@ -3,7 +3,7 @@ import {
   quotePhoneCart, orderLines, type CartLine, type DeliveryTier, type PhoneState,
   type TextIntent, type PhoneContact,
 } from '../phone/phoneModel.js';
-import { selectPhoneVoice } from '../actors/voice/voiceSelector.js';
+import { selectPhoneVoice, selectPhonePersonalConversation } from '../actors/voice/voiceSelector.js';
 import type { WorldWork } from '../world/WorldWork.js';
 import { ComputerRuntime, type ComputerEvent, type ComputerSaveData } from '../computers/computerRuntime.js';
 import {
@@ -10097,6 +10097,7 @@ export class SnakeGame implements QuestRuntime {
   getActorConversation(
     actorId: string,
     bucket: ActorConversationBucket,
+    channel: 'spoken' | 'text' = 'spoken',
   ): ActorConversationResult | null {
     const actor = this.actors.getActor(actorId);
     if (!actor) {
@@ -10119,8 +10120,8 @@ export class SnakeGame implements QuestRuntime {
       ? this.relationshipController.getState(relationshipId)
       : undefined;
     const playerId = this.getLocalPlayerId();
-    const driverConversation = roadDriverConversation(currentActor, bucket, playerId);
-    const selected = selectActorConversation({
+    const driverConversation = channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
+    const context: Parameters<typeof selectActorConversation>[0] = {
       actor: currentActor,
       bucket,
       biomeId: room.biomeId,
@@ -10162,8 +10163,9 @@ export class SnakeGame implements QuestRuntime {
       socialLink,
       socialTargetName,
       random: this._rng,
-    });
-    const result = driverConversation ?? selected;
+    };
+    const result = driverConversation ?? (channel === 'text' ? selectPhonePersonalConversation(context) : selectActorConversation(context));
+    if (!result) return null;
     const recentConversationKey = `actor.conversation.recent.${actor.id}.${bucket}`;
     const recentConversationRaw = this.getFlag<unknown>(recentConversationKey);
     const recentConversationIds = Array.isArray(recentConversationRaw)
@@ -10190,6 +10192,7 @@ export class SnakeGame implements QuestRuntime {
       );
     }
     this.applyActorConversationResult(currentActor, result);
+    if (channel === 'text') return result;
     this.emitWorldEvent({
       type:
         bucket === 'ask-around'
@@ -15935,7 +15938,10 @@ export class SnakeGame implements QuestRuntime {
     if (!actorCanSpeakNow(actor)) return 'They are not available to reply right now.';
     const affection = this.phoneActorAffection(actor);
     const profile = this.createActorBodyProfile(actor, actor.presence?.roomId ?? this.snake.currentRoomId);
-    let reply = selectPhoneVoice(actor, intent, affection, this._rng);
+    const recent = state.messages.filter((message) => message.actorId === actorId && !message.outgoing).slice(-4).map((message) => message.text);
+    let reply = intent === 'Ask Personally' && affection >= 20 && actor.hostility !== 'hostile'
+      ? this.getActorConversation(actorId, 'ask-personal', 'text')?.line ?? selectPhoneVoice(actor, intent, affection, this._rng, recent)
+      : selectPhoneVoice(actor, intent, affection, this._rng, recent);
     if (intent !== 'Flirt' && affection >= 0 && actor.hostility !== 'hostile') {
       // Reuse the same relationship controller and repetition rules as face-to-face choices.
       const relationship = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
@@ -15973,11 +15979,12 @@ export class SnakeGame implements QuestRuntime {
     if (!actor) return;
     const affection = this.phoneActorAffection(actor);
     const hostile = actor.hostility === 'hostile' || affection < -10 || (actor.opinions.player?.resentment ?? 0) >= 45;
-    const gift = !hostile && affection >= 55 && (contact.giftedDay === undefined || atmosphere.worldDay - contact.giftedDay >= 3) && this._rng() < 0.25 ? 20 : undefined;
+    const gift = !hostile && affection >= 55 && state.lastGiftDay !== atmosphere.worldDay && (contact.giftedDay === undefined || atmosphere.worldDay - contact.giftedDay >= 3) && this._rng() < 0.25 ? 20 : undefined;
     const text = selectPhoneVoice(actor, hostile ? 'threat' : gift ? 'gift' : 'check-in', affection, this._rng);
     if (gift) this.setScore(this.getScore() + gift);
     this.setFlag(PHONE_STATE_FLAG, {
       ...state, nextId: state.nextId + 1, nextSocialHour: now + 3,
+      lastGiftDay: gift ? atmosphere.worldDay : state.lastGiftDay,
       contacts: state.contacts.map((entry) => entry.actorId === contact.actorId ? { ...entry, nextTextHour: now + 12 + this._rng() * 24, giftedDay: gift ? atmosphere.worldDay : entry.giftedDay } : entry),
       messages: [...state.messages, { id: state.nextId, actorId: actor.id, text, outgoing: false, read: false, hour: now, gift }].slice(-600),
     });

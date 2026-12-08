@@ -333,7 +333,10 @@ export class PhoneOverlay {
       this.button(content, this.screen === 'contacts' ? 'View messages' : 'New message / Contacts', () => this.go(this.screen === 'contacts' ? 'messages' : 'contacts'));
       const contacts = [...state.contacts].sort((a, b) => {
         if (this.screen === 'contacts') return a.name.localeCompare(b.name);
-        const last = (id: string) => state.messages.filter((m) => m.actorId === id).at(-1)?.id ?? 0;
+        const last = (id: string) => {
+          const thread = state.messages.filter((m) => m.actorId === id);
+          return thread[thread.length - 1]?.id ?? 0;
+        };
         return last(b.actorId) - last(a.actorId);
       });
       if (!contacts.length) this.text(content, 'p', 'Exchange numbers with an NPC to stay in touch.', 'phone-muted');
@@ -349,7 +352,7 @@ export class PhoneOverlay {
         this.text(row, 'span', entry.name.slice(0, 1), 'phone-avatar');
         const details = this.box(row, 'phone-contact-detail');
         this.text(details, 'strong', (unread ? '● ' : '') + entry.name);
-        this.text(details, 'small', this.screen === 'contacts' ? entry.role.replace(/([A-Z])/g, ' $1') : thread.at(-1)?.text ?? '');
+        this.text(details, 'small', this.screen === 'contacts' ? entry.role.replace(/([A-Z])/g, ' $1') : thread[thread.length - 1]?.text ?? '');
       }
     }
   }

@@ -1,6 +1,8 @@
 import { getItem, ITEMS } from '../inventory/itemRegistry.js';
 import { DEFAULT_SHOP_OFFER_POOLS, referenceRetailPrice } from '../shops/shopProfiles.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
+import { getVillageShopDefinition } from '../shops/villageShop.js';
+import { getAllBiomeDefinitions } from '../world/biomes.js';
 import { DAY_PHASE_ORDER, type AtmosphereState } from '../world/atmosphereTypes.js';
 
 export const PHONE_STATE_FLAG = 'phone.state';
@@ -45,6 +47,7 @@ export interface PhoneState {
   messages: PhoneMessage[];
   cart: CartLine[];
   nextSocialHour: number;
+  lastGiftDay?: number;
   previewsEnabled: boolean;
 }
 export function emptyPhoneState(): PhoneState {
@@ -86,11 +89,16 @@ export function phoneMarketOffers(): readonly MarketOffer[] {
       if (offer.itemId) prices.set(offer.itemId, offer.price);
     }
   }
+  for (const biome of getAllBiomeDefinitions()) {
+    for (const offer of getVillageShopDefinition(biome.id).equipment) {
+      if (!prices.has(offer.itemId)) prices.set(offer.itemId, offer.price);
+    }
+  }
   for (const crop of CROPS) if (!crop.contraband) prices.set(crop.seedItemId, crop.seedCost);
   for (const tool of FARM_TOOLS) prices.set(tool.id, tool.price);
   catalog = ITEMS.flatMap((item): MarketOffer[] => {
     const retail = prices.get(item.id);
-    if (retail === undefined || retail <= 0 || item.category === 'quest' || item.id === 'weapon-snakephone') return [];
+    if (retail === undefined || retail <= 0 || item.category === 'quest' || ['weapon-snakephone', 'alchemy-station'].includes(item.id)) return [];
     return [{ itemId: item.id, label: item.name, price: Math.ceil((referenceRetailPrice(item.id) ?? retail) * 1.4), category: marketCategory(item), note: item.description }];
   }).sort((a,b) => a.label.localeCompare(b.label));
   return catalog;

@@ -472,6 +472,7 @@ export function selectPhoneVoice(
   intent: 'Talk' | 'Ask Personally' | 'Flirt' | 'accept' | 'decline' | 'gift' | 'threat' | 'check-in',
   affection: number,
   random: () => number,
+  recent: readonly string[] = [],
 ): string {
   const hostile = actor.hostility === 'hostile' || affection < -10;
   const kind = actor.personality.includes('kind');
@@ -489,6 +490,31 @@ export function selectPhoneVoice(
     case 'check-in': lines = affection >= 40 ? ['Hey, been thinking about you. How are you?', 'Hope the road is treating you well.'] : ['Just checking in.', 'Anything interesting happening lately?']; break;
     case 'Talk': lines = hostile ? ['What do you want?', 'Make it quick.'] : formal ? ['Good day. I hope your travels are uneventful.'] : shy ? ['Hi. Sorry, I never know how to start these things.'] : ['Hey! How are things?', 'Nothing much to report. How about you?', 'Good hearing from you again.']; break;
   }
-  const line = lines[Math.min(lines.length - 1, Math.floor(random() * lines.length))] ?? lines[0];
+  const line = selectVoiceCandidate(lines, { key: (line) => line, recent, random }) ?? lines[0];
   return applyActorVoiceStyle(actor, line, random);
+}
+
+/** Existing personal dialogue packs are valid remotely only when they do not
+ * depend on the player's physical surroundings. Narrative beats are not texts. */
+export function selectPhonePersonalConversation(context: ActorConversationContext): ActorConversationResult | null {
+  const safeTopics = new Set(['personal.insecurity', 'personal.longing', 'personal.wound', 'personal.contradiction', 'personal.secret', 'personal.relationship']);
+  const candidates = ALL_VOICE_ENTRIES.filter((entry) =>
+    safeTopics.has(entry.topic) && !entry.biomeIds && !entry.villageArchetypes &&
+    !entry.townMoodTags && !entry.civicTags && !entry.healthBands && !entry.snakeLengthBands &&
+    !entry.worldEventTypes && !entry.memoryTags && !entry.factionStates &&
+    !/\b(here|look at you|in front of me|this room|your face)\b/i.test(entry.text) &&
+    isEntryValid(entry, context),
+  );
+  const recent = recentConversationIds(context);
+  const selected = selectVoiceCandidate(candidates, {
+    key: (entry) => entry.id,
+    recent,
+    score: (entry) => entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recent, context),
+    nearTop: 10,
+    expandFreshBy: 40,
+    random: context.random ?? Math.random,
+  });
+  if (!selected) return null;
+  const result = materialize(selected, context);
+  return { ...result, beat: undefined, line: applyActorVoiceStyle(context.actor, result.line, context.random ?? Math.random) };
 }
