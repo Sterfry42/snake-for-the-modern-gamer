@@ -248,9 +248,13 @@ export class RoomGenerator implements RoomGenerationOperations {
     const townRoom = Boolean(context.town);
     const layout = context.canvas.toRows();
     const formation = context.terrainFormation;
-    const chasm = this.geographyFirst && !townRoom && parseCoordinateRoomId(context.roomId)?.z === 0 && formation?.waterCells
-      ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
-      : undefined;
+    const chasm =
+      this.geographyFirst &&
+      !townRoom &&
+      parseCoordinateRoomId(context.roomId)?.z === 0 &&
+      formation?.waterCells
+        ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
+        : undefined;
     const vegetation = context.vegetation.filter(
       (entry) => !entry.ambientTree || context.layout[entry.y]?.[entry.x] === '#',
     );
@@ -566,10 +570,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     ) {
       return;
     }
-    const forbidden = mergeProtectedCells(
-      context.protectedCells,
-      context.spawnGuard?.protected,
-    );
+    const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);
     const camp = tryPlaceWildernessCamp(
       context.layout,
       context.roomId,

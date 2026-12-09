@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { startFishingDerby, recordDerbyCatch, finishFishingDerby, derbyStandings } from '../fishingDerby.js';
+import {
+  startFishingDerby,
+  recordDerbyCatch,
+  finishFishingDerby,
+  derbyStandings,
+} from '../fishingDerby.js';
 
 describe('fishing derby', () => {
-  const start = () => startFishingDerby('1,1,0', 1000, [
-    { id: 'a', name: 'Angler', species: 'human', home: { x: 1, y: 1 }, work: { x: 1, y: 1 } },
-  ]);
+  const start = () =>
+    startFishingDerby('1,1,0', 1000, [
+      { id: 'a', name: 'Angler', species: 'human', home: { x: 1, y: 1 }, work: { x: 1, y: 1 } },
+    ]);
   it('counts only real catches in the encounter before time expires', () => {
     const derby = start();
     expect(recordDerbyCatch(derby, 'elsewhere', 2000)).toBe(derby);

@@ -35,12 +35,10 @@ export class AuthoritativeVehicles {
     const car = this.active;
     if (car) {
       if (car.kind === 'helicopter') {
-        const pose = findNearestValidCarPose(
-          car,
-          this.game.config.grid,
-          this.landingBlocker(car),
-          { maxRadius: 8, step: 0.5 },
-        );
+        const pose = findNearestValidCarPose(car, this.game.config.grid, this.landingBlocker(car), {
+          maxRadius: 8,
+          step: 0.5,
+        });
         if (pose) this.game.parkCar(pose.roomId, pose);
         else this.game.rememberDestroyedOwnedCar(car);
       } else {

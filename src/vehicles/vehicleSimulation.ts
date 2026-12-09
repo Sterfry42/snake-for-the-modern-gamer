@@ -38,7 +38,14 @@ export function createVehicleMotionRuntime(): VehicleMotionRuntime {
 
 export function isVehicleTerrainBlocked(room: RoomSnapshot, cell: Vector2Like): boolean {
   const tile = room.layout[cell.y]?.[cell.x];
-  return !tile || tile === '#' || tile === '%' || tile === 'N' || isBlockingTownTile(tile) || isChasmTile(room, cell.x, cell.y);
+  return (
+    !tile ||
+    tile === '#' ||
+    tile === '%' ||
+    tile === 'N' ||
+    isBlockingTownTile(tile) ||
+    isChasmTile(room, cell.x, cell.y)
+  );
 }
 
 export class VehicleSimulation {
@@ -80,7 +87,8 @@ export class VehicleSimulation {
     now: number,
     onMove?: (previousRoom: string, cells: readonly Vector2Like[], forward: Vector2Like) => void,
   ): void {
-    const flying = car.kind === 'helicopter' && (car.driver?.kind === 'player' || car.policeAirborne);
+    const flying =
+      car.kind === 'helicopter' && (car.driver?.kind === 'player' || car.policeAirborne);
     const blockers = new Map<string, ReturnType<VehicleSimulation['blocker']>>();
     const blocker = (roomId: string) => {
       const existing = blockers.get(roomId);
@@ -145,7 +153,8 @@ export class VehicleSimulation {
           }
         }
         if (
-          !flying && [...hull].every(([roomId, cells]) => {
+          !flying &&
+          [...hull].every(([roomId, cells]) => {
             const layout = this.game.getRoom(roomId).layout;
             return cells.every((cell) => layout[cell.y]?.[cell.x] === '~');
           })

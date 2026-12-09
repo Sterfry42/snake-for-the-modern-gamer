@@ -52,9 +52,10 @@ export function tryPlaceWildernessCamp(
   };
   candidates.push(...scan(4, 4));
   const fishing = candidates.filter((c) => c.banks.length > 0);
-  const derby = roll < 0.045 && canFish
-    ? [...scan(8, 3), ...scan(3, 8)].filter((c) => c.banks.length >= 7)
-    : [];
+  const derby =
+    roll < 0.045 && canFish
+      ? [...scan(8, 3), ...scan(3, 8)].filter((c) => c.banks.length >= 7)
+      : [];
   const kind =
     roll < 0.045 && derby.length > 0
       ? 'derby'
@@ -71,7 +72,9 @@ export function tryPlaceWildernessCamp(
   if (!chosen) return undefined;
 
   const work = kind === 'derby' ? chosen.banks.slice(0, 6) : [chosen.banks[0] ?? chosen.cells[5]!];
-  const unused = chosen.cells.filter((p) => !chosen.banks.some((b) => vectorKey(b) === vectorKey(p)));
+  const unused = chosen.cells.filter(
+    (p) => !chosen.banks.some((b) => vectorKey(b) === vectorKey(p)),
+  );
   if (kind !== 'derby' && unused.length < 4) return undefined;
   const home = unused[unused.length - 1] ?? work[0]!;
   if (kind !== 'derby') {

@@ -219,14 +219,26 @@ export function findPoliceRoadblock(
     const length = roadPathLength(road.points);
     for (let distance = 3; distance < length - 3; distance += 2) {
       const sample = sampleRoad(road.points, distance);
-      if (!sample || sample.x < 3 || sample.y < 3 || sample.x > grid.cols - 3 || sample.y > grid.rows - 3) continue;
+      if (
+        !sample ||
+        sample.x < 3 ||
+        sample.y < 3 ||
+        sample.x > grid.cols - 3 ||
+        sample.y > grid.rows - 3
+      )
+        continue;
       const dx = sample.x - suspect.x;
       const dy = sample.y - suspect.y;
       const range = Math.hypot(dx, dy);
       const ahead = dx * direction.x + dy * direction.y;
       if (range < 6 || range > 16 || ahead < 4) continue;
       const angle = Math.atan2(sample.dx, -sample.dy) + Math.PI / 2;
-      const pose = { ...cruiser, x: sample.x - CAR_WIDTH_TILES / 2, y: sample.y - CAR_HEIGHT_TILES / 2, angle };
+      const pose = {
+        ...cruiser,
+        x: sample.x - CAR_WIDTH_TILES / 2,
+        y: sample.y - CAR_HEIGHT_TILES / 2,
+        angle,
+      };
       if (getCarCollisionCells(pose).some(blocked)) continue;
       candidates.push({
         position: { x: sample.x, y: sample.y },

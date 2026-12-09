@@ -12,7 +12,10 @@ describe('wilderness campsite placement', () => {
     const rng = createRng('wilderness-camp-test');
     let first = true;
     const random = () => {
-      if (first) { first = false; return 0.08; }
+      if (first) {
+        first = false;
+        return 0.08;
+      }
       return rng();
     };
     const camp = tryPlaceWildernessCamp(layout, '10,10,0', 'verdigris-basin', random, forbidden);

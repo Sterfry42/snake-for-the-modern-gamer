@@ -52,8 +52,11 @@ export function recordDerbyCatch(derby: FishingDerby, roomId: string, nowMs: num
 
 export function finishFishingDerby(derby: FishingDerby, nowMs: number): FishingDerby {
   if (derby.result || derbyRemainingMs(derby, nowMs) > 0) return derby;
-  const bestOpponent = Math.max(0, ...derbyStandings(derby, nowMs)
-    .filter((entry) => entry.name !== 'You')
-    .map((entry) => entry.catches));
+  const bestOpponent = Math.max(
+    0,
+    ...derbyStandings(derby, nowMs)
+      .filter((entry) => entry.name !== 'You')
+      .map((entry) => entry.catches),
+  );
   return { ...derby, result: derby.playerCatches > bestOpponent ? 'won' : 'lost' };
 }

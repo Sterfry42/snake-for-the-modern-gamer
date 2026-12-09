@@ -92,7 +92,9 @@ describe('LocalGameSession', () => {
     const selectors = vi.spyOn(game, 'getSceneClientState');
     const frame = session.getLocalRenderSnapshot();
     expect(frame.players[frame.localPlayerId]?.body).toEqual(game.getSnakeBody());
-    expect(frame.viewport.rooms[frame.viewport.centerRoomId]?.room.id).toBe(game.getCurrentRoom().id);
+    expect(frame.viewport.rooms[frame.viewport.centerRoomId]?.room.id).toBe(
+      game.getCurrentRoom().id,
+    );
     expect(replication).not.toHaveBeenCalled();
     expect(selectors).not.toHaveBeenCalled();
     session.getSnapshot();

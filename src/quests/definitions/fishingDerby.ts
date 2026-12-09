@@ -1,11 +1,19 @@
 import { Quest, type QuestRuntime } from '../quest.js';
-import { FISHING_DERBY_FLAG, FISHING_DERBY_QUEST_ID, type FishingDerby } from '../../fishing/fishingDerby.js';
+import {
+  FISHING_DERBY_FLAG,
+  FISHING_DERBY_QUEST_ID,
+  type FishingDerby,
+} from '../../fishing/fishingDerby.js';
 
 class FishingDerbyQuest extends Quest {
   override readonly encounterOnly = true;
 
   constructor() {
-    super(FISHING_DERBY_QUEST_ID, 'The Riverside Derby', 'Catch more fish than the other anglers in three minutes.');
+    super(
+      FISHING_DERBY_QUEST_ID,
+      'The Riverside Derby',
+      'Catch more fish than the other anglers in three minutes.',
+    );
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {

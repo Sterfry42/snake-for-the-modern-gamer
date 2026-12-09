@@ -1,8 +1,5 @@
 // Tile centers within six tiles of a room edge share its neighboring palette.
-const EDGE_WEIGHTS = Array.from(
-  { length: 6 },
-  (_, i) => 0.5 * Math.max(0, 1 - (i + 0.5) / 6),
-);
+const EDGE_WEIGHTS = Array.from({ length: 6 }, (_, i) => 0.5 * Math.max(0, 1 - (i + 0.5) / 6));
 
 export function blendSurveyGroundColor(
   own: number,

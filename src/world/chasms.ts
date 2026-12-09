@@ -15,7 +15,7 @@ export function buildChasmTerrain(
   // Select a whole formation, not each room: adjacent chasm tiles agree across seams.
   if (hashString(formationId + ':chasm') % 100 >= 18) return undefined;
   const mask = layout.map((row, y) =>
-    [...row].map((tile, x) => tile === '~' && waterCells.has(`${x},${y}`) ? '1' : '0').join(''),
+    [...row].map((tile, x) => (tile === '~' && waterCells.has(`${x},${y}`) ? '1' : '0')).join(''),
   );
   return mask.some((row) => row.includes('1')) ? { mask } : undefined;
 }
