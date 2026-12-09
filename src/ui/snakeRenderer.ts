@@ -455,7 +455,6 @@ export class SnakeRenderer {
       this.presentationSprites.set(sprite.id, sprite);
     }
     this.retainedPresentationTargets.clear();
-    this.beginRenderDiagnostics(room, snakeBody, appleInfo ?? null, opts);
     const renderRooms =
       opts.renderRooms && opts.renderRooms.length > 0
         ? opts.renderRooms
@@ -480,6 +479,7 @@ export class SnakeRenderer {
       this.roomPlacements.set(entry.roomId, { room: entry.room, offset: entry.offset });
     }
     const roomPlacements = this.roomPlacements;
+    this.beginRenderDiagnostics(room, snakeBody, appleInfo ?? null, opts);
 
     this.furnitureSprites.forEach((sprite) => sprite.setVisible(false));
     this.vegetationSprites.forEach((sprite) => sprite.setVisible(false));

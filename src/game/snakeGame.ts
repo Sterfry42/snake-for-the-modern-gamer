@@ -4004,7 +4004,7 @@ export class SnakeGame implements QuestRuntime {
       snakeDirection: this.snake.directionVector,
       currentPlayerId: this.localPlayerId,
       otherPlayers: this.getPlayers()
-        .filter((player) => player.id !== this.localPlayerId && isPlayerInWorld(player))
+        .filter((player) => player.id !== this.localPlayerId && isPlayerInWorld(player) && this.getPlayerVehicle(player)?.kind !== 'helicopter')
         .map((player) => ({
           id: player.id,
           roomId: player.snake.currentRoomId,
@@ -17526,8 +17526,11 @@ export class SnakeGame implements QuestRuntime {
         }
       }
     }
-    const spot = candidates.find((candidate) => this.canPlaceCarAt(room, candidate) &&
-      !getCarCollisionCells({ ...createParkedCar('debug-candidate', candidate), roomId: room.id }).some(this.vehicleSimulation.blocker(room.id, 'debug-candidate')));
+    const blocked = this.vehicleSimulation.blocker(room.id, 'debug-candidate');
+    const spot = candidates.find((candidate) =>
+      this.canPlaceCarAt(room, candidate) &&
+      !getCarCollisionCells(createParkedCar('debug-candidate', candidate)).some(blocked),
+    );
     if (!spot) {
       return null;
     }
@@ -21169,7 +21172,7 @@ export class SnakeGame implements QuestRuntime {
     hazard: 'hot' | 'cold' | null;
     active: boolean;
   } {
-    if (this.isImmortal()) {
+    if (this.isImmortal() || this.isAirborne()) {
       return {
         current: 0,
         max: 10,

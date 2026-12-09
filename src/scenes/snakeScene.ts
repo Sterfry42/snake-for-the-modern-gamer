@@ -11919,7 +11919,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.updatePerformanceHud(delta);
     const firstPersonActive = this.isFirstPersonPresentationActive();
     const dlss5PresentationActive = this.shouldUseDlss5Presentation();
-    const dlss5TopDownRetainedActive = dlss5PresentationActive && !firstPersonActive;
+    const dlss5TopDownRetainedActive = dlss5PresentationActive && !firstPersonActive && !this.binocularsViewportActive && this.drivingCar?.kind !== 'helicopter' && !this.surveyAnimating;
     this.juice.setWorldEffectsVisible(!firstPersonActive && !this.binocularsViewportActive && this.drivingCar?.kind !== 'helicopter' && !this.surveyAnimating);
     if (dlss5PresentationActive) {
       this.prewarmDlss5PortraitsForCurrentRoom();
@@ -13756,6 +13756,7 @@ export default class SnakeScene extends Phaser.Scene {
       (this.binocularsViewportActive || this.drivingCar?.kind === 'helicopter' || this.surveyScale < 1) && localPlayer
         ? this.buildBinocularsRenderView(localPlayer.roomId, localPlayer.body[0], roomSnapshot)
         : null;
+    const hadSurveyRooms = this.surveyRooms.length > 0;
     this.surveyRooms = binocularsView?.rooms ?? [];
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
@@ -14322,10 +14323,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.drawQuestRoomActors(this.snakeGame.getQuestRoomActors(room.id));
     }
 
-    this.featureManager.call('onRender', this, this.graphics);
-    // Reproject retained NPC sprites after the camera has advanced this frame.
-    this.updateVillageResidentSprites();
-    this.updateResidentFramePresentation(true);
+    if (!firstPersonRendered) this.featureManager.call('onRender', this, this.graphics);
+    // Only survey frames require a second projection after camera interpolation.
+    if (binocularsView || hadSurveyRooms) {
+      this.updateVillageResidentSprites();
+      this.updateResidentFramePresentation(true);
+    }
 
     // Update simple house HUD
     if (this.isInHouse()) {

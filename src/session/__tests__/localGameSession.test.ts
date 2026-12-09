@@ -19,6 +19,19 @@ describe('LocalGameSession', () => {
     });
   });
 
+  it('restores local authority participation after a successful revival', () => {
+    const game = createGame();
+    game.reset({ preserveRunSeed: true });
+    const session = new LocalGameSession({ game });
+    const player = game.getPlayer(game.getLocalPlayerId())!;
+    player.alive = false;
+    game.setFlag('player.health', game.getPlayerHealth().max);
+    session.finishLocalDeathRecovery();
+    expect(player.alive).toBe(true);
+    expect(player.lifecycle?.kind).toBe('active');
+    expect(session.getSnapshot().players[player.id]?.alive).toBe(true);
+  });
+
   it('produces a snapshot with the local player and current room', () => {
     const game = createGame();
     game.reset({ preserveRunSeed: true });
