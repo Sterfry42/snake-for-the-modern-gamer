@@ -1304,6 +1304,7 @@ export default class SnakeScene extends Phaser.Scene {
   private surveyFocus: Vector2Like | null = null;
   private surveyLayer: number | null = null;
   private surveyAnimating = false;
+  private surveyRooms: readonly RoomRenderEntry[] = [];
   private aircraftGraphics: Phaser.GameObjects.Graphics | null = null;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeMovement: (() => void) | null = null;
@@ -7338,6 +7339,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.aircraftGraphics?.destroy();
     this.aircraftGraphics = null;
     this.surveyScale = 1;
+    this.surveyRooms = [];
     this.surveyFocus = null;
     this.surveyLayer = null;
     this.surveyAnimating = false;
@@ -8573,6 +8575,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   get currentRoomId(): string {
+    if (this.drivingCar) return this.drivingCar.roomId;
     if (this.sceneClient)
       return (
         this.gameConnection?.getMovementPresentation?.()?.roomId ??
@@ -11940,7 +11943,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.flushArchipelagoTrapQueue();
       this.cleanupExpiredMasonryBlocks();
     }
-    if (this.isDirty || this.surveyAnimating || (dlss5PresentationActive && firstPersonActive)) {
+    if (this.isDirty || this.surveyAnimating || this.surveyRooms.length > 0 || (dlss5PresentationActive && firstPersonActive)) {
       this.draw();
       this.isDirty = false;
     }
@@ -13708,7 +13711,7 @@ export default class SnakeScene extends Phaser.Scene {
         : this.gameSession.getSnapshot();
     this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
-    const predictedMovement = this.gameConnection.getMovementPresentation?.();
+    const predictedMovement = this.drivingCar ? undefined : this.gameConnection.getMovementPresentation?.();
     const localPlayer =
       authoritativePlayer && predictedMovement
         ? { ...authoritativePlayer, ...predictedMovement }
@@ -13753,6 +13756,7 @@ export default class SnakeScene extends Phaser.Scene {
       (this.binocularsViewportActive || this.drivingCar?.kind === 'helicopter' || this.surveyScale < 1) && localPlayer
         ? this.buildBinocularsRenderView(localPlayer.roomId, localPlayer.body[0], roomSnapshot)
         : null;
+    this.surveyRooms = binocularsView?.rooms ?? [];
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
@@ -13971,7 +13975,7 @@ export default class SnakeScene extends Phaser.Scene {
         computer,
         atmosphere,
         presentationScene:
-          dlss5PresentationEnabled && displayPresentationScene
+          !binocularsView && dlss5PresentationEnabled && displayPresentationScene
             ? displayPresentationScene
             : undefined,
         thermalBody: temperature,
@@ -14199,6 +14203,22 @@ export default class SnakeScene extends Phaser.Scene {
       this.radiationHud.setVisible(false);
     }
 
+    if (binocularsView) {
+      // Boss bodies use global tiles, while this graphics layer already applies the survey scale.
+      for (const entry of binocularsView.rooms) {
+        for (const boss of this.snakeGame.getBosses(entry.roomId)) {
+          const style = this.phaseBossStyle(boss, this.time.now);
+          for (const [index, segment] of boss.body.entries()) {
+            const point = this.snakeRenderer.getWorldPosition(segment, entry.roomId);
+            const x = point.x + entry.offset.x * this.grid.cell;
+            const y = point.y + entry.offset.y * this.grid.cell;
+            const { size, grow, bobY } = this.phaseBossSegmentMetrics(boss, this.time.now, index);
+            this.graphics.fillStyle(style?.color ?? (boss.kind === 'angel' ? 0xfff2a8 : boss.kind === 'freak-you' ? 0xff2d55 : 0xff00ff), style?.alpha ?? 0.9)
+              .fillRect(x + grow, y + grow + bobY, size, size);
+          }
+        }
+      }
+    }
     if (!binocularsView && !firstPersonRendered) {
       // Render bosses
       this.drawFreakYouPortalFx(room.id);
@@ -14289,8 +14309,6 @@ export default class SnakeScene extends Phaser.Scene {
         }
       }
 
-      this.featureManager.call('onRender', this, this.graphics);
-
       // Draw bullet train station if present
       if (room.bulletTrainStation) {
         this.drawBulletTrainStation(room.bulletTrainStation);
@@ -14303,6 +14321,11 @@ export default class SnakeScene extends Phaser.Scene {
 
       this.drawQuestRoomActors(this.snakeGame.getQuestRoomActors(room.id));
     }
+
+    this.featureManager.call('onRender', this, this.graphics);
+    // Reproject retained NPC sprites after the camera has advanced this frame.
+    this.updateVillageResidentSprites();
+    this.updateResidentFramePresentation(true);
 
     // Update simple house HUD
     if (this.isInHouse()) {
@@ -24943,7 +24966,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private updateVillageResidentSprites(): void {
     const currentRoom = this.snakeGame.getCurrentRoom();
-    const presentationKey = `${currentRoom.id}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
+    const roomIds = this.surveyRooms.length ? this.surveyRooms.map((entry) => entry.roomId) : [currentRoom.id];
+    const presentationKey = `${roomIds.join('|')}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
     if (
       presentationKey === this.residentPresentationKey &&
       this.time.now - this.residentPresentationAtMs < 100
@@ -24964,10 +24988,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.isFirstPersonPresentationActive()) {
       return;
     }
-    const room = this.snakeGame.getCurrentRoom();
     const goblinStanding = this.snakeGame.getFactionAlignment('goblin-camps').standing;
-    const residents = this.snakeGame
-      .getPresentRelationshipProfilesForRoom(room.id)
+    const residents = roomIds.flatMap((roomId) => this.snakeGame.getPresentRelationshipProfilesForRoom(roomId))
       .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent');
     if (residents.length === 0 || this.questPopup.isVisible()) {
       return;
@@ -24987,7 +25009,7 @@ export default class SnakeScene extends Phaser.Scene {
       const actorPresence = actor?.presence;
       if (
         !actor ||
-        actorPresence?.roomId !== room.id ||
+        !actorPresence || !roomIds.includes(actorPresence.roomId) ||
         !actorPresence.materialized ||
         actor.health?.state === 'dead' ||
         actor.hostility === 'dead' ||
@@ -25105,26 +25127,30 @@ export default class SnakeScene extends Phaser.Scene {
   private updateResidentFramePresentation(updatePositions: boolean): void {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
-      if (!target.sprite.visible || actor?.presence?.roomId !== this.currentRoomId) continue;
+      if (!target.sprite.visible || !actor?.presence) continue;
+      const entry = this.surveyRooms.find((room) => room.roomId === actor.presence!.roomId);
+      if (this.surveyRooms.length ? !entry : actor.presence.roomId !== this.currentRoomId) continue;
+      const scale = entry ? this.surveyScale : 1;
+      for (const object of [target.sprite, target.indicator, target.sleepText, target.speechText, target.badgeText, target.activityPropSprite]) {
+        if (object === target.activityPropSprite) continue; // prop dimensions are set by its authored presentation
+        object.setScale(scale);
+      }
       const texture = this.actorWorldTextureAt(target.textures, target.blinkOffset);
       if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
-      const world = this.tileToWorldLocalInRoom(actor.presence.position);
+      const local = this.tileToWorldLocalInRoom(actor.presence.position);
+      const world = { x: (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale, y: (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale };
       if (updatePositions) {
-        const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8;
-        target.sprite.setPosition(world.x, world.y - 2 + bob);
-        target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 + bob);
-        target.sleepText.setPosition(world.x, world.y - this.grid.cell * 0.66 + bob);
-        target.speechText.setPosition(world.x, world.y - this.grid.cell * 0.78 + bob);
-        target.badgeText.setPosition(
-          world.x - this.grid.cell * 0.2,
-          world.y + this.grid.cell * 0.18 + bob,
-        );
-        target.activityPropSprite.setPosition(
-          world.x + this.grid.cell * 0.28,
-          world.y + this.grid.cell * 0.24 + bob,
-        );
+        const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
+        target.sprite.setPosition(world.x, world.y - 2 * scale + bob);
+        target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 * scale + bob);
+        target.sleepText.setPosition(world.x, world.y - this.grid.cell * 0.66 * scale + bob);
+        target.speechText.setPosition(world.x, world.y - this.grid.cell * 0.78 * scale + bob);
+        target.badgeText.setPosition(world.x - this.grid.cell * 0.2 * scale, world.y + this.grid.cell * 0.18 * scale + bob);
+        target.activityPropSprite.setPosition(world.x + this.grid.cell * 0.28 * scale, world.y + this.grid.cell * 0.24 * scale + bob);
+        const prop = getActorPresentation(actor).activityProp;
+        if (prop) target.activityPropSprite.setDisplaySize(Math.max(8, Math.floor(this.grid.cell * prop.maxTileWidth)) * scale, Math.max(8, Math.floor(this.grid.cell * prop.maxTileHeight)) * scale);
       }
-      if (this.paused) continue;
+      if (this.paused || entry) continue;
       if (this.random() < 1 - Math.pow(0.96, this.ambientFrameMs / (1000 / 60))) {
         this.juice.wandererAura(world.x, world.y - 4, target.auraColor);
       }

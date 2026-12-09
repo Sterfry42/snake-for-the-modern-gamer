@@ -1093,6 +1093,29 @@ export class SnakeRenderer {
    * per-draw JSON.stringify plus layout.join('/') double serialization;
    * grid inputs are included because drawGrid is baked into the floor layer.
    */
+  private surveyNeighborColors(room: RoomSnapshot): readonly number[] {
+    const [x, y, z] = room.id.split(',').map(Number);
+    const own = room.backgroundColor;
+    if (!this.isCoordinateRoomId(room.id) || this.renderScale === 1) return [own, own, own, own];
+    return [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) =>
+      this.roomPlacements.get(`${x + dx},${y + dy},${z}`)?.room.backgroundColor ?? own,
+    );
+  }
+
+  private blendedGroundColor(room: RoomSnapshot, x: number, y: number, neighbors: readonly number[]): number {
+    const width = room.layout[0]?.length ?? this.grid.cols;
+    const height = room.layout.length;
+    const distances = [x + 0.5, width - x - 0.5, y + 0.5, height - y - 0.5];
+    const weights = distances.map((distance) => 0.5 * Math.max(0, 1 - distance / 6));
+    const ownWeight = 1 - weights.reduce((a, b) => a + b, 0);
+    let color = 0;
+    for (const shift of [16, 8, 0]) {
+      const channel = ((room.backgroundColor >> shift) & 255) * ownWeight + neighbors.reduce((sum, value, i) => sum + ((value >> shift) & 255) * weights[i], 0);
+      color |= Math.round(channel) << shift;
+    }
+    return color;
+  }
+
   private staticRoomSignature(room: RoomSnapshot): string {
     const safeArea = room.village?.safeArea ?? room.goblinCamp?.safeArea;
     return (
@@ -1105,6 +1128,7 @@ export class SnakeRenderer {
       room.wallOutlineColor +
       '|' +
       room.layout.join('|') +
+      '|' + this.surveyNeighborColors(room).join(',') +
       '|' +
       JSON.stringify(room.chasm ?? null) +
       '|' +
@@ -1278,6 +1302,7 @@ export class SnakeRenderer {
       paletteConfig.ladder.outlineDarkenFactor,
     );
     const biome = getBiomeDefinition(room.biomeId);
+    const neighborColors = this.surveyNeighborColors(room);
     const roads = roomRoads(room);
     const roadCells = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid)]));
     const roadCenter = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid, 1)]));
@@ -1580,7 +1605,7 @@ export class SnakeRenderer {
               .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
           }
         } else {
-          this.graphics.fillStyle(room.backgroundColor, 1);
+          this.graphics.fillStyle(this.blendedGroundColor(room, x, y, neighborColors), 1);
           this.graphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
           this.drawBiomeAccent(biome.id, biome.accentColor, x, y, rectX, rectY);
         }

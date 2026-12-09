@@ -851,3 +851,8 @@ Geography 2.3: modern ocean edges are terrain-owned (shared variable shore corne
 ### Regional chasms
 
 A deterministic subset of surface regional water formations becomes chasms. They keep the validated water footprint, bridges and runups; a separate mask distinguishes the fall hazard from water. A chasm shows a dim terrain snapshot from the actual room one depth below, without rendering or simulating its occupants. Entering with the snake head transfers the complete snake to the nearest safe landing in that lower room, including across room seams. Ground vehicles cannot enter chasm tiles, while airborne helicopters can cross them. Ordinary apple and underwater treasure spawns exclude chasm tiles.
+
+
+### Airborne follow-up
+
+Local death recovery restores the authoritative alive/lifecycle state after successful revival. Helicopter occupants are excluded from ground snake contact and use cabin temperature recovery. The helicopter/spawnhelicopter cheat uses normal parked vehicle placement. Survey rendering projects residents and boss bodies through room offsets, updates HUD features during zoom, blends nearby ground colors, and suppresses incidental room-crossing juice. Town geography no longer inserts synthetic walls between internal districts; the existing corridor fallback and exterior walls remain.

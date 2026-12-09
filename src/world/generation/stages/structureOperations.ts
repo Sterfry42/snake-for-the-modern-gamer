@@ -789,10 +789,8 @@ export class StructureOperations {
               if (tile === '#' || tile === '~') context.canvas.set(a.x, a.y, 'E');
             }
           }
-          if (!safeLanes.has(lane)) {
-            const a = point(side, lane, 0);
-            context.canvas.set(a.x, a.y, '#');
-          }
+          // Interior district borders are not city walls. Keep authored building
+          // shells and the guaranteed shared corridor, but do not manufacture a divider.
         }
       }
       // Internal district seams are owned by the paired templates, not by
