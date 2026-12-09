@@ -83,7 +83,7 @@ export function tryPlaceWildernessCamp(
     if (tent) setTile(layout, tent.x, tent.y, 'T');
     if (fire) setTile(layout, fire.x, fire.y, 'L');
   }
-  const residents = work.map((position, index) => {
+  const residents = work.map<WildernessResident>((position, index) => {
     const species = rng() < 0.5 ? 'human' : 'goblin';
     const name = pickNpcName(species === 'goblin' ? 'goblin' : 'resident', rng);
     return {
