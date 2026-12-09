@@ -556,7 +556,7 @@ export class SnakeRenderer {
           .setVisible(true);
         furnitureIndex += 1;
       }
-       appleIndex = this.drawApple(
+      appleIndex = this.drawApple(
         entry.room,
         entry.apple ?? undefined,
         entry.offset,
@@ -2787,7 +2787,9 @@ export class SnakeRenderer {
     const x = offset.x + item.x;
     const y = offset.y + item.y;
     const distance = viewer ? Math.max(Math.abs(viewer.x - x), Math.abs(viewer.y - y)) : Infinity;
-    const alpha = item.canopy ? Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2)) : item.alpha;
+    const alpha = item.canopy
+      ? Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2))
+      : item.alpha;
     if (item.tint === undefined) sprite.clearTint();
     else sprite.setTint(item.tint);
     sprite
