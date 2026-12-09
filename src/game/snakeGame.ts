@@ -13108,9 +13108,61 @@ export class SnakeGame implements QuestRuntime {
         roomDangerActive,
         random: this._rng,
       });
+      const huntingTarget =
+        actor?.role === 'hunter' &&
+        actor.flags.source === 'wilderness-camp' &&
+        actor.goal?.reason === 'schedule:hunt' &&
+        decision.kind !== 'fleeThreat'
+          ? this.animals
+              .getAnimalsInRoom(room.id)
+              .filter(
+                (animal) =>
+                  !animal.isTamed &&
+                  AnimalRegistry.getDefinition(animal.type).snakeEncounter === 'hunt' &&
+                  manhattanDistance(body.position, animal.position) <= 10,
+              )
+              .sort(
+                (a, b) =>
+                  manhattanDistance(body.position, a.position) -
+                  manhattanDistance(body.position, b.position),
+              )[0]
+          : undefined;
+      if (actor && huntingTarget && manhattanDistance(body.position, huntingTarget.position) <= 1) {
+        const now = Number(this.getFlag<number>('timeMs') ?? 0);
+        if (now >= Number(actor.flags.nextHuntAtMs ?? 0)) {
+          const hit = this.animals.damageAnimal(room.id, huntingTarget.position, 1);
+          const hunterId = actor.id;
+          this.actors.registry.update(hunterId, (current) => ({
+            ...current,
+            flags: { ...current.flags, nextHuntAtMs: now + 3_000 },
+            inventory: hit.defeated
+              ? { ...current.inventory, 'raw-meat': (current.inventory?.['raw-meat'] ?? 0) + 1 }
+              : current.inventory,
+          }));
+          if (hit.defeated) {
+            const animal = hit.defeated;
+            this.actors.registry.ensureAnimalActor({
+              actorId: animal.actorId ?? actorIdForAnimal(room.id, animal.id),
+              animalId: animal.id,
+              animalType: animal.type,
+              animalName: AnimalRegistry.getDefinition(animal.type).name,
+              roomId: room.id,
+              currentHearts: 0,
+            });
+          }
+          this.actors.setActivity(
+            hunterId,
+            { kind: 'combat-ranged', source: 'combat' },
+            'wilderness-hunt',
+          );
+        }
+        continue;
+      }
       const travelTarget =
         actor && decision.kind !== 'fleeThreat'
-          ? this.getActorLoadedTravelTarget(actor, room, trackedHead)
+          ? huntingTarget
+            ? this.reachableActorInteractionTile(room, actor, huntingTarget.position)
+            : this.getActorLoadedTravelTarget(actor, room, trackedHead)
           : undefined;
       if (
         actor?.goal?.kind === 'attackActor' &&

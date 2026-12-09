@@ -162,6 +162,9 @@ export function inferActorActivity(args: {
   if (args.actor.goal?.kind === 'work' && args.actor.role === 'fisher') {
     return activity('fishing', 'schedule', args.roomNumber);
   }
+  if (args.actor.role === 'hunter' && args.actor.goal?.reason === 'schedule:hunt') {
+    return activity('combat-ranged', 'schedule', args.roomNumber);
+  }
   if (
     (args.actor.role === 'guard' || args.actor.role === 'gateGuard') &&
     args.actor.schedule?.permanentDuty

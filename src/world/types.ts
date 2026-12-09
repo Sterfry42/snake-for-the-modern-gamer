@@ -145,6 +145,7 @@ export interface RoomSnapshot {
     dwellerRewardClaimed?: boolean;
     lakeRewards?: Array<{ id: string; x: number; y: number }>;
   };
+  wildernessCamp?: import('./wildernessCamp.js').WildernessCamp;
   questGiver?: WorldHumanoidSpawn;
   village?: {
     /** Missing on older saves: treat as normal. */

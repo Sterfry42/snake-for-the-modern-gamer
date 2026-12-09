@@ -18,6 +18,7 @@ import type { RoomSnapshot } from '../world/types.js';
 import { townResidentPresences, type TownResident, type TownStructure } from '../world/town.js';
 import type { TownResidentRole } from '../world/townRoles.js';
 import { ActorRegistry } from './actorRegistry.js';
+import { createWildernessActors } from './wildernessActors.js';
 import type {
   Actor,
   ActorActivity,
@@ -123,6 +124,9 @@ export class ActorSystem {
   ensureActorsFromRoomContent(context: ActorSystemSyncContext): Actor[] {
     const actors: Actor[] = [];
     const { room, roomNumber } = context;
+    for (const candidate of createWildernessActors(room, roomNumber)) {
+      actors.push(this.registry.get(candidate.id) ?? this.registry.upsert(candidate));
+    }
 
     if (room.town) {
       actors.push(...this.syncTown(room.town, room.id, roomNumber, context.atmosphere));
