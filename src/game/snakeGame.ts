@@ -4292,6 +4292,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   activateManeuver(relativeDirection?: Vector2Like): ManeuverUseResult {
+    if (this.getFlag('vehicle.active')) return this.failManeuver('form', 'Exit the vehicle first.');
     if (this.isRaccoonMode()) {
       return this.failManeuver('form', 'Maneuvers need a snake body.');
     }
@@ -5241,6 +5242,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private resolveRivalSnakeHeadCollision(roomsChanged: Set<string>): void {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld()) return;
     const playerSegments = Array.from(this.snake.bodySegments);
     for (const rival of this.enemies.getRivalSnakes()) {
       if (rival.roomId !== this.snake.currentRoomId) continue;
@@ -5258,6 +5260,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private checkRivalSnakeBodyCollision(): boolean {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld() || hasCollisionInvulnerability(this.snake.flags)) return false;
     const playerHead = this.snake.bodySegments[0];
     if (!playerHead) return false;
     for (const rival of this.enemies.getRivalSnakes()) {
@@ -5379,6 +5382,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private resolveRoamingSnakeHeadCollision(roomsChanged: Set<string>): void {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld()) return;
     const playerSegments = Array.from(this.snake.bodySegments);
     const roamingSnakes = this.enemies.getRoamingSnakes();
 
@@ -5399,6 +5403,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private checkRoamingSnakeBodyCollision(): boolean {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld() || hasCollisionInvulnerability(this.snake.flags)) return false;
     const playerHead = this.snake.bodySegments[0];
     if (!playerHead) return false;
 
@@ -6342,7 +6347,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private damagePlayerFromBomb(bomb: BombInstance): boolean {
-    if (!this.isLocalPlayerInWorld() || bomb.roomId !== this.snake.currentRoomId) {
+    if (!this.isLocalPlayerInWorld() || this.isAirborne() || bomb.roomId !== this.snake.currentRoomId) {
       return false;
     }
     const hitSegment = this.snake.bodySegments.some((segment) =>
@@ -8996,8 +9001,12 @@ export class SnakeGame implements QuestRuntime {
     return !player || isPlayerInWorld(player);
   }
 
+  private isAirborne(): boolean {
+    return this.getFlag<DrivingCarState>('vehicle.active')?.kind === 'helicopter';
+  }
+
   private getPhysicalSnakeBody(): readonly Vector2Like[] {
-    return this.isLocalPlayerInWorld() ? this.snake.bodySegments : [];
+    return this.isLocalPlayerInWorld() && !this.isAirborne() ? this.snake.bodySegments : [];
   }
 
   private collectActorOccupancy(roomId: string): Vector2Like[] {
@@ -17500,8 +17509,9 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
-  spawnCarNearSnake(): ParkedCar | null {
+  spawnCarNearSnake(helicopter = false): ParkedCar | null {
     const room = this.getCurrentRoom();
+    if (helicopter && parseCoordinateRoomId(room.id)?.z !== 0) return null;
     const head = this.snake.bodySegments[0];
     if (!head) {
       return null;
@@ -17516,11 +17526,14 @@ export class SnakeGame implements QuestRuntime {
         }
       }
     }
-    const spot = candidates.find((candidate) => this.canPlaceCarAt(room, candidate));
+    const spot = candidates.find((candidate) => this.canPlaceCarAt(room, candidate) &&
+      !getCarCollisionCells({ ...createParkedCar('debug-candidate', candidate), roomId: room.id }).some(this.vehicleSimulation.blocker(room.id, 'debug-candidate')));
     if (!spot) {
       return null;
     }
-    return this.addCarToRoom(this.snake.currentRoomId, spot);
+    const car = this.addCarToRoom(this.snake.currentRoomId, spot);
+    if (helicopter) { car.kind = 'helicopter'; this.parkCar(room.id, car); }
+    return car;
   }
 
   buyGarageCar(helicopter = false): { ok: boolean; message: string; car?: ParkedCar } {
@@ -27750,7 +27763,7 @@ export class SnakeGame implements QuestRuntime {
       ),
     );
 
-    const neutralTemperatureShelter = this.isNeutralTemperatureShelter(room, biome);
+    const neutralTemperatureShelter = this.isAirborne() || this.isNeutralTemperatureShelter(room, biome);
     if (!biome.temperatureHazard || neutralTemperatureShelter) {
       const exposureRecoveryRate = neutralTemperatureShelter ? 1.5 : 2.5;
       hotExposureMs = Math.max(0, hotExposureMs - deltaMs * exposureRecoveryRate);
@@ -27962,7 +27975,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private applyBulletDamage(hits: number, style?: BulletInstance['style']): boolean {
-    if (!this.isLocalPlayerInWorld() || hits <= 0) {
+    if (!this.isLocalPlayerInWorld() || this.isAirborne() || hits <= 0) {
       return false;
     }
     if (hasCollisionInvulnerability(this.snake.flags)) {

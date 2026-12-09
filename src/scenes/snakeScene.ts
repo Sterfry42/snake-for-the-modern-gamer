@@ -2237,7 +2237,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private presentRoomTransition(roomId: string, head?: Vector2Like): void {
-    if (!head) return;
+    if (!head || this.drivingCar?.kind === 'helicopter' || this.binocularsViewportActive || this.surveyAnimating) return;
     const position = this.tileToWorldInRoom(head, roomId);
     this.juice.roomTransition(position.x, position.y);
   }
@@ -3922,7 +3922,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private tryActivateManeuver(relativeDirection?: { x: number; y: number }): boolean {
-    if (this.paused || this.titleVisible || this.deathCutscene) return false;
+    if (this.drivingCar || this.paused || this.titleVisible || this.deathCutscene) return false;
     if (this.sceneClient) {
       void this.submitRemote({
         type: 'maneuverAction',
@@ -8129,6 +8129,14 @@ export default class SnakeScene extends Phaser.Scene {
         message: 'Could not place garage - room too small.',
         color: '#ff6b6b',
       };
+    }
+    if (code === 'helicopter' || code === 'spawnhelicopter') {
+      const car = this.snakeGame?.spawnCarNearSnake(true);
+      if (car) {
+        this.isDirty = true;
+        return { ok: true, message: 'Spawned a helicopter nearby!', color: '#5dd6a2' };
+      }
+      return { ok: false, message: 'Find clear surface terrain.', color: '#ff6b6b' };
     }
     if (code === 'car' || code === 'spawncar') {
       const car = this.snakeGame?.spawnCarNearSnake();
@@ -16400,7 +16408,11 @@ export default class SnakeScene extends Phaser.Scene {
       description: 'Fly over surface terrain. Interact again over clear ground to land.',
     };
     this.villageShopPopup.show(`${garage.name} SHOP`, [option, helicopterOption], async (id) => {
+      this.villageShopPopup.hide();
+      this.setChoicePopupVisible(false);
       this.paused = false;
+      this.syncRemoteMovementHold();
+      try {
       if (id === 'buy-car' || id === 'buy-helicopter') {
         const result = await this.gameConnection.send({
           type: 'vehicleAction',
@@ -16420,8 +16432,12 @@ export default class SnakeScene extends Phaser.Scene {
           this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
         }
       }
-      this.setChoicePopupVisible(false);
-      this.isDirty = true;
+      } finally {
+        this.setChoicePopupVisible(false);
+        this.paused = false;
+        this.syncRemoteMovementHold();
+        this.isDirty = true;
+      }
     });
   }
 
@@ -16770,11 +16786,12 @@ export default class SnakeScene extends Phaser.Scene {
 
   private drawHelicopter(car: ParkedCar, flying: boolean, center: Vector2Like, scale: number): void {
     const g = this.aircraftGraphics ?? (this.aircraftGraphics = this.add.graphics().setDepth(25));
-    const cell = this.grid.cell * scale;
+    const groundCell = this.grid.cell * scale;
+    const cell = groundCell * (flying ? 1.65 : 1);
     g.save();
     g.translateCanvas(center.x * scale, center.y * scale);
     g.fillStyle(0x101820, 0.28);
-    g.fillEllipse(flying ? cell * 0.65 : 0, flying ? cell * 0.8 : 0, cell * 2.6, cell * 2);
+    g.fillEllipse(flying ? groundCell * 1.2 : 0, flying ? groundCell * 1.4 : 0, groundCell * 2.6, groundCell * 2);
     g.rotateCanvas(car.angle);
     g.fillStyle(0xb7c3c6, 1);
     g.fillRoundedRect(-cell * 0.13, cell * 0.55, cell * 0.26, cell * 1.4, 3);

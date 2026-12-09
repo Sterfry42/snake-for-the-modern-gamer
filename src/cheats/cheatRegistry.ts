@@ -350,6 +350,14 @@ export const CHEAT_DEFINITIONS: readonly CheatDefinition[] = [
     category: 'structures',
   },
   {
+    name: 'SPAWN HELICOPTER',
+    code: 'helicopter / spawnhelicopter',
+    primaryCode: 'helicopter',
+    description: 'Spawn a helicopter on clear surface terrain near the snake.',
+    aliases: ['helicopter', 'spawnhelicopter'],
+    category: 'structures',
+  },
+  {
     name: 'SPAWN MOTEL POOL',
     code: 'motelpool',
     primaryCode: 'motelpool',
