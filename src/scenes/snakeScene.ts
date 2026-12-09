@@ -13715,16 +13715,19 @@ export default class SnakeScene extends Phaser.Scene {
         this.choicePopupVisible ||
         Boolean(this.arcadeSnakeRenderer?.isOpen()),
     );
+    const session = this.gameSession;
     const localSurvey =
       !this.sceneClient &&
+      session instanceof LocalGameSession &&
       (this.binocularsViewportActive ||
         this.drivingCar?.kind === 'helicopter' ||
         this.surveyScale < 1);
-    const snapshot = localSurvey
-      ? this.gameSession.getLocalRenderSnapshot()
-      : this.sceneClient && this.currentSnapshot
-        ? this.currentSnapshot
-        : this.gameSession.getSnapshot();
+    const snapshot =
+      localSurvey && session instanceof LocalGameSession
+        ? session.getLocalRenderSnapshot()
+        : this.sceneClient && this.currentSnapshot
+          ? this.currentSnapshot
+          : session.getSnapshot();
     if (!localSurvey) this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
     const predictedMovement = this.drivingCar ? undefined : this.gameConnection.getMovementPresentation?.();
