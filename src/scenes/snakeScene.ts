@@ -16757,7 +16757,7 @@ export default class SnakeScene extends Phaser.Scene {
     const local = this.carCenterToWorld(car);
     const center = { x: local.x + offset.x * cell, y: local.y + offset.y * cell };
     if (car.kind === 'helicopter') {
-      this.drawHelicopter(car, occupied, center, scale);
+      this.drawHelicopter(car, occupied || Boolean(car.policeAirborne), center, scale);
       return;
     }
     const width = CAR_WIDTH_TILES * cell;
@@ -16853,13 +16853,20 @@ export default class SnakeScene extends Phaser.Scene {
     g.fillStyle(0xb7c3c6, 1);
     g.fillRoundedRect(-cell * 0.13, cell * 0.55, cell * 0.26, cell * 1.4, 3);
     g.fillRect(-cell * 0.48, cell * 1.65, cell * 0.96, cell * 0.16);
-    g.fillStyle(car.health <= 2 ? 0xaa4848 : 0xe0b74e, 1);
+    g.fillStyle(car.health <= 2 ? 0xaa4848 : car.policeAirborne ? 0xe9edf3 : 0xe0b74e, 1);
     g.fillRoundedRect(-cell * 0.65, -cell * 1.05, cell * 1.3, cell * 2.1, 5);
     g.fillStyle(0x284b61, 1);
     g.fillRoundedRect(-cell * 0.48, -cell * 0.85, cell * 0.96, cell * 0.72, 4);
     g.fillStyle(0x34424a, 0.8);
     g.fillRect(-cell * 0.8, -cell * 0.6, cell * 0.12, cell * 1.6);
     g.fillRect(cell * 0.68, -cell * 0.6, cell * 0.12, cell * 1.6);
+    if (car.policeAirborne) {
+      const phase = Math.floor(this.time.now / 150) % 2;
+      g.fillStyle(0xff3b48, phase === 0 ? 1 : 0.4);
+      g.fillCircle(-cell * 0.48, 0, cell * 0.16);
+      g.fillStyle(0x448fff, phase === 1 ? 1 : 0.4);
+      g.fillCircle(cell * 0.48, 0, cell * 0.16);
+    }
     if (flying) {
       g.fillStyle(0xc9d9df, 0.16);
       g.fillCircle(0, 0, cell * 1.65);

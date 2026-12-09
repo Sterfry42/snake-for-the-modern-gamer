@@ -1097,6 +1097,26 @@ export class EnemyManager {
     );
   }
 
+  fireEnemyBullet(roomId: string, origin: Vector2Like, direction: Vector2Like): void {
+    if (
+      !Number.isInteger(origin.x) || !Number.isInteger(origin.y) ||
+      origin.x < 0 || origin.x >= this.grid.cols || origin.y < 0 || origin.y >= this.grid.rows ||
+      !Number.isInteger(direction.x) || !Number.isInteger(direction.y) ||
+      Math.abs(direction.x) > 1 || Math.abs(direction.y) > 1 ||
+      (!direction.x && !direction.y)
+    ) return;
+    const bullets = this.bullets.get(roomId) ?? [];
+    bullets.push({
+      id: `bullet-${this.idCounter++}`,
+      roomId,
+      position: origin,
+      direction,
+      owner: 'enemy',
+      style: 'npc-hostile',
+    });
+    this.bullets.set(roomId, bullets);
+  }
+
   firePlayerBullet(
     roomId: string,
     origin: Vector2Like,

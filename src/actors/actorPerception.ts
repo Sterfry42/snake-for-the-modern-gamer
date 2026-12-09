@@ -11,7 +11,7 @@ export function encounterSightRadius(roomWidth: number): number {
 }
 
 /** Close observers can see a player beneath overhead foliage. */
-function hasOverheadCover(room: PerceptionRoom, position: Vector2Like): boolean {
+export function hasOverheadCover(room: PerceptionRoom, position: Vector2Like): boolean {
   return Boolean(
     room.vegetation?.some((tree) => {
       if (!tree.ambientTree || !tree.canopySize) return false;

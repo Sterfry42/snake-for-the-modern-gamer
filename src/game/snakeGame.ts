@@ -474,6 +474,7 @@ import { findActorGridPath } from '../actors/actorNavigation.js';
 import {
   canDetectActorTarget,
   encounterSightRadius,
+  hasOverheadCover,
   trackActorTarget,
 } from '../actors/actorPerception.js';
 import {
@@ -1411,6 +1412,7 @@ export class SnakeGame implements QuestRuntime {
   private world: WorldService;
   readonly vehicleSimulation = new VehicleSimulation(this);
   private readonly roadVehicleMotion = new Map<string, VehicleMotionRuntime>();
+  private readonly policeAirFireAt = new Map<string, number>();
   private apples: AppleService;
   private snake: SnakeState;
   public readonly bosses: BossManager;
@@ -1604,6 +1606,7 @@ export class SnakeGame implements QuestRuntime {
     this.gameplayFeedback.clear();
     this.pendingCombatResults.clear();
     this.roadVehicleMotion.clear();
+    this.policeAirFireAt.clear();
     if (this.runtimeMode === 'client-replica')
       throw new Error('Client replica cannot reset a game');
     if (!options.preserveRunSeed && !this.config.rng.seed) {
@@ -7277,6 +7280,7 @@ export class SnakeGame implements QuestRuntime {
   private clearRegionalPursuit(pursuit: RegionalPursuit): void {
     for (const id of pursuit.officerIds) this.releaseLawOfficer(id);
     this.setFlag('law.pursuit', undefined);
+    this.dismissPoliceAircraft(this.localPlayerId);
   }
 
   private directLawOfficer(actor: Actor, pursuit: RegionalPursuit): void {
@@ -17714,7 +17718,7 @@ export class SnakeGame implements QuestRuntime {
   /** Transfer a real vehicle out of the shared fleet, not just its visible sprite. */
   takeCar(roomId: string, carId: string): boolean {
     const car = this.getCars(roomId).find((entry) => entry.id === carId);
-    if (!car) return false;
+    if (!car || car.policeAirborne) return false;
     const room = this.world.getRoom(roomId);
     const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
     const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
@@ -18158,6 +18162,7 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     return candidates.flatMap((candidate) => {
+      if (candidate.car.policeAirborne) return [];
       const origin = candidate.roomId;
       const cells = getCarCollisionRooms(
         { ...candidate.car, roomId: origin },
@@ -18613,11 +18618,19 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     const processed = new Set<string>();
+    for (const player of this.getPlayers()) {
+      if (!isPlayerInWorld(player)) {
+        this.dismissPoliceAircraft(player.id);
+        continue;
+      }
+      this.runForPlayer(player.id, () => this.advancePoliceAircraft(player, elapsed, nowMs));
+      processed.add(`police-air:${player.id}`);
+    }
     for (const roomId of roomIds) {
       const room = this.world.peekCachedRoom(roomId);
       if (!room) continue;
       for (const scheduled of this.world.getRoadTrafficCars(room, nowMs)) {
-        if (processed.has(scheduled.id) || this.justBoardedVehicles.has(scheduled.id)) continue;
+        if (scheduled.policeAirborne || processed.has(scheduled.id) || this.justBoardedVehicles.has(scheduled.id)) continue;
         processed.add(scheduled.id);
         const car = this.materializeRoadCar(room, scheduled);
         if (!car) continue;
@@ -18633,6 +18646,105 @@ export class SnakeGame implements QuestRuntime {
     for (const id of this.roadVehicleMotion.keys()) {
       if (!processed.has(id)) this.roadVehicleMotion.delete(id);
     }
+  }
+
+  private dismissPoliceAircraft(playerId: string): void {
+    const id = `police-air:${playerId}`;
+    this.world.removeSimulatedRoadCar(id);
+    this.roadVehicleMotion.delete(id);
+    this.policeAirFireAt.delete(id);
+  }
+
+  /** Air support shares the ground pursuit's last confirmed sighting and jurisdiction. */
+  private advancePoliceAircraft(player: PlayerRuntime, elapsed: number, nowMs: number): void {
+    const pursuit = this.getRegionalPursuit();
+    const id = `police-air:${player.id}`;
+    const level = pursuit ? clampWanted(this.getLawRecord(pursuit.originTownId) - pursuit.hops) : 0;
+    if (!pursuit || level < 5) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const known = parseCoordinateRoomId(pursuit.lastKnownRoomId);
+    if (!known || known.z !== 0) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const { cols, rows } = this.config.grid;
+    let aircraft = this.world.getSimulatedRoadCar(id);
+    if (!aircraft) {
+      if (!this.world.peekCachedRoom(pursuit.lastKnownRoomId)) return;
+      const p = pursuit.lastKnownPosition;
+      const x = p.x < cols / 2 ? cols - 4 : 2;
+      const y = Math.max(2, Math.min(rows - 4, p.y));
+      aircraft = {
+        ...createParkedCar(id, { x, y }, x > p.x ? -Math.PI / 2 : Math.PI / 2),
+        kind: 'helicopter',
+        owner: { kind: 'town', id: pursuit.originTownId },
+        policeAirborne: true,
+        policeSiren: true,
+        roadTraffic: true,
+        activity: 'pursuit',
+        roomId: pursuit.lastKnownRoomId,
+        patrolRoomId: pursuit.lastKnownRoomId,
+        speed: 0,
+      };
+      this.world.setSimulatedRoadCar(aircraft);
+    }
+    const current = parseCoordinateRoomId(aircraft.roomId);
+    if (!current || current.z !== 0) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const center = VehicleSimulation.center(aircraft);
+    const room = this.world.peekCachedRoom(aircraft.roomId);
+    const head = player.snake.bodySegments[0];
+    const vehicle = this.getPlayerVehicle(player);
+    const local = vehicle ? VehicleSimulation.center(vehicle) :
+      head ? this.worldToLocalInRoom(player.snake.currentRoomId, head) : undefined;
+    const target = local ? { x: Math.floor(local.x), y: Math.floor(local.y) } : undefined;
+    const visible = Boolean(
+      room && target && player.snake.currentRoomId === aircraft.roomId &&
+      room.layout[target.y]?.[target.x] &&
+      Math.hypot(target.x - center.x, target.y - center.y) <= 14 &&
+      !hasOverheadCover(room, target) &&
+      !isTownBuildingExterior(room, target.x, target.y),
+    );
+    if (visible && target && nowMs - pursuit.lastSeenAtMs >= 500) {
+      const next = { ...pursuit, lastSeenAtMs: nowMs, lastKnownPosition: target, lastKnownRoomId: aircraft.roomId };
+      this.setFlag('law.pursuit', next);
+      for (const officerId of next.officerIds) {
+        const officer = this.actors.getActor(officerId);
+        if (officer) this.directLawOfficer(officer, next);
+      }
+    }
+    const goal = visible && target ? target : pursuit.lastKnownPosition;
+    const goalRoom = visible ? current : known;
+    const destination = {
+      x: goal.x + (goalRoom.x - current.x) * cols,
+      y: goal.y + (goalRoom.y - current.y) * rows,
+    };
+    if (visible && target) {
+      const side = center.x < target.x ? -1 : 1;
+      destination.x = Math.max(2, Math.min(cols - 3, target.x + side * 5));
+      destination.y = target.y;
+      if (level >= 6 && nowMs >= (this.policeAirFireAt.get(id) ?? 0)) {
+        const origin = { x: Math.floor(center.x), y: Math.floor(center.y) };
+        const dx = target.x - origin.x;
+        const dy = target.y - origin.y;
+        const distance = Math.max(Math.abs(dx), Math.abs(dy));
+        if (distance >= 2 && distance <= 10 && (!dx || !dy || Math.abs(dx) === Math.abs(dy))) {
+          this.enemies.fireEnemyBullet(aircraft.roomId, origin, { x: Math.sign(dx), y: Math.sign(dy) });
+          this.policeAirFireAt.set(id, nowMs + 1700);
+        }
+      }
+    }
+    const motion = this.roadVehicleMotion.get(id) ?? createVehicleMotionRuntime();
+    this.roadVehicleMotion.set(id, motion);
+    const flyingCar = aircraft;
+    this.vehicleSimulation.move(flyingCar, motion, steerVehicleTo(flyingCar, destination, 8), elapsed, nowMs, (previousRoom) => {
+      if (previousRoom !== flyingCar.roomId) this.world.setSimulatedRoadCar(flyingCar, previousRoom);
+    });
+    flyingCar.roadTrafficSpeed = flyingCar.speed;
   }
 
   private driveRoadCar(
@@ -25948,6 +26060,7 @@ export class SnakeGame implements QuestRuntime {
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
       this.roadVehicleMotion.clear();
+    this.policeAirFireAt.clear();
       this.world.restoreRoadTraffic(data.roadTraffic);
       this.construction.load(data.construction);
       this.farming.load(data.farming, this.config.grid);

@@ -80,7 +80,7 @@ export class VehicleSimulation {
     now: number,
     onMove?: (previousRoom: string, cells: readonly Vector2Like[], forward: Vector2Like) => void,
   ): void {
-    const flying = car.kind === 'helicopter' && car.driver?.kind === 'player';
+    const flying = car.kind === 'helicopter' && (car.driver?.kind === 'player' || car.policeAirborne);
     const blockers = new Map<string, ReturnType<VehicleSimulation['blocker']>>();
     const blocker = (roomId: string) => {
       const existing = blockers.get(roomId);

@@ -25,6 +25,7 @@ export interface ParkedCar {
   activity?: 'parked' | 'driving' | 'patrol' | 'pursuit' | 'roadblock';
   /** Active emergency lighting belongs to the autonomous patrol, not its paint. */
   policeSiren?: true;
+  policeAirborne?: true;
   /** Present only while an autonomous vehicle follows its regional route. */
   roadTraffic?: true;
   /** Occupant identity is present only for NPC-controlled traffic. */
@@ -89,6 +90,7 @@ export function projectCar(car: ParkedCar): ParkedCar {
       ? { roadTraffic: car.roadTraffic, roadTrafficSpeed: car.roadTrafficSpeed }
       : {}),
     ...(car.policeSiren ? { policeSiren: car.policeSiren } : {}),
+    ...(car.policeAirborne ? { policeAirborne: car.policeAirborne } : {}),
     ...(car.driverActorId ? { driverActorId: car.driverActorId } : {}),
     ...(car.roadDestinationTownId ? { roadDestinationTownId: car.roadDestinationTownId } : {}),
   };
