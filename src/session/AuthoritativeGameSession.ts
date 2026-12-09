@@ -1464,6 +1464,9 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     for (const player of this.simulationPlayers(true)) player.snake.flags.timeMs = now;
     this.game.advanceRoadTraffic(previousTime, now);
     this.game.updateAtmosphere(elapsed);
+    for (const player of this.simulationPlayers()) {
+      this.game.runForPlayer(player.id, () => this.game.tickFishingDerby(now));
+    }
     if (this.manageBasicFeatures)
       for (const player of this.simulationPlayers())
         this.game.runForPlayer(player.id, () => {

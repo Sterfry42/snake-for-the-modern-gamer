@@ -858,3 +858,5 @@ A deterministic subset of surface regional water formations becomes chasms. They
 ### Airborne follow-up
 
 Local death recovery restores the authoritative alive/lifecycle state after successful revival. Helicopter occupants are excluded from ground snake contact and use cabin temperature recovery. The helicopter/spawnhelicopter cheat uses normal parked vehicle placement. Survey rendering projects residents and boss bodies through room offsets, updates HUD features during zoom, blends nearby ground colors, and suppresses incidental room-crossing juice. Town geography no longer inserts synthetic walls between internal districts; the existing corridor fallback and exterior walls remain.
+
+- **Riverside derby:** Six anglers can gather on wide natural banks. Speak to one to accept a three-minute quest; spare rods, real local catches, simulated rival standings, and the environment clock reuse the fishing and quest systems. First place awards 250 score. The initial implementation supports one entry per run.

@@ -12492,6 +12492,7 @@ export default class SnakeScene extends Phaser.Scene {
       (Boolean(this.snakeGame.getFarmTool()) && !this.paused) ||
       mode === 'action' ||
       mode === 'driving' ||
+      (mode === 'fishing' && Boolean(this.snakeGame.getFlag('fishing.derby'))) ||
       mode === 'manual-room'
     );
   }
@@ -15535,6 +15536,7 @@ export default class SnakeScene extends Phaser.Scene {
     const caughtFish = this.getFlag<Record<string, number>>('fishing.caughtFish') ?? {};
     caughtFish[result.fish.typeId] = (caughtFish[result.fish.typeId] ?? 0) + 1;
     this.setFlag('fishing.caughtFish', caughtFish);
+    this.snakeGame.recordFishingDerbyCatch(this.snakeGame.getCurrentRoom().id);
     this.recordAchievementEvent({
       type: 'fishing:caught',
       fishTypeId: result.fish.typeId,

@@ -18,6 +18,7 @@ export const ACTOR_INTENTS = [
   'parley',
   'shop',
   'take-quest',
+  'quest:fishing-derby:join',
   'quest:crystal-clause:accept',
   'quest:crystal-clause:decline',
   'quest:crystal-clause:imprison',

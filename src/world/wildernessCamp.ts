@@ -36,20 +36,25 @@ export function tryPlaceWildernessCamp(
   const canFish = FISH_DEFINITIONS.some((fish) => fish.biomeId === biome);
   const candidates: Array<{ cells: Vector2Like[]; banks: Vector2Like[] }> = [];
   const width = layout[0]?.length ?? 0;
-  for (let y = 4; y < layout.length - 6; y += 1) {
-    for (let x = 4; x < width - 6; x += 1) {
-      const bounds = { left: x, top: y, width: 4, height: 4 };
-      if (!canPlaceRect(layout, bounds, forbidden)) continue;
-      const cells = Array.from({ length: 16 }, (_, i) => ({
-        x: x + (i % 4),
-        y: y + Math.floor(i / 4),
-      }));
-      const banks = canFish ? cells.filter((p) => shore(layout, p)) : [];
-      candidates.push({ cells, banks });
+  const scan = (w: number, h: number) => {
+    const result: typeof candidates = [];
+    for (let y = 4; y <= layout.length - h - 3; y += 1) {
+      for (let x = 4; x <= width - w - 3; x += 1) {
+        if (!canPlaceRect(layout, { left: x, top: y, width: w, height: h }, forbidden)) continue;
+        const cells = Array.from({ length: w * h }, (_, i) => ({
+          x: x + (i % w),
+          y: y + Math.floor(i / w),
+        }));
+        result.push({ cells, banks: canFish ? cells.filter((p) => shore(layout, p)) : [] });
+      }
     }
-  }
+    return result;
+  };
+  candidates.push(...scan(4, 4));
   const fishing = candidates.filter((c) => c.banks.length > 0);
-  const derby = fishing.filter((c) => c.banks.length >= 7);
+  const derby = roll < 0.045 && canFish
+    ? [...scan(8, 3), ...scan(3, 8)].filter((c) => c.banks.length >= 7)
+    : [];
   const kind =
     roll < 0.045 && derby.length > 0
       ? 'derby'

@@ -157,6 +157,7 @@ export class AuthoritativeMinigames {
       caught[fish.typeId] = (caught[fish.typeId] ?? 0) + 1;
       this.game.setFlag('fishing.caughtFish', caught);
       this.game.setFlag('fishCaught', true);
+      this.game.recordFishingDerbyCatch(runtime.roomId);
       const journal = this.game.getFlag<CatchEntry[]>('fishing.catchJournal') ?? [];
       journal.push({
         id: `catch-${journal.length}`,

@@ -172,6 +172,16 @@ import {
   rotationFromDirection,
 } from '../building/structureBlueprint.js';
 import { QuestController } from '../systems/questController.js';
+import {
+  FISHING_DERBY_FLAG,
+  FISHING_DERBY_QUEST_ID,
+  startFishingDerby,
+  derbyRemainingMs,
+  derbyStandings,
+  recordDerbyCatch,
+  finishFishingDerby,
+  type FishingDerby,
+} from '../fishing/fishingDerby.js';
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
@@ -1756,6 +1766,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('equipment.hazardMapSense', undefined);
     this.setFlag('equipment.radiationTimerScalar', undefined);
     this.setFlag('fishing.caughtFish', {});
+    this.setFlag(FISHING_DERBY_FLAG, undefined);
     this.initializeStartingEmoticon();
     this.setFlag('roomEntryTimeMs', 0);
     const head = this.snake.bodySegments[0];
@@ -9112,6 +9123,18 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (
+      actor.flags.wildernessKind === 'derby' &&
+      actorCanSpeakNow(actor) &&
+      !this.questController.getAcceptedIds().includes(FISHING_DERBY_QUEST_ID)
+    ) {
+      menu.options.push({
+        id: 'quest:fishing-derby:join',
+        label: 'Join the fishing derby (3 minutes; spare rod)',
+        enabled: true,
+        priority: 95,
+      });
+    }
     if (actor.flags.source === 'road-driver' && actor.presence?.materialized) {
       const injured = (actor.health?.current ?? 3) < (actor.health?.max ?? 3);
       if (injured && actor.health?.state === 'wounded') {
@@ -9254,6 +9277,29 @@ export class SnakeGame implements QuestRuntime {
         message: 'No one is there.',
         reason: 'missing-actor',
       };
+    }
+    if (actionId === 'quest:fishing-derby:join') {
+      const room = this.getCurrentRoom();
+      const camp = room.wildernessCamp;
+      if (
+        camp?.kind !== 'derby' ||
+        actor.flags.wildernessKind !== 'derby' ||
+        !this.canInteractWithActor(actorId) ||
+        !actorCanSpeakNow(actor) ||
+        !this.questController.acceptSpecificQuestById(FISHING_DERBY_QUEST_ID, this, room.id)
+      ) {
+        return { ok: false, action: actionId, actorId, message: 'The derby is unavailable, or your quest log is full.', reason: 'unsupported-action' };
+      }
+      this.setFlag(FISHING_DERBY_FLAG, startFishingDerby(
+        room.id,
+        Number(this.getFlag('timeMs') ?? 0),
+        camp.residents,
+      ));
+      if (!['fishing-rod', 'fishing-rod-carpenter', 'fishing-rod-master'].some(
+        (id) => this.inventory.getItemCount(id) > 0,
+      )) this.addItem('fishing-rod', 1);
+      this.setActiveQuestMarkerQuestId(FISHING_DERBY_QUEST_ID);
+      return { ok: true, action: actionId, actorId, message: 'Three minutes! Equip your rod, fish this bank, and beat our catch counts. Keep the spare rod, win or lose.' };
     }
     if (actionId.startsWith('quest:')) {
       return this.chooseStoryQuestActorAction(actor, actionId);
@@ -20061,6 +20107,10 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === FISHING_DERBY_QUEST_ID) {
+      return giverRoomId === this.snake.currentRoomId &&
+        this.getCurrentRoom().wildernessCamp?.kind === 'derby';
+    }
     const chapter = getStoryQuestDefinition(questId);
     if (chapter && chapter.id !== 'crystal-clause' && chapter.id !== 'crystal-aftermath') {
       return giverRoomId === this.snake.currentRoomId && this.storyQuestState(chapter) !== null;
@@ -20111,6 +20161,14 @@ export class SnakeGame implements QuestRuntime {
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (derby && !derby.result) markers.push({
+      questId: FISHING_DERBY_QUEST_ID,
+      roomId: derby.roomId,
+      kind: 'target',
+      label: 'Riverside Derby',
+      color: 0x5dd6a2,
+    });
     for (const instance of this.getStagedQuestInstances()) {
       if (instance.stage === 'failed' || instance.stage === 'completed') {
         continue;
@@ -20355,7 +20413,43 @@ export class SnakeGame implements QuestRuntime {
     return markers;
   }
 
+  recordFishingDerbyCatch(roomId: string): void {
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (!derby) return;
+    const next = recordDerbyCatch(derby, roomId, Number(this.getFlag('timeMs') ?? 0));
+    if (next !== derby) this.setFlag(FISHING_DERBY_FLAG, next);
+  }
+
+  tickFishingDerby(nowMs: number): void {
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (!derby || derby.result) return;
+    const next = finishFishingDerby(derby, nowMs);
+    if (next === derby) return;
+    this.setFlag(FISHING_DERBY_FLAG, next);
+    if (next.result === 'won') {
+      this.questController.completeQuestById(FISHING_DERBY_QUEST_ID, this);
+    } else {
+      this.questController.failQuestById(FISHING_DERBY_QUEST_ID);
+    }
+    this.setFlag('ui.questInteraction', {
+      message: next.result === 'won'
+        ? 'You won the fishing derby! +250 score.'
+        : 'The fishing derby ended. Better luck next time!',
+    });
+  }
+
   getQuestSubtasks(questId: string): string[] {
+    if (questId === FISHING_DERBY_QUEST_ID) {
+      const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+      if (!derby) return [];
+      const now = Number(this.getFlag('timeMs') ?? 0);
+      const seconds = Math.ceil(derbyRemainingMs(derby, now) / 1000);
+      return [
+        derby.result ? (derby.result === 'won' ? 'Won!' : 'Competition lost') :
+          `Remaining: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+        ...derbyStandings(derby, now).map((entry) => `${entry.name}: ${entry.catches} fish`),
+      ];
+    }
     const chapter = getStoryQuestDefinition(questId);
     if (chapter) {
       const state = this.storyQuestState(chapter);
@@ -25484,6 +25578,7 @@ export class SnakeGame implements QuestRuntime {
       'fishing.caughtFish',
       'fishing.catchJournal',
       'fishing.caughtFish',
+      FISHING_DERBY_FLAG,
       'fishCaught',
       'recipesDiscovered',
       'potionsCrafted',

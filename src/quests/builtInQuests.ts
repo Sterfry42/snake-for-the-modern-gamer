@@ -20,6 +20,7 @@ export const builtInQuestLoaders = [
   () => import('./definitions/explorer10.js'),
   () => import('./definitions/findMyBaby.js'),
   () => import('./definitions/fisherman.js'),
+  () => import('./definitions/fishingDerby.js'),
   () => import('./definitions/freakYou.js'),
   () => import('./definitions/furnisher.js'),
   () => import('./definitions/furnitureFanatic.js'),

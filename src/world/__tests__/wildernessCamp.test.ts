@@ -10,7 +10,11 @@ describe('wilderness campsite placement', () => {
     const original = layout.map((row) => row.join(''));
     const forbidden = new Set(['10,10', '10,11']);
     const rng = createRng('wilderness-camp-test');
-    const random = () => rng() * 0.1;
+    let first = true;
+    const random = () => {
+      if (first) { first = false; return 0.08; }
+      return rng();
+    };
     const camp = tryPlaceWildernessCamp(layout, '10,10,0', 'verdigris-basin', random, forbidden);
     expect(camp?.kind).toBe('fishing');
     expect(layout[12]?.join('')).toBe(original[12]);
