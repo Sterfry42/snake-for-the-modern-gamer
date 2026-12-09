@@ -8230,6 +8230,11 @@ export class SnakeGame implements QuestRuntime {
     return this.world.getRoom(roomId);
   }
 
+  /** A survey may sample neighboring palettes without materializing their rooms. */
+  getRoomBackgroundColor(roomId: string): number {
+    return this.world.getRoomBackgroundColor(roomId);
+  }
+
   peekCachedRoom(roomId: string): RoomSnapshot | undefined {
     return this.world.peekCachedRoom(roomId);
   }

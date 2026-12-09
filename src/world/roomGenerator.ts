@@ -207,6 +207,11 @@ export class RoomGenerator implements RoomGenerationOperations {
     return { room, diagnostics };
   }
 
+  /** Resolve a terrain palette without generating a room or consuming gameplay RNG. */
+  getBackgroundColor(roomId: string): number {
+    return this.biomeMap.createPalette(roomId).backgroundColor;
+  }
+
   createGenerationContext(roomId: string, grid: GridConfig = this.grid): RoomGenerationContext {
     const canvas = new TerrainCanvas(grid);
     const portals: RoomSnapshot['portals'] = [];

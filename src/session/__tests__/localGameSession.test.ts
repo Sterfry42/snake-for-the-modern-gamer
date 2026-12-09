@@ -73,6 +73,24 @@ describe('LocalGameSession', () => {
     expect(build).toHaveBeenCalledTimes(1);
   });
 
+  it('reads local render state without consuming replication or building client selectors', () => {
+    const game = createGame();
+    game.reset({ preserveRunSeed: true });
+    const session = new LocalGameSession({ game });
+    const replication = vi.spyOn(game, 'getLocalRoomReplication');
+    const selectors = vi.spyOn(game, 'getSceneClientState');
+    const frame = session.getLocalRenderSnapshot();
+    expect(frame.players[frame.localPlayerId]?.body).toEqual(game.getSnakeBody());
+    expect(frame.viewport.rooms[frame.viewport.centerRoomId]?.room.id).toBe(
+      game.getCurrentRoom().id,
+    );
+    expect(replication).not.toHaveBeenCalled();
+    expect(selectors).not.toHaveBeenCalled();
+    session.getSnapshot();
+    expect(replication).toHaveBeenCalledTimes(1);
+    expect(selectors).toHaveBeenCalledTimes(1);
+  });
+
   it('copies player body data instead of exposing the snake array directly', () => {
     const game = createGame();
     game.reset({ preserveRunSeed: true });

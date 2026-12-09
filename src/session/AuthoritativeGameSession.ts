@@ -2130,6 +2130,24 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     return this.runClockStep(() => this.game.bulletClockStep());
   }
 
+  /**
+   * Synchronous, frame-local presentation read. Do not retain or publish this
+   * snapshot: its room data is owned by the simulation. In particular this
+   * must not consume local replication revisions or clone the whole world.
+   */
+  getLocalRenderSnapshot(): GameSnapshot {
+    const snapshot = this.game.getSnapshot(this.localPlayerId);
+    for (const player of Object.values(snapshot.players)) {
+      const runtime = this.game.getPlayer(player.id);
+      if (!player.isLocal && runtime?.lifecycle && runtime.lifecycle.kind !== 'active') {
+        player.alive = false;
+      }
+      player.activeEmoticon = this.expressions.get(player.id)?.id ?? null;
+    }
+    snapshot.connections = Object.fromEntries(this.connections);
+    return snapshot;
+  }
+
   getSnapshot(playerId = this.localPlayerId): GameSnapshot {
     this.lastSnapshot = this.buildSnapshot(true, playerId);
     return this.lastSnapshot;

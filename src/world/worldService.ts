@@ -380,6 +380,10 @@ export class WorldService {
     return this.rooms.peek(roomId);
   }
 
+  getRoomBackgroundColor(roomId: string): number {
+    return this.rooms.peek(roomId)?.backgroundColor ?? this.generator.getBackgroundColor(roomId);
+  }
+
   getCachedRoomIds(): string[] {
     return [...this.rooms.keys()];
   }

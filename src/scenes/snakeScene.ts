@@ -11924,10 +11924,20 @@ export default class SnakeScene extends Phaser.Scene {
     if (dlss5PresentationActive) {
       this.prewarmDlss5PortraitsForCurrentRoom();
     }
-    if (!dlss5TopDownRetainedActive || this.isDirty) {
-      this.updateVillageResidentSprites();
+    const surveyFrame =
+      this.binocularsViewportActive ||
+      this.drivingCar?.kind === 'helicopter' ||
+      this.surveyAnimating ||
+      this.surveyScale < 1 ||
+      this.surveyRooms.length > 0;
+    // Survey draw() advances the camera before projecting residents. Doing
+    // the ordinary pass here too projects every actor against yesterday's camera.
+    if (!surveyFrame) {
+      if (!dlss5TopDownRetainedActive || this.isDirty) {
+        this.updateVillageResidentSprites();
+      }
+      this.updateResidentFramePresentation(!dlss5TopDownRetainedActive);
     }
-    this.updateResidentFramePresentation(!dlss5TopDownRetainedActive);
     if (!firstPersonActive && !this.paused) {
       this.ambientAccumulatorMs += Math.min(this.ambientFrameMs, 1000 / 12);
       while (this.ambientAccumulatorMs + 0.000001 >= 1000 / 60) {
@@ -13705,11 +13715,17 @@ export default class SnakeScene extends Phaser.Scene {
         this.choicePopupVisible ||
         Boolean(this.arcadeSnakeRenderer?.isOpen()),
     );
-    const snapshot =
-      this.sceneClient && this.currentSnapshot
+    const localSurvey =
+      !this.sceneClient &&
+      (this.binocularsViewportActive ||
+        this.drivingCar?.kind === 'helicopter' ||
+        this.surveyScale < 1);
+    const snapshot = localSurvey
+      ? this.gameSession.getLocalRenderSnapshot()
+      : this.sceneClient && this.currentSnapshot
         ? this.currentSnapshot
         : this.gameSession.getSnapshot();
-    this.currentSnapshot = snapshot;
+    if (!localSurvey) this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
     const predictedMovement = this.drivingCar ? undefined : this.gameConnection.getMovementPresentation?.();
     const localPlayer =
@@ -13762,9 +13778,14 @@ export default class SnakeScene extends Phaser.Scene {
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
     const mountedPeers = new Set(
-      (snapshot.clientState?.cars ?? []).flatMap((car) =>
-        car.driver?.kind === 'player' ? [car.driver.id] : [],
-      ),
+      localSurvey
+        ? this.snakeGame
+            .getPlayers()
+            .filter((player) => Boolean(player.snake.flags['vehicle.active']))
+            .map((player) => player.id)
+        : (snapshot.clientState?.cars ?? []).flatMap((car) =>
+            car.driver?.kind === 'player' ? [car.driver.id] : [],
+          ),
     );
     let currentApple = roomSnapshot ? (roomSnapshot.apples ?? null) : this.currentApple;
     let hiddenAppleTile: Vector2Like | undefined;
@@ -13874,7 +13895,7 @@ export default class SnakeScene extends Phaser.Scene {
       binocularsActive: Boolean(binocularsView),
     });
     const presentationScene =
-      roomSnapshot && (firstPersonRendered || dlss5PresentationEnabled)
+      roomSnapshot && (firstPersonRendered || (dlss5PresentationEnabled && !binocularsView))
         ? this.buildCurrentWorldPresentationScene(roomSnapshot, {
             snakeBody,
             direction,
@@ -13984,6 +14005,9 @@ export default class SnakeScene extends Phaser.Scene {
         renderTimeMs: this.time.now,
         renderRooms: binocularsView?.rooms,
         renderScale: binocularsView?.scale ?? 1,
+        surveyBackgroundColor: binocularsView
+          ? (roomId) => this.snakeGame.getRoomBackgroundColor(roomId)
+          : undefined,
       });
     }
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
@@ -16555,7 +16579,9 @@ export default class SnakeScene extends Phaser.Scene {
       this.cameras.main.shake(280, 0.011);
     } else if (previous && car) {
       if (previous.roomId !== car.roomId) {
-        this.markStaticRoomsDirty(new Set([previous.roomId, car.roomId]));
+        if (car.kind !== 'helicopter') {
+          this.markStaticRoomsDirty(new Set([previous.roomId, car.roomId]));
+        }
         this.currentApple = this.snakeGame.getApple(car.roomId);
       }
       if (previous.health > car.health && this.time.now - this.carLastCollisionFxAtMs > 90) {

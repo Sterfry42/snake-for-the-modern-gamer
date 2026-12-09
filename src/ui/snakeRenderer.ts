@@ -11,6 +11,7 @@ import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isChasmTile } from '../world/chasms.js';
+import { blendSurveyGroundColor } from './surveyGroundColor.js';
 import type { AppleSnapshot } from '../apples/types.js';
 import { RuntimeSpriteFactory } from './runtimeSpriteFactory.js';
 import { getBiomeDefinition } from '../world/biomes.js';
@@ -193,6 +194,7 @@ interface SnakeRenderOptions {
   };
   renderRooms?: readonly RoomRenderEntry[];
   renderScale?: number;
+  surveyBackgroundColor?: (roomId: string) => number;
   presentationScene?: WorldRenderScene;
 }
 
@@ -207,6 +209,25 @@ export interface RoomRenderEntry {
   footballs?: readonly FootballInstance[];
   bombs?: readonly BombInstance[];
   animals?: readonly AnimalInstance[];
+}
+
+interface RoomScenerySprite {
+  x: number;
+  y: number;
+  texture: string;
+  depth: number;
+  size: number;
+  alpha: number;
+  tint?: number;
+  canopy?: boolean;
+}
+
+interface StaticRoomLayer {
+  signature: string;
+  floors: Phaser.GameObjects.RenderTexture;
+  walls: Phaser.GameObjects.RenderTexture;
+  scenery: readonly RoomScenerySprite[];
+  sceneryContainers?: Map<number, Phaser.GameObjects.Container>;
 }
 
 interface RoomPlacement {
@@ -250,14 +271,7 @@ export class SnakeRenderer {
   private readonly hatSprite: Phaser.GameObjects.Image;
   private wallGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
-  private readonly staticRoomLayers = new Map<
-    string,
-    {
-      signature: string;
-      floors: Phaser.GameObjects.RenderTexture;
-      walls: Phaser.GameObjects.RenderTexture;
-    }
-  >();
+  private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
   private readonly defaultSnakeTextureKeys: Record<SnakeSpriteVariant, string>;
   private readonly appleTextureKeys: Record<AppleSpriteVariant, string>;
   private readonly appleSprites: Phaser.GameObjects.Image[] = [];
@@ -283,8 +297,7 @@ export class SnakeRenderer {
   private readonly footballTextureKey: string;
   private readonly bombTextureKey: string;
   private readonly powerupSprites: Phaser.GameObjects.Image[] = [];
-  private readonly staticRoomSignatures = new Map<string, string>();
-  private readonly dirtyStaticRooms = new Set<string>();
+  private surveyBackgroundColor?: (roomId: string) => number;
   private renderScale = 1;
   /** Rebuilt in place every render; render() must not hand out a second map. */
   private readonly roomPlacements = new Map<string, RoomPlacement>();
@@ -427,6 +440,7 @@ export class SnakeRenderer {
     for (const layer of this.staticRoomLayers.values()) {
       layer.floors.setVisible(false);
       layer.walls.setVisible(false);
+      layer.sceneryContainers?.forEach((container) => container.setVisible(false));
     }
     this.graphics.clearMask();
     this.overlayGraphics.clear();
@@ -437,6 +451,7 @@ export class SnakeRenderer {
     this.wallGraphics.clear();
 
     const opts = options ?? {};
+    this.surveyBackgroundColor = opts.surveyBackgroundColor;
     this.renderScale = Phaser.Math.Clamp(opts.renderScale ?? 1, 0.05, 4);
     // Scale setters flush render state; only pay when the scale actually moved.
     if (this.lastRenderScale !== this.renderScale) {
@@ -505,7 +520,7 @@ export class SnakeRenderer {
     let bulletIndex = 0;
     let animalIndex = 0;
     for (const entry of renderRooms) {
-      this.drawCachedRoom(entry.room, entry.offset);
+      const layer = this.drawCachedRoom(entry.room, entry.offset);
       this.withRoomOffset(entry.offset, () => {
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -517,7 +532,17 @@ export class SnakeRenderer {
         this.drawAtmosphereParticles(entry.room, opts.atmosphere, false, opts.renderTimeMs ?? 0);
         this.drawTreasure(entry.room);
       });
-      furnitureIndex = this.drawFurniture(entry.room, entry.offset, furnitureIndex);
+      if (opts.renderRooms && !vegetationViewer) {
+        this.drawRetainedScenery(layer, entry.offset);
+      } else {
+        for (const item of layer.scenery) {
+          const sprite =
+            item.depth === FURNITURE_LAYER_DEPTH
+              ? this.ensureFurnitureSprite(furnitureIndex++)
+              : this.ensureVegetationSprite(vegetationIndex++);
+          this.applyScenerySprite(sprite, item, entry.offset, this.renderScale, vegetationViewer);
+        }
+      }
       if (opts.computer?.roomId === entry.roomId) {
         const computer = opts.computer;
         this.ensureFurnitureSprite(furnitureIndex)
@@ -531,13 +556,7 @@ export class SnakeRenderer {
           .setVisible(true);
         furnitureIndex += 1;
       }
-      vegetationIndex = this.drawVegetation(
-        entry.room,
-        entry.offset,
-        vegetationIndex,
-        vegetationViewer,
-      );
-      appleIndex = this.drawApple(
+       appleIndex = this.drawApple(
         entry.room,
         entry.apple ?? undefined,
         entry.offset,
@@ -626,6 +645,7 @@ export class SnakeRenderer {
     for (const layer of this.staticRoomLayers.values()) {
       layer.floors.setVisible(false);
       layer.walls.setVisible(false);
+      layer.sceneryContainers?.forEach((container) => container.setVisible(false));
     }
     this.graphics.clear();
     this.graphics.clearMask();
@@ -655,7 +675,6 @@ export class SnakeRenderer {
   }
 
   markStaticRoomDirty(roomId: string): void {
-    this.dirtyStaticRooms.add(roomId);
     const layer = this.staticRoomLayers.get(roomId);
     if (layer) layer.signature = '';
   }
@@ -1075,12 +1094,9 @@ export class SnakeRenderer {
 
   markAllStaticRoomsDirty(): void {
     for (const layer of this.staticRoomLayers.values()) {
-      layer.floors.destroy();
-      layer.walls.destroy();
+      this.destroyStaticRoomLayer(layer);
     }
     this.staticRoomLayers.clear();
-    this.staticRoomSignatures.clear();
-    this.dirtyStaticRooms.clear();
   }
 
   getRenderDiagnostics(): RenderDiagnostics {
@@ -1093,30 +1109,20 @@ export class SnakeRenderer {
    * per-draw JSON.stringify plus layout.join('/') double serialization;
    * grid inputs are included because drawGrid is baked into the floor layer.
    */
-  private surveyNeighborColors(room: RoomSnapshot): readonly number[] {
-    const [x, y, z] = room.id.split(',').map(Number);
+  private surveyNeighborColors(room: RoomSnapshot): readonly [number, number, number, number] {
     const own = room.backgroundColor;
-    if (!this.isCoordinateRoomId(room.id) || this.renderScale === 1) return [own, own, own, own];
-    return [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) =>
-      this.roomPlacements.get(`${x + dx},${y + dy},${z}`)?.room.backgroundColor ?? own,
-    );
+    const resolve = this.surveyBackgroundColor;
+    if (!this.isCoordinateRoomId(room.id) || !resolve) return [own, own, own, own];
+    const [x = 0, y = 0, z = 0] = room.id.split(',').map(Number);
+    return [
+      resolve(`${x - 1},${y},${z}`),
+      resolve(`${x + 1},${y},${z}`),
+      resolve(`${x},${y - 1},${z}`),
+      resolve(`${x},${y + 1},${z}`),
+    ];
   }
 
-  private blendedGroundColor(room: RoomSnapshot, x: number, y: number, neighbors: readonly number[]): number {
-    const width = room.layout[0]?.length ?? this.grid.cols;
-    const height = room.layout.length;
-    const distances = [x + 0.5, width - x - 0.5, y + 0.5, height - y - 0.5];
-    const weights = distances.map((distance) => 0.5 * Math.max(0, 1 - distance / 6));
-    const ownWeight = 1 - weights.reduce((a, b) => a + b, 0);
-    let color = 0;
-    for (const shift of [16, 8, 0]) {
-      const channel = ((room.backgroundColor >> shift) & 255) * ownWeight + neighbors.reduce((sum, value, i) => sum + ((value >> shift) & 255) * weights[i], 0);
-      color |= Math.round(channel) << shift;
-    }
-    return color;
-  }
-
-  private staticRoomSignature(room: RoomSnapshot): string {
+  private staticRoomSignature(room: RoomSnapshot, neighbors: readonly number[]): string {
     const safeArea = room.village?.safeArea ?? room.goblinCamp?.safeArea;
     return (
       room.biomeId +
@@ -1128,7 +1134,8 @@ export class SnakeRenderer {
       room.wallOutlineColor +
       '|' +
       room.layout.join('|') +
-      '|' + this.surveyNeighborColors(room).join(',') +
+      '|' +
+      neighbors.join(',') +
       '|' +
       JSON.stringify(room.chasm ?? null) +
       '|' +
@@ -1137,8 +1144,7 @@ export class SnakeRenderer {
         .join('|') +
       '|' +
       (room.vegetation
-        ?.filter((v) => v.ambientTree)
-        .map((v) => `${v.x},${v.y}`)
+        ?.map((v) => `${v.x},${v.y},${v.variant},${v.ambientTree ?? false},${v.canopySize ?? 3}`)
         .join(';') ?? '') +
       '|' +
       JSON.stringify(room.portals) +
@@ -1163,14 +1169,8 @@ export class SnakeRenderer {
     appleInfo: AppleSnapshot | null,
     options: SnakeRenderOptions,
   ): void {
-    const signature = this.staticRoomSignature(room);
-    const previous = this.staticRoomSignatures.get(room.id);
-    const wasDirty = this.dirtyStaticRooms.delete(room.id);
-    const staticCacheStatus =
-      wasDirty || previous !== signature ? 'rebuilt' : previous ? 'cached' : 'rebuilt';
-    this.staticRoomSignatures.set(room.id, signature);
     this.renderDiagnostics = {
-      staticCacheStatus,
+      staticCacheStatus: 'cached',
       staticTileCount: 0,
       dynamicObjectCount:
         options.presentationScene?.sprites.length ??
@@ -1189,12 +1189,18 @@ export class SnakeRenderer {
     };
   }
 
-  private drawCachedRoom(room: RoomSnapshot, offset: Vector2Like): void {
-    const signature = this.staticRoomSignature(room);
+  private destroyStaticRoomLayer(layer: StaticRoomLayer): void {
+    layer.floors.destroy();
+    layer.walls.destroy();
+    layer.sceneryContainers?.forEach((container) => container.destroy());
+  }
+
+  private drawCachedRoom(room: RoomSnapshot, offset: Vector2Like): StaticRoomLayer {
+    const neighbors = this.surveyNeighborColors(room);
+    const signature = this.staticRoomSignature(room, neighbors);
     let layer = this.staticRoomLayers.get(room.id);
     if (!layer || layer.signature !== signature) {
-      layer?.floors.destroy();
-      layer?.walls.destroy();
+      if (layer) this.destroyStaticRoomLayer(layer);
       const width = (room.layout[0]?.length ?? this.grid.cols) * this.grid.cell;
       const height = (room.layout.length || this.grid.rows) * this.grid.cell;
       const floors = this.scene.add.renderTexture(0, 0, width, height).setOrigin(0, 0);
@@ -1206,7 +1212,7 @@ export class SnakeRenderer {
       try {
         this.graphics = floorCommands;
         this.wallGraphics = wallCommands;
-        this.drawRoomFloors(room);
+        this.drawRoomFloors(room, neighbors);
         // The grid is static per room; bake it into the floor layer instead of
         // reissuing ~2*(cols+rows) lineBetween calls on every draw.
         this.drawGrid(room);
@@ -1221,7 +1227,7 @@ export class SnakeRenderer {
         floorCommands.destroy();
         wallCommands.destroy();
       }
-      layer = { signature, floors, walls };
+      layer = { signature, floors, walls, scenery: this.describeRoomScenery(room) };
       this.renderDiagnostics.staticCacheStatus = 'rebuilt';
     }
     this.staticRoomLayers.delete(room.id);
@@ -1246,12 +1252,10 @@ export class SnakeRenderer {
       const oldest = this.staticRoomLayers.keys().next().value;
       if (oldest === undefined) break;
       const evicted = this.staticRoomLayers.get(oldest);
-      evicted?.floors.destroy();
-      evicted?.walls.destroy();
+      if (evicted) this.destroyStaticRoomLayer(evicted);
       this.staticRoomLayers.delete(oldest);
-      this.staticRoomSignatures.delete(oldest);
-      this.dirtyStaticRooms.delete(oldest);
     }
+    return layer;
   }
 
   private drawVillageDressingTile(
@@ -1296,13 +1300,17 @@ export class SnakeRenderer {
     }
   }
 
-  private drawRoomFloors(room: RoomSnapshot): void {
+  private drawRoomFloors(
+    room: RoomSnapshot,
+    neighborColors: readonly [number, number, number, number],
+  ): void {
     const ladderOutlineColor = darkenColor(
       paletteConfig.ladder.color,
       paletteConfig.ladder.outlineDarkenFactor,
     );
     const biome = getBiomeDefinition(room.biomeId);
-    const neighborColors = this.surveyNeighborColors(room);
+    const width = room.layout[0]?.length ?? this.grid.cols;
+    const height = room.layout.length;
     const roads = roomRoads(room);
     const roadCells = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid)]));
     const roadCenter = new Set(roads.flatMap((road) => [...townRoadCells(road, this.grid, 1)]));
@@ -1605,7 +1613,10 @@ export class SnakeRenderer {
               .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
           }
         } else {
-          this.graphics.fillStyle(this.blendedGroundColor(room, x, y, neighborColors), 1);
+          this.graphics.fillStyle(
+            blendSurveyGroundColor(room.backgroundColor, neighborColors, x, y, width, height),
+            1,
+          );
           this.graphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
           this.drawBiomeAccent(biome.id, biome.accentColor, x, y, rectX, rectY);
         }
@@ -2715,93 +2726,103 @@ export class SnakeRenderer {
     }
   }
 
-  private drawFurniture(room: RoomSnapshot, offset: Vector2Like, startIndex: number): number {
-    let index = startIndex;
+  private describeRoomScenery(room: RoomSnapshot): readonly RoomScenerySprite[] {
+    const scenery: RoomScenerySprite[] = [];
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
         const variant = furnitureVariantForTile(room.layout[y][x]);
-        if (!variant) continue;
-        const sprite = this.ensureFurnitureSprite(index);
-        sprite
-          .setTexture(this.furnitureTextureKeys[variant])
-          .setDepth(FURNITURE_LAYER_DEPTH)
-          .setPosition(
-            this.scaledPx((offset.x + x) * this.grid.cell + this.grid.cell / 2),
-            this.scaledPx((offset.y + y) * this.grid.cell + this.grid.cell / 2),
-          )
-          .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
-          .setVisible(true);
-        index += 1;
+        if (variant) {
+          scenery.push({
+            x,
+            y,
+            texture: this.furnitureTextureKeys[variant],
+            depth: FURNITURE_LAYER_DEPTH,
+            size: 1,
+            alpha: 1,
+          });
+        }
       }
     }
-    return index;
-  }
-
-  private drawVegetation(
-    room: RoomSnapshot,
-    offset: Vector2Like,
-    startIndex: number,
-    viewer: Vector2Like | null,
-  ): number {
-    const veg = room.vegetation;
-    if (!veg || veg.length === 0) {
-      return startIndex;
-    }
-
-    const biome = getBiomeDefinition(room.biomeId);
-    const tintHex = biome.accentColor ?? 0x888888;
-    let index = startIndex;
-
-    for (let i = 0; i < veg.length; i++) {
-      const instance = veg[i];
+    const tint = getBiomeDefinition(room.biomeId).accentColor ?? 0x888888;
+    for (const instance of room.vegetation ?? []) {
       if (instance.ambientTree) {
-        // The collision tile is the source of truth, including after demolition.
         if (room.layout[instance.y]?.[instance.x] !== '#') continue;
-        const x = offset.x + instance.x;
-        const y = offset.y + instance.y;
-        const distance = viewer
-          ? Math.max(Math.abs(viewer.x - x), Math.abs(viewer.y - y))
-          : Infinity;
-        const alpha = Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2));
-        const canopyShape =
+        const shape =
           room.biomeId === 'wintergreen-forest' || room.biomeId === 'jade-peak-province'
             ? 'conifer'
             : room.biomeId === 'rainforest' || room.biomeId === 'gloam-garden'
               ? 'round'
               : 'broad';
-        this.ensureVegetationSprite(index)
-          .setTexture(this.ambientCanopyTextureKeys[canopyShape])
-          .clearTint()
-          .setDepth(SNAKE_LAYER_DEPTH + 1.5)
-          .setAlpha(alpha)
-          .setPosition(
-            this.scaledPx((x + 0.5) * this.grid.cell),
-            this.scaledPx((y + 0.5) * this.grid.cell),
-          )
-          .setDisplaySize(
-            this.scaledPx(this.grid.cell * (instance.canopySize ?? 3)),
-            this.scaledPx(this.grid.cell * (instance.canopySize ?? 3)),
-          )
-          .setVisible(true);
-        index += 1;
-        continue;
+        scenery.push({
+          x: instance.x,
+          y: instance.y,
+          texture: this.ambientCanopyTextureKeys[shape],
+          depth: SNAKE_LAYER_DEPTH + 1.5,
+          size: instance.canopySize ?? 3,
+          alpha: 0.9,
+          canopy: true,
+        });
+      } else {
+        scenery.push({
+          x: instance.x,
+          y: instance.y,
+          texture: this.vegetationTextureKeys[instance.variant],
+          depth: VEGETATION_LAYER_DEPTH,
+          size: 1,
+          alpha: 0.55,
+          tint,
+        });
       }
-      const sprite = this.ensureVegetationSprite(index);
-      sprite
-        .setDepth(VEGETATION_LAYER_DEPTH)
-        .setTexture(this.vegetationTextureKeys[instance.variant])
-        .setTint(tintHex)
-        .setAlpha(0.55)
-        .setPosition(
-          this.scaledPx((offset.x + instance.x) * this.grid.cell + this.grid.cell / 2),
-          this.scaledPx((offset.y + instance.y) * this.grid.cell + this.grid.cell / 2),
-        )
-        .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
-        .setVisible(true);
-      index += 1;
     }
+    return scenery;
+  }
 
-    return index;
+  private applyScenerySprite(
+    sprite: Phaser.GameObjects.Image,
+    item: RoomScenerySprite,
+    offset: Vector2Like,
+    scale: number,
+    viewer: Vector2Like | null,
+  ): void {
+    const x = offset.x + item.x;
+    const y = offset.y + item.y;
+    const distance = viewer ? Math.max(Math.abs(viewer.x - x), Math.abs(viewer.y - y)) : Infinity;
+    const alpha = item.canopy ? Math.min(0.9, Math.max(0.25, 0.25 + (distance - 2) * 0.2)) : item.alpha;
+    if (item.tint === undefined) sprite.clearTint();
+    else sprite.setTint(item.tint);
+    sprite
+      .setTexture(item.texture)
+      .setDepth(item.depth)
+      .setPosition((x + 0.5) * this.grid.cell * scale, (y + 0.5) * this.grid.cell * scale)
+      .setDisplaySize(item.size * this.grid.cell * scale, item.size * this.grid.cell * scale)
+      .setAlpha(alpha)
+      .setVisible(true);
+  }
+
+  /** Airborne scenery has no proximity fade; move retained room groups, not every tree. */
+  private drawRetainedScenery(layer: StaticRoomLayer, offset: Vector2Like): void {
+    if (!layer.sceneryContainers) {
+      layer.sceneryContainers = new Map();
+      for (const item of layer.scenery) {
+        let container = layer.sceneryContainers.get(item.depth);
+        if (!container) {
+          container = this.scene.add.container(0, 0).setDepth(item.depth);
+          layer.sceneryContainers.set(item.depth, container);
+        }
+        const sprite = this.scene.add.image(0, 0, item.texture);
+        this.applyScenerySprite(sprite, item, { x: 0, y: 0 }, 1, null);
+        container.add(sprite);
+      }
+    }
+    for (const container of layer.sceneryContainers.values()) {
+      container
+        .setPosition(
+          offset.x * this.grid.cell * this.renderScale,
+          offset.y * this.grid.cell * this.renderScale,
+        )
+        .setScale(this.renderScale)
+        .setVisible(true);
+    }
   }
 
   private drawApple(
