@@ -7561,7 +7561,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.achievementChildren.set(relationship.id, childCount);
     }
 
-    for (const enemy of this.currentSnapshot?.viewport.rooms[room.id]?.enemies ?? []) {
+    const achievementEnemies = this.sceneClient
+      ? (this.currentSnapshot?.viewport.rooms[room.id]?.enemies ?? [])
+      : this.snakeGame.getEnemies(room.id);
+    for (const enemy of achievementEnemies) {
       if (
         (enemy.encounterKind === 'rival-snake' || enemy.encounterKind === 'roaming-snake') &&
         enemy.body?.length
@@ -13759,19 +13762,18 @@ export default class SnakeScene extends Phaser.Scene {
         Boolean(this.arcadeSnakeRenderer?.isOpen()),
     );
     const session = this.gameSession;
-    const localSurvey =
-      !this.sceneClient &&
-      session instanceof LocalGameSession &&
-      (this.binocularsViewportActive ||
-        this.drivingCar?.kind === 'helicopter' ||
-        this.surveyScale < 1);
+    // Local commands can mutate the live game between publications. Use the
+    // lightweight live render projection, not a full replication snapshot or
+    // potentially stale last-published state. Keep currentSnapshot reserved
+    // for the complete session publications consumed elsewhere.
+    const localRender = !this.sceneClient && session instanceof LocalGameSession;
     const snapshot =
-      localSurvey && session instanceof LocalGameSession
+      localRender && session instanceof LocalGameSession
         ? session.getLocalRenderSnapshot()
         : this.sceneClient && this.currentSnapshot
           ? this.currentSnapshot
           : session.getSnapshot();
-    if (!localSurvey) this.currentSnapshot = snapshot;
+    if (!localRender) this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
     const predictedMovement = this.drivingCar
       ? undefined
@@ -13829,7 +13831,7 @@ export default class SnakeScene extends Phaser.Scene {
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
     const mountedPeers = new Set(
-      localSurvey
+      localRender
         ? this.snakeGame
             .getPlayers()
             .filter((player) => Boolean(player.snake.flags['vehicle.active']))
