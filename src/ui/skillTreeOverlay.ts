@@ -4268,6 +4268,7 @@ export class SkillTreeOverlay {
     const objectives = selected ? this.scene.getQuestObjectiveSummaries(selected.id) : [];
     this.detailBody.setText(selected ? [
       ...(origin?.name ? ['From: ' + origin.name + (origin.roomId ? ' (' + origin.roomId + ')' : '')] : []),
+      ...(this.scene.getFlag<number>('quest.bounty.count.' + selected.id) ? ['Contracts completed: ' + this.scene.getFlag<number>('quest.bounty.count.' + selected.id)] : []),
       i18n.getQuestString(selected.id)?.description ?? selected.description,
       ...subtasks,
       ...(questRewardPreview(selected.id) ? ['Reward: ' + questRewardPreview(selected.id)] : []),

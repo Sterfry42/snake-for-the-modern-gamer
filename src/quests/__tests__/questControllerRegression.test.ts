@@ -77,6 +77,27 @@ describe('quest controller acceptance and restore', () => {
     expect(controller.handleCompletions(runtime)).toEqual([first]);
   });
 
+  it('reissues a completed board bounty only on a later day with fresh progress', () => {
+    const { controller, runtime } = fixture();
+    const bounty = new CounterQuest('eat-5-apples');
+    const registry = new QuestRegistry();
+    registry.register(bounty);
+    const board = new QuestController(registry, { maxActiveQuests: 1, initialQuestCount: 0 });
+    expect(board.acceptBoardBounty(bounty.id, runtime, 2)).toBe(bounty);
+    expect(board.acceptBoardBounty(bounty.id, runtime, 2)).toBeNull();
+    runtime.setFlag('applesEaten', 3);
+    expect(board.handleCompletions(runtime)).toEqual([bounty]);
+    expect(board.getBoardBounties(runtime, 2)).toEqual([]);
+    expect(board.getBoardBounties(runtime, 3)).toEqual([bounty]);
+    expect(board.acceptBoardBounty(bounty.id, runtime, 3)).toBe(bounty);
+    expect(board.getCompletedIds()).toEqual([]);
+    expect(board.handleCompletions(runtime)).toEqual([]);
+    runtime.setFlag('applesEaten', 6);
+    expect(board.handleCompletions(runtime)).toEqual([bounty]);
+    expect(runtime.getFlag('quest.bounty.count.' + bounty.id)).toBe(2);
+    expect(controller.getActive()).toEqual([]);
+  });
+
   it('allows required progression to enter a full optional journal', () => {
     const { controller, runtime, first, second } = fixture(1);
     expect(controller.acceptSpecificQuestById('first', runtime)).toBe(first);

@@ -3,7 +3,7 @@
  */
 import type { Quest, QuestRuntime } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
-import { isQuestInCirculation } from '../quests/questOfferPolicy.js';
+import { BOUNTY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
 
 export interface QuestGiverRequest {
   quest: Quest | null;
@@ -134,7 +134,7 @@ export class QuestController {
     if (quest.isCompleted(runtime)) {
       if (!this.completed.includes(quest.id)) {
         this.completed.push(quest.id);
-        quest.onReward(runtime);
+        this.rewardQuest(quest, runtime);
       }
       return quest;
     }
@@ -163,7 +163,7 @@ export class QuestController {
     if (this.active.some((activeQuest) => activeQuest.id === quest.id)) {
       return quest;
     }
-    if (this.offered?.id === quest.id) {
+    if (this.offered?.id === quest.id && this.offeredByRoomId === giverRoomId) {
       return quest;
     }
     // A historical/current-state objective may already be satisfied. Accept it
@@ -174,6 +174,44 @@ export class QuestController {
       this.giverAssignments.set(giverRoomId, quest.id);
     }
     return quest;
+  }
+
+  /** Board contracts may recur, but ordinary quests remain one-shot. The current
+   * cycle owns the original ID and baseline; completed cycles have a durable tally. */
+  getBoardBounties(runtime: QuestRuntime, worldDay: number): Quest[] {
+    return this.registry.getAll().filter((quest) => {
+      if (!BOUNTY_QUEST_IDS.has(quest.id) || !isQuestInCirculation(quest.id)) return false;
+      if (this.active.some((entry) => entry.id === quest.id) || this.offered?.id === quest.id) return false;
+      if (!this.accepted.includes(quest.id)) return true;
+      if (!this.completed.includes(quest.id)) return false;
+      const day = runtime.getFlag<number>('quest.bounty.lastDay.' + quest.id);
+      return day === undefined || worldDay > day;
+    });
+  }
+
+  acceptBoardBounty(id: string, runtime: QuestRuntime, worldDay: number): Quest | null {
+    if (this.active.length >= this.maxActiveQuests) return null;
+    const quest = this.getBoardBounties(runtime, worldDay).find((entry) => entry.id === id);
+    if (!quest) return null;
+    // Do not erase completion history until a new cycle can actually be accepted.
+    if (this.completed.includes(id)) {
+      const key = 'quest.bounty.count.' + id;
+      if (runtime.getFlag<number>(key) === undefined) runtime.setFlag(key, 1);
+      this.completed = this.completed.filter((entry) => entry !== id);
+      this.accepted = this.accepted.filter((entry) => entry !== id);
+    }
+    this.offered = quest;
+    this.offeredByRoomId = undefined;
+    runtime.setFlag('quest.bounty.lastDay.' + id, worldDay);
+    return this.acceptOffered(runtime);
+  }
+
+  private rewardQuest(quest: Quest, runtime: QuestRuntime): void {
+    quest.onReward(runtime);
+    if (BOUNTY_QUEST_IDS.has(quest.id)) {
+      const key = 'quest.bounty.count.' + quest.id;
+      runtime.setFlag(key, (runtime.getFlag<number>(key) ?? 0) + 1);
+    }
   }
 
   getOfferableQuests(runtime: QuestRuntime, giverRoomId?: string): Quest[] {
@@ -245,13 +283,10 @@ export class QuestController {
       }
     }
 
-    if (completedNow.length === 0) {
-      return [];
-    }
-
-    this.active = stillActive;
+    this.active = stillActive.filter((quest) => !this.completed.includes(quest.id));
+    if (completedNow.length === 0) return [];
     for (const quest of completedNow) {
-      quest.onReward(runtime);
+      this.rewardQuest(quest, runtime);
     }
 
     return completedNow;
@@ -267,7 +302,7 @@ export class QuestController {
     }
     this.active = this.active.filter((activeQuest) => activeQuest.id !== id);
     this.completed.push(id);
-    quest.onReward(runtime);
+    this.rewardQuest(quest, runtime);
     return quest;
   }
 
@@ -297,7 +332,7 @@ export class QuestController {
       this.active.push(quest);
       if (quest.isCompleted(runtime)) {
         this.completed.push(quest.id);
-        quest.onReward(runtime);
+        this.rewardQuest(quest, runtime);
       }
     }
   }
@@ -324,7 +359,7 @@ export class QuestController {
         remaining -= 1;
         if (quest.isCompleted(runtime)) {
           this.completed.push(quest.id);
-          quest.onReward(runtime);
+          this.rewardQuest(quest, runtime);
         }
       }
     }

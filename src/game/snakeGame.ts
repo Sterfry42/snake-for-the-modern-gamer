@@ -3908,6 +3908,7 @@ export class SnakeGame implements QuestRuntime {
 
     const questsCompleted = this.questController.handleCompletions(this);
     for (const quest of questsCompleted) {
+      if (BOUNTY_QUEST_IDS.has(quest.id)) this.setFlag('quest.bounty.lastDay.' + quest.id, this.atmosphere.getState().worldDay);
       this.emitWorldEvent({
         type: 'quest-completed',
         roomId: this.snake.currentRoomId,
@@ -16803,7 +16804,7 @@ export class SnakeGame implements QuestRuntime {
     if (state.contacts.some((contact) => contact.actorId === actorId))
       return 'You already have their number.';
     const affection = this.phoneActorAffection(actor);
-    const trust = actor.opinions.player?.trust ?? actor.mood.trust;
+    const trust = actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust;
     const threshold = actor.personality.includes('kind')
       ? 5
       : actor.personality.includes('paranoid')
@@ -20542,7 +20543,7 @@ export class SnakeGame implements QuestRuntime {
       return [];
     }
     return this.questController
-      .getOfferableQuests(this)
+      .getBoardBounties(this, this.atmosphere.getState().worldDay)
       .filter((quest) => !TOWN_QUEST_EXCLUDED_IDS.has(quest.id))
       .filter((quest) => BOUNTY_QUEST_IDS.has(quest.id) && this.getQuestScale(quest.id) === 'small')
       .sort(
@@ -20660,9 +20661,9 @@ export class SnakeGame implements QuestRuntime {
     if (!options.some((option) => option.id === questId)) {
       return { ok: false, message: 'That notice is no longer available.' };
     }
-    const accepted = this.questController.acceptSpecificQuestById(questId, this);
+    const accepted = this.questController.acceptBoardBounty(questId, this, this.atmosphere.getState().worldDay);
     if (!accepted) {
-      return { ok: false, message: 'That notice has already been handled.' };
+      return { ok: false, message: 'That notice is unavailable or your journal is full.' };
     }
     this.recordQuestOrigin(accepted.id, undefined, this.getCurrentTown()?.name + ' notice board');
     this.setActiveQuestMarkerQuestId(accepted.id);
@@ -20932,7 +20933,7 @@ export class SnakeGame implements QuestRuntime {
         state: 'active',
       };
     }
-    return this.questController.getQuestForGiver(roomId, this, (quest) => !PROFESSION_QUEST_IDS.has(quest.id) && !CONTEXT_ONLY_QUEST_IDS.has(quest.id) && !getStoryQuestDefinition(quest.id));
+    return this.questController.getQuestForGiver(roomId, this, (quest) => !BOUNTY_QUEST_IDS.has(quest.id) && !PROFESSION_QUEST_IDS.has(quest.id) && !CONTEXT_ONLY_QUEST_IDS.has(quest.id) && !getStoryQuestDefinition(quest.id));
   }
 
   private getQuestScale(questId: string): 'small' | 'large' {
@@ -26580,6 +26581,7 @@ export class SnakeGame implements QuestRuntime {
       if (
         (key.startsWith('quest.baseline.') ||
           key.startsWith('quest.giver.') ||
+          key.startsWith('quest.bounty.') ||
           key.startsWith('quest.story.') ||
           key.startsWith('quest.crystal.') ||
           key.startsWith('archaeology:') ||
