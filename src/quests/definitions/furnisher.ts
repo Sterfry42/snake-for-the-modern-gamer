@@ -3,15 +3,11 @@ import type { QuestRuntime } from '../quest.js';
 
 class FurnisherQuest extends Quest {
   constructor() {
-    super('buy-2-upgrades', 'Furnisher', 'Buy 2 house upgrades');
+    super('buy-2-upgrades', 'Furnisher', 'Install a home upgrade using the house decoration menu.');
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {
-    return this.progressSinceAccept(runtime, 'house.itemsPurchased') >= 2;
-  }
-
-  protected override baselineKeys(): readonly string[] {
-    return ['house.itemsPurchased'];
+    return Number(runtime.getFlag<number>('house.itemsPurchased') ?? 0) >= 1;
   }
 
   override onReward(runtime: QuestRuntime): void {

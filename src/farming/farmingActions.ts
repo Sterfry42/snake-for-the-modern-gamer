@@ -84,7 +84,7 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
     return fail('Settlement permission required.');
   if (villagePlot) {
     const tutorialCare = cell?.tutorialPlot && cell.tutorialOwnerId === ctx.playerId &&
-      (action.action === 'plant' || action.action === 'water');
+      (action.action === 'plant' || action.action === 'water' || (action.action === 'clear' && cell.crop?.stage === 'withered'));
     if (action.action !== 'inspect' && !harvest && !tutorialCare) return fail('This field belongs to the village.');
     if (tutorialCare && action.action === 'water' && cell?.crop?.plantedBy !== ctx.playerId)
       return fail('Plant your seed here before watering.');

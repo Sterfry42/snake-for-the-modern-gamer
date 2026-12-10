@@ -3,7 +3,7 @@ export const RETIRED_QUEST_IDS = new Set([
   'eat-12-apples', 'reach-length-10', 'reach-length-15', 'score-50',
   'survive-20s-no-eat', 'speed-snacker', 'room-sprint', 'room-dasher',
   'loot-and-power', 'powerup-fiend', 'explore-6-rooms', 'explore-10-rooms',
-  'buy-4-upgrades', 'archaeology.first-dig', 'archaeology.fossil-hunter',
+  'buy-4-upgrades', 'treasure-hunter', 'archaeology.first-dig', 'archaeology.fossil-hunter',
   'archaeology.assembly-line', 'archaeology.deep-diver', 'archaeology.chain-reaction',
   'archaeology.legendary-explorer', 'archaeology.museum-master',
 ]);
@@ -31,11 +31,11 @@ export const PROFESSION_QUESTS: Readonly<Record<string, readonly string[]>> = {
   hunter: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],
   trapper: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],
   fisher: ['big-catcher', 'rare-collector', 'biome-explorer', 'legendary-hunter'],
-  mapper: ['treasure-hunter'],
+  mapper: ['mapped-treasure'],
 };
 
 export const PROFESSION_QUEST_IDS = new Set([
-  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator', 'farm-helping-hand',
+  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator', 'farm-helping-hand', 'farm-first-harvest', 'farm-harvest-order',
 ]);
 export const CONTEXT_ONLY_QUEST_IDS = new Set([
   'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet', 'starforged-heliopause',
