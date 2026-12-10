@@ -164,6 +164,17 @@ export class ActorRegistry {
     return actors;
   }
 
+  getRoomActorCount(roomId: string): number {
+    let count = 0;
+    const ids = this.actorIdsByRoom.get(roomId);
+    if (!ids) return count;
+    for (const id of ids) {
+      const actor = this.actors.get(id);
+      if (actor && actor.health?.state !== 'dead' && actor.hostility !== 'dead') count++;
+    }
+    return count;
+  }
+
   getByTown(townId: string): Actor[] {
     return [...(this.actorIdsByTown.get(townId) ?? [])].flatMap((id) => {
       const actor = this.actors.get(id);
