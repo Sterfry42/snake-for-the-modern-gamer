@@ -21,6 +21,74 @@ function makeRoom(biomeId: BiomeId = 'verdigris-basin'): RoomSnapshot {
 }
 
 describe('EnemyManager', () => {
+  it('telegraphs a wizard Firebolt and commits to its original lane', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Wizard', 3);
+    enemy.arcaneRole = 'wizard';
+    enemy.carriedPotion = null;
+    enemy.fireCooldown = 0;
+    enemy.moveCooldown = 99;
+    const step = (head: { x: number; y: number }) =>
+      manager.stepEnemies({
+        getRoom: () => room,
+        snake: [head],
+        currentRoomId: room.id,
+        snakeDirection: { x: 1, y: 0 },
+      });
+
+    step({ x: 12, y: 5 });
+    expect(manager.getEnemiesInRoom(room.id)[0].arcaneAction).toEqual({
+      kind: 'firebolt',
+      ticks: 4,
+      direction: { x: 1, y: 0 },
+    });
+    for (let ticks = 3; ticks > 0; ticks--) {
+      step({ x: 6, y: 10 });
+      expect(manager.getEnemiesInRoom(room.id)[0].arcaneAction?.ticks).toBe(ticks);
+      expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+    }
+    step({ x: 6, y: 10 });
+    expect(manager.getEnemiesInRoom(room.id)[0].arcaneAction).toBeUndefined();
+    expect(manager.getBulletsInRoom(room.id)).toEqual([
+      expect.objectContaining({ owner: 'enemy', magic: 'firebolt', direction: { x: 1, y: 0 } }),
+    ]);
+  });
+
+  it('commits to a drink telegraph and consumes its carried potion once', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.arcaneRole = 'ordinary';
+    enemy.carriedPotion = 'potion-shield';
+    const step = () =>
+      manager.stepEnemies({
+        getRoom: () => room,
+        snake: [{ x: 12, y: 5 }],
+        currentRoomId: room.id,
+        snakeDirection: { x: 1, y: 0 },
+      });
+
+    step();
+    expect(manager.getEnemiesInRoom(room.id)[0].arcaneAction).toEqual({ kind: 'drink', ticks: 3 });
+    step();
+    step();
+    expect(manager.getEnemiesInRoom(room.id)[0].carriedPotion).toBe('potion-shield');
+    step();
+    expect(manager.getEnemiesInRoom(room.id)[0]).toMatchObject({
+      carriedPotion: null,
+      potionEffect: 'shield',
+      potionTicks: 70,
+    });
+    step();
+    expect(manager.getEnemiesInRoom(room.id)[0]).toMatchObject({
+      carriedPotion: null,
+      potionEffect: 'shield',
+      potionTicks: 69,
+    });
+    expect(manager.getEnemiesInRoom(room.id)[0].arcaneAction).toBeUndefined();
+  });
+
   it('advances a bullet once and routes a hit to a player in another room', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const roomId = '1,0,0';

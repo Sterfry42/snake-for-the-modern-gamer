@@ -1,17 +1,38 @@
 /** Offer policy is separate from registration so old saves and rewards remain readable. */
 export const RETIRED_QUEST_IDS = new Set([
-  'eat-12-apples', 'reach-length-10', 'reach-length-15', 'score-50',
-  'survive-20s-no-eat', 'speed-snacker', 'room-sprint', 'room-dasher',
-  'loot-and-power', 'powerup-fiend', 'explore-6-rooms', 'explore-10-rooms',
-  'buy-4-upgrades', 'treasure-hunter', 'archaeology.first-dig', 'archaeology.fossil-hunter',
-  'archaeology.assembly-line', 'archaeology.deep-diver', 'archaeology.chain-reaction',
-  'archaeology.legendary-explorer', 'archaeology.museum-master',
+  'eat-12-apples',
+  'reach-length-10',
+  'reach-length-15',
+  'score-50',
+  'survive-20s-no-eat',
+  'speed-snacker',
+  'room-sprint',
+  'room-dasher',
+  'loot-and-power',
+  'powerup-fiend',
+  'explore-6-rooms',
+  'explore-10-rooms',
+  'buy-4-upgrades',
+  'treasure-hunter',
+  'archaeology.first-dig',
+  'archaeology.fossil-hunter',
+  'archaeology.assembly-line',
+  'archaeology.deep-diver',
+  'archaeology.chain-reaction',
+  'archaeology.legendary-explorer',
+  'archaeology.museum-master',
 ]);
 
 /** These need modern gameplay objectives or region-specific acquisition before re-release. */
 export const SUSPENDED_QUEST_IDS = new Set([
-  'garden-tutorial', 'garden-expansion', 'garden-companions', 'garden-master',
-  'seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt', 'bird-watcher',
+  'garden-tutorial',
+  'garden-expansion',
+  'garden-companions',
+  'garden-master',
+  'seven-dragon-temples',
+  'shrine-maidens-request',
+  'ramen-recipe-hunt',
+  'bird-watcher',
 ]);
 
 export function isQuestInCirculation(id: string): boolean {
@@ -19,7 +40,12 @@ export function isQuestInCirculation(id: string): boolean {
 }
 
 export const BOUNTY_QUEST_IDS = new Set([
-  'eat-5-apples', 'hide-collector', 'egg-hunter', 'honey-collector', 'hunt-rabbit', 'bear-hunter',
+  'eat-5-apples',
+  'hide-collector',
+  'egg-hunter',
+  'honey-collector',
+  'hunt-rabbit',
+  'bear-hunter',
   'fisherman',
 ]);
 
@@ -35,15 +61,29 @@ export const PROFESSION_QUESTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const PROFESSION_QUEST_IDS = new Set([
-  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator', 'farm-helping-hand', 'farm-first-harvest', 'farm-harvest-order',
+  ...Object.values(PROFESSION_QUESTS).flat(),
+  'bird-watcher',
+  'archaeology.museum-curator',
+  'farm-helping-hand',
+  'farm-first-harvest',
+  'farm-harvest-order',
 ]);
 export const CONTEXT_ONLY_QUEST_IDS = new Set([
-  'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet', 'starforged-heliopause',
+  'kappas-challenge',
+  'tanukis-shenanigans',
+  'deep-lying-bouquet',
+  'starforged-heliopause',
 ]);
 export function questCategory(id: string): string {
   if (BOUNTY_QUEST_IDS.has(id)) return 'Bounty';
   if (PROFESSION_QUEST_IDS.has(id)) return 'Profession';
-  if (CONTEXT_ONLY_QUEST_IDS.has(id) && id !== 'deep-lying-bouquet' && id !== 'starforged-heliopause') return 'Regional';
-  if (['seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt'].includes(id)) return 'Regional';
+  if (
+    CONTEXT_ONLY_QUEST_IDS.has(id) &&
+    id !== 'deep-lying-bouquet' &&
+    id !== 'starforged-heliopause'
+  )
+    return 'Regional';
+  if (['seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt'].includes(id))
+    return 'Regional';
   return 'Adventure';
 }

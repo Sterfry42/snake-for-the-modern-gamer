@@ -15,7 +15,6 @@ export function awardAppleScore(
     const juice = Math.max(1, Number(runtime.getFlag<number>('status.orangeJuiceScoreMult') ?? 1));
     addScore(cheat * juice);
   }
-  runtime.setFlag('applesEaten', (runtime.getFlag<number>('applesEaten') ?? 0) + 1);
 }
 
 export function stepBonusApple(runtime: BasicFeatureRuntime, random: () => number): void {

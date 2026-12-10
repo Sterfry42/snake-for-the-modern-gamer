@@ -120,7 +120,11 @@ export class QuestHud {
       return objective ? `${prefix} ${name}: ${objective.slice(3).trim()}` : `${prefix} ${name}`;
     });
     const remaining = quests.length - visibleQuests.length;
-    const content = [i18n.getFeatureString('questsHeader'), ...lines, ...(remaining > 0 ? [`+${remaining} more`] : [])].join('\n');
+    const content = [
+      i18n.getFeatureString('questsHeader'),
+      ...lines,
+      ...(remaining > 0 ? [`+${remaining} more`] : []),
+    ].join('\n');
 
     this.text.setWordWrapWidth(Math.max(100, Math.floor(gridWidth * 0.65)));
     this.text.setText(content);

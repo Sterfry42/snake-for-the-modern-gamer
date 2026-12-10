@@ -144,7 +144,7 @@ export class FarmingState {
         if (!isVillageFarmPlot(room, x, y)) continue;
         const existing = this.get(room.id, x, y);
         const teachingSlot = teachingVillage && teachingPlots++ < 3;
-        if (existing?.tutorialPlot || existing && !dawn) continue;
+        if (existing?.tutorialPlot || (existing && !dawn)) continue;
         const cell = existing ?? this.till(room.id, room.biomeId, x, y, 'loam');
         if (!cell) continue;
         if (!existing && teachingSlot) {

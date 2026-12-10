@@ -147,8 +147,12 @@ export function inferActorActivity(args: {
   if (args.actor.goal?.kind === 'sleep' && args.actor.flags.sleepInterrupted !== true) {
     const target = args.actor.goal.targetPosition;
     const position = args.actor.presence?.position;
-    if (args.actor.goal.reason === 'frontier-camp' && target && position &&
-        (position.x !== target.x || position.y !== target.y)) {
+    if (
+      args.actor.goal.reason === 'frontier-camp' &&
+      target &&
+      position &&
+      (position.x !== target.x || position.y !== target.y)
+    ) {
       return activity('walking', 'brain', args.roomNumber);
     }
     return activity('sleeping', 'schedule', args.roomNumber);
@@ -385,6 +389,7 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.role !== 'duelist' &&
       actor.role !== 'guard' &&
       actor.role !== 'gateGuard' &&
+      !actor.combat?.armed &&
       actor.flags.raidDefender !== true
     ) {
       continue;
@@ -397,7 +402,12 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       if (relation !== 'hostile' && relation !== 'war') return false;
       if (actor.role === 'animalPredator') return candidate.role === 'animalPrey';
       if (actor.role === 'guard' || actor.role === 'gateGuard') {
-        return candidate.role === 'bandit' || candidate.role === 'guard' || candidate.role === 'gateGuard';
+        return (
+          candidate.role === 'bandit' ||
+          candidate.role === 'thief' ||
+          candidate.role === 'guard' ||
+          candidate.role === 'gateGuard'
+        );
       }
       return true;
     });

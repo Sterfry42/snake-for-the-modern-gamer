@@ -238,7 +238,8 @@ export class GameInteractionMenus {
           return { ok: false, reason: 'That quest is no longer offered, or your journal is full.' };
       } else this.game.rejectOfferedQuest();
       state.offeredQuest = undefined;
-      if (action === 'accept-quest' && this.game.getCompletedQuestIds().includes(offered.id)) outcome.pages = ["Oh, you've already done it! Here is your reward."];
+      if (action === 'accept-quest' && this.game.getCompletedQuestIds().includes(offered.id))
+        outcome.pages = ["Oh, you've already done it! Here is your reward."];
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
       outcome.dating = { talk: this.game.getRelationshipTalk(profile), cutscene: cutscene?.pages };
@@ -265,7 +266,7 @@ export class GameInteractionMenus {
   }
 
   open(playerId: PlayerId, actorId: string): CommandResult {
-    if (!this.game.canInteractWithActor(actorId))
+    if (!this.game.canInteractWithActor(actorId, true))
       return { ok: false, reason: 'Move closer to interact.' };
     this.clear(playerId);
     this.states.set(playerId, { id: ++this.nextId, actorId, kind: 'actor' });
@@ -285,7 +286,7 @@ export class GameInteractionMenus {
   getView(playerId: PlayerId): GameInteractionView | null {
     const state = this.states.get(playerId);
     if (!state) return null;
-    if (!this.game.canInteractWithActor(state.actorId)) {
+    if (!this.game.canInteractWithActor(state.actorId, true)) {
       this.clear(playerId);
       return null;
     }
@@ -459,9 +460,13 @@ export class GameInteractionMenus {
         accepted = Boolean(this.game.acceptOfferedQuest(state.actorId));
       }
       if (!accepted) return { ok: false, reason: 'That quest is no longer available.' };
-      this.dialogue(playerId, state.actorId, this.game.getCompletedQuestIds().includes(state.questId)
-        ? ["Oh, you've already done it! Here is your reward.", `Completed: ${state.title}.`]
-        : [`Accepted: ${state.title}.`]);
+      this.dialogue(
+        playerId,
+        state.actorId,
+        this.game.getCompletedQuestIds().includes(state.questId)
+          ? ["Oh, you've already done it! Here is your reward.", `Completed: ${state.title}.`]
+          : [`Accepted: ${state.title}.`],
+      );
       return { ok: true };
     }
     if (state.kind === 'shop' && optionId.startsWith('offer:')) {

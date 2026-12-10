@@ -16,8 +16,7 @@ export function animalThreatColor(animal: AnimalInstance): string | undefined {
 
 export function isMaskedBanditEnemy(enemy: EnemyInstance): boolean {
   return (
-    (enemy.encounterKind === 'enemy' &&
-      (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
+    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
     (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')))
   );
 }

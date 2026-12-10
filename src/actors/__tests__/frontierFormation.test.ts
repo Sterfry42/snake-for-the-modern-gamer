@@ -12,8 +12,12 @@ import type { Actor } from '../actorTypes.js';
 
 function member(slot: number, x: number, y: number): Actor {
   const actor = createActorFromTownResident({
-    actorId: `party:${slot}`, residentId: `party:${slot}`, name: 'Guard', role: 'guard',
-    townId: 'town', currentRoomId: '0,0,0',
+    actorId: `party:${slot}`,
+    residentId: `party:${slot}`,
+    name: 'Guard',
+    role: 'guard',
+    townId: 'town',
+    currentRoomId: '0,0,0',
   });
   return {
     ...actor,
@@ -38,13 +42,25 @@ describe('frontier formation geometry', () => {
   it('places guards on opposite flanks, behind a leader heading east', () => {
     const leader = { x: 8, y: 8 };
     const heading = { x: 1, y: 0 };
-    expect(frontierFormationSlot(leader, heading, 1, frontierFormation('guard'))).toEqual({ x: 6, y: 7 });
-    expect(frontierFormationSlot(leader, heading, 2, frontierFormation('guard'))).toEqual({ x: 6, y: 9 });
+    expect(frontierFormationSlot(leader, heading, 1, frontierFormation('guard'))).toEqual({
+      x: 6,
+      y: 7,
+    });
+    expect(frontierFormationSlot(leader, heading, 2, frontierFormation('guard'))).toEqual({
+      x: 6,
+      y: 9,
+    });
   });
 
   it('keeps civilian members in single file and bandits further apart', () => {
-    expect(frontierFormationSlot({ x: 8, y: 8 }, { x: 0, y: -1 }, 2, 'column')).toEqual({ x: 8, y: 12 });
-    expect(frontierFormationSlot({ x: 8, y: 8 }, { x: 1, y: 0 }, 1, 'loose')).toEqual({ x: 5, y: 6 });
+    expect(frontierFormationSlot({ x: 8, y: 8 }, { x: 0, y: -1 }, 2, 'column')).toEqual({
+      x: 8,
+      y: 12,
+    });
+    expect(frontierFormationSlot({ x: 8, y: 8 }, { x: 1, y: 0 }, 1, 'loose')).toEqual({
+      x: 5,
+      y: 6,
+    });
   });
 
   it('reserves distinct alternatives and declines when no tile is walkable', () => {

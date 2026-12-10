@@ -3,7 +3,11 @@ import { stableStringHashPositive } from '../../core/math.js';
 import { withBanditArcana, type EnemyInstance } from '../../systems/enemies.js';
 import { isMaskedBanditEnemy } from './entityThreat.js';
 import type { RuntimeSpriteFactory, RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
-import { actorFacePalette, actorFaceSpriteRecipe, actorFaceTextureSize } from '../spriteRecipes/actorFaceRecipe.js';
+import {
+  actorFacePalette,
+  actorFaceSpriteRecipe,
+  actorFaceTextureSize,
+} from '../spriteRecipes/actorFaceRecipe.js';
 import { molemanSpriteRecipe } from '../spriteRecipes/molemanRecipe.js';
 import type { QuestGiverSpritePalette } from '../spriteRecipes/questGiverRecipe.js';
 
@@ -14,29 +18,48 @@ const HUMAN_PALETTES: QuestGiverSpritePalette[] = [
   { robeColor: '#7a4e82', trimColor: '#f0d8a0', outlineColor: '#25132d', eyeColor: '#fff8e5' },
 ];
 const GOBLIN = {
-  robeColor: '#3d7a2f', trimColor: '#b6ff6a', outlineColor: '#10220b', eyeColor: '#f8ffd0',
+  robeColor: '#3d7a2f',
+  trimColor: '#b6ff6a',
+  outlineColor: '#10220b',
+  eyeColor: '#f8ffd0',
 };
 const MOLEMAN = {
-  furColor: '#5b4630', bellyColor: '#e0c089', clawColor: '#fff2ba',
-  helmetColor: '#54706f', outlineColor: '#1b130c', eyeColor: '#fff7cf',
+  furColor: '#5b4630',
+  bellyColor: '#e0c089',
+  clawColor: '#fff2ba',
+  helmetColor: '#54706f',
+  outlineColor: '#1b130c',
+  eyeColor: '#fff7cf',
 };
 
 export function actorWorldPalette(identity: ActorVisualIdentity) {
   const goblin = identity.species === 'goblin' || identity.factionId === 'goblin-camps';
   const shroud = identity.factionId === 'bandits' || identity.role === 'bandit';
-  const base = goblin ? GOBLIN : HUMAN_PALETTES[stableStringHashPositive(identity.id) % HUMAN_PALETTES.length]!;
+  const base = goblin
+    ? GOBLIN
+    : HUMAN_PALETTES[stableStringHashPositive(identity.id) % HUMAN_PALETTES.length]!;
   const palette = actorFacePalette(identity.id, base, goblin, shroud);
   return identity.wizard ? { ...palette, hat: 2, hatColor: '#8461a1' } : palette;
 }
 
 export function enemyVisualIdentity(enemy: EnemyInstance): ActorVisualIdentity | undefined {
-  if (enemy.visualIdentity) return { ...enemy.visualIdentity, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
+  if (enemy.visualIdentity)
+    return { ...enemy.visualIdentity, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
   if (enemy.encounterKind === 'goblin') {
     return { id: enemy.actorId ?? enemy.id, species: 'goblin', factionId: 'goblin-camps' };
   }
-  if (enemy.encounterKind === 'enemy' || enemy.encounterKind === 'npc-hostile' || enemy.encounterKind === 'duelist') {
+  if (
+    enemy.encounterKind === 'enemy' ||
+    enemy.encounterKind === 'npc-hostile' ||
+    enemy.encounterKind === 'duelist'
+  ) {
     const bandit = isMaskedBanditEnemy(enemy);
-    return { id: enemy.actorId ?? enemy.id, species: 'human', factionId: bandit ? 'bandits' : undefined, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
+    return {
+      id: enemy.actorId ?? enemy.id,
+      species: 'human',
+      factionId: bandit ? 'bandits' : undefined,
+      wizard: withBanditArcana(enemy).arcaneRole === 'wizard',
+    };
   }
   return undefined;
 }
@@ -56,7 +79,10 @@ export function ensureActorWorldTextures(
   const size = actorWorldTextureSize(identity, cell);
   return identity.species === 'moleman'
     ? factory.ensureRecipe(molemanSpriteRecipe, size, { ...MOLEMAN, threatColor })
-    : factory.ensureRecipe(actorFaceSpriteRecipe, size, { ...actorWorldPalette(identity), threatColor });
+    : factory.ensureRecipe(actorFaceSpriteRecipe, size, {
+        ...actorWorldPalette(identity),
+        threatColor,
+      });
 }
 
 interface RemainsPalette {
@@ -72,7 +98,10 @@ const remainsRecipe: RuntimeSpriteRecipe<'still', RemainsPalette> = {
   getPaletteKey({ identity, kind, hasLoot, facing }) {
     // Cache by finite visual traits, not by actor ID.
     const palette = actorWorldPalette(identity);
-    const face = identity.species === 'moleman' && kind === 'body' ? 'moleman' : actorFaceSpriteRecipe.getPaletteKey(palette);
+    const face =
+      identity.species === 'moleman' && kind === 'body'
+        ? 'moleman'
+        : actorFaceSpriteRecipe.getPaletteKey(palette);
     return [face, kind, hasLoot, facing].join(':');
   },
   draw(context, _variant, size, { identity, kind, hasLoot, facing }) {
@@ -135,6 +164,9 @@ export function ensureActorRemainsTexture(
 ): string {
   const facing = stableStringHashPositive(identity.id + ':remains') % 2 === 0 ? 1 : 3;
   return factory.ensureRecipe(remainsRecipe, actorWorldTextureSize(identity, cell), {
-    identity, kind, hasLoot: kind === 'body' && hasLoot, facing: kind === 'body' ? facing : 0,
+    identity,
+    kind,
+    hasLoot: kind === 'body' && hasLoot,
+    facing: kind === 'body' ? facing : 0,
   }).still;
 }

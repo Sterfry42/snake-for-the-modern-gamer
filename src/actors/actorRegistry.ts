@@ -164,6 +164,17 @@ export class ActorRegistry {
     return actors;
   }
 
+  getRoomActorCount(roomId: string): number {
+    let count = 0;
+    const ids = this.actorIdsByRoom.get(roomId);
+    if (!ids) return count;
+    for (const id of ids) {
+      const actor = this.actors.get(id);
+      if (actor && actor.health?.state !== 'dead' && actor.hostility !== 'dead') count++;
+    }
+    return count;
+  }
+
   getByTown(townId: string): Actor[] {
     return [...(this.actorIdsByTown.get(townId) ?? [])].flatMap((id) => {
       const actor = this.actors.get(id);
@@ -564,13 +575,17 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
       goalStack: undefined,
       scheduleGoal: undefined,
       speech: undefined,
-      flags: { ...next.flags, dead: true, frontierCampfire: undefined, frontierCampCenter: undefined },
+      flags: {
+        ...next.flags,
+        dead: true,
+        frontierCampfire: undefined,
+        frontierCampCenter: undefined,
+      },
     };
   }
   const presence = next.presence ?? previous?.presence;
   const dead = next.health?.state === 'dead' || next.hostility === 'dead';
-  const wasAlive =
-    previous && previous.health?.state !== 'dead' && previous.hostility !== 'dead';
+  const wasAlive = previous && previous.health?.state !== 'dead' && previous.hostility !== 'dead';
   if (
     !dead ||
     !wasAlive ||
@@ -590,7 +605,11 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
     scheduleGoal: undefined,
     speech: undefined,
     flags: { ...next.flags, frontierCampfire: undefined, frontierCampCenter: undefined },
-    remains: { kind: 'body', score: next.role === 'bandit' ? 6 : 2, inventory: { ...next.inventory } },
+    remains: {
+      kind: 'body',
+      score: next.role === 'bandit' ? 6 : 2,
+      inventory: { ...next.inventory },
+    },
     inventory: {},
   };
 }

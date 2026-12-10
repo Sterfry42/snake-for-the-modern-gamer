@@ -10,14 +10,20 @@ const COUNTERS: Readonly<Record<string, readonly Counter[]>> = {
   'hunt-rabbit': [['rawMeatCollected', 3, 'Collect raw meat']],
   'egg-hunter': [['eggsCollected', 3, 'Collect eggs']],
   'bear-hunter': [['bearsHunted', 1, 'Hunt a bear']],
-  'fisherman': [['fishHunted', 5, 'Hunt fish']],
+  fisherman: [['fishHunted', 5, 'Hunt fish']],
   'bird-watcher': [['animalsDiscovered', 3, 'Discover animal types']],
   'buy-2-upgrades': [['house.itemsPurchased', 1, 'Install a home upgrade', true]],
   'farm-first-harvest': [['farm.quest.ownHarvests', 3, 'Harvest your own crops']],
   'treasure-hunter': [['treasurePicked', 2, 'Find treasure']],
   'alchemy-basics': [['potionsCrafted', 1, 'Brew a potion', true]],
-  'alchemy-apprentice': [['potionsCrafted', 5, 'Brew potions'], ['potionsUsed', 2, 'Use potions']],
-  'alchemy-master': [['potionsCrafted', 12, 'Brew potions'], ['potionsUsed', 6, 'Use potions']],
+  'alchemy-apprentice': [
+    ['potionsCrafted', 5, 'Brew potions'],
+    ['potionsUsed', 2, 'Use potions'],
+  ],
+  'alchemy-master': [
+    ['potionsCrafted', 12, 'Brew potions'],
+    ['potionsUsed', 6, 'Use potions'],
+  ],
   'archaeology.museum-curator': [['archaeology:artifactsRecovered', 2, 'Recover artifacts', true]],
 };
 
@@ -26,14 +32,37 @@ export function counterQuestSubtasks(id: string, runtime: QuestRuntime): string[
   const line = (current: number, target: number, label: string) =>
     `${current >= target ? '[x]' : '[ ]'} ${label} (${Math.min(target, Math.max(0, current))}/${target})`;
   const counters = COUNTERS[id];
-  if (counters) return counters.map(([flag, target, label, historical]) =>
-    line(Number(runtime.getFlag<number>(flag) ?? 0) - (historical ? 0 : baseline[flag] ?? 0), target, label));
-  if (id === 'magic-first-spell') return [line((runtime.getFlag<string[]>('arcane.spellbook.known') ?? []).length, 1, 'Learn a spell')];
+  if (counters)
+    return counters.map(([flag, target, label, historical]) =>
+      line(
+        Number(runtime.getFlag<number>(flag) ?? 0) - (historical ? 0 : (baseline[flag] ?? 0)),
+        target,
+        label,
+      ),
+    );
+  if (id === 'magic-first-spell')
+    return [
+      line((runtime.getFlag<string[]>('arcane.spellbook.known') ?? []).length, 1, 'Learn a spell'),
+    ];
   const catches = runtime.getCatchJournal?.()?.getEntries() ?? [];
-  if (id === 'big-catcher') return [line(Number(catches.some((e) => e.weight >= 5)), 1, 'Catch a 5 kg fish')];
-  if (id === 'rare-collector') return [line(new Set(catches.filter((e) => e.rarity === 'rare' || e.rarity === 'legendary').map((e) => e.typeId)).size, 3, 'Rare fish types')];
-  if (id === 'biome-explorer') return [line(new Set(catches.map((e) => e.biomeId)).size, 5, 'Fishing biomes')];
-  if (id === 'legendary-hunter') return [line(catches.filter((e) => e.rarity === 'legendary').length, 2, 'Legendary fish')];
+  if (id === 'big-catcher')
+    return [line(Number(catches.some((e) => e.weight >= 5)), 1, 'Catch a 5 kg fish')];
+  if (id === 'rare-collector')
+    return [
+      line(
+        new Set(
+          catches
+            .filter((e) => e.rarity === 'rare' || e.rarity === 'legendary')
+            .map((e) => e.typeId),
+        ).size,
+        3,
+        'Rare fish types',
+      ),
+    ];
+  if (id === 'biome-explorer')
+    return [line(new Set(catches.map((e) => e.biomeId)).size, 5, 'Fishing biomes')];
+  if (id === 'legendary-hunter')
+    return [line(catches.filter((e) => e.rarity === 'legendary').length, 2, 'Legendary fish')];
   return [];
 }
 
@@ -45,7 +74,7 @@ const REWARDS: Readonly<Record<string, string>> = {
   'honey-collector': '35 score, Phase Potion',
   'egg-hunter': '20 score, egg',
   'bird-watcher': '15 score, 3 feathers',
-  'fisherman': '20 score, 3 cooked fish',
+  fisherman: '20 score, 3 cooked fish',
   'tame-the-fox': '30 score, Goblin Hide style',
   'wolf-tamer': '45 score, lead',
   'herd-master': '50 score, 2 rope, lead',

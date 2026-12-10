@@ -411,10 +411,14 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     if (this.derivedModifierSources.has(id) || this.spellbook.getKnownIds().length === 0) return;
     const wasEnabled = this.manaEnabled;
     this.manaEnabled = true;
-    this.setDerivedStatSource({ id, category: 'status', modifiers: [
-      { stat: 'manaMax', operation: 'add', value: 20 },
-      { stat: 'manaRegen', operation: 'add', value: 0.5 },
-    ] });
+    this.setDerivedStatSource({
+      id,
+      category: 'status',
+      modifiers: [
+        { stat: 'manaMax', operation: 'add', value: 20 },
+        { stat: 'manaRegen', operation: 'add', value: 0.5 },
+      ],
+    });
     if (!wasEnabled) this.runtime.notifyManaUnlocked();
   }
 
@@ -431,6 +435,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     }
     for (const stat of [
       'maxHealth',
+      'manaMax',
       'spellSlotCapacity',
       'extraLifeCapacity',
       'nutritionCapacity',

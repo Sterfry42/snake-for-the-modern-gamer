@@ -166,7 +166,11 @@ import {
   type DatingSceneButton,
 } from '../ui/datingScenePopup.js';
 import { RuntimeSpriteFactory } from '../ui/runtimeSpriteFactory.js';
-import { actorWorldPalette, ensureActorWorldTextures, ensureActorRemainsTexture } from '../ui/presentation/actorWorldVisuals.js';
+import {
+  actorWorldPalette,
+  ensureActorWorldTextures,
+  ensureActorRemainsTexture,
+} from '../ui/presentation/actorWorldVisuals.js';
 import {
   questGiverSpriteRecipe,
   type QuestGiverSpritePalette,
@@ -7562,7 +7566,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.achievementChildren.set(relationship.id, childCount);
     }
 
-    for (const enemy of this.currentSnapshot?.viewport.rooms[room.id]?.enemies ?? []) {
+    const achievementEnemies = this.sceneClient
+      ? (this.currentSnapshot?.viewport.rooms[room.id]?.enemies ?? [])
+      : this.snakeGame.getEnemies(room.id);
+    for (const enemy of achievementEnemies) {
       if (
         (enemy.encounterKind === 'rival-snake' || enemy.encounterKind === 'roaming-snake') &&
         enemy.body?.length
@@ -11817,6 +11824,7 @@ export default class SnakeScene extends Phaser.Scene {
     const room = this.snakeGame?.peekCachedRoom(this.currentRoomId);
     const lifecycle = this.getLifecycleDiagnostics();
     const render = this.snakeRenderer.getRenderDiagnostics();
+    const cache = this.snakeRenderer.getStaticCacheCounters();
     const scheduler = this.simulationScheduler.getDiagnostics();
     const clockLines = scheduler.clocks
       .filter(
@@ -11843,7 +11851,8 @@ export default class SnakeScene extends Phaser.Scene {
           `Render calls/frame: ${lifecycle.renderCallsPerFrame}`,
           `Room: ${room?.id ?? 'none'}`,
           `Biome: ${room?.biomeId ?? 'none'}`,
-          `Static: ${render.staticCacheStatus}`,
+          `Static: ${render.staticCacheStatus} (${cache.rooms} rooms)`,
+          `Cache: ${cache.hits} hits / ${cache.rebuilds} builds / ${cache.evictions} evictions`,
           `Tiles: ${render.staticTileCount}`,
           `Dynamic: ${render.dynamicObjectCount}`,
           `Forest: trees ${render.treeTileCount} detailed ${render.detailedTreeTileCount} cheap ${render.cheapForestTileCount}`,
@@ -13760,19 +13769,18 @@ export default class SnakeScene extends Phaser.Scene {
         Boolean(this.arcadeSnakeRenderer?.isOpen()),
     );
     const session = this.gameSession;
-    const localSurvey =
-      !this.sceneClient &&
-      session instanceof LocalGameSession &&
-      (this.binocularsViewportActive ||
-        this.drivingCar?.kind === 'helicopter' ||
-        this.surveyScale < 1);
+    // Local commands can mutate the live game between publications. Use the
+    // lightweight live render projection, not a full replication snapshot or
+    // potentially stale last-published state. Keep currentSnapshot reserved
+    // for the complete session publications consumed elsewhere.
+    const localRender = !this.sceneClient && session instanceof LocalGameSession;
     const snapshot =
-      localSurvey && session instanceof LocalGameSession
+      localRender && session instanceof LocalGameSession
         ? session.getLocalRenderSnapshot()
         : this.sceneClient && this.currentSnapshot
           ? this.currentSnapshot
           : session.getSnapshot();
-    if (!localSurvey) this.currentSnapshot = snapshot;
+    if (!localRender) this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
     const predictedMovement = this.drivingCar
       ? undefined
@@ -13830,7 +13838,7 @@ export default class SnakeScene extends Phaser.Scene {
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
     const mountedPeers = new Set(
-      localSurvey
+      localRender
         ? this.snakeGame
             .getPlayers()
             .filter((player) => Boolean(player.snake.flags['vehicle.active']))
@@ -14007,7 +14015,13 @@ export default class SnakeScene extends Phaser.Scene {
       this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         townDoorBanner,
-        arcaneAction: binocularsView ? undefined : this.getFlag<{ sequence: number; kind: 'firebolt' | 'drink'; itemId?: string; direction?: Vector2Like; roomId: string }>('ui.arcaneAction'),
+        arcaneAction: this.getFlag<{
+          sequence: number;
+          kind: 'firebolt' | 'drink';
+          itemId?: string;
+          direction?: Vector2Like;
+          roomId: string;
+        }>('ui.arcaneAction'),
         hiddenAppleTile,
         wallSenseRadius,
         snakeColor,
@@ -17057,7 +17071,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (alchemyStation) {
       return { text: `${alchemyStation.title} (${interact})` };
     }
-    if (this.isNearTownQuestBoard()) {
+    if (this.snakeGame.isNearTownQuestBoard()) {
       return { text: `Read town board (${interact})` };
     }
     const townDoor = this.snakeGame.getNearbyTownBuildingDoor();
@@ -17121,7 +17135,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.paused ||
       this.offeredQuest ||
       this.choicePopupVisible ||
-      !this.isNearTownQuestBoard()
+      !this.snakeGame.isNearTownQuestBoard()
     ) {
       return false;
     }
@@ -17214,18 +17228,26 @@ export default class SnakeScene extends Phaser.Scene {
             },
           ];
     options.push({ id: 'back', title: 'Back', description: 'Return to the Town Board.' });
-    this.villageShopPopup.show(`${board.townName} Quests`, options, (id) => {
+    this.villageShopPopup.show(`${board.townName} Quests`, options, async (id) => {
       if (id === 'back' || id === 'empty') {
         this.showTownBoardRoot(this.snakeGame.getTownBoardView() ?? board);
         return;
       }
       const questId = id.replace(/^quest:/, '');
-      const result = this.snakeGame.acceptTownQuestBoardQuest(questId);
-      this.showQuestHintPopup(result.message ?? 'Unavailable.', result.ok ? '#b6ff6a' : '#ff6b6b');
+      const result = await this.gameConnection.send({
+        type: 'worldInteraction',
+        action: 'town-bounty',
+        optionId: questId,
+        playerId: this.snakeGame.getLocalPlayerId(),
+      });
+      this.showQuestHintPopup(
+        result.message ?? result.reason ?? 'Unavailable.',
+        result.ok ? '#b6ff6a' : '#ff6b6b',
+      );
       this.closeVillageShop();
       if (result.ok) {
         this.isDirty = true;
-        this.applyPendingQuestCosmeticRewards();
+        if (!this.sceneClient) this.applyPendingQuestCosmeticRewards();
       }
     });
   }
@@ -17411,22 +17433,46 @@ export default class SnakeScene extends Phaser.Scene {
     const view = this.snakeGame.getNearbyArcaneShrine();
     if (!view) return false;
     const options: NormalizedChoiceOption[] = [
-      { id: 'study', title: 'Study the inscriptions', description: view.canStudy ? 'Discover the secret of the crystal.' : 'Already studied.', disabled: !view.canStudy },
-      { id: 'meditate', title: 'Meditate', description: !view.hasMana ? 'Learn a spell or unlock mana first.' : view.canMeditate ? 'Restore up to 30 mana.' : 'Return another day.', disabled: !view.hasMana || !view.canMeditate },
+      {
+        id: 'study',
+        title: 'Study the inscriptions',
+        description: view.canStudy ? 'Discover the secret of the crystal.' : 'Already studied.',
+        disabled: !view.canStudy,
+      },
+      {
+        id: 'meditate',
+        title: 'Meditate',
+        description: !view.hasMana
+          ? 'Learn a spell or unlock mana first.'
+          : view.canMeditate
+            ? 'Restore up to 30 mana.'
+            : 'Return another day.',
+        disabled: !view.hasMana || !view.canMeditate,
+      },
       { id: 'leave', title: 'Leave', description: 'Step away from the shrine.' },
     ];
     this.paused = true;
     this.villageShopPopup.show('Arcane Shrine', options, async (id) => {
-      if (id === 'leave') { this.closeVillageShop(); return; }
+      if (id === 'leave') {
+        this.closeVillageShop();
+        return;
+      }
       try {
         const result = await this.gameConnection.send({
-          type: 'worldInteraction', action: 'arcane-shrine', optionId: id,
+          type: 'worldInteraction',
+          action: 'arcane-shrine',
+          optionId: id,
           playerId: this.snakeGame.getLocalPlayerId(),
         });
-        this.showQuestHintPopup(result.message ?? result.reason ?? 'Shrine interaction.', result.ok ? '#c3a6ff' : '#ff6b6b');
+        this.showQuestHintPopup(
+          result.message ?? result.reason ?? 'Shrine interaction.',
+          result.ok ? '#c3a6ff' : '#ff6b6b',
+        );
         this.skillTree.getOverlay().refresh();
         this.isDirty = true;
-      } finally { this.paused = false; }
+      } finally {
+        this.paused = false;
+      }
     });
     return true;
   }
@@ -17510,15 +17556,6 @@ export default class SnakeScene extends Phaser.Scene {
     }
     await enter();
     return true;
-  }
-
-  private isNearTownQuestBoard(): boolean {
-    const room = this.snakeGame.getCurrentRoom();
-    if (!room.town) {
-      return false;
-    }
-    const district = getTownDistrictForRoom(room.town, room.id);
-    return (district === 'square' || district === 'townCenter') && this.isNearTownTile('D');
   }
 
   private townQuestBoardDescription(quest: { id: string; description: string }): string {
@@ -21670,11 +21707,17 @@ export default class SnakeScene extends Phaser.Scene {
     const position = this.getHeadLocalInCurrentRoom();
     if (!position || this.paused || this.choicePopupVisible) return false;
     const roomId = this.snakeGame.getCurrentRoom().id;
-    const actor = this.snakeGame.getActorSystem().registry.getByRoom(roomId, true).find(
-      (candidate) => candidate.remains && candidate.presence &&
-        Math.abs(candidate.presence.position.x - position.x) +
-        Math.abs(candidate.presence.position.y - position.y) <= 1,
-    );
+    const actor = this.snakeGame
+      .getActorSystem()
+      .registry.getByRoom(roomId, true)
+      .find(
+        (candidate) =>
+          candidate.remains &&
+          candidate.presence &&
+          Math.abs(candidate.presence.position.x - position.x) +
+            Math.abs(candidate.presence.position.y - position.y) <=
+            1,
+      );
     if (!actor?.remains) return false;
     this.paused = true;
     const result = await this.beginActorInteraction(actor.id, false);
@@ -21685,13 +21728,22 @@ export default class SnakeScene extends Phaser.Scene {
     const remains = actor.remains;
     this.setChoicePopupVisible(true);
     this.villageShopPopup.show(
-      remains.kind === 'grave' ? `Here lies ${actor.displayName}` : `${actor.displayName} — deceased`,
+      remains.kind === 'grave'
+        ? `Here lies ${actor.displayName}`
+        : `${actor.displayName} — deceased`,
       [
-        ...(remains.kind === 'body' ? [
-          { id: 'loot-remains', title: 'Loot body', description: `${remains.score} score and ${Object.keys(remains.inventory).length} kinds of possessions.`, disabled: remains.score === 0 && Object.keys(remains.inventory).length === 0 },
-          { id: 'eat-remains', title: 'Eat body', description: 'Consume the remains.' },
-          { id: 'bury-remains', title: 'Bury body', description: 'Leave a grave.' },
-        ] : []),
+        ...(remains.kind === 'body'
+          ? [
+              {
+                id: 'loot-remains',
+                title: 'Loot body',
+                description: `${remains.score} score and ${Object.keys(remains.inventory).length} kinds of possessions.`,
+                disabled: remains.score === 0 && Object.keys(remains.inventory).length === 0,
+              },
+              { id: 'eat-remains', title: 'Eat body', description: 'Consume the remains.' },
+              { id: 'bury-remains', title: 'Bury body', description: 'Leave a grave.' },
+            ]
+          : []),
         { id: 'leave', title: 'Leave', description: 'Move on.' },
       ],
       async (id) => {
@@ -23454,7 +23506,15 @@ export default class SnakeScene extends Phaser.Scene {
           const quest = response.actorOutcome?.quest;
           if (!response.ok || !quest) return;
           if (quest.state !== 'available') {
-            this.showQuestDialogue(profile.displayName, [`${quest.state === 'completed' ? 'Completed' : 'Already accepted'}: ${quest.label}.`], { onClose: () => this.closeQuestPopup() }, { closeLabel: 'Leave' }, this.speakerForRelationshipProfile(profile, conversationPortraitId));
+            this.showQuestDialogue(
+              profile.displayName,
+              [
+                `${quest.state === 'completed' ? 'Completed' : 'Already accepted'}: ${quest.label}.`,
+              ],
+              { onClose: () => this.closeQuestPopup() },
+              { closeLabel: 'Leave' },
+              this.speakerForRelationshipProfile(profile, conversationPortraitId),
+            );
             return;
           }
           this.juice.questOffered();
@@ -23467,9 +23527,13 @@ export default class SnakeScene extends Phaser.Scene {
                 if (accepted.ok) {
                   this.juice.questAccepted();
                   if (accepted.actorOutcome?.pages?.length) {
-                    this.showQuestDialogue(profile.displayName, accepted.actorOutcome.pages,
-                      { onClose: () => this.closeQuestPopup() }, { closeLabel: 'Leave' },
-                      this.speakerForRelationshipProfile(profile, conversationPortraitId));
+                    this.showQuestDialogue(
+                      profile.displayName,
+                      accepted.actorOutcome.pages,
+                      { onClose: () => this.closeQuestPopup() },
+                      { closeLabel: 'Leave' },
+                      this.speakerForRelationshipProfile(profile, conversationPortraitId),
+                    );
                   } else this.closeQuestPopup();
                 }
               },
@@ -25401,9 +25465,16 @@ export default class SnakeScene extends Phaser.Scene {
       const scale = entry ? this.surveyScale : 1;
       for (const prop of frontierProps(registry.getByRoom(roomId, true))) {
         const local = this.tileToWorldLocalInRoom(prop);
-        const texture = prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
-          ? ensureActorRemainsTexture(this.runtimeSpriteFactory, prop.identity, prop.kind, Boolean(prop.hasLoot), this.grid.cell)
-          : textures[prop.kind];
+        const texture =
+          prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
+            ? ensureActorRemainsTexture(
+                this.runtimeSpriteFactory,
+                prop.identity,
+                prop.kind,
+                Boolean(prop.hasLoot),
+                this.grid.cell,
+              )
+            : textures[prop.kind];
         this.ensureVillageResidentSprite(propIndex++)
           .setTexture(texture)
           .setPosition(
@@ -25543,9 +25614,18 @@ export default class SnakeScene extends Phaser.Scene {
       y: prop.y,
       width: prop.kind === 'body' ? 0.95 : prop.kind === 'outpost' ? 0.8 : 0.55,
       height: prop.kind === 'body' ? 0.3 : prop.kind === 'campfire' ? 0.45 : 0.65,
-      visual: { textureKey: prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
-        ? ensureActorRemainsTexture(this.runtimeSpriteFactory, prop.identity, prop.kind, Boolean(prop.hasLoot), 64)
-        : textures[prop.kind] },
+      visual: {
+        textureKey:
+          prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
+            ? ensureActorRemainsTexture(
+                this.runtimeSpriteFactory,
+                prop.identity,
+                prop.kind,
+                Boolean(prop.hasLoot),
+                64,
+              )
+            : textures[prop.kind],
+      },
     }));
     return [...living, ...props];
   }

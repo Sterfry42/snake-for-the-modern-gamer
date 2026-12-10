@@ -34,6 +34,7 @@ import type {
 } from './actorTypes.js';
 import { actorIdForTownResident, actorIdForRelationship } from './actorFactory.js';
 import {
+  actorEnvironmentReactionKey,
   selectActorEnvironmentReaction,
   type ActorEnvironmentContext,
 } from './actorEnvironment.js';
@@ -615,7 +616,7 @@ export class ActorSystem {
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
     this.expireSpeech(context.nowMs, context.roomNumber);
     this.registry.pruneDisposableDeadActors();
-    const loadedRoomActors = this.getActorsInRoom(context.loadedRoomId).length;
+    const loadedRoomActors = this.registry.getRoomActorCount(context.loadedRoomId);
     const metrics: ActorTickMetrics = {
       durationMs: Math.max(0, performance.now() - startedAt),
       totalActors: this.registry.getSize(),
@@ -698,8 +699,12 @@ export class ActorSystem {
 
   private applyEnvironmentReactions(context: ActorEnvironmentContext, roomId?: string): void {
     const actors = roomId ? this.registry.getByRoom(roomId) : this.registry.getAll();
+    const environmentKey = actorEnvironmentReactionKey(context);
     for (const actor of actors) {
       if (actor.flags.roadDriverState === 'driving') continue;
+      // The reaction key is also the existing mutation gate. Check it before
+      // building goals, activities, and mood/needs deltas for unchanged weather.
+      if (actor.flags.lastEnvironmentReactionKey === environmentKey) continue;
       const reaction = selectActorEnvironmentReaction(actor, context);
       if (!reaction) {
         continue;

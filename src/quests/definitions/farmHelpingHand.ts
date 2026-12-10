@@ -14,7 +14,9 @@ class FarmHelpingHandQuest extends Quest {
   }
   override isCompleted(runtime: QuestRuntime): boolean {
     const state = runtime.getFlag<FarmHelpState>(FARM_HELP_FLAG);
-    return Boolean(state && state.plots.length === 3 && state.plots.every((p) => p.planted && p.watered));
+    return Boolean(
+      state && state.plots.length === 3 && state.plots.every((p) => p.planted && p.watered),
+    );
   }
   override onReward(runtime: QuestRuntime): void {
     runtime.addScore(30);

@@ -4,7 +4,11 @@ import type { Actor } from './actorTypes.js';
 export type FrontierFormation = 'column' | 'wedge' | 'loose';
 
 export function frontierFormation(role: Actor['role']): FrontierFormation {
-  return role === 'guard' || role === 'gateGuard' ? 'wedge' : role === 'bandit' ? 'loose' : 'column';
+  return role === 'guard' || role === 'gateGuard'
+    ? 'wedge'
+    : role === 'bandit'
+      ? 'loose'
+      : 'column';
 }
 
 /** Rank zero is the lead actor; all other offsets are relative to their heading. */
@@ -76,13 +80,16 @@ export function frontierTravelGroups(
       actor.health?.state === 'dead' ||
       actor.hostility === 'dead' ||
       actor.playerHostility?.state === 'hostile'
-    ) continue;
+    )
+      continue;
     const group = groups.get(party) ?? [];
     group.push({ actor, position: actor.presence.position });
     groups.set(party, group);
   }
   for (const group of groups.values()) {
-    group.sort((a, b) => Number(a.actor.flags.frontierPartySlot) - Number(b.actor.flags.frontierPartySlot));
+    group.sort(
+      (a, b) => Number(a.actor.flags.frontierPartySlot) - Number(b.actor.flags.frontierPartySlot),
+    );
   }
   return groups;
 }
@@ -100,7 +107,12 @@ export function frontierFollowerOrders(
   for (const [index, member] of group.entries()) {
     if (index === 0) continue;
     const desired = frontierFormationSlot(leader.position, heading, index, formation);
-    const target = reserveFrontierSlot(desired, reserved, (position) => canUse(member.actor, position), 2);
+    const target = reserveFrontierSlot(
+      desired,
+      reserved,
+      (position) => canUse(member.actor, position),
+      2,
+    );
     if (target) {
       orders.set(member.actor.id, {
         target,

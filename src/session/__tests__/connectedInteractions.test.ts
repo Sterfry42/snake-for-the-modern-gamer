@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { SnakeGame } from '../../game/snakeGame.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
 import eatApples from '../../quests/definitions/eatApples.js';
+import furnisher from '../../quests/definitions/furnisher.js';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { createBaseActor } from '../../actors/actorFactory.js';
 import type { ActorRole } from '../../actors/actorTypes.js';
@@ -11,6 +12,7 @@ import { WebSocketGameConnection } from '../WebSocketGameConnection.js';
 import { SceneGameBridge } from '../SceneGameBridge.js';
 import { createGameServer } from '../../server/createGameServer.js';
 import { parseCommandMessage } from '../gameProtocol.js';
+import { createPhysicalHumanTown } from '../../world/town.js';
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -20,6 +22,7 @@ afterEach(async () => {
 function setup(role: ActorRole = 'shopkeeper') {
   const registry = new QuestRegistry();
   registry.register(eatApples);
+  registry.register(furnisher);
   const game = new SnakeGame({ ...defaultGameConfig, rng: { seed: 'connected-menus' } }, registry);
   game.reset();
   expect(
@@ -181,7 +184,11 @@ describe('connected authoritative interactions', () => {
   });
 
   it('offers, declines, accepts, and completes a production quest for only the accepting player', async () => {
-    const { game, session, actor, alice, bob } = setup('questGiver');
+    const { game, session, actor, alice, bob } = setup('shopkeeper');
+    game.getActorSystem().registry.update(actor.id, (current) => ({
+      ...current,
+      mood: { ...current.mood, trust: 10 },
+    }));
     await session.executeCommand({ type: 'openActor', playerId: bob, actorId: actor.id });
     await pick(session, bob, 'take-quest');
     expect(view(session, bob).kind).toBe('quest');
@@ -190,7 +197,7 @@ describe('connected authoritative interactions', () => {
     await pick(session, bob, 'take-quest');
     const offerId = view(session, bob).id;
     expect(await pick(session, bob, 'accept')).toEqual({ ok: true });
-    expect(game.runForPlayer(bob, () => game.getAcceptedQuestIds())).toContain('eat-5-apples');
+    expect(game.runForPlayer(bob, () => game.getAcceptedQuestIds())).toContain(furnisher.id);
     expect(game.getAcceptedQuestIds()).toEqual([]);
     expect(
       await session.executeCommand({
@@ -205,12 +212,39 @@ describe('connected authoritative interactions', () => {
       playerId: bob,
       menuId: view(session, bob).id,
     });
-    game.runForPlayer(bob, () => game.setFlag('applesEaten', 5));
+    game.runForPlayer(bob, () => game.setFlag('house.itemsPurchased', 1));
     await session.advance(100);
-    expect(game.runForPlayer(bob, () => game.getCompletedQuestIds())).toContain('eat-5-apples');
+    expect(game.runForPlayer(bob, () => game.getCompletedQuestIds())).toContain(furnisher.id);
     expect(game.getCompletedQuestIds()).toEqual([]);
-    expect(session.getSnapshot(bob).players[bob].score).toBe(10010);
+    expect(session.getSnapshot(bob).players[bob].score).toBe(10020);
     expect(session.getSnapshot(alice).players[alice].score).toBe(10000);
+  });
+
+  it('authorizes a bounty at the board and keeps acceptance and tracking player-specific', async () => {
+    const { game, room, session, alice, bob } = setup();
+    room.town = createPhysicalHumanTown({
+      townId: 'bounty-board',
+      biomeId: 'verdigris-basin',
+      seed: 815,
+      districtRoomIds: { [room.id]: 'townCenter' },
+      entranceRoomId: room.id,
+      exitRoomIds: [],
+    });
+    room.layout[10] = room.layout[10].slice(0, 8) + 'D' + room.layout[10].slice(9);
+    const command = {
+      type: 'worldInteraction',
+      action: 'town-bounty',
+      optionId: eatApples.id,
+      playerId: alice,
+    } as const;
+    expect(await session.executeCommand({ ...command, playerId: bob })).toMatchObject({
+      ok: false,
+    });
+    expect(await session.executeCommand(command)).toMatchObject({ ok: true });
+    expect(await session.executeCommand(command)).toMatchObject({ ok: false });
+    expect(game.getAcceptedQuestIds()).toContain(eatApples.id);
+    expect(game.getActiveQuestMarkerQuestId()).toBe(eatApples.id);
+    expect(game.runForPlayer(bob, () => game.getAcceptedQuestIds())).toEqual([]);
   });
 
   it('uses real WebSocket commands for private menus and never trusts a supplied price', async () => {

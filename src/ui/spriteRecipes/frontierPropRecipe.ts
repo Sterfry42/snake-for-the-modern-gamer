@@ -22,7 +22,9 @@ export function frontierProps(actors: readonly Actor[]): FrontierProp[] {
         kind: actor.remains.kind,
         ...actor.presence.position,
         identity: actorVisualIdentity(actor),
-        hasLoot: actor.remains.score > 0 || Object.values(actor.remains.inventory).some((count) => count > 0),
+        hasLoot:
+          actor.remains.score > 0 ||
+          Object.values(actor.remains.inventory).some((count) => count > 0),
       });
       continue;
     }
@@ -35,8 +37,15 @@ export function frontierProps(actors: readonly Actor[]): FrontierProp[] {
       });
     }
     const fire = actor.flags.frontierCampfire;
-    if (actor.presence && fire && typeof fire === 'object' && 'x' in fire && 'y' in fire &&
-        typeof fire.x === 'number' && typeof fire.y === 'number') {
+    if (
+      actor.presence &&
+      fire &&
+      typeof fire === 'object' &&
+      'x' in fire &&
+      'y' in fire &&
+      typeof fire.x === 'number' &&
+      typeof fire.y === 'number'
+    ) {
       props.push({ id: `campfire:${actor.id}`, kind: 'campfire', x: fire.x, y: fire.y });
     }
   }

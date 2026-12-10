@@ -4212,25 +4212,35 @@ export class SkillTreeOverlay {
     const activeIds = new Set(this.scene.activeQuests.map((quest) => quest.id));
     const completedIds = new Set(this.scene.completedQuests);
     const tracked = this.scene.getActiveQuestMarkerQuestId();
-    const quests = this.scene.getAcceptedQuestList().sort((a, b) =>
-      Number(activeIds.has(b.id)) - Number(activeIds.has(a.id)) ||
-      Number(completedIds.has(a.id)) - Number(completedIds.has(b.id)));
-    const selected = quests.find((quest) => quest.id === this.selectedQuestId)
-      ?? quests.find((quest) => quest.id === tracked) ?? quests[0];
+    const quests = this.scene
+      .getAcceptedQuestList()
+      .sort(
+        (a, b) =>
+          Number(activeIds.has(b.id)) - Number(activeIds.has(a.id)) ||
+          Number(completedIds.has(a.id)) - Number(completedIds.has(b.id)),
+      );
+    const selected =
+      quests.find((quest) => quest.id === this.selectedQuestId) ??
+      quests.find((quest) => quest.id === tracked) ??
+      quests[0];
     this.selectedQuestId = selected?.id;
     const content = insetRect(rect, 14);
     let y = content.y;
     const heading = (label: string) => {
       addUiText(this.scene, this.structuredContainer, content.x, y, label, {
-        color: uiColors.textPrimary, fontSize: '13px', fontStyle: 'bold',
+        color: uiColors.textPrimary,
+        fontSize: '13px',
+        fontStyle: 'bold',
       });
       y += 24;
     };
     const groups = [
       { label: 'ACTIVE', items: quests.filter((quest) => activeIds.has(quest.id)) },
       { label: 'COMPLETED', items: quests.filter((quest) => completedIds.has(quest.id)) },
-      { label: 'INACTIVE / FAILED', items: quests.filter((quest) =>
-        !activeIds.has(quest.id) && !completedIds.has(quest.id)) },
+      {
+        label: 'INACTIVE / FAILED',
+        items: quests.filter((quest) => !activeIds.has(quest.id) && !completedIds.has(quest.id)),
+      },
     ];
     if (!quests.length) heading(i18n.getFeatureString('noAcceptedQuests'));
     for (const group of groups) {
@@ -4240,13 +4250,25 @@ export class SkillTreeOverlay {
         const name = i18n.getQuestString(quest.id)?.label ?? quest.label;
         const card: UiRect = { x: content.x, y, width: content.width, height: 42 };
         drawUiCard(this.structuredGraphics, {
-          rect: card, fill: uiColors.panelBgInset, stroke: uiColors.accentWorld,
+          rect: card,
+          fill: uiColors.panelBgInset,
+          stroke: uiColors.accentWorld,
           alpha: selected?.id === quest.id ? 0.96 : 0.62,
           strokeAlpha: selected?.id === quest.id ? 1 : 0.45,
         });
-        addUiText(this.scene, this.structuredContainer, card.x + 10, card.y + 8,
+        addUiText(
+          this.scene,
+          this.structuredContainer,
+          card.x + 10,
+          card.y + 8,
           (tracked === quest.id ? '[*] ' : completedIds.has(quest.id) ? '[x] ' : '') + name,
-          { color: uiColors.textPrimary, fontSize: '12px', fontStyle: 'bold', wordWrapWidth: card.width - 20 });
+          {
+            color: uiColors.textPrimary,
+            fontSize: '12px',
+            fontStyle: 'bold',
+            wordWrapWidth: card.width - 20,
+          },
+        );
         this.addStructuredZone(card, () => {
           this.selectedQuestId = quest.id;
           if (activeIds.has(quest.id)) {
@@ -4259,23 +4281,60 @@ export class SkillTreeOverlay {
       y += 8;
     }
     this.setStructuredContentHeight(content, y);
-    this.detailTitle.setText(selected ? (i18n.getQuestString(selected.id)?.label ?? selected.label) : 'Quests').setVisible(true);
-    this.detailSubtitle.setText(selected ? questJournalCategory(selected.id) + ' | ' + (completedIds.has(selected.id) ? 'Completed' :
-      activeIds.has(selected.id) ? (tracked === selected.id ? 'Active | Tracked' : 'Active') : 'Inactive / failed') : 'Accepted tasks').setVisible(true);
+    this.detailTitle
+      .setText(selected ? (i18n.getQuestString(selected.id)?.label ?? selected.label) : 'Quests')
+      .setVisible(true);
+    this.detailSubtitle
+      .setText(
+        selected
+          ? questJournalCategory(selected.id) +
+              ' | ' +
+              (completedIds.has(selected.id)
+                ? 'Completed'
+                : activeIds.has(selected.id)
+                  ? tracked === selected.id
+                    ? 'Active | Tracked'
+                    : 'Active'
+                  : 'Inactive / failed')
+          : 'Accepted tasks',
+      )
+      .setVisible(true);
     this.detailRankText.setText('').setVisible(false);
-    const origin = selected ? this.scene.getFlag<{ name?: string; roomId?: string }>('quest.giver.' + selected.id) : undefined;
+    const origin = selected
+      ? this.scene.getFlag<{ name?: string; roomId?: string }>('quest.giver.' + selected.id)
+      : undefined;
     const subtasks = selected ? this.scene.getQuestSubtasks(selected.id) : [];
     const objectives = selected ? this.scene.getQuestObjectiveSummaries(selected.id) : [];
-    this.detailBody.setText(selected ? [
-      ...(origin?.name ? ['From: ' + origin.name + (origin.roomId ? ' (' + origin.roomId + ')' : '')] : []),
-      ...(this.scene.getFlag<number>('quest.bounty.count.' + selected.id) ? ['Contracts completed: ' + this.scene.getFlag<number>('quest.bounty.count.' + selected.id)] : []),
-      i18n.getQuestString(selected.id)?.description ?? selected.description,
-      ...subtasks,
-      ...(questRewardPreview(selected.id) ? ['Reward: ' + questRewardPreview(selected.id)] : []),
-      ...objectives.map((objective) => this.formatQuestObjective(objective)),
-      ...(activeIds.has(selected.id) ? [objectives.length ? 'Click card to toggle map tracking.' :
-        'No fixed destination. Click card to toggle HUD tracking.'] : []),
-    ].join('\n\n') : 'Accept work from NPCs or notice boards to begin.').setVisible(true);
+    this.detailBody
+      .setText(
+        selected
+          ? [
+              ...(origin?.name
+                ? ['From: ' + origin.name + (origin.roomId ? ' (' + origin.roomId + ')' : '')]
+                : []),
+              ...(this.scene.getFlag<number>('quest.bounty.count.' + selected.id)
+                ? [
+                    'Contracts completed: ' +
+                      this.scene.getFlag<number>('quest.bounty.count.' + selected.id),
+                  ]
+                : []),
+              i18n.getQuestString(selected.id)?.description ?? selected.description,
+              ...subtasks,
+              ...(questRewardPreview(selected.id)
+                ? ['Reward: ' + questRewardPreview(selected.id)]
+                : []),
+              ...objectives.map((objective) => this.formatQuestObjective(objective)),
+              ...(activeIds.has(selected.id)
+                ? [
+                    objectives.length
+                      ? 'Click card to toggle map tracking.'
+                      : 'No fixed destination. Click card to toggle HUD tracking.',
+                  ]
+                : []),
+            ].join('\n\n')
+          : 'Accept work from NPCs or notice boards to begin.',
+      )
+      .setVisible(true);
   }
 
   private buildDatingCards(rect: UiRect): void {

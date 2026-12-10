@@ -61,16 +61,21 @@ function planted() {
 describe('agriculture catalog and free cultivation', () => {
   it('reserves teaching village fields and permits only the assigned helper to tend them', () => {
     const ctx = context();
-    ctx.room.id = Array.from({ length: 30 }, (_, i) => `${i},1,0`)
-      .find((id) => stableStringHashUnsigned(id + ':teaching-farm') % 3 === 0)!;
+    ctx.room.id = Array.from({ length: 30 }, (_, i) => `${i},1,0`).find(
+      (id) => stableStringHashUnsigned(id + ':teaching-farm') % 3 === 0,
+    )!;
     ctx.room.village = {
-      archetype: 'farming', name: 'Test Farm', center: { x: 8, y: 7 },
+      archetype: 'farming',
+      name: 'Test Farm',
+      center: { x: 8, y: 7 },
       safeArea: { left: 0, top: 0, width: 18, height: 14 },
-      lanterns: [], residents: [],
+      lanterns: [],
+      residents: [],
       shopkeeper: { id: 'farmer', name: 'Farmer', x: 8, y: 7 },
     };
     ctx.room.layout = ctx.room.layout.map((row, y) =>
-      [9, 11, 13].includes(y) ? row.slice(0, 11) + 'WWWWWW' + row.slice(17) : row);
+      [9, 11, 13].includes(y) ? row.slice(0, 11) + 'WWWWWW' + row.slice(17) : row,
+    );
     ctx.farms.tendVillage(ctx.room, 'spring');
     const fields = ctx.farms.cells(ctx.room.id).filter((cell) => cell.tutorialPlot);
     expect(fields).toHaveLength(3);

@@ -32,7 +32,9 @@ describe('frontier remains', () => {
     expect(registry.getByRoom('0,0,0').some((actor) => actor.id === id)).toBe(false);
     const restored = new ActorRegistry();
     restored.loadSaveData(registry.toSaveData());
-    expect(restored.getByRoom('0,0,0', true).find((actor) => actor.id === id)?.remains).toEqual(corpse?.remains);
+    expect(restored.getByRoom('0,0,0', true).find((actor) => actor.id === id)?.remains).toEqual(
+      corpse?.remains,
+    );
   });
 
   it('does not move or revive remains when resident state is refreshed', () => {

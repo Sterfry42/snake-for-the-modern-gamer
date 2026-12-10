@@ -1,4 +1,4 @@
-import { placeArcaneShrine } from './arcaneShrine.js';
+import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
 import type { WorldWork, WorldResult } from './WorldWork.js';
 import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
@@ -102,6 +102,27 @@ export class WorldService {
     for (const room of rooms) this.rooms.set(room.id, room);
   }
   private readonly rooms = new RoomSnapshotCache();
+  private readonly visitedArcaneShrines = new Map<string, ArcaneShrine>();
+
+  rememberArcaneShrine(roomId: string, shrine: ArcaneShrine): void {
+    this.visitedArcaneShrines.set(roomId, { ...shrine });
+  }
+
+  getArcaneShrineSaveData(): Record<string, ArcaneShrine> | undefined {
+    if (this.visitedArcaneShrines.size === 0) return undefined;
+    return Object.fromEntries(
+      [...this.visitedArcaneShrines].map(([roomId, shrine]) => [roomId, { ...shrine }]),
+    );
+  }
+
+  restoreArcaneShrines(data?: Record<string, ArcaneShrine>): void {
+    this.visitedArcaneShrines.clear();
+    for (const [roomId, shrine] of Object.entries(data ?? {})) {
+      this.rememberArcaneShrine(roomId, shrine);
+      const room = this.rooms.peek(roomId);
+      if (room) room.arcaneShrine = { ...shrine };
+    }
+  }
   private readonly retiredRoadTraffic = new Set<string>();
   private readonly roadTrafficParking = new Map<string, { roomId: string; car: ParkedCar }>();
   private readonly parkedVehicleRooms = new Map<string, Set<string>>();
@@ -560,8 +581,18 @@ export class WorldService {
       this.stampRollercoasterStation(room);
 
       this.addReciprocalPortalsForRoom(room);
-      const shrine = placeArcaneShrine(room, this.worldSeed);
-      if (shrine) room.arcaneShrine = shrine;
+      const savedShrine = this.visitedArcaneShrines.get(room.id);
+      const shrine = savedShrine ? { ...savedShrine } : placeArcaneShrine(room, this.worldSeed);
+      if (shrine) {
+        room.arcaneShrine = shrine;
+        const overlaps = (point: Vector2Like | undefined) =>
+          point && Math.abs(point.x - shrine.x) <= 1 && Math.abs(point.y - shrine.y) <= 1;
+        if (overlaps(room.treasure)) room.treasure = this.findRandomEmptySpot(room) ?? undefined;
+        if (room.powerup && overlaps(room.powerup)) {
+          const spot = this.findRandomEmptySpot(room);
+          room.powerup = spot ? { ...spot, kind: room.powerup.kind } : undefined;
+        }
+      }
       if (room.chasm) {
         const address = parseCoordinateRoomId(roomId);
         if (address) {
@@ -676,6 +707,7 @@ export class WorldService {
     this.replicationEpoch = ++WorldService.nextReplicationId;
     this.townsById.clear();
     this.rooms.clear();
+    this.visitedArcaneShrines.clear();
     this.retiredRoadTraffic.clear();
     this.roadTrafficParking.clear();
     this.parkedVehicleRooms.clear();
@@ -1693,19 +1725,22 @@ export class WorldService {
   }
 
   private findRandomEmptySpot(room: RoomSnapshot): Vector2Like | null {
+    const shrine = room.arcaneShrine;
+    const free = (x: number, y: number) =>
+      room.layout[y]?.[x] === '.' &&
+      (!shrine || Math.abs(x - shrine.x) > 1 || Math.abs(y - shrine.y) > 1);
     const tries = 50;
     for (let i = 0; i < tries; i++) {
       const x = Math.floor(this.rng() * this.grid.cols);
       const y = Math.floor(this.rng() * this.grid.rows);
-      const tile = room.layout[y]?.[x];
-      if (tile === '.') {
+      if (free(x, y)) {
         return { x, y };
       }
     }
     // fallback search
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
-        if (room.layout[y][x] === '.') return { x, y };
+        if (free(x, y)) return { x, y };
       }
     }
     return null;

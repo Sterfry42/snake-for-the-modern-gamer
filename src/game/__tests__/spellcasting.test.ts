@@ -88,6 +88,18 @@ describe('arcane spell verbs', () => {
     expect(harness(game).enemies.getBulletsInRoom(roomId).length).toBeGreaterThan(0);
   });
 
+  it('emits a fresh Firebolt presentation sequence after a new run', () => {
+    const game = makeGame();
+    expect(game.castFirebolt().fired).toBe(true);
+    const first = game.getFlag<{ sequence: number }>('ui.arcaneAction');
+    expect(first).toMatchObject({ kind: 'firebolt', roomId: game.getCurrentRoom().id });
+    game.reset({ preserveRunSeed: true });
+    expect(game.getFlag('ui.arcaneAction')).toBeUndefined();
+    expect(game.castFirebolt().fired).toBe(true);
+    const second = game.getFlag<{ sequence: number }>('ui.arcaneAction');
+    expect(second!.sequence).toBeGreaterThan(first!.sequence);
+  });
+
   it('magic missile homes onto the nearest enemy in range and reports no target otherwise', () => {
     const game = makeGame();
     const { x, y, roomId } = localHead(game);

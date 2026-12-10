@@ -38,9 +38,15 @@ export function planCropDelivery(
 
 class FarmOrderQuest extends Quest {
   constructor() {
-    super(FARM_ORDER_ID, 'Harvest Order', 'Deliver the requested produce to the farmer who commissioned it.');
+    super(
+      FARM_ORDER_ID,
+      'Harvest Order',
+      'Deliver the requested produce to the farmer who commissioned it.',
+    );
   }
-  override isCompleted(_runtime: QuestRuntime): boolean { return false; }
+  override isCompleted(): boolean {
+    return false;
+  }
   override onReward(runtime: QuestRuntime): void {
     runtime.addScore(45);
     runtime.addItem('farm-compost', 2);
@@ -49,7 +55,11 @@ class FarmOrderQuest extends Quest {
 
 class MappedTreasureQuest extends Quest {
   constructor() {
-    super(MAPPED_TREASURE_ID, 'The Gilded Remains', 'Recover the treasure at the location marked by a mapper.');
+    super(
+      MAPPED_TREASURE_ID,
+      'The Gilded Remains',
+      'Recover the treasure at the location marked by a mapper.',
+    );
   }
   override isCompleted(runtime: QuestRuntime): boolean {
     return runtime.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG)?.collected === true;
@@ -60,11 +70,17 @@ class MappedTreasureQuest extends Quest {
   }
 }
 export default [
-  new CountingQuest(FARM_HARVEST_ID, 'Growing Pains', 'Harvest three crops you planted yourself.',
-    'farm.quest.ownHarvests', 3, (runtime) => {
+  new CountingQuest(
+    FARM_HARVEST_ID,
+    'Growing Pains',
+    'Harvest three crops you planted yourself.',
+    'farm.quest.ownHarvests',
+    3,
+    (runtime) => {
       runtime.addScore(50);
       runtime.addItem('farm-compost', 3);
-    }),
+    },
+  ),
   new FarmOrderQuest(),
   new MappedTreasureQuest(),
 ];

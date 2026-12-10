@@ -97,7 +97,12 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
     }
     const identity = enemyVisualIdentity(enemy);
     if (identity) {
-      const keys = ensureActorWorldTextures(this.spriteFactory, identity, 64, enemyThreatColor(enemy));
+      const keys = ensureActorWorldTextures(
+        this.spriteFactory,
+        identity,
+        64,
+        enemyThreatColor(enemy),
+      );
       return { defaultTextureKey: keys.idle, firstPersonTextureKey: keys.idle };
     }
     const keys = this.spriteFactory.ensureRecipe(enemySpriteRecipe, 64, {

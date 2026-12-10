@@ -123,7 +123,10 @@ export class QuestController {
       return null;
     }
     const quest = this.offered;
-    if (!isQuestInCirculation(quest.id) || !this.canOfferFromGiver(quest, runtime, this.offeredByRoomId)) {
+    if (
+      !isQuestInCirculation(quest.id) ||
+      !this.canOfferFromGiver(quest, runtime, this.offeredByRoomId)
+    ) {
       this.rejectOffered();
       return null;
     }
@@ -185,7 +188,8 @@ export class QuestController {
   getBoardBounties(runtime: QuestRuntime, worldDay: number): Quest[] {
     return this.registry.getAll().filter((quest) => {
       if (!BOUNTY_QUEST_IDS.has(quest.id) || !isQuestInCirculation(quest.id)) return false;
-      if (this.active.some((entry) => entry.id === quest.id) || this.offered?.id === quest.id) return false;
+      if (this.active.some((entry) => entry.id === quest.id) || this.offered?.id === quest.id)
+        return false;
       if (!this.accepted.includes(quest.id)) return true;
       if (!this.completed.includes(quest.id)) return false;
       const day = runtime.getFlag<number>('quest.bounty.lastDay.' + quest.id);
@@ -241,10 +245,19 @@ export class QuestController {
     return null;
   }
 
-  getQuestForGiver(roomId: string, runtime: QuestRuntime, eligible: (quest: Quest) => boolean = () => true): QuestGiverRequest {
+  getQuestForGiver(
+    roomId: string,
+    runtime: QuestRuntime,
+    eligible: (quest: Quest) => boolean = () => true,
+  ): QuestGiverRequest {
     let assignedId = this.giverAssignments.get(roomId);
     let quest = assignedId ? (this.registry.getById(assignedId) ?? null) : null;
-    if (quest && (!eligible(quest) || !isQuestInCirculation(quest.id) || !this.canOfferFromGiver(quest, runtime, roomId))) {
+    if (
+      quest &&
+      (!eligible(quest) ||
+        !isQuestInCirculation(quest.id) ||
+        !this.canOfferFromGiver(quest, runtime, roomId))
+    ) {
       this.giverAssignments.delete(roomId);
       assignedId = undefined;
       quest = null;
@@ -383,10 +396,17 @@ export class QuestController {
     }
     return this.registry
       .getAvailable(exclude)
-      .filter((quest) => isQuestInCirculation(quest.id) && this.canOfferFromGiver(quest, runtime, giverRoomId));
+      .filter(
+        (quest) =>
+          isQuestInCirculation(quest.id) && this.canOfferFromGiver(quest, runtime, giverRoomId),
+      );
   }
 
-  private pickEligibleQuest(runtime?: QuestRuntime, giverRoomId?: string, eligible: (quest: Quest) => boolean = () => true): Quest | null {
+  private pickEligibleQuest(
+    runtime?: QuestRuntime,
+    giverRoomId?: string,
+    eligible: (quest: Quest) => boolean = () => true,
+  ): Quest | null {
     const available = this.collectEligibleQuests(runtime, giverRoomId).filter(eligible);
     if (available.length === 0) {
       return null;

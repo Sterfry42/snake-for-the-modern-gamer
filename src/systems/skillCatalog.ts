@@ -410,7 +410,8 @@ const arcane: SkillPerkDefinition[] = [
     id: 'manaBloom',
     title: 'Mana Bloom',
     shortLabel: 'MANA',
-    description: 'Add 60 mana capacity and 1.2 regeneration per tick, independently of learned spells.',
+    description:
+      'Add 60 mana capacity and 1.2 regeneration per tick, independently of learned spells.',
     branchId: 'arcane',
     kind: 'entry',
     tier: 0,
