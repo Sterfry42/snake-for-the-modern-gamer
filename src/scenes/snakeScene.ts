@@ -3996,6 +3996,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMcDonaldsCashier()) return;
     if (this.tryInteractMcDonaldsToilet()) return;
     if (this.tryInteractSnakeCanesCashier()) return;
+    if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
     if (this.tryInteractTownQuestBoard()) return;
     if (await this.tryInteractTownBuildingDoor()) return;
@@ -17051,6 +17052,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (digSite && this.distanceFromHeadToLocal(digSite.foreman) <= 2) {
       return { text: `Start excavation with ${digSite.foreman.name} (${interact})` };
     }
+    if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
     if (alchemyStation) {
       return { text: `${alchemyStation.title} (${interact})` };
@@ -17401,6 +17403,31 @@ export default class SnakeScene extends Phaser.Scene {
         this.paused = false;
       },
     );
+    return true;
+  }
+
+  private tryInteractArcaneShrine(): boolean {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
+    const view = this.snakeGame.getNearbyArcaneShrine();
+    if (!view) return false;
+    const options: NormalizedChoiceOption[] = [
+      { id: 'study', title: 'Study the inscriptions', description: view.canStudy ? 'Discover the secret of the crystal.' : 'Already studied.', disabled: !view.canStudy },
+      { id: 'meditate', title: 'Meditate', description: !view.hasMana ? 'Learn a spell or unlock mana first.' : view.canMeditate ? 'Restore up to 30 mana.' : 'Return another day.', disabled: !view.hasMana || !view.canMeditate },
+      { id: 'leave', title: 'Leave', description: 'Step away from the shrine.' },
+    ];
+    this.paused = true;
+    this.villageShopPopup.show('Arcane Shrine', options, async (id) => {
+      if (id === 'leave') { this.closeVillageShop(); return; }
+      try {
+        const result = await this.gameConnection.send({
+          type: 'worldInteraction', action: 'arcane-shrine', optionId: id,
+          playerId: this.snakeGame.getLocalPlayerId(),
+        });
+        this.showQuestHintPopup(result.message ?? result.reason ?? 'Shrine interaction.', result.ok ? '#c3a6ff' : '#ff6b6b');
+        this.skillTree.getOverlay().refresh();
+        this.isDirty = true;
+      } finally { this.paused = false; }
+    });
     return true;
   }
 
