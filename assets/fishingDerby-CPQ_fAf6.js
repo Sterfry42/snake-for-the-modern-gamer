@@ -1,0 +1,1 @@
+import{Q as r,m as t,o as s}from"./index-e5zwezT6.js";class n extends r{encounterOnly=!0;constructor(){super(t,"The Riverside Derby","Catch more fish than the other anglers in three minutes.")}isCompleted(e){return e.getFlag(s)?.result==="won"}onReward(e){e.addScore(250)}}const i=new n;export{i as default};

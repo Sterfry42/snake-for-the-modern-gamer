@@ -1,0 +1,1 @@
+import{Q as t}from"./index-e5zwezT6.js";class s extends t{constructor(){super("alchemy-basics","First Steps in Alchemy","Craft your first potion at an alchemy station.")}isCompleted(e){return Number(e.getFlag("potionsCrafted")??0)>=1}onReward(e){e.addScore(25),e.addItem("ingredient-dew",3),e.addItem("ingredient-mint",2)}}const o=new s;export{o as default};

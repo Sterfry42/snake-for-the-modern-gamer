@@ -1,0 +1,1 @@
+import{Q as a,n as s}from"./index-e5zwezT6.js";class o extends a{constructor(){super("wolf-tamer","Trusty Companion","Tame a wolf using a lead")}isCompleted(e){return s(e.getFlag("animals.tamedTypes")).includes("wolf")}onReward(e){e.addScore(45),e.addItem("lead",1)}}const r=new o;export{r as default};

@@ -1,0 +1,1 @@
+import{Q as t}from"./index-e5zwezT6.js";class r extends t{constructor(){super("magic-first-spell","A Little Experimental Magic","Learn your first spell from a tome or wizard.")}isCompleted(e){return(e.getFlag("arcane.spellbook.known")??[]).length>0}onReward(e){e.addScore(30),e.addItem("mana-crystal",1)}}const l=new r;export{l as default};
