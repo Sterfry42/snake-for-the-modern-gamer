@@ -401,6 +401,20 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     });
   }
 
+  /** Spell knowledge contributes independently of purchased perks. */
+  private syncLearnedMana(): void {
+    const known = this.spellbook.getKnownIds().length > 0;
+    const id = 'mana.learnedSpell';
+    if (!known || this.derivedModifierSources.has(id)) return;
+    const wasEnabled = this.manaEnabled;
+    this.manaEnabled = true;
+    this.setDerivedStatSource({ id, category: 'status', modifiers: [
+      { stat: 'manaMax', operation: 'add', value: 20 },
+      { stat: 'manaRegen', operation: 'add', value: 0.5 },
+    ] });
+    if (!wasEnabled) this.runtime.notifyManaUnlocked();
+  }
+
   private syncDerivedStats(): void {
     const previousMax = this.manaMax;
     this.manaMax = this.derivedStats.resolve('manaMax');
@@ -514,9 +528,6 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
   unlockArcanePulse(): void {
     this.arcanePulseUnlocked = true;
     this.registerSpell('arcane-pulse');
-    if (!this.manaEnabled) {
-      this.enableMana({ max: 50, regen: 1 });
-    }
     this.runtime.notifyArcanePulseUnlocked();
   }
 
@@ -527,6 +538,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
 
   registerSpell(spellId: string): void {
     this.spellbook.learn(spellId);
+    this.syncLearnedMana();
   }
 
   knowsSpell(spellId: string): boolean {
@@ -570,6 +582,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
   }
 
   tryCastSpell(spellId: string): ActionSlotUseResult {
+    this.syncLearnedMana();
     const result = new SpellCastService(this.spellbook, {
       getMana: () => this.manaCurrent,
       spendMana: (amount) => this.trySpendMana(amount),
@@ -634,6 +647,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
   }
 
   tick(): void {
+    this.syncLearnedMana();
     this.drainManaCredits();
     const wispRegen = this.runtime.getLightWispManaRegen?.() ?? 0;
     if (!this.manaEnabled || (this.manaRegen <= 0 && wispRegen <= 0)) {
@@ -802,7 +816,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
         return `Add ${label} to your Spell Loadout first.`;
       case 'insufficient-mana': {
         const missing = Math.max(1, Math.ceil(result.manaMissing ?? 1));
-        return `${label} needs more mana - missing ${missing}.`;
+        return `${label} needs ${missing} more mana. Let mana regenerate, use a Mana Potion, or increase capacity with Mana Bloom.`;
       }
       case 'summon-limit':
         return 'Your rat familiar is already out there.';
