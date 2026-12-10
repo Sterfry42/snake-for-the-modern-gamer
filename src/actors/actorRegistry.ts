@@ -546,8 +546,28 @@ export class ActorRegistry {
 
 function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   if (next.flags.eaten === true) {
-    return next.remains ? { ...next, remains: undefined } : next;
+    return next.remains ? { ...next, remains: undefined, presence: undefined } : next;
   }
+  if (previous === next) return next;
+  // Routine resident/guard refreshes must never relocate a corpse, replenish
+  // its possessions, or turn it back into a living actor.
+  if (previous?.remains) {
+    return {
+      ...next,
+      currentRoomId: previous.currentRoomId,
+      presence: previous.presence,
+      hostility: 'dead',
+      health: { current: 0, max: previous.health?.max ?? 1, state: 'dead' },
+      remains: next.remains ?? previous.remains,
+      inventory: {},
+      goal: undefined,
+      goalStack: undefined,
+      scheduleGoal: undefined,
+      speech: undefined,
+      flags: { ...next.flags, dead: true, frontierCampfire: undefined, frontierCampCenter: undefined },
+    };
+  }
+  const presence = next.presence ?? previous?.presence;
   const dead = next.health?.state === 'dead' || next.hostility === 'dead';
   const wasAlive =
     previous && previous.health?.state !== 'dead' && previous.hostility !== 'dead';
@@ -556,13 +576,15 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
     !wasAlive ||
     next.remains ||
     !['human', 'goblin', 'moleman'].includes(next.species) ||
-    !(next.presence ?? previous.presence)
+    !presence
   ) {
     return next;
   }
   return {
     ...next,
-    presence: { ...(next.presence ?? previous.presence)!, materialized: true, stationary: true },
+    presence: { ...presence, materialized: true, stationary: true },
+    hostility: 'dead',
+    health: { current: 0, max: next.health?.max ?? 1, state: 'dead' },
     goal: undefined,
     goalStack: undefined,
     scheduleGoal: undefined,

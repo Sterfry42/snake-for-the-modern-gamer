@@ -1,4 +1,9 @@
-import { frontierFollowerOrders, frontierTravelGroups, reserveFrontierSlot, type FrontierFormationOrder } from '../actors/frontierFormation.js';
+import {
+  frontierFollowerOrders,
+  frontierTravelGroups,
+  reserveFrontierSlot,
+  type FrontierFormationOrder,
+} from '../actors/frontierFormation.js';
 import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import {
   PHONE_STATE_FLAG,
@@ -9194,6 +9199,18 @@ export class SnakeGame implements QuestRuntime {
   }
   private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
+    if (!eaten && this.isHostileHumanoidEnemy(enemy) && !this.actors.getActor(actorId)) {
+      this.actors.registry.ensureEnemyActor({
+        actorId,
+        enemyId: enemy.id,
+        roomId: enemy.roomId,
+        name: enemy.name,
+        encounterKind: enemy.encounterKind,
+        currentHearts: 1,
+        maxHearts: enemy.maxHearts,
+        createdAtRoomNumber: this.getRoomsVisitedCount(),
+      });
+    }
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
       health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
@@ -13625,8 +13642,14 @@ export class SnakeGame implements QuestRuntime {
     for (const group of frontierTravelGroups(this.actors.registry.getByRoom(room.id)).values()) {
       const lead = group[0];
       if (!lead || group.length < 2 || !bodyByActor.has(lead.actor.id)) continue;
-      const target = this.getActorLoadedTravelTarget(lead.actor, room, undefined);
-      const heading = target ? { x: target.x - lead.position.x, y: target.y - lead.position.y } : { x: 0, y: 1 };
+      const destination = lead.actor.goal?.roomId;
+      let heading = { x: 0, y: 1 };
+      if (destination && destination !== room.id && this.isCoordinateRoomId(destination) &&
+          this.isCoordinateRoomId(room.id)) {
+        const [x, y] = this.parseRoomCoordinates(room.id);
+        const [targetX, targetY] = this.parseRoomCoordinates(destination);
+        heading = { x: targetX - x, y: targetY - y };
+      }
       const orders = frontierFollowerOrders(group, heading, (member, position) => {
         const body = bodyByActor.get(member.id);
         return Boolean(body && this.canNpcBodyStandAt(room, body, position) && !occupancy.isOccupied(position, member.id));
@@ -13783,9 +13806,11 @@ export class SnakeGame implements QuestRuntime {
         }
         continue;
       }
-      const formation = actor && decision.kind !== 'fleeThreat' && actor.goal?.reason === 'frontier-party-travel'
-        ? formationOrders.get(actor.id) : undefined;
-      const travelTarget = formation?.target ??
+      let formation =
+        actor && decision.kind !== 'fleeThreat' && actor.goal?.reason === 'frontier-party-travel'
+          ? formationOrders.get(actor.id)
+          : undefined;
+      let travelTarget = formation?.target ??
         (actor && decision.kind !== 'fleeThreat'
           ? huntingTarget
             ? this.reachableActorInteractionTile(room, actor, huntingTarget.position)
@@ -13889,7 +13914,14 @@ export class SnakeGame implements QuestRuntime {
         : !isHostile && !roomDangerActive
           ? Math.max(15, decision.moveCooldown * 3)
           : decision.moveCooldown;
-      const travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      let travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      // A formation is a preference, not a wall. Fall back to the ordinary route
+      // if a slot is separated by a wall, fence or other impassable terrain.
+      if (formation && travelPath === null && actor) {
+        formation = undefined;
+        travelTarget = this.getActorLoadedTravelTarget(actor, room, trackedHead);
+        travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      }
       if (travelTarget && travelPath === undefined) {
         body.moveCooldown = 1;
         continue;
@@ -25525,11 +25557,14 @@ export class SnakeGame implements QuestRuntime {
 
   isRelationshipNpcCombatHostile(profile: RelationshipCandidateProfile): boolean {
     const roomId = profile.homeRoomId ?? this.snake.currentRoomId;
-    return this.getEnemies(roomId).some(
-        (enemy) =>
-          enemy.id === `npc-hostile:${profile.id}` ||
-          (profile.actorId !== undefined && enemy.actorId === profile.actorId),
-      );
+    const enemies = this.replicaSnapshot
+      ? (this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])
+      : this.enemies.getEnemiesInRoom(roomId);
+    return enemies.some(
+      (enemy) =>
+        enemy.id === `npc-hostile:${profile.id}` ||
+        (profile.actorId !== undefined && enemy.actorId === profile.actorId),
+    );
   }
 
   private ensureRelationshipActorForProfile(

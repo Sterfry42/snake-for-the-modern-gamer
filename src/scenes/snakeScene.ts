@@ -25505,6 +25505,8 @@ export default class SnakeScene extends Phaser.Scene {
       id: prop.id,
       x: prop.x,
       y: prop.y,
+      width: prop.kind === 'body' ? 0.95 : prop.kind === 'outpost' ? 0.8 : 0.55,
+      height: prop.kind === 'body' ? 0.3 : prop.kind === 'campfire' ? 0.45 : 0.65,
       visual: { textureKey: prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
         ? ensureActorRemainsTexture(this.runtimeSpriteFactory, prop.identity, prop.kind, Boolean(prop.hasLoot), 64)
         : textures[prop.kind] },

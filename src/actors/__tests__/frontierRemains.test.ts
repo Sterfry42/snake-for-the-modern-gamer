@@ -35,6 +35,24 @@ describe('frontier remains', () => {
     expect(restored.getByRoom('0,0,0', true).find((actor) => actor.id === id)?.remains).toEqual(corpse?.remains);
   });
 
+  it('does not move or revive remains when resident state is refreshed', () => {
+    const registry = new ActorRegistry();
+    const id = makeResident(registry);
+    registry.update(id, (actor) => ({ ...actor, hostility: 'dead' }));
+    registry.update(id, (actor) => ({
+      ...actor,
+      currentRoomId: '1,0,0',
+      health: { current: 3, max: 3, state: 'healthy' },
+      hostility: 'neutral',
+      presence: createActorPresence({ roomId: '1,0,0', position: { x: 7, y: 7 } }),
+    }));
+    const corpse = registry.get(id);
+    expect(corpse?.health?.state).toBe('dead');
+    expect(corpse?.presence?.roomId).toBe('0,0,0');
+    expect(corpse?.presence?.position).toEqual({ x: 3, y: 4 });
+    expect(registry.getByRoom('1,0,0', true)).toHaveLength(0);
+  });
+
   it('does not leave a corpse when an actor is eaten', () => {
     const registry = new ActorRegistry();
     const id = makeResident(registry);

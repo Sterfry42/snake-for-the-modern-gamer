@@ -1,7 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { frontierFormation, frontierFormationSlot, reserveFrontierSlot } from '../frontierFormation.js';
+import {
+  frontierFollowerOrders,
+  frontierFormation,
+  frontierFormationSlot,
+  frontierTravelGroups,
+  reserveFrontierSlot,
+} from '../frontierFormation.js';
+import { createActorFromTownResident } from '../actorFactory.js';
+import { createActorPresence } from '../actorPresence.js';
+import type { Actor } from '../actorTypes.js';
+
+function member(slot: number, x: number, y: number): Actor {
+  const actor = createActorFromTownResident({
+    actorId: `party:${slot}`, residentId: `party:${slot}`, name: 'Guard', role: 'guard',
+    townId: 'town', currentRoomId: '0,0,0',
+  });
+  return {
+    ...actor,
+    presence: createActorPresence({ roomId: '0,0,0', position: { x, y } }),
+    flags: { ...actor.flags, frontierParty: 'party', frontierPartySlot: slot },
+    goal: { kind: 'travelToRoom', priority: 35, roomId: '1,0,0', reason: 'frontier-party-travel' },
+  };
+}
 
 describe('frontier formation geometry', () => {
+  it('promotes the next surviving member and reserves follower orders', () => {
+    const fallen = { ...member(0, 9, 8), hostility: 'dead' as const };
+    const leader = member(1, 8, 8);
+    const follower = member(2, 1, 1);
+    const group = frontierTravelGroups([fallen, follower, leader]).get('party');
+    expect(group?.map(({ actor }) => actor.id)).toEqual([leader.id, follower.id]);
+    const orders = frontierFollowerOrders(group ?? [], { x: 1, y: 0 }, () => true);
+    expect(orders.get(follower.id)).toEqual({ target: { x: 6, y: 7 }, catchUp: true });
+    expect(orders.has(leader.id)).toBe(false);
+  });
+
   it('places guards on opposite flanks, behind a leader heading east', () => {
     const leader = { x: 8, y: 8 };
     const heading = { x: 1, y: 0 };

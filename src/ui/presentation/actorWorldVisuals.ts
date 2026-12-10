@@ -91,15 +91,30 @@ const remainsRecipe: RuntimeSpriteRecipe<'still', RemainsPalette> = {
       pixel(6, 7, 2, 1, '#535b58');
       return;
     }
-    pixel(2, 9, 10, 2, '#252827');
+    pixel(1, 10, 12, 1, '#252827');
     context.save();
-    context.translate(size / 2, size / 2);
-    context.rotate(facing * Math.PI / 2);
-    context.scale(1, 0.78);
-    context.translate(-size / 2, -size / 2);
+    if (facing === 3) {
+      context.translate(size, 0);
+      context.scale(-1, 1);
+    }
     if (identity.species === 'moleman') {
+      context.translate(size / 2, size / 2);
+      context.rotate(Math.PI / 2);
+      context.scale(0.9, 0.78);
+      context.translate(-size / 2, -size / 2);
       molemanSpriteRecipe.draw(context, 'blink', size, MOLEMAN);
     } else {
+      // A prone body has its own silhouette while retaining the exact face,
+      // shroud, ears and hat from the living actor recipe.
+      pixel(5, 5, 6, 5, palette.outlineColor);
+      pixel(6, 6, 4, 3, palette.robeColor);
+      pixel(5, 7, 4, 1, palette.trimColor);
+      pixel(10, 5, 3, 2, palette.outlineColor);
+      pixel(10, 8, 3, 2, palette.outlineColor);
+      pixel(10, 6, 2, 1, palette.robeColor);
+      pixel(10, 8, 2, 1, palette.robeColor);
+      context.translate(-size * 0.08, size * 0.12);
+      context.scale(0.72, 0.72);
       actorFaceSpriteRecipe.draw(context, 'blink', size, palette);
     }
     context.restore();
