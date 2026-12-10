@@ -616,7 +616,7 @@ export class ActorSystem {
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
     this.expireSpeech(context.nowMs, context.roomNumber);
     this.registry.pruneDisposableDeadActors();
-    const loadedRoomActors = this.getActorsInRoom(context.loadedRoomId).length;
+    const loadedRoomActors = this.registry.getRoomActorCount(context.loadedRoomId);
     const metrics: ActorTickMetrics = {
       durationMs: Math.max(0, performance.now() - startedAt),
       totalActors: this.registry.getSize(),
