@@ -1,6 +1,6 @@
 import type { ActorVisualIdentity } from '../../actors/actorVisualIdentity.js';
 import { stableStringHashPositive } from '../../core/math.js';
-import type { EnemyInstance } from '../../systems/enemies.js';
+import { withBanditArcana, type EnemyInstance } from '../../systems/enemies.js';
 import { isMaskedBanditEnemy } from './entityThreat.js';
 import type { RuntimeSpriteFactory, RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { actorFacePalette, actorFaceSpriteRecipe, actorFaceTextureSize } from '../spriteRecipes/actorFaceRecipe.js';
@@ -25,17 +25,18 @@ export function actorWorldPalette(identity: ActorVisualIdentity) {
   const goblin = identity.species === 'goblin' || identity.factionId === 'goblin-camps';
   const shroud = identity.factionId === 'bandits' || identity.role === 'bandit';
   const base = goblin ? GOBLIN : HUMAN_PALETTES[stableStringHashPositive(identity.id) % HUMAN_PALETTES.length]!;
-  return actorFacePalette(identity.id, base, goblin, shroud);
+  const palette = actorFacePalette(identity.id, base, goblin, shroud);
+  return identity.wizard ? { ...palette, hat: 2, hatColor: '#8461a1' } : palette;
 }
 
 export function enemyVisualIdentity(enemy: EnemyInstance): ActorVisualIdentity | undefined {
-  if (enemy.visualIdentity) return enemy.visualIdentity;
+  if (enemy.visualIdentity) return { ...enemy.visualIdentity, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
   if (enemy.encounterKind === 'goblin') {
     return { id: enemy.actorId ?? enemy.id, species: 'goblin', factionId: 'goblin-camps' };
   }
   if (enemy.encounterKind === 'enemy' || enemy.encounterKind === 'npc-hostile' || enemy.encounterKind === 'duelist') {
     const bandit = isMaskedBanditEnemy(enemy);
-    return { id: enemy.actorId ?? enemy.id, species: 'human', factionId: bandit ? 'bandits' : undefined };
+    return { id: enemy.actorId ?? enemy.id, species: 'human', factionId: bandit ? 'bandits' : undefined, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
   }
   return undefined;
 }
