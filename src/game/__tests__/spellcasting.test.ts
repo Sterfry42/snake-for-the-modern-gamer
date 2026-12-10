@@ -89,13 +89,22 @@ describe('arcane spell verbs', () => {
   });
 
   it('emits a fresh Firebolt presentation sequence after a new run', () => {
-    const game = makeGame();
-    expect(game.castFirebolt().fired).toBe(true);
+    const game = new SnakeGame(
+      { ...defaultGameConfig, rng: { seed: 'arcane-presentation-reset' } },
+      new QuestRegistry(),
+    );
+    const cast = () => {
+      const room = game.getCurrentRoom();
+      room.layout = room.layout.map((row) => '.'.repeat(row.length));
+      game.placeSnakeBodyAtLocal(room.id, { x: 4, y: 4 }, { x: 1, y: 0 });
+      expect(game.castFirebolt().fired).toBe(true);
+    };
+    cast();
     const first = game.getFlag<{ sequence: number }>('ui.arcaneAction');
     expect(first).toMatchObject({ kind: 'firebolt', roomId: game.getCurrentRoom().id });
     game.reset({ preserveRunSeed: true });
     expect(game.getFlag('ui.arcaneAction')).toBeUndefined();
-    expect(game.castFirebolt().fired).toBe(true);
+    cast();
     const second = game.getFlag<{ sequence: number }>('ui.arcaneAction');
     expect(second!.sequence).toBeGreaterThan(first!.sequence);
   });
