@@ -1663,6 +1663,16 @@ export const ITEMS: readonly Item[] = [
 
 const ITEM_MAP = new Map<string, Item>(ITEMS.map((item) => [item.id, item]));
 const CHEST_LOOT_ITEM_IDS = [
+  'mana-potion',
+  'potion-phase',
+  'potion-shield',
+  'potion-speed-boost',
+  'recipe-scroll-phase',
+  'recipe-scroll-shield',
+  'recipe-scroll-speed',
+  'spell-tome-firebolt',
+  'spell-tome-arcane-pulse',
+  'spell-tome-magic-missile',
   'healing-potion',
   'senbei',
   'ramen',
