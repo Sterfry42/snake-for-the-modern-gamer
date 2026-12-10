@@ -1,3 +1,4 @@
+import { arcaneShrineReward } from '../world/arcaneShrine.js';
 import {
   frontierFollowerOrders,
   frontierTravelGroups,
@@ -3554,7 +3555,12 @@ export class SnakeGame implements QuestRuntime {
         } else {
           let awardedName: string | undefined;
           let awardedId: string | undefined;
-          if (room.cave) {
+          const shrineReward = arcaneShrineReward(room);
+          if (shrineReward) {
+            awardedId = shrineReward;
+            this.addItem(awardedId, 1);
+            awardedName = getItem(awardedId)?.name ?? awardedId;
+          } else if (room.cave) {
             awardedId = this.cavesRuntime.pickRewardId(room.cave.templateId, `chest:${room.id}`);
             this.addItem(awardedId, 1);
             awardedName = getItem(awardedId)?.name ?? awardedId;
