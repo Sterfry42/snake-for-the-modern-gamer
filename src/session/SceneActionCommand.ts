@@ -98,7 +98,7 @@ export type SceneActionCommand = { playerId: PlayerId } & (
     }
   | {
       type: 'worldInteraction';
-      action: 'alchemy' | 'quest-target';
+      action: 'alchemy' | 'quest-target' | 'arcane-shrine';
       optionId?: string;
     }
   | {
