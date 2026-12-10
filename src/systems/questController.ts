@@ -123,6 +123,10 @@ export class QuestController {
       return null;
     }
     const quest = this.offered;
+    if (!isQuestInCirculation(quest.id) || !this.canOfferFromGiver(quest, runtime, this.offeredByRoomId)) {
+      this.rejectOffered();
+      return null;
+    }
     this.offered = null;
     const giverRoomId = this.offeredByRoomId;
     this.offeredByRoomId = undefined;

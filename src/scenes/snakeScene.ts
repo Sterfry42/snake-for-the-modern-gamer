@@ -23425,6 +23425,10 @@ export default class SnakeScene extends Phaser.Scene {
           const response = await this.actorIntent('take-quest');
           const quest = response.actorOutcome?.quest;
           if (!response.ok || !quest) return;
+          if (quest.state !== 'available') {
+            this.showQuestDialogue(profile.displayName, [`${quest.state === 'completed' ? 'Completed' : 'Already accepted'}: ${quest.label}.`], { onClose: () => this.closeQuestPopup() }, { closeLabel: 'Leave' }, this.speakerForRelationshipProfile(profile, conversationPortraitId));
+            return;
+          }
           this.juice.questOffered();
           this.showQuestDialogue(
             profile.displayName,

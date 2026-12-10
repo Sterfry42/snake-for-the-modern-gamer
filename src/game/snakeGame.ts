@@ -9624,8 +9624,21 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (actor.role === 'questGiver' && this.isCurrentTownLargeQuestGiverActor(actor.id) && !this.getTownLargeQuestForActor(actor.id)) {
+      menu.options = menu.options.filter((option) => option.id !== 'take-quest');
+    }
     if (actor.role !== 'questGiver' && this.getProfessionQuestForActor(actor.id)) {
       menu.options.push({ id: 'take-quest', label: 'Take Quest', enabled: true, priority: 86 });
+    }
+    for (const instance of this.getStagedQuestInstances()) {
+      if (this.canTurnInStagedQuest(instance, actor)) {
+        const quest = this.registry.getById(instance.questId);
+        menu.options.push({
+          id: `quest:turn-in:${instance.questId}`,
+          label: `Complete: ${quest?.label ?? instance.questId}`,
+          enabled: true, priority: 98,
+        });
+      }
     }
     if (this.isFarmOrderRecipient(actor)) {
       const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG)!;
@@ -9830,11 +9843,21 @@ export class SnakeGame implements QuestRuntime {
       }
       return { ok: true, action: actionId, actorId, message };
     }
+    if (actionId.startsWith('quest:turn-in:')) {
+      const questId = actionId.slice('quest:turn-in:'.length);
+      const instance = this.getStagedQuestInstances().find((entry) => entry.questId === questId);
+      if (!instance || !this.canInteractWithActor(actorId) || !this.canTurnInStagedQuest(instance, actor)) {
+        return { ok: false, action: actionId, actorId, message: 'This is not your quest recipient or the objective is unfinished.', reason: 'unsupported-action' };
+      }
+      const result = this.tryGetStagedQuestTurnIn(this.snake.currentRoomId, actorId, questId);
+      if (result?.quest) return { ok: true, action: actionId as `quest:${string}`, actorId, message: `Thank you! Completed: ${result.quest.label}.` };
+      return { ok: false, action: actionId, actorId, message: 'That quest is no longer ready.', reason: 'unsupported-action' };
+    }
     if (actionId === 'quest:farm-harvest-order:deliver') {
       const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG);
       const plan = order && this.farmOrderDeliveryPlan(order);
       if (!order || !plan || !this.isFarmOrderRecipient(actor) || !this.canInteractWithActor(actorId)) {
-        return { ok: false, action: actionId, actorId, message: 'The delivery is not ready or this is not your customer.' };
+        return { ok: false, action: actionId, actorId, message: 'The delivery is not ready or this is not your customer.', reason: 'unsupported-action' };
       }
       for (const [id, count] of plan) this.inventory.removeItem(id, count);
       this.questController.completeQuestById(FARM_ORDER_ID, this);
@@ -20814,6 +20837,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   acceptOfferedQuest(actorId?: string): Quest | null {
+    if (actorId && !this.canInteractWithActor(actorId)) return null;
     const quest = this.questController.acceptOffered(this);
     if (quest) {
       this.recordQuestOrigin(quest.id, actorId);
@@ -20964,15 +20988,15 @@ export class SnakeGame implements QuestRuntime {
   requestQuestFromActor(actorId: string): QuestGiverRequest {
     const actor = this.actors.getActor(actorId);
     if (!actor || !this.canInteractWithActor(actorId)) return { quest: null, state: 'none' };
-    if (actor.role === 'questGiver') return this.requestQuestFromGiver(this.snake.currentRoomId);
+    if (actor.role === 'questGiver') return this.requestQuestFromGiver(this.snake.currentRoomId, actorId);
     const candidate = this.getProfessionQuestForActor(actorId);
     if (!candidate) return { quest: null, state: 'none' };
     const quest = this.questController.offerSpecificQuestById(candidate.id, this, this.snake.currentRoomId);
     return { quest, state: quest ? 'available' : 'none' };
   }
 
-  requestQuestFromGiver(roomId: string): QuestGiverRequest {
-    const turnIn = this.tryGetStagedQuestTurnIn(roomId);
+  requestQuestFromGiver(roomId: string, actorId?: string): QuestGiverRequest {
+    const turnIn = this.tryGetStagedQuestTurnIn(roomId, actorId);
     if (turnIn) {
       return turnIn;
     }
@@ -21013,10 +21037,14 @@ export class SnakeGame implements QuestRuntime {
     const selectedQuestId = this.getFlag<string>(key);
     const offerable = this.questController
       .getOfferableQuests(this, this.snake.currentRoomId)
-      .filter((candidate) => !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) && !CONTEXT_ONLY_QUEST_IDS.has(candidate.id))
+      .filter((candidate) => !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) && !CONTEXT_ONLY_QUEST_IDS.has(candidate.id) && !PROFESSION_QUEST_IDS.has(candidate.id) && !BOUNTY_QUEST_IDS.has(candidate.id))
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
-      return offerable.find((quest) => quest.id === selectedQuestId) ?? null;
+      const assigned = offerable.find((quest) => quest.id === selectedQuestId);
+      if (assigned) return assigned;
+      if (this.questController.getAcceptedIds().includes(selectedQuestId)) return null;
+      // An old save may have an assignment removed by the offer-policy overhaul.
+      this.setFlag(key, undefined);
     }
     const quest = offerable.sort(
       (a, b) =>
@@ -21068,8 +21096,9 @@ export class SnakeGame implements QuestRuntime {
     if (questId === FARM_HARVEST_ID || questId === FARM_ORDER_ID)
       return giverRoomId === this.snake.currentRoomId && this.getCurrentRoom().village?.archetype === 'farming' &&
         (questId !== FARM_ORDER_ID || CROPS.some((crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(this.atmosphere.getState().season)));
-    if (questId === FARM_HELP_ID) return this.world.peekCachedRoom(giverRoomId)?.village?.archetype === 'farming' &&
-      this.farming.cells(giverRoomId).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3;
+    if (questId === FARM_HELP_ID) return giverRoomId === this.snake.currentRoomId && this.world.peekCachedRoom(giverRoomId)?.village?.archetype === 'farming' &&
+      this.farming.cells(giverRoomId).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3 &&
+      CROPS.some((crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(this.atmosphere.getState().season));
     if (questId === FISHING_DERBY_QUEST_ID) {
       return (
         giverRoomId === this.snake.currentRoomId &&
@@ -21190,7 +21219,7 @@ export class SnakeGame implements QuestRuntime {
         if (instance.stage === 'return-to-giver') {
           markers.push({
             questId: instance.questId,
-            roomId: instance.giverRoomId,
+            roomId: this.stagedReturnRoom(instance),
             kind: 'turn-in',
             label: 'Tax Collector',
             color: 0x5dd6a2,
@@ -21212,7 +21241,7 @@ export class SnakeGame implements QuestRuntime {
         const carrying = instance.stage === 'carry-baby' || instance.carriedItemId === 'quest-baby';
         markers.push({
           questId: instance.questId,
-          roomId: carrying ? instance.giverRoomId : (instance.targetRoomId ?? instance.giverRoomId),
+          roomId: carrying ? this.stagedReturnRoom(instance) : (instance.targetRoomId ?? instance.giverRoomId),
           kind: carrying ? 'turn-in' : 'target',
           label: carrying ? 'Parent' : 'Baby',
           color: carrying ? 0x5dd6a2 : 0x9ad1ff,
@@ -21233,7 +21262,7 @@ export class SnakeGame implements QuestRuntime {
           instance.carriedItemId === 'goblin-ledger-stamp';
         markers.push({
           questId: instance.questId,
-          roomId: carrying ? instance.giverRoomId : (instance.targetRoomId ?? instance.giverRoomId),
+          roomId: carrying ? this.stagedReturnRoom(instance) : (instance.targetRoomId ?? instance.giverRoomId),
           kind: carrying ? 'turn-in' : 'target',
           label: carrying ? 'Goblin Clerk' : 'Ledger Stamp',
           color: carrying ? 0xb6ff6a : 0xffd166,
@@ -21244,7 +21273,7 @@ export class SnakeGame implements QuestRuntime {
           questId: instance.questId,
           roomId:
             instance.stage === 'return-to-giver'
-              ? instance.giverRoomId
+              ? this.stagedReturnRoom(instance)
               : (bossRoomId ?? instance.targetRoomId ?? instance.giverRoomId),
           kind: instance.stage === 'return-to-giver' ? 'turn-in' : 'danger',
           label: instance.stage === 'return-to-giver' ? 'Time Traveler' : 'Freak You',
@@ -27962,8 +27991,10 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private findMappedTreasureRoom(origin: string, excluded: readonly string[] = []): string | undefined {
-    if (!parseCoordinateRoomId(origin)) return undefined;
-    const candidates = this.getObjectiveRoomCandidates(origin, 3, 6)
+    const coordinate = parseCoordinateRoomId(origin);
+    if (!coordinate) return undefined;
+    const surface = `${coordinate.x},${coordinate.y},0`;
+    const candidates = this.getObjectiveRoomCandidates(surface, 3, 6)
       .filter((id) => !excluded.includes(id) && getBiomeForRoom(id).id !== 'sunken-ocean')
       .filter((id) => {
         const known = this.world.peekCachedRoom(id);
@@ -28277,15 +28308,45 @@ export class SnakeGame implements QuestRuntime {
     return timedOut;
   }
 
-  private tryGetStagedQuestTurnIn(roomId: string): QuestGiverRequest | null {
-    const instance = this.getStagedQuestInstances().find(
-      (quest) =>
-        quest.giverRoomId === roomId &&
-        (quest.stage === 'return-to-giver' ||
-          (quest.questId === 'green-purchase' &&
-            quest.stage === 'escape-radiation' &&
-            quest.carriedItemId === 'radioactive-substance')),
-    );
+  private stagedTurnInReady(instance: StagedQuestInstance): boolean {
+    return instance.questId !== 'deep-lying-bouquet' && this.getActiveQuests().some((quest) => quest.id === instance.questId) &&
+      (instance.stage === 'return-to-giver' ||
+        (instance.questId === 'green-purchase' && instance.stage === 'escape-radiation' && instance.carriedItemId === 'radioactive-substance'));
+  }
+
+  private getStagedGiverActor(instance: StagedQuestInstance): Actor | undefined {
+    if (instance.questId === 'green-purchase' || instance.questId === 'deep-lying-bouquet') return undefined;
+    const origin = this.getFlag<{ actorId?: string }>('quest.giver.' + instance.questId);
+    const actor = origin?.actorId ? this.actors.getActor(origin.actorId) : undefined;
+    return actor && !actor.remains && actor.health?.state !== 'dead' && actor.hostility !== 'dead' && actor.flags.dead !== true ? actor : undefined;
+  }
+
+  private stagedReturnRoom(instance: StagedQuestInstance): string {
+    const room = this.getStagedGiverActor(instance)?.presence?.roomId;
+    return room && this.visitedRooms.has(room) ? room : instance.giverRoomId;
+  }
+
+  private canTurnInStagedQuest(instance: StagedQuestInstance, actor: Actor): boolean {
+    if (!this.stagedTurnInReady(instance) || actor.remains || actor.hostility === 'hostile' ||
+        actor.hostility === 'dead' || !actorCanSpeakNow(actor) || actor.presence?.roomId !== this.snake.currentRoomId) return false;
+    const original = this.getStagedGiverActor(instance);
+    if (original) return original.id === actor.id;
+    return actor.presence.roomId === instance.giverRoomId &&
+      (actor.role === 'questGiver' || actor.role === 'goblinClerk' ||
+        (Boolean(this.getFlag<{ actorId?: string }>('quest.giver.' + instance.questId)?.actorId) &&
+          ['resident', 'shopkeeper', 'goblinMerchant', 'civicOfficial'].includes(actor.role)));
+  }
+
+  private tryGetStagedQuestTurnIn(roomId: string, actorId?: string, questId?: string): QuestGiverRequest | null {
+    const actor = actorId ? this.actors.getActor(actorId) : undefined;
+    const instance = this.getStagedQuestInstances().find((entry) => {
+      if (questId && entry.questId !== questId) return false;
+      if (!this.stagedTurnInReady(entry)) return false;
+      if (actorId) return Boolean(actor && this.canInteractWithActor(actorId) && this.canTurnInStagedQuest(entry, actor));
+      // Legacy tile interaction still works for old saves/static quest givers.
+      const original = this.getStagedGiverActor(entry);
+      return entry.giverRoomId === roomId && (!original || this.canInteractWithActor(original.id));
+    });
     if (!instance) {
       return null;
     }

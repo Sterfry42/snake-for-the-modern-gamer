@@ -98,6 +98,16 @@ describe('quest controller acceptance and restore', () => {
     expect(controller.getActive()).toEqual([]);
   });
 
+  it('revalidates the giver context before accepting a stale offer', () => {
+    const { controller, runtime, first } = fixture();
+    let available = true;
+    runtime.canOfferQuestFromGiver = () => available;
+    expect(controller.offerSpecificQuestById(first.id, runtime, '1,1,0')).toBe(first);
+    available = false;
+    expect(controller.acceptOffered(runtime)).toBeNull();
+    expect(controller.getActive()).toEqual([]);
+    expect(controller.getAcceptedIds()).toEqual([]);
+  });
   it('allows required progression to enter a full optional journal', () => {
     const { controller, runtime, first, second } = fixture(1);
     expect(controller.acceptSpecificQuestById('first', runtime)).toBe(first);
