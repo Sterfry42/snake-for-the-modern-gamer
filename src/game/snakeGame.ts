@@ -1,3 +1,4 @@
+import { frontierFollowerOrders, frontierTravelGroups, reserveFrontierSlot, type FrontierFormationOrder } from '../actors/frontierFormation.js';
 import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import {
   PHONE_STATE_FLAG,
@@ -5213,23 +5214,43 @@ export class SnakeGame implements QuestRuntime {
       );
       if (busy) continue;
       if (camp && gathered && partyRoom && !partyRoom.town && !partyRoom.village && !partyRoom.goblinCamp) {
-        const fire = leader.flags.frontierCampfire;
+        const fire = leader.flags.frontierCampCenter ?? leader.flags.frontierCampfire;
         const center = fire && typeof fire === 'object' && 'x' in fire && 'y' in fire
           ? { x: Number(fire.x), y: Number(fire.y) }
           : this.resolveActorMaterializationPosition(partyRoom, this.findTownPatrolPosition(partyRoom, 4));
+        const reserved = new Set([`${center.x},${center.y}`]);
+        const armed = group.filter((actor) => actor.role === 'guard' || actor.role === 'bandit');
+        const sentry = armed.length ? armed[this.getAtmosphereState().worldDay % armed.length] : undefined;
         for (const [index, actor] of group.entries()) {
-          if (actor.goal?.reason === 'frontier-camp' && actor.goal.roomId === oldDestination) continue;
+          const isSentry = actor.id === sentry?.id;
           const offset = CARDINAL_DIRECTIONS[index % CARDINAL_DIRECTIONS.length]!;
-          const position = this.resolveActorMaterializationPosition(partyRoom, {
-            x: center.x + offset.x,
-            y: center.y + offset.y,
+          const distance = isSentry ? 2 : 1;
+          const desired = { x: center.x + offset.x * distance, y: center.y + offset.y * distance };
+          const existing = actor.goal?.reason === 'frontier-camp' ? actor.goal.targetPosition : undefined;
+          const position = reserveFrontierSlot(existing ?? desired, reserved, (candidate) => {
+            if (actor.presence?.position.x === candidate.x && actor.presence.position.y === candidate.y) return true;
+            return this.isWalkableUnoccupiedActorTile(partyRoom, candidate);
           });
-          this.actors.registry.update(actor.id, (current) => ({
-            ...current,
-            flags: { ...current.flags, frontierCampfire: index === 0 ? center : undefined },
-          }));
+          if (!position) continue;
+          const nextKind = isSentry ? 'defendArea' : 'sleep';
+          const oldCenter = actor.flags.frontierCampCenter;
+          const oldFire = actor.flags.frontierCampfire;
+          const sameCenter = oldCenter && typeof oldCenter === 'object' && 'x' in oldCenter && 'y' in oldCenter &&
+            oldCenter.x === center.x && oldCenter.y === center.y;
+          if (!sameCenter || (index === 0 ? !oldFire : Boolean(oldFire))) {
+            this.actors.registry.update(actor.id, (current) => ({
+              ...current,
+              flags: {
+                ...current.flags,
+                frontierCampCenter: center,
+                frontierCampfire: index === 0 ? center : undefined,
+              },
+            }));
+          }
+          if (actor.goal?.reason === 'frontier-camp' && actor.goal.kind === nextKind &&
+              existing?.x === position.x && existing.y === position.y) continue;
           this.actors.requestGoal(actor.id, {
-            kind: index === 0 && (actor.role === 'guard' || actor.role === 'bandit') ? 'defendArea' : 'sleep',
+            kind: nextKind,
             priority: 35,
             roomId: oldDestination,
             targetPosition: position,
@@ -5261,6 +5282,7 @@ export class SnakeGame implements QuestRuntime {
             frontierDestination: target,
             frontierNextDepartureAtMs: nextDeparture,
             frontierCampfire: undefined,
+            frontierCampCenter: undefined,
           },
         }));
         this.actors.requestGoal(actor.id, {
@@ -13597,11 +13619,30 @@ export class SnakeGame implements QuestRuntime {
         blocksMovement: true,
       })),
     ]);
+    const bodyByActor = new Map(bodies.flatMap((body) => body.actorId ? [[body.actorId, body] as const] : []));
+    const formationOrders = new Map<string, FrontierFormationOrder>();
+    const slowLeaders = new Set<string>();
+    for (const group of frontierTravelGroups(this.actors.registry.getByRoom(room.id)).values()) {
+      const lead = group[0];
+      if (!lead || group.length < 2 || !bodyByActor.has(lead.actor.id)) continue;
+      const target = this.getActorLoadedTravelTarget(lead.actor, room, undefined);
+      const heading = target ? { x: target.x - lead.position.x, y: target.y - lead.position.y } : { x: 0, y: 1 };
+      const orders = frontierFollowerOrders(group, heading, (member, position) => {
+        const body = bodyByActor.get(member.id);
+        return Boolean(body && this.canNpcBodyStandAt(room, body, position) && !occupancy.isOccupied(position, member.id));
+      });
+      for (const [id, order] of orders) formationOrders.set(id, order);
+      if ([...orders.values()].some((order) => order.catchUp)) slowLeaders.add(lead.actor.id);
+    }
     for (const body of bodies) {
       if (body.actorId && enemies.some((enemy) => enemy.actorId === body.actorId)) continue;
       const state = this.relationshipController.getState(body.relationshipId);
       const isHostile = state?.stage === 'hostile' || state?.stage === 'murderous';
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+      if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') {
+        this.removeNpcBody(body.relationshipId);
+        continue;
+      }
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
       const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
       const lawHead =
@@ -13742,12 +13783,14 @@ export class SnakeGame implements QuestRuntime {
         }
         continue;
       }
-      const travelTarget =
-        actor && decision.kind !== 'fleeThreat'
+      const formation = actor && decision.kind !== 'fleeThreat' && actor.goal?.reason === 'frontier-party-travel'
+        ? formationOrders.get(actor.id) : undefined;
+      const travelTarget = formation?.target ??
+        (actor && decision.kind !== 'fleeThreat'
           ? huntingTarget
             ? this.reachableActorInteractionTile(room, actor, huntingTarget.position)
             : this.getActorLoadedTravelTarget(actor, room, trackedHead)
-          : undefined;
+          : undefined);
       if (
         actor?.goal?.kind === 'attackActor' &&
         actor.goal.targetActorId &&
@@ -13822,7 +13865,11 @@ export class SnakeGame implements QuestRuntime {
       }
       const travelCooldown = encounterSeeking
         ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 3))
-        : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
+        : formation?.catchUp
+          ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 2))
+          : actor && slowLeaders.has(actor.id)
+            ? ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS * 2
+            : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
       if (travelTarget && body.moveCooldown > travelCooldown) {
         body.moveCooldown = 0;
       }
@@ -13876,6 +13923,7 @@ export class SnakeGame implements QuestRuntime {
         actor &&
         actor.goal?.roomId &&
         actor.goal.roomId !== room.id &&
+        !formation &&
         travelTarget &&
         this.actorReachedLoadedTransitionTarget(room, body.position, travelTarget)
       ) {
@@ -15465,8 +15513,9 @@ export class SnakeGame implements QuestRuntime {
           ? actor.speech
           : this.createActorSpeech('Help!', 'reactive', source.id, 2_000),
     }));
+    const shell = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === target.id);
+    if (shell) shell.currentHearts = nextCurrent;
     if (nextCurrent <= 0) {
-      const shell = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === target.id);
       if (shell) this.enemies.removeEnemy(shell.id);
       const body = this.getNpcBodiesInRoom(roomId).find((entry) => entry.actorId === target.id);
       if (body) this.removeNpcBody(body.relationshipId);
@@ -21681,6 +21730,7 @@ export class SnakeGame implements QuestRuntime {
     if (this.replicaSnapshot)
       return [...(this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])];
     return this.enemies.getEnemiesInRoom(roomId).map((enemy) => {
+      if (!['enemy', 'npc-hostile', 'goblin', 'duelist'].includes(enemy.encounterKind ?? '')) return enemy;
       const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
       const visualIdentity = actor ? actorVisualIdentity(actor) : undefined;
       return visualIdentity ? { ...enemy, visualIdentity } : enemy;
@@ -25475,9 +25525,7 @@ export class SnakeGame implements QuestRuntime {
 
   isRelationshipNpcCombatHostile(profile: RelationshipCandidateProfile): boolean {
     const roomId = profile.homeRoomId ?? this.snake.currentRoomId;
-    return this.enemies
-      .getEnemiesInRoom(roomId)
-      .some(
+    return this.getEnemies(roomId).some(
         (enemy) =>
           enemy.id === `npc-hostile:${profile.id}` ||
           (profile.actorId !== undefined && enemy.actorId === profile.actorId),

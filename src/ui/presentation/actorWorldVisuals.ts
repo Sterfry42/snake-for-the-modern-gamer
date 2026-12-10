@@ -1,6 +1,7 @@
 import type { ActorVisualIdentity } from '../../actors/actorVisualIdentity.js';
 import { stableStringHashPositive } from '../../core/math.js';
 import type { EnemyInstance } from '../../systems/enemies.js';
+import { isMaskedBanditEnemy } from './entityThreat.js';
 import type { RuntimeSpriteFactory, RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { actorFacePalette, actorFaceSpriteRecipe, actorFaceTextureSize } from '../spriteRecipes/actorFaceRecipe.js';
 import { molemanSpriteRecipe } from '../spriteRecipes/molemanRecipe.js';
@@ -33,8 +34,7 @@ export function enemyVisualIdentity(enemy: EnemyInstance): ActorVisualIdentity |
     return { id: enemy.actorId ?? enemy.id, species: 'goblin', factionId: 'goblin-camps' };
   }
   if (enemy.encounterKind === 'enemy' || enemy.encounterKind === 'npc-hostile' || enemy.encounterKind === 'duelist') {
-    const bandit = /bandit|raider/i.test(enemy.id + (enemy.name ?? '')) ||
-      (enemy.encounterKind === 'enemy' && !enemy.name);
+    const bandit = isMaskedBanditEnemy(enemy);
     return { id: enemy.actorId ?? enemy.id, species: 'human', factionId: bandit ? 'bandits' : undefined };
   }
   return undefined;
@@ -71,7 +71,7 @@ const remainsRecipe: RuntimeSpriteRecipe<'still', RemainsPalette> = {
   getPaletteKey({ identity, kind, hasLoot, facing }) {
     // Cache by finite visual traits, not by actor ID.
     const palette = actorWorldPalette(identity);
-    const face = identity.species === 'moleman' ? 'moleman' : actorFaceSpriteRecipe.getPaletteKey(palette);
+    const face = identity.species === 'moleman' && kind === 'body' ? 'moleman' : actorFaceSpriteRecipe.getPaletteKey(palette);
     return [face, kind, hasLoot, facing].join(':');
   },
   draw(context, _variant, size, { identity, kind, hasLoot, facing }) {

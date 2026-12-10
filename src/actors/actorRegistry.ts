@@ -509,8 +509,8 @@ export class ActorRegistry {
       const active = Boolean(next && next.health?.state !== 'dead' && next.hostility !== 'dead');
       const membership: Record<ActorWorkKind, boolean> = {
         active,
-        schedule: Boolean(next?.schedule),
-        speech: Boolean(next?.speech),
+        schedule: active && Boolean(next?.schedule),
+        speech: active && Boolean(next?.speech),
         travel: active && Boolean(next?.goal?.roomId),
         'sleep-interruption': next?.flags.sleepInterrupted === true,
         business: active && Boolean(next && townBusinessPolicyForRole(next.role)),
@@ -562,7 +562,12 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   }
   return {
     ...next,
-    presence: next.presence ?? previous.presence,
+    presence: { ...(next.presence ?? previous.presence)!, materialized: true, stationary: true },
+    goal: undefined,
+    goalStack: undefined,
+    scheduleGoal: undefined,
+    speech: undefined,
+    flags: { ...next.flags, frontierCampfire: undefined, frontierCampCenter: undefined },
     remains: { kind: 'body', score: next.role === 'bandit' ? 6 : 2, inventory: { ...next.inventory } },
     inventory: {},
   };

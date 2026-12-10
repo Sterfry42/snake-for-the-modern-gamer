@@ -145,6 +145,12 @@ export function inferActorActivity(args: {
     return activity('walking', 'brain', args.roomNumber);
   }
   if (args.actor.goal?.kind === 'sleep' && args.actor.flags.sleepInterrupted !== true) {
+    const target = args.actor.goal.targetPosition;
+    const position = args.actor.presence?.position;
+    if (args.actor.goal.reason === 'frontier-camp' && target && position &&
+        (position.x !== target.x || position.y !== target.y)) {
+      return activity('walking', 'brain', args.roomNumber);
+    }
     return activity('sleeping', 'schedule', args.roomNumber);
   }
   if (args.actor.goal?.reason?.includes('shelter')) {

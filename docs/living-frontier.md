@@ -16,3 +16,10 @@
 5. Observe a settlement raid at low wanted level and compare dangerous animals that chase against those that only cause contact damage.
 
 Timing, encounter frequency, party routing, and multiplayer behavior require runtime validation.
+
+## Depth pass
+
+- Human and goblin military groups travel in wedges, civilian parties in columns, and bandits in a loose stagger. Followers use reserved walkable slots around the local leader, catch up when separated, and return to the normal room-exit path when the leader leaves. This is local formation steering, not rigid synchronized animation.
+- Camps reserve distinct resting tiles, retain a shared fire position and rotate armed sentry duty by world day.
+- Resident, hostile and corpse rendering now share a stable actor appearance descriptor and sprite recipes, with threat rings as overlays rather than identity changes. Corpse poses retain shrouds, hats and goblin ears; loot is indicated with a small pouch. Graves retain the name and palette accent.
+- Test crowded exits, obstacles, leader death, daybreak, and save/reload; compare a resident immediately before and after hostility in both camera modes.
