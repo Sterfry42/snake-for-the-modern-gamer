@@ -1,3 +1,13 @@
+import {
+  animalThreatColor,
+  enemyThreatColor,
+  isMaskedBanditEnemy,
+} from './presentation/entityThreat.js';
+import {
+  actorFacePalette,
+  actorFaceSpriteRecipe,
+  actorFaceTextureSize,
+} from './spriteRecipes/actorFaceRecipe.js';
 import { villageDressingAt, type VillageDressing } from '../world/village.js';
 import { getManualMovementBounds } from '../world/manualMovementPolicy.js';
 import type { TownBuildingKind } from '../world/town.js';
@@ -4001,11 +4011,29 @@ export class SnakeRenderer {
 
       const segments =
         enemy.encounterKind === 'rival-snake' && enemy.body?.length ? enemy.body : [enemy.position];
-      const textureKeys = this.spriteFactory.ensureRecipe(
-        enemySpriteRecipe,
-        this.grid.cell,
-        this.paletteForEnemy(enemy),
-      );
+      const bandit = isMaskedBanditEnemy(enemy);
+      const threatColor = enemyThreatColor(enemy);
+      const banditSize = actorFaceTextureSize(this.grid.cell);
+      const textureKeys = this.spriteFactory.ensureRecipe(enemySpriteRecipe, this.grid.cell, {
+        ...this.paletteForEnemy(enemy),
+        threatColor,
+      });
+      const banditTextures = bandit
+        ? this.spriteFactory.ensureRecipe(actorFaceSpriteRecipe, banditSize, {
+            ...actorFacePalette(
+              enemy.actorId ?? enemy.id,
+              {
+                robeColor: '#a23e48',
+                trimColor: '#702b39',
+                outlineColor: '#211f27',
+                eyeColor: '#fff1bd',
+              },
+              false,
+              true,
+            ),
+            threatColor,
+          })
+        : undefined;
       segments.forEach((segment, segmentIndex) => {
         const sprite = this.ensureEnemySprite(spriteIndex);
         spriteIndex += 1;
@@ -4013,12 +4041,20 @@ export class SnakeRenderer {
           segmentIndex === 0
             ? this.resolveEnemyVariant(enemy)
             : ('enemy-down' as EnemySpriteVariant);
-        const size = enemy.encounterKind === 'rival-snake' ? this.grid.cell * 0.82 : this.grid.cell;
+        const size = bandit
+          ? banditSize
+          : enemy.encounterKind === 'rival-snake'
+            ? this.grid.cell * 0.82
+            : this.grid.cell;
         const presentationPosition = this.getPresentationTilePosition(
           `enemy:${enemy.id}:${segmentIndex}`,
         );
         sprite
-          .setTexture(textureKeys[variant])
+          .setTexture(
+            banditTextures
+              ? banditTextures[this.scene.time.now % 4500 < 180 ? 'blink' : 'idle']
+              : textureKeys[variant],
+          )
           .setPosition(
             this.scaledPx(
               (presentationPosition?.x ?? offset.x + segment.x) * this.grid.cell +
@@ -4328,7 +4364,7 @@ export class SnakeRenderer {
       const textureKeys = this.spriteFactory.ensureRecipe(
         animalSpriteRecipe,
         this.grid.cell,
-        this.paletteForAnimal(animal),
+        { ...this.paletteForAnimal(animal), threatColor: animalThreatColor(animal) },
       );
       const presentationPosition = this.getPresentationTilePosition(`animal:${animal.id}`);
       sprite

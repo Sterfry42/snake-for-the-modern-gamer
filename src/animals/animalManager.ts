@@ -370,10 +370,10 @@ export class AnimalManager {
       this.isSnakeCharging(animal.position, headLocal, _snakeDirection)
     ) {
       const next = this.tryMoveAway(animal, room, headLocal, this.isWalkableAnimalTile);
-      return next ? { ...animal, position: next } : animal;
+      return { ...animal, position: next ?? animal.position, avoidingPlayer: true };
     }
     const next = this.tryMoveToward(animal, room, headLocal, this.isWalkableAnimalTile);
-    return next ? { ...animal, position: next } : animal;
+    return { ...animal, position: next ?? animal.position, avoidingPlayer: false };
   }
 
   private moveGraze(

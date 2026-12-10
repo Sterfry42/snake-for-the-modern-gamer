@@ -25268,7 +25268,12 @@ export default class SnakeScene extends Phaser.Scene {
         ? this.paletteForGoblinResident('neutral')
         : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
-      const palette = actorFacePalette(resident.actorId, base, isGoblin);
+      const palette = actorFacePalette(
+        resident.actorId,
+        base,
+        isGoblin,
+        actor.factionId === 'bandits',
+      );
       const textures =
         actor.species === 'moleman'
           ? this.getMolemanWorldTextures()
@@ -25462,7 +25467,7 @@ export default class SnakeScene extends Phaser.Scene {
             : this.runtimeSpriteFactory.ensureRecipe(
                 actorFaceSpriteRecipe,
                 actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-                actorFacePalette(profile.actorId, base, isGoblin),
+                actorFacePalette(profile.actorId, base, isGoblin, actor.factionId === 'bandits'),
               );
         return [
           {

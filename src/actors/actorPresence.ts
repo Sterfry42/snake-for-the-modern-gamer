@@ -372,6 +372,18 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
   );
 
   for (const actor of liveActors) {
+    // Faction membership does not conscript civilians or passive prey into combat.
+    if (
+      actor.role !== 'animalPredator' &&
+      actor.role !== 'bandit' &&
+      actor.role !== 'duelist' &&
+      actor.role !== 'guard' &&
+      actor.role !== 'gateGuard' &&
+      actor.flags.raidDefender !== true &&
+      !actor.combat?.armed
+    ) {
+      continue;
+    }
     const actorFaction = actorPrimaryFaction(actor);
     const target = liveActors.find((candidate) => {
       if (candidate.id === actor.id) return false;

@@ -60,6 +60,15 @@ describe('FactionEventSystem', () => {
     ).toBeGreaterThan(0);
   });
 
+  it('does not turn personal warrants into bandit raids', () => {
+    const factions = new FactionEventSystem();
+    const context = { roomId: '1,0,0', biomeDanger: 2, createdAt: 5 };
+    expect(factions.maybeCreateRaidWarning({ ...context, wantedLevel: 5 })).toBeUndefined();
+    expect(
+      factions.maybeCreateRaidWarning({ ...context, regionalBanditPressure: 20 }),
+    ).toBeDefined();
+  });
+
   it('moves events through aftermath and resolved phases', () => {
     const factions = new FactionEventSystem();
     const event = factions.createEvent({

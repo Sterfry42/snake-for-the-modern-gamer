@@ -11871,6 +11871,7 @@ export class SnakeGame implements QuestRuntime {
     const currentRoomNumber = this.getRoomsVisitedCount();
     this.rumors.tick(currentRoomNumber);
     this.factionEvents.tick(currentRoomNumber);
+    this.maybeStartAmbientSettlementRaid(room, currentRoomNumber);
     for (const event of this.factionEvents.getEventsForRoom(room.id, 8)) {
       if (
         event.type === 'raid-warning' &&
@@ -11888,6 +11889,40 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     this.setFlag('factions.v2.save', this.factionEvents.save());
+  }
+
+  /** Bounded, deterministic encounter scheduling for the occupied settlement only. */
+  private maybeStartAmbientSettlementRaid(room: RoomSnapshot, roomNumber: number): void {
+    if (
+      roomNumber < 6 ||
+      room.layer ||
+      room.cave ||
+      (!room.village && !room.goblinCamp && room.town?.entranceRoomId !== room.id)
+    ) {
+      return;
+    }
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const window = Math.floor(now / 60_000);
+    if (window < 1) return;
+    const settlementId = room.town?.id ?? room.goblinCamp?.id ?? room.id;
+    const key = `frontier.raidWindow.${settlementId}`;
+    if (this.getFlag<number>(key) === window) return;
+    this.setFlag(key, window);
+    if (now < (this.getFlag<number>('frontier.nextRaidAtMs') ?? 0)) return;
+    if (
+      this.factionEvents
+        .getEventsForRoom(room.id, 8)
+        .some((event) => event.type === 'raid-active' && event.phase === 'active')
+    ) {
+      return;
+    }
+    const danger = getBiomeDefinition(room.biomeId).dangerLevel;
+    const chance = Math.min(35, 8 + danger * 3);
+    if (stableStringHashPositive(`${settlementId}:frontier-raid:${window}`) % 100 >= chance) {
+      return;
+    }
+    this.setFlag('frontier.nextRaidAtMs', now + 180_000);
+    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4));
   }
 
   private spawnBanditRaidForEvent(event: FactionCurrentEvent, room: RoomSnapshot): void {
@@ -11938,7 +11973,7 @@ export class SnakeGame implements QuestRuntime {
     } satisfies BanditRaidRuntimeState);
     this.activateBanditRaidDefenders(event, room);
     this.setFlag('ui.questInteraction', {
-      message: `Bandits are raiding ${room.town?.name ?? room.goblinCamp?.name ?? 'this place'}.`,
+      message: `Bandits are raiding ${room.town?.name ?? room.goblinCamp?.name ?? room.village?.name ?? 'this place'}.`,
     });
     this.emitWorldEvent({
       type: 'bandit-raid-started',
@@ -11947,7 +11982,7 @@ export class SnakeGame implements QuestRuntime {
       severity: event.severity,
       loudness: 55,
       tags: ['bandit', 'raid', 'combat', 'faction'],
-      summary: `Bandits started a raid in ${room.town?.name ?? room.goblinCamp?.name ?? 'the room'}.`,
+      summary: `Bandits started a raid in ${room.town?.name ?? room.goblinCamp?.name ?? room.village?.name ?? 'the room'}.`,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
       data: { townId: room.town?.id ?? room.goblinCamp?.id, factionEventId: event.id },
     });
