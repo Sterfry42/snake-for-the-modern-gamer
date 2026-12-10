@@ -32,6 +32,7 @@ type ActorWorkKind =
   | 'travel'
   | 'sleep-interruption'
   | 'business'
+  | 'frontier-party'
   | 'active';
 
 export class ActorRegistry {
@@ -513,6 +514,7 @@ export class ActorRegistry {
         travel: active && Boolean(next?.goal?.roomId),
         'sleep-interruption': next?.flags.sleepInterrupted === true,
         business: active && Boolean(next && townBusinessPolicyForRole(next.role)),
+        'frontier-party': active && typeof next?.flags.frontierParty === 'string',
       };
       for (const kind of Object.keys(membership) as ActorWorkKind[]) {
         let ids = this.workActorIds.get(kind);
@@ -689,6 +691,8 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
     goalStack: existing.goalStack ?? incoming.goalStack,
     activity: existing.activity ?? incoming.activity,
     speech: existing.speech ?? incoming.speech,
+    inventory: existing.inventory ?? incoming.inventory,
+    remains: existing.remains ?? incoming.remains,
     soul: existing.soul ?? incoming.soul,
     lore: existing.lore ?? incoming.lore,
     flags: { ...incoming.flags, ...existing.flags },

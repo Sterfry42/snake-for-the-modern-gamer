@@ -379,8 +379,7 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.role !== 'duelist' &&
       actor.role !== 'guard' &&
       actor.role !== 'gateGuard' &&
-      actor.flags.raidDefender !== true &&
-      !actor.combat?.armed
+      actor.flags.raidDefender !== true
     ) {
       continue;
     }
@@ -389,7 +388,12 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       if (candidate.id === actor.id) return false;
       if (candidate.currentRoomId !== actor.currentRoomId) return false;
       const relation = relationBetweenFactions(actorFaction, actorPrimaryFaction(candidate));
-      return relation === 'hostile' || relation === 'war';
+      if (relation !== 'hostile' && relation !== 'war') return false;
+      if (actor.role === 'animalPredator') return candidate.role === 'animalPrey';
+      if (actor.role === 'guard' || actor.role === 'gateGuard') {
+        return candidate.role === 'bandit' || candidate.role === 'guard' || candidate.role === 'gateGuard';
+      }
+      return true;
     });
     if (!target) {
       continue;
