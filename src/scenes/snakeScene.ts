@@ -1,3 +1,4 @@
+import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
 import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
 import {
@@ -4011,6 +4012,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMolemanDigSite()) return;
     // A merchant is an NPC first: their actor menu owns Talk, Pick Pocket, and Shop.
     // The legacy scenery shop handlers remain fallbacks for unmaterialized actors.
+    if (await this.tryInteractFrontierRemains()) return;
     if (this.tryInteractRelationshipNpc()) return;
     if (this.tryInteractGarageMechanic()) return;
     if (this.tryInteractVillageShopkeeper()) return;
@@ -21644,6 +21646,45 @@ export default class SnakeScene extends Phaser.Scene {
     this.paused = false;
   }
 
+  private async tryInteractFrontierRemains(): Promise<boolean> {
+    const position = this.getHeadLocalInCurrentRoom();
+    if (!position || this.paused || this.choicePopupVisible) return false;
+    const roomId = this.snakeGame.getCurrentRoom().id;
+    const actor = this.snakeGame.getActorSystem().registry.getByRoom(roomId, true).find(
+      (candidate) => candidate.remains && candidate.presence &&
+        Math.abs(candidate.presence.position.x - position.x) +
+        Math.abs(candidate.presence.position.y - position.y) <= 1,
+    );
+    if (!actor?.remains) return false;
+    this.paused = true;
+    const result = await this.beginActorInteraction(actor.id, false);
+    if (!result.ok) {
+      this.resumeGameplayAfterModal();
+      return true;
+    }
+    const remains = actor.remains;
+    this.setChoicePopupVisible(true);
+    this.villageShopPopup.show(
+      remains.kind === 'grave' ? `Here lies ${actor.displayName}` : `${actor.displayName} — deceased`,
+      [
+        ...(remains.kind === 'body' ? [
+          { id: 'loot-remains', title: 'Loot body', description: `${remains.score} score and ${Object.keys(remains.inventory).length} kinds of possessions.`, disabled: remains.score === 0 && Object.keys(remains.inventory).length === 0 },
+          { id: 'eat-remains', title: 'Eat body', description: 'Consume the remains.' },
+          { id: 'bury-remains', title: 'Bury body', description: 'Leave a grave.' },
+        ] : []),
+        { id: 'leave', title: 'Leave', description: 'Move on.' },
+      ],
+      async (id) => {
+        if (id === 'loot-remains' || id === 'eat-remains' || id === 'bury-remains') {
+          const outcome = await this.actorIntent(id);
+          if (outcome.ok && outcome.message) this.showQuestHintPopup(outcome.message, '#fff1bd');
+        }
+        this.resumeGameplayAfterModal();
+      },
+    );
+    return true;
+  }
+
   private tryInteractRelationshipNpc(): boolean {
     if (this.paused || this.offeredQuest || this.choicePopupVisible) {
       return false;
@@ -25216,7 +25257,7 @@ export default class SnakeScene extends Phaser.Scene {
     const residents = roomIds
       .flatMap((roomId) => this.snakeGame.getPresentRelationshipProfilesForRoom(roomId))
       .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent');
-    if (residents.length === 0 || this.questPopup.isVisible()) {
+    if (this.questPopup.isVisible()) {
       return;
     }
     residents.forEach((resident, index) => {
@@ -25288,6 +25329,7 @@ export default class SnakeScene extends Phaser.Scene {
       sprite
         .setTexture(this.actorWorldTextureAt(textures, blinkOffset))
         .setPosition(world.x, world.y - 2 + bobOffset)
+        .setAngle(0)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
       const activityProp = presentation?.activityProp ?? null;
@@ -25353,6 +25395,16 @@ export default class SnakeScene extends Phaser.Scene {
           : Phaser.Display.Color.HexStringToColor(palette.trimColor).color,
       });
     });
+    const props = frontierProps(this.snakeGame.getActorSystem().registry.getByRoom(currentRoom.id, true));
+    const textures = this.runtimeSpriteFactory.ensureRecipe(frontierPropRecipe, this.grid.cell, {});
+    for (const [index, prop] of props.entries()) {
+      const world = this.tileToWorldLocalInRoom(prop);
+      this.ensureVillageResidentSprite(residents.length + index)
+        .setTexture(textures[prop.kind])
+        .setPosition(world.x, world.y)
+        .setAngle(0)
+        .setVisible(true);
+    }
   }
 
   private updateResidentFramePresentation(updatePositions: boolean): void {
@@ -25429,7 +25481,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private getFirstPersonRuntimeNpcs(roomId: string): readonly RuntimeNpcPresentation[] {
     const goblinStanding = this.snakeGame.getFactionAlignment('goblin-camps').standing;
-    return this.snakeGame
+    const living = this.snakeGame
       .getPresentRelationshipProfilesForRoom(roomId)
       .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent')
       .flatMap((profile): RuntimeNpcPresentation[] => {
@@ -25483,6 +25535,16 @@ export default class SnakeScene extends Phaser.Scene {
           },
         ];
       });
+    const textures = this.runtimeSpriteFactory.ensureRecipe(frontierPropRecipe, this.grid.cell, {});
+    const props: RuntimeNpcPresentation[] = frontierProps(
+      this.snakeGame.getActorSystem().registry.getByRoom(roomId, true),
+    ).map((prop) => ({
+      id: prop.id,
+      x: prop.x,
+      y: prop.y,
+      visual: { textureKey: textures[prop.kind] },
+    }));
+    return [...living, ...props];
   }
 
   private prewarmDlss5PortraitForResident(resident: PresentRelationshipProfile): void {

@@ -2413,7 +2413,7 @@ export class SnakeGame implements QuestRuntime {
             footballs: this.getFootballs(roomId),
             bombs: this.getBombs(roomId),
             animals: this.getAnimals(roomId),
-            npcs: this.actors.getActorsInRoom(roomId).filter(isViewportNpc),
+            npcs: this.actors.registry.getByRoom(roomId, true).filter(isViewportNpc),
           },
         },
       },
@@ -2690,7 +2690,11 @@ export class SnakeGame implements QuestRuntime {
         claim: this.getRoomClaim(),
         claims: this.getRoomClaims(),
       })),
-      actors: measure('actors', () => this.getActorsInCurrentRoom()),
+      actors: measure('actors', () =>
+        (roomIds ?? [this.snake.currentRoomId]).flatMap((id) =>
+          this.actors.registry.getByRoom(id, true),
+        ),
+      ),
       town: measure('town', () => this.getCurrentTown()),
       cars: [
         ...this.getCars().map(projectCar),
@@ -3643,7 +3647,7 @@ export class SnakeGame implements QuestRuntime {
           method: 'eaten',
         });
         if (enemyEat.enemy) {
-          this.markEnemyActorDefeated(enemyEat.enemy);
+          this.markEnemyActorDefeated(enemyEat.enemy, true);
           this.noteBanditRaidDefeat(enemyEat.enemy, true);
         }
         const eatenName = enemyEat.enemy?.name;
@@ -5035,6 +5039,149 @@ export class SnakeGame implements QuestRuntime {
     return this.cavesRuntime.claimDwellerReward();
   }
 
+  private tickFrontierRemains(roomId: string): void {
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const actors = this.actors.registry.getByRoom(roomId, true);
+    const living = actors.filter((actor) => !actor.remains && actor.health?.state !== 'dead');
+    if (this.enemies.getEnemiesInRoom(roomId).length > 0) return;
+    for (const actor of actors) {
+      const remains = actor.remains;
+      if (remains?.kind !== 'body' || !actor.presence) continue;
+      if (remains.discoveredAtMs === undefined) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          remains: { ...remains, discoveredAtMs: now },
+        }));
+        continue;
+      }
+      if (now - remains.discoveredAtMs < 15_000) continue;
+      const position = actor.presence.position;
+      const ally = living.find((candidate) =>
+        candidate.presence &&
+        candidate.goal?.kind !== 'attackActor' &&
+        candidate.goal?.kind !== 'sleep' &&
+        manhattanDistance(candidate.presence.position, position) <= 4 &&
+        ((actor.factionId && actor.factionId === candidate.factionId) ||
+          (actor.townId && actor.townId === candidate.townId) ||
+          actor.relationships.some((link) => link.actorId === candidate.id)),
+      );
+      if (!ally) continue;
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current,
+        remains: { ...remains, kind: 'grave' },
+      }));
+      this.actors.registry.update(ally.id, (current) => ({
+        ...current,
+        speech: this.createActorSpeech(`Rest well, ${actor.displayName}.`, 'reactive', actor.id),
+      }));
+    }
+  }
+
+  private tickFrontierParties(room: RoomSnapshot): void {
+    if (room.cave || room.layer) return;
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const phase = this.getAtmosphereState().dayPhase;
+    const settlementId = room.town?.entranceRoomId === room.id
+      ? room.town.id
+      : room.goblinCamp?.id ?? (room.village ? room.id : undefined);
+    if (settlementId && !this.getFlag(`frontier.partySeeded.${settlementId}`)) {
+      this.setFlag(`frontier.partySeeded.${settlementId}`, true);
+      const route = [room.id, ...CARDINAL_DIRECTIONS.map((direction) => {
+        const [x, y, z] = this.parseRoomCoordinates(room.id);
+        return `${x + direction.x},${y + direction.y},${z ?? 0}`;
+      })];
+      const faction = room.goblinCamp ? 'goblin-camps' : 'guards';
+      const role = room.village && !room.town ? 'fisher' : 'guard';
+      for (let index = 0; index < 3; index += 1) {
+        const id = `frontier-party:${settlementId}:${index}`;
+        const existing = this.actors.getActor(id);
+        if (existing) continue;
+        const position = this.findTownPatrolPosition(room, index);
+        const actor = this.actors.registry.ensureTownResidentActor({
+          actorId: id,
+          residentId: id,
+          name: `${room.goblinCamp ? 'Goblin' : 'Frontier'} ${role === 'guard' ? 'Patrol' : 'Angler'} ${index + 1}`,
+          role,
+          factionId: role === 'guard' ? faction : 'hearthbound-remnant',
+          townId: settlementId,
+          currentRoomId: room.id,
+          homeRoomId: room.id,
+          workRoomId: room.id,
+          postPosition: position,
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+        });
+        if (actor.health?.state === 'dead') continue;
+        this.actors.registry.update(id, (current) => ({
+          ...current,
+          schedule: undefined,
+          flags: { ...current.flags, frontierParty: settlementId, frontierRoute: route, frontierPartySlot: index },
+        }));
+        this.actors.setPresence(id, createActorPresence({ roomId: room.id, position, wanderRadius: 3 }), 'frontier-party');
+      }
+      this.materializeActorsForRoom(room);
+    }
+    const members = this.actors.registry.getByRoom(room.id).filter((actor) => typeof actor.flags.frontierParty === 'string');
+    const groups = new Map<string, Actor[]>();
+    for (const actor of members) {
+      const key = String(actor.flags.frontierParty);
+      const group = groups.get(key) ?? [];
+      group.push(actor);
+      groups.set(key, group);
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => Number(a.flags.frontierPartySlot) - Number(b.flags.frontierPartySlot));
+      const leader = group[0];
+      if (!leader || !leader.presence) continue;
+      const camp = phase === 'night' || phase === 'dusk';
+      const busy = group.some((actor) => actor.goal?.kind === 'attackActor' || actor.playerHostility?.state === 'hostile');
+      if (busy) continue;
+      if (camp && !room.town && !room.village && !room.goblinCamp) {
+        const fire = leader.flags.frontierCampfire;
+        const center = fire && typeof fire === 'object' && 'x' in fire && 'y' in fire
+          ? { x: Number(fire.x), y: Number(fire.y) }
+          : this.findTownPatrolPosition(room, 4);
+        for (const [index, actor] of group.entries()) {
+          if (actor.flags.frontierCampfire === undefined && index === 0) {
+            this.actors.registry.update(actor.id, (current) => ({
+              ...current,
+              flags: { ...current.flags, frontierCampfire: center },
+            }));
+          }
+          const offset = CARDINAL_DIRECTIONS[index % CARDINAL_DIRECTIONS.length]!;
+          const position = this.resolveActorMaterializationPosition(room, { x: center.x + offset.x, y: center.y + offset.y });
+          if (!position) continue;
+          this.actors.requestGoal(actor.id, {
+            kind: index === 0 && actor.role === 'guard' ? 'defendArea' : 'sleep',
+            priority: 35,
+            roomId: room.id,
+            targetPosition: position,
+            reason: 'frontier-camp',
+          });
+        }
+        continue;
+      }
+      const route = leader.flags.frontierRoute;
+      if (!Array.isArray(route) || route.some((id) => typeof id !== 'string')) continue;
+      const destinations = route.filter((id): id is string => typeof id === 'string');
+      const target = destinations[(Math.floor(now / 20_000) + 1) % destinations.length];
+      if (!target) continue;
+      for (const actor of group) {
+        if (actor.flags.frontierCampfire !== undefined) {
+          this.actors.registry.update(actor.id, (current) => ({
+            ...current,
+            flags: { ...current.flags, frontierCampfire: undefined },
+          }));
+        }
+        this.actors.requestGoal(actor.id, {
+          kind: target === room.id ? 'wander' : 'travelToRoom',
+          priority: 35,
+          roomId: target,
+          reason: 'frontier-party-travel',
+        }, { replaceLowerPriority: true });
+      }
+    }
+  }
+
   private actorStep(deltaMs: number): {
     enemyStep: {
       meleeHits: number;
@@ -5050,6 +5197,8 @@ export class SnakeGame implements QuestRuntime {
     };
   } {
     this.tickFactionRaidGameplay();
+    this.tickFrontierRemains(this.getCurrentRoom().id);
+    this.tickFrontierParties(this.getCurrentRoom());
     const enemyStepResult = this.enemies.stepEnemies({
       farm: this.farmInteractions(),
       getRoom: (roomId: string) => this.world.getRoom(roomId),
@@ -5120,6 +5269,8 @@ export class SnakeGame implements QuestRuntime {
         this.applyTownRuntimeToRoom(occupiedRoom);
         this.stampQuestActorsIntoRoom(occupiedRoom);
         this.ensureActorsFromRoomContent(occupiedRoom);
+        this.tickFrontierRemains(occupiedRoom.id);
+        this.tickFrontierParties(occupiedRoom);
         this.materializeDirtyActorsForRoom(occupiedRoom);
         this.tickNpcBodies(occupiedRoom);
       });
@@ -8826,14 +8977,17 @@ export class SnakeGame implements QuestRuntime {
     for (const loot of this.farming.takeLoot(actorId))
       this.inventory.addItem(loot.itemId, loot.count);
   }
-  private markEnemyActorDefeated(enemy: EnemyInstance): void {
+  private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
       health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
       hostility: 'dead',
-      presence: undefined,
-      flags: { ...actor.flags, dead: true },
+      currentRoomId: enemy.roomId,
+      presence: eaten
+        ? undefined
+        : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
+      flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
     this.recoverFarmLoot(enemy.id);
   }
@@ -9128,6 +9282,13 @@ export class SnakeGame implements QuestRuntime {
     const actor = this.actors.getActor(actorId);
     const presence = actor?.presence;
     const head = this.worldToLocal(this.snake.currentRoomId, this.snake.head);
+    if (actor?.remains && presence) {
+      return Boolean(
+        this.getPlayer(this.localPlayerId)?.alive &&
+        presence.roomId === this.snake.currentRoomId &&
+        manhattanDistance(head, presence.position) <= 2,
+      );
+    }
     return Boolean(
       actor &&
       presence &&
@@ -9157,6 +9318,27 @@ export class SnakeGame implements QuestRuntime {
     const actor = this.actors.getActor(actorId);
     if (!actor) {
       return null;
+    }
+    if (actor.remains) {
+      const body = actor.remains.kind === 'body';
+      return {
+        actorId,
+        title: body ? actor.displayName + ' — deceased' : 'Here lies ' + actor.displayName,
+        subtitle: actor.role,
+        moodSummary: body ? 'Motionless.' : 'Resting in peace.',
+        indicators: [],
+        size: 'small',
+        options: [
+          ...(body
+            ? [
+                { id: 'loot-remains' as const, label: 'Loot body', enabled: actor.remains.score > 0 || Object.values(actor.remains.inventory).some((count) => count > 0), priority: 30 },
+                { id: 'eat-remains' as const, label: 'Eat body', enabled: true, priority: 20 },
+                { id: 'bury-remains' as const, label: 'Bury body', enabled: true, priority: 10 },
+              ]
+            : []),
+          { id: 'leave', label: 'Leave', enabled: true, priority: 0 },
+        ],
+      };
     }
     const room = this.world.getRoom(this.snake.currentRoomId);
     const canPickpocket = Boolean(room.town) && this.canPickpocketForCurrentTownGuild();
@@ -9331,6 +9513,43 @@ export class SnakeGame implements QuestRuntime {
         message: 'No one is there.',
         reason: 'missing-actor',
       };
+    }
+    if (actor.remains || ['loot-remains', 'eat-remains', 'bury-remains'].includes(actionId)) {
+      const remains = actor.remains;
+      if (!remains || remains.kind !== 'body' || !this.canInteractWithActor(actorId)) {
+        return { ok: false, action: actionId, actorId, message: 'Nothing to do here.', reason: 'unsupported-action' };
+      }
+      let message: string;
+      if (actionId === 'loot-remains') {
+        this.addScore(remains.score);
+        for (const [itemId, count] of Object.entries(remains.inventory)) {
+          if (count > 0 && getItem(itemId)) this.inventory.addItem(itemId, count);
+        }
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: { ...remains, score: 0, inventory: {} },
+        }));
+        message = remains.score > 0 ? `Recovered ${remains.score} score and any possessions.` : 'Recovered the remaining possessions.';
+      } else if (actionId === 'eat-remains') {
+        this.addScore(3);
+        this.healPlayer(1);
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: undefined,
+          presence: undefined,
+          flags: { ...current.flags, eaten: true },
+        }));
+        message = 'Waste not, want not.';
+      } else if (actionId === 'bury-remains') {
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: { ...remains, kind: 'grave' },
+        }));
+        message = `You laid ${actor.displayName} to rest.`;
+      } else {
+        return { ok: false, action: actionId, actorId, message: 'Nothing to do here.', reason: 'unsupported-action' };
+      }
+      return { ok: true, action: actionId, actorId, message };
     }
     if (actionId === 'quest:fishing-derby:join') {
       const room = this.getCurrentRoom();

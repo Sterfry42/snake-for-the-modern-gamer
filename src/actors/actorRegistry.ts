@@ -54,7 +54,7 @@ export class ActorRegistry {
 
   upsert(actor: Actor): Actor {
     const existing = this.actors.get(actor.id);
-    const next = existing ? mergeActor(existing, actor) : actor;
+    const next = preserveActorRemains(existing, existing ? mergeActor(existing, actor) : actor);
     this.actors.set(actor.id, next);
     this.reindexActor(existing, next);
     this.mutationCount += 1;
@@ -72,7 +72,7 @@ export class ActorRegistry {
     if (!current) {
       return undefined;
     }
-    const next = updater(current);
+    const next = preserveActorRemains(current, updater(current));
     if (next === current) {
       return current;
     }
@@ -144,7 +144,7 @@ export class ActorRegistry {
     return this.mutationCount;
   }
 
-  getByRoom(roomId: string): Actor[] {
+  getByRoom(roomId: string, includeRemains = false): Actor[] {
     const actorIds = this.actorIdsByRoom.get(roomId);
     if (!actorIds) {
       return [];
@@ -152,7 +152,11 @@ export class ActorRegistry {
     const actors: Actor[] = [];
     for (const actorId of actorIds) {
       const actor = this.actors.get(actorId);
-      if (actor && actor.health?.state !== 'dead' && actor.hostility !== 'dead') {
+      if (
+        actor &&
+        ((actor.health?.state !== 'dead' && actor.hostility !== 'dead') ||
+          (includeRemains && actor.remains))
+      ) {
         actors.push(actor);
       }
     }
@@ -538,9 +542,33 @@ export class ActorRegistry {
   }
 }
 
+function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
+  if (next.flags.eaten === true) {
+    return next.remains ? { ...next, remains: undefined } : next;
+  }
+  const dead = next.health?.state === 'dead' || next.hostility === 'dead';
+  const wasAlive =
+    previous && previous.health?.state !== 'dead' && previous.hostility !== 'dead';
+  if (
+    !dead ||
+    !wasAlive ||
+    next.remains ||
+    !['human', 'goblin', 'moleman'].includes(next.species) ||
+    !next.presence
+  ) {
+    return next;
+  }
+  return {
+    ...next,
+    remains: { kind: 'body', score: next.role === 'bandit' ? 6 : 2, inventory: { ...next.inventory } },
+    inventory: {},
+  };
+}
+
 function isDisposableDeadActor(actor: Actor): boolean {
   return (
     (actor.health?.state === 'dead' || actor.hostility === 'dead') &&
+    !actor.remains &&
     actor.thickness === 'thin' &&
     !actor.knownToPlayer &&
     actor.relationships.length === 0 &&

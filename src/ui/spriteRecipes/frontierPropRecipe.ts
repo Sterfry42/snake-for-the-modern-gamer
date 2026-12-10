@@ -1,0 +1,54 @@
+import type { Actor } from '../../actors/actorTypes.js';
+import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
+
+type FrontierPropKind = 'body' | 'grave' | 'campfire';
+
+export function frontierProps(actors: readonly Actor[]): Array<{
+  id: string;
+  kind: FrontierPropKind;
+  x: number;
+  y: number;
+}> {
+  const props: Array<{ id: string; kind: FrontierPropKind; x: number; y: number }> = [];
+  for (const actor of actors) {
+    if (actor.remains && actor.presence) {
+      props.push({ id: `remains:${actor.id}`, kind: actor.remains.kind, ...actor.presence.position });
+      continue;
+    }
+    const fire = actor.flags.frontierCampfire;
+    if (actor.presence && fire && typeof fire === 'object' && 'x' in fire && 'y' in fire &&
+        typeof fire.x === 'number' && typeof fire.y === 'number') {
+      props.push({ id: `campfire:${actor.id}`, kind: 'campfire', x: fire.x, y: fire.y });
+    }
+  }
+  return props;
+}
+
+export const frontierPropRecipe: RuntimeSpriteRecipe<FrontierPropKind, Record<string, never>> = {
+  id: 'frontier-prop',
+  variants: ['body', 'grave', 'campfire'],
+  getPaletteKey: () => 'default',
+  draw(context, variant, size) {
+    const unit = Math.max(1, Math.floor(size / 8));
+    const pixel = (x: number, y: number, width: number, height: number, color: string) => {
+      context.fillStyle = color;
+      context.fillRect(x * unit, y * unit, width * unit, height * unit);
+    };
+    if (variant === 'body') {
+      pixel(1, 3, 6, 3, '#252827');
+      pixel(1, 4, 2, 1, '#bba38a');
+      pixel(3, 4, 3, 1, '#637b70');
+    } else if (variant === 'grave') {
+      pixel(1, 6, 6, 1, '#80664a');
+      pixel(2, 2, 4, 4, '#535a5a');
+      pixel(3, 1, 2, 5, '#9da7a2');
+      pixel(3, 3, 2, 1, '#535a5a');
+    } else {
+      pixel(1, 6, 6, 1, '#62412a');
+      pixel(2, 4, 4, 2, '#ed7733');
+      pixel(3, 2, 2, 4, '#ffce63');
+      pixel(4, 1, 1, 2, '#ffce63');
+      pixel(4, 4, 1, 2, '#fff1bd');
+    }
+  },
+};

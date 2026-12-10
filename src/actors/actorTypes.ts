@@ -413,6 +413,13 @@ export interface ActorLoreProfile {
   revealedLoreIds: string[];
 }
 
+export interface ActorRemains {
+  kind: 'body' | 'grave';
+  score: number;
+  inventory: Record<string, number>;
+  discoveredAtMs?: number;
+}
+
 export interface Actor {
   id: string;
   kind: ActorKind;
@@ -448,6 +455,7 @@ export interface Actor {
   activity?: ActorActivity;
   speech?: ActorSpeechBubble;
   inventory?: Record<string, number>;
+  remains?: ActorRemains;
   soul?: ActorSoulProfile;
   lore?: ActorLoreProfile;
   schedule?: ActorSchedule;

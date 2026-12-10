@@ -22,6 +22,9 @@ type MenuState = {
 );
 
 const ACTOR_ACTIONS = new Set([
+  'loot-remains',
+  'eat-remains',
+  'bury-remains',
   'inspect',
   'wake',
   'talk',
@@ -178,7 +181,13 @@ export class GameInteractionMenus {
         'They watch you with careful uncertainty.',
       ];
     } else if (action === 'wake') outcome.pages = this.game.wakeActor(command.actorId).pages;
-    else if (action === 'road-first-aid' || action === 'road-restitution') {
+    else if (
+      action === 'road-first-aid' ||
+      action === 'road-restitution' ||
+      action === 'loot-remains' ||
+      action === 'eat-remains' ||
+      action === 'bury-remains'
+    ) {
       const result = await this.game.chooseActorInteraction(command.actorId, action);
       outcome.pages = [result.message];
       return { ok: result.ok, message: result.message, actorOutcome: outcome };
@@ -499,6 +508,9 @@ export class GameInteractionMenus {
       return { ok: result.ok, message: result.message, color: result.color };
     }
     if (
+      optionId === 'loot-remains' ||
+      optionId === 'eat-remains' ||
+      optionId === 'bury-remains' ||
       optionId === 'tavern-rest' ||
       optionId === 'road-first-aid' ||
       optionId === 'road-restitution' ||

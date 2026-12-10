@@ -5,6 +5,9 @@ import { isTownShopRole } from '../world/townRoles.js';
 import type { CivicInteractionContext, MayoralPlatformId } from '../civic/civicTypes.js';
 
 export type ActorInteractionId =
+  | 'loot-remains'
+  | 'eat-remains'
+  | 'bury-remains'
   | 'inspect'
   | 'wake'
   | 'talk'
