@@ -13600,6 +13600,7 @@ export class SnakeGame implements QuestRuntime {
       return work;
     }
     const enemies = this.enemies.getEnemiesInRoom(room.id);
+    const enemyActorIds = new Set(enemies.map((enemy) => enemy.actorId));
     const threats = enemies
       .filter(
         (enemy) =>
@@ -13658,7 +13659,7 @@ export class SnakeGame implements QuestRuntime {
       if ([...orders.values()].some((order) => order.catchUp)) slowLeaders.add(lead.actor.id);
     }
     for (const body of bodies) {
-      if (body.actorId && enemies.some((enemy) => enemy.actorId === body.actorId)) continue;
+      if (body.actorId && enemyActorIds.has(body.actorId)) continue;
       const state = this.relationshipController.getState(body.relationshipId);
       const isHostile = state?.stage === 'hostile' || state?.stage === 'murderous';
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
@@ -14039,38 +14040,35 @@ export class SnakeGame implements QuestRuntime {
       }))
       .filter((entry): entry is { body: NpcBodyState; actor: Actor } => Boolean(entry.actor));
     for (const entry of actorBodies) {
-      targets.set(
-        entry.actor.id,
-        actorBodies
-          .filter((candidate) => candidate.actor.id !== entry.actor.id)
-          .map((candidate) => {
-            const link = entry.actor.relationships.find(
-              (relationship) => relationship.actorId === candidate.actor.id,
-            );
-            return {
-              actorId: candidate.actor.id,
-              position: { ...candidate.body.position },
-              relationship: link?.relationship ?? 'unknown',
-              strength: link?.strength ?? 0,
-              hasRumorOpportunity: this.hasActorRumorOpportunity(entry.actor, candidate.actor),
-              knownToPlayer: link?.knownToPlayer,
-            };
-          }),
-      );
+      // Memory selection is source-specific, not pair-specific.
+      const memory = chooseShareableMemory(entry.actor);
+      const links = new Map<string, ActorSocialLink>();
+      for (const link of entry.actor.relationships) {
+        if (!links.has(link.actorId)) links.set(link.actorId, link);
+      }
+      const nearby: ActorBrainSocialTarget[] = [];
+      for (const candidate of actorBodies) {
+        if (candidate.actor.id === entry.actor.id) continue;
+        const link = links.get(candidate.actor.id);
+        nearby.push({
+          actorId: candidate.actor.id,
+          position: { ...candidate.body.position },
+          relationship: link?.relationship ?? 'unknown',
+          strength: link?.strength ?? 0,
+          hasRumorOpportunity: Boolean(
+            memory &&
+              !candidate.actor.memory.some(
+                (item) =>
+                  item.summary === memory.summary &&
+                  (item.source === 'heard' || item.source === 'rumor' || item.tags.includes('gossip')),
+              ),
+          ),
+          knownToPlayer: link?.knownToPlayer,
+        });
+      }
+      targets.set(entry.actor.id, nearby);
     }
     return targets;
-  }
-
-  private hasActorRumorOpportunity(source: Actor, target: Actor): boolean {
-    const memory = chooseShareableMemory(source);
-    if (!memory) {
-      return false;
-    }
-    return !target.memory.some(
-      (entry) =>
-        entry.summary === memory.summary &&
-        (entry.source === 'heard' || entry.source === 'rumor' || entry.tags.includes('gossip')),
-    );
   }
 
   private serverSimulationFidelity = false;
