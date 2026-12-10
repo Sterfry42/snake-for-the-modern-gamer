@@ -147,7 +147,7 @@ import {
 import { ManeuverController } from '../maneuvers/maneuverController.js';
 import type { ManeuverId, ManeuverUseResult } from '../maneuvers/maneuverTypes.js';
 import { BossManager, type BossEvent } from '../systems/boss.js';
-import { EnemyManager, type BulletInstance, type EnemyInstance } from '../systems/enemies.js';
+import { EnemyManager, withBanditArcana, type BulletInstance, type EnemyInstance } from '../systems/enemies.js';
 import { AnimalManager } from '../animals/animalManager.js';
 import type { HuntedAnimalResult } from '../animals/animalManager.js';
 import { rollAnimalDrops } from '../animals/animalDrops.js';
@@ -9255,6 +9255,9 @@ export class SnakeGame implements QuestRuntime {
       flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
     this.recoverFarmLoot(enemy.id);
+    const arcana = withBanditArcana(enemy);
+    if (arcana.carriedPotion) this.addItem(arcana.carriedPotion, 1);
+    if (arcana.arcaneTome) this.addItem('spell-tome-firebolt', 1);
   }
 
   /** Every open merchant buys saleable inventory; their specialty can improve the quote. */
@@ -24124,7 +24127,7 @@ export class SnakeGame implements QuestRuntime {
         enemy.position.x === localHead.x + direction.x &&
         enemy.position.y === localHead.y + direction.y,
     );
-    const fired = this.enemies.firePlayerBullet(roomId, localHead, direction, this.localPlayerId);
+    const fired = this.enemies.firePlayerBullet(roomId, localHead, direction, this.localPlayerId, 'firebolt');
     if (!fired) {
       return { fired: false, directHit: false };
     }
