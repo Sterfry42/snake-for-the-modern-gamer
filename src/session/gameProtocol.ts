@@ -180,6 +180,9 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         ].some((action) => action === value.action) ||
         ((value.action === 'alchemy' || value.action === 'quest-target') &&
           (value.optionId === undefined || validIdentifier(value.optionId))) ||
+        (value.action === 'arcane-shrine' &&
+          (value.optionId === 'study' || value.optionId === 'meditate')) ||
+        (value.action === 'town-bounty' && validIdentifier(value.optionId)) ||
         (value.action === 'town-door' &&
           (value.optionId === undefined || validIdentifier(value.optionId)) &&
           (value.doorAction === undefined ||

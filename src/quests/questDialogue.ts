@@ -4,8 +4,55 @@
 import type { Quest } from './quest.js';
 import type { QuestDialogue } from '../i18n/types.js';
 import { i18n } from '../i18n/i18nManager.js';
+import { questRewardPreview } from './questPresentation.js';
 
 const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
+  'buy-2-upgrades': {
+    title: 'Furnisher',
+    pages: [
+      'A home is more than a box. Open the house decoration menu and install one upgrade. If you have already furnished your place, that counts too.',
+    ],
+  },
+  'mapped-treasure': {
+    title: 'The Gilded Remains',
+    pages: [
+      'Someone left a chest in the wilderness and I have the coordinates. I will mark the map. Keep what you find.',
+      'Recover the marked chest and I will make sure you are dressed for your next expedition.',
+    ],
+  },
+  'farm-first-harvest': {
+    title: 'Growing Pains',
+    pages: [
+      'You have helped tend our fields; now try your own. Till some suitable land, plant your seeds, water them, and harvest three crops you grew.',
+    ],
+  },
+  'farm-harvest-order': {
+    title: 'Harvest Order',
+    pages: [
+      'We could use a fresh batch of seasonal produce. I will note the crop on your quest list. Bring four of it back to me. Any quality will do, even produce you already have.',
+    ],
+  },
+  'magic-first-spell': {
+    title: 'A Little Experimental Magic',
+    pages: [
+      'I have a spare introductory tome. Read it from your inventory and learn a spell.',
+      'If you already know one, show me! I will give you a mana crystal for your trouble.',
+    ],
+  },
+  'alchemy-basics': {
+    title: 'First Steps in Alchemy',
+    pages: [
+      'Here is a Phase Potion recipe, ingredients, and a station if you need one. Read the recipe from your inventory.',
+      'Place a station on open ground or use a wizard bench. Interact with it and brew the potion.',
+    ],
+  },
+  'farm-helping-hand': {
+    title: 'A Helping Hand',
+    pages: [
+      'I have more land than hands this season. See those empty tilled plots? I will give you seeds and a filled watering can.',
+      'Plant three crops and water each one. No need to wait for the harvest. You can keep the tools.',
+    ],
+  },
   'explore-6-rooms': {
     title: 'The First Survey',
     pages: [
@@ -38,7 +85,7 @@ const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
       'Eat twelve apples and listen closely to yourself while you do it. We should know whether your hunger still belongs to you.',
     ],
   },
-  'buy-2-upgrades': {
+  'buy-2-upgrades-legacy': {
     title: 'Make a Hearth',
     pages: [
       'There was a time when snakes here kept proper houses. Lamps were lit. Bedrolls were shared. Names were spoken above whispers and not over graves.',
@@ -220,17 +267,27 @@ export function getQuestDialogue(
   quest: Pick<Quest, 'id' | 'label' | 'description'>,
 ): QuestDialogue {
   const translation = i18n.getQuestDialogue(quest.id);
-
-  if (translation) {
-    return translation;
-  }
-
-  return (
+  const revised = [
+    'farm-helping-hand',
+    'magic-first-spell',
+    'alchemy-basics',
+    'buy-2-upgrades',
+  ].includes(quest.id);
+  const dialogue = (revised ? CUSTOM_DIALOGUES[quest.id] : translation) ??
     CUSTOM_DIALOGUES[quest.id] ?? {
       title: i18n.getQuestString(quest.id)?.label ?? quest.label,
       pages: buildFallbackQuestPages(quest),
-    }
-  );
+    };
+  const reward = questRewardPreview(quest.id);
+  return {
+    ...dialogue,
+    pages: [
+      ...dialogue.pages,
+      'Objective: ' +
+        (i18n.getQuestString(quest.id)?.description ?? quest.description) +
+        (reward ? '\nReward: ' + reward : ''),
+    ],
+  };
 }
 
 function buildFallbackQuestPages(quest: Pick<Quest, 'id' | 'label' | 'description'>): string[] {

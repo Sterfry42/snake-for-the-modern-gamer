@@ -1,3 +1,4 @@
+import { drawThreatRing } from './threatRingRecipe.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { createSpriteRotator, drawPixels, turnsForVariant } from './spriteGeometry.js';
 
@@ -21,6 +22,7 @@ export interface EnemySpritePalette {
   eyeColor: string;
   bulletColor: string;
   bulletOutlineColor: string;
+  threatColor?: string;
 }
 
 const VARIANTS: readonly EnemySpriteVariant[] = [
@@ -176,6 +178,7 @@ export const enemySpriteRecipe: RuntimeSpriteRecipe<EnemySpriteVariant, EnemySpr
       palette.eyeColor,
       palette.bulletColor,
       palette.bulletOutlineColor,
+      palette.threatColor ?? '',
     ].join('-');
   },
   draw(context, variant, size, palette): void {
@@ -207,6 +210,7 @@ export const enemySpriteRecipe: RuntimeSpriteRecipe<EnemySpriteVariant, EnemySpr
     if (variant.startsWith('enemy-flash')) {
       drawPixels(context, rotatePoints(MUZZLE, turns), pixelSize, palette.bulletColor);
     }
+    if (palette.threatColor) drawThreatRing(context, spriteSize, palette.threatColor);
     context.restore();
   },
 };

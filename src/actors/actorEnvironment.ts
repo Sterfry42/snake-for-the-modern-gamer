@@ -50,6 +50,10 @@ interface ActorRadiantBarkContext {
 
 const WEATHER_SHELTER_PRIORITY = 23;
 
+export function actorEnvironmentReactionKey(context: ActorEnvironmentContext): string {
+  return `${context.atmosphere.dayPhase}:${context.atmosphere.globalWeather}:${context.sheltered ? 'sheltered' : 'exposed'}:${context.atmosphere.skyEvent?.current ?? 'none'}`;
+}
+
 export function selectActorEnvironmentReaction(
   actor: Actor,
   context: ActorEnvironmentContext,
@@ -59,7 +63,7 @@ export function selectActorEnvironmentReaction(
   }
   const weather = context.atmosphere.globalWeather;
   const dayPhase = context.atmosphere.dayPhase;
-  const environmentKey = `${dayPhase}:${weather}:${context.sheltered ? 'sheltered' : 'exposed'}:${context.atmosphere.skyEvent?.current ?? 'none'}`;
+  const environmentKey = actorEnvironmentReactionKey(context);
 
   if (context.atmosphere.skyEvent?.current === 'bloodMoon' && !context.sheltered) {
     return {

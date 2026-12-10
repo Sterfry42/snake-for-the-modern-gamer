@@ -478,7 +478,7 @@ export const defaultGameConfig: GameConfig = {
   quests: {
     initialQuestCount: 0,
     initialQuestIds: [],
-    maxActiveQuests: 5,
+    maxActiveQuests: 12,
     questOfferChance: 0,
   },
   features: {

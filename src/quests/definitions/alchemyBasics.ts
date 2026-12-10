@@ -15,11 +15,7 @@ class AlchemyBasicsQuest extends Quest {
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {
-    return this.progressSinceAccept(runtime, 'potionsCrafted') >= 1;
-  }
-
-  protected override baselineKeys(): readonly string[] {
-    return ['potionsCrafted'];
+    return Number(runtime.getFlag<number>('potionsCrafted') ?? 0) >= 1;
   }
 
   override onReward(runtime: QuestRuntime): void {

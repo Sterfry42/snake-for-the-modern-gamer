@@ -185,7 +185,7 @@ export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
   {
     id: 'lindsey-wanderer',
     name: 'Lindsey',
-    kind: 'quest',
+    kind: 'flavor',
     weight: 1.05,
     minRoomsVisited: 3,
     oneShot: true,
@@ -195,11 +195,10 @@ export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
     pages: [
       'Lindsey waits in the mouth of a ruined threshold with the composure of someone who has already outlived the panic that would ruin lesser creatures.',
       '"These upper rooms used to answer to surveyors, lamp-bearers, and clerks with steady hands. Now they answer mostly to hunger and accidents."',
-      '"Go and name six chambers with your passing. If the dark means to keep swallowing memory, the least we can do is make it choke on record-keeping."',
+      '"Remember the chambers you travel through. If the dark means to keep swallowing memory, the least we can do is make it choke on record-keeping."',
     ],
-    acceptLabel: 'Take quest',
+    acceptLabel: 'Listen',
     rejectLabel: 'Dismiss',
-    questId: 'explore-6-rooms',
   },
   {
     id: 'ryan-wanderer',
@@ -223,7 +222,7 @@ export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
   {
     id: 'aurex-wanderer',
     name: 'Aurex',
-    kind: 'quest',
+    kind: 'flavor',
     weight: 0.95,
     minRoomsVisited: 4,
     zoneTags: ['upper', 'east'],
@@ -232,15 +231,14 @@ export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
     pages: [
       'Aurex stands where a blade of pale light has managed, against all sense, to survive this far beneath the earth. It makes his stillness look ceremonial.',
       '"The upper passages remember order the way a corpse remembers heat. Not usefully. Only enough to be tragic."',
-      '"Carry the old fast for me. Twenty seconds beside an empty mouth is not holiness, but it is long enough for the soul to reveal whether it still commands the body at all."',
+      '"I used to preach the old fast. Twenty seconds beside an empty mouth is not holiness, but it tells you rather a lot about a snake."',
     ],
     repeatPages: [
       'Aurex turns his head by a degree so slight it feels less like attention than judgment finally deciding to acknowledge a nuisance.',
-      '"I asked for discipline, not another little speech from appetite wearing your face. Finish the rite, or spare me the rehearsal of your reasons."',
+      '"Discipline is rare, but speeches about discipline are plentiful."',
     ],
-    acceptLabel: 'Take quest',
+    acceptLabel: 'Listen',
     rejectLabel: 'Scoff',
-    questId: 'survive-20s-no-eat',
   },
   {
     id: 'belisar-wanderer',

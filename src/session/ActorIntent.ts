@@ -6,6 +6,9 @@ import type {
 
 export const ACTOR_INTENTS = [
   'begin',
+  'loot-remains',
+  'eat-remains',
+  'bury-remains',
   'close',
   'talk',
   'ask-rumor',

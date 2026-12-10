@@ -52,6 +52,8 @@ export interface AnimalInstance {
   direction: Vector2Like;
   moveCooldown: number;
   isTamed: boolean;
+  /** A dangerous chaser is presently backing away from the charging snake. */
+  avoidingPlayer?: boolean;
   tameOwner?: string;
   flashTicks: number;
   currentHearts?: number;

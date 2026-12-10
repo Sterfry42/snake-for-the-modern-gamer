@@ -2,7 +2,7 @@ import { SnapshotDeltaAssembler } from '../../src/session/SnapshotDelta.js';
 import { test, expect, type Page } from '@playwright/test';
 import { SnakeGame } from '../../src/game/snakeGame.js';
 import { QuestRegistry } from '../../src/quests/questRegistry.js';
-import eatApples from '../../src/quests/definitions/eatApples.js';
+import furnisher from '../../src/quests/definitions/furnisher.js';
 import { AuthoritativeGameSession } from '../../src/session/AuthoritativeGameSession.js';
 import { createGameServer } from '../../src/server/createGameServer.js';
 import { defaultGameConfig } from '../../src/config/gameConfig.js';
@@ -76,7 +76,7 @@ test('server NPC menus buy shared stock, accept private quests, and block world 
 }) => {
   test.setTimeout(60000);
   const registry = new QuestRegistry();
-  registry.register(eatApples);
+  registry.register(furnisher);
   const game = new SnakeGame(
     { ...defaultGameConfig, rng: { seed: 'browser-server-menus' } },
     registry,
@@ -93,7 +93,7 @@ test('server NPC menus buy shared stock, accept private quests, and block world 
   game.bosses.clearAll();
   for (const [id, name, role, position] of [
     ['merchant', 'Ada', 'wizard', { x: 10, y: 10 }],
-    ['quest-giver', 'Mae', 'questGiver', { x: 9, y: 11 }],
+    ['quest-giver', 'Mae', 'shopkeeper', { x: 9, y: 11 }],
   ] as const) {
     const actor = createBaseActor({
       id,
@@ -104,6 +104,7 @@ test('server NPC menus buy shared stock, accept private quests, and block world 
       thickness: 'medium',
       currentRoomId: room.id,
     });
+    if (id === 'quest-giver') actor.mood.trust = 10;
     actor.presence = { roomId: room.id, position, materialized: true, stationary: true };
     game.getActorSystem().registry.upsert(actor);
   }
@@ -183,7 +184,7 @@ test('server NPC menus buy shared stock, accept private quests, and block world 
     await expect.poll(async () => (await presentation(page)).quest.visible).toBe(true);
     await page.screenshot({ path: 'test-results/server-quest.png' });
     await finishDialogue(page);
-    expect(game.getAcceptedQuestIds()).toContain('eat-5-apples');
+    expect(game.getAcceptedQuestIds()).toContain(furnisher.id);
     expect(game.runForPlayer(bobId, () => game.getAcceptedQuestIds())).toEqual([]);
     await expect.poll(() => alice.snapshot?.ui.interaction).toBeNull();
     expect(session.getSnapshot().ui.paused).toBe(false);

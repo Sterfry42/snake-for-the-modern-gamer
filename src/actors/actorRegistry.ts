@@ -32,6 +32,7 @@ type ActorWorkKind =
   | 'travel'
   | 'sleep-interruption'
   | 'business'
+  | 'frontier-party'
   | 'active';
 
 export class ActorRegistry {
@@ -54,7 +55,7 @@ export class ActorRegistry {
 
   upsert(actor: Actor): Actor {
     const existing = this.actors.get(actor.id);
-    const next = existing ? mergeActor(existing, actor) : actor;
+    const next = preserveActorRemains(existing, existing ? mergeActor(existing, actor) : actor);
     this.actors.set(actor.id, next);
     this.reindexActor(existing, next);
     this.mutationCount += 1;
@@ -72,7 +73,7 @@ export class ActorRegistry {
     if (!current) {
       return undefined;
     }
-    const next = updater(current);
+    const next = preserveActorRemains(current, updater(current));
     if (next === current) {
       return current;
     }
@@ -144,7 +145,7 @@ export class ActorRegistry {
     return this.mutationCount;
   }
 
-  getByRoom(roomId: string): Actor[] {
+  getByRoom(roomId: string, includeRemains = false): Actor[] {
     const actorIds = this.actorIdsByRoom.get(roomId);
     if (!actorIds) {
       return [];
@@ -152,11 +153,26 @@ export class ActorRegistry {
     const actors: Actor[] = [];
     for (const actorId of actorIds) {
       const actor = this.actors.get(actorId);
-      if (actor && actor.health?.state !== 'dead' && actor.hostility !== 'dead') {
+      if (
+        actor &&
+        ((actor.health?.state !== 'dead' && actor.hostility !== 'dead') ||
+          (includeRemains && actor.remains))
+      ) {
         actors.push(actor);
       }
     }
     return actors;
+  }
+
+  getRoomActorCount(roomId: string): number {
+    let count = 0;
+    const ids = this.actorIdsByRoom.get(roomId);
+    if (!ids) return count;
+    for (const id of ids) {
+      const actor = this.actors.get(id);
+      if (actor && actor.health?.state !== 'dead' && actor.hostility !== 'dead') count++;
+    }
+    return count;
   }
 
   getByTown(townId: string): Actor[] {
@@ -504,11 +520,12 @@ export class ActorRegistry {
       const active = Boolean(next && next.health?.state !== 'dead' && next.hostility !== 'dead');
       const membership: Record<ActorWorkKind, boolean> = {
         active,
-        schedule: Boolean(next?.schedule),
-        speech: Boolean(next?.speech),
+        schedule: active && Boolean(next?.schedule),
+        speech: active && Boolean(next?.speech),
         travel: active && Boolean(next?.goal?.roomId),
         'sleep-interruption': next?.flags.sleepInterrupted === true,
         business: active && Boolean(next && townBusinessPolicyForRole(next.role)),
+        'frontier-party': active && typeof next?.flags.frontierParty === 'string',
       };
       for (const kind of Object.keys(membership) as ActorWorkKind[]) {
         let ids = this.workActorIds.get(kind);
@@ -538,9 +555,69 @@ export class ActorRegistry {
   }
 }
 
+function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
+  if (next.flags.eaten === true) {
+    return next.remains ? { ...next, remains: undefined, presence: undefined } : next;
+  }
+  if (previous === next) return next;
+  // Routine resident/guard refreshes must never relocate a corpse, replenish
+  // its possessions, or turn it back into a living actor.
+  if (previous?.remains) {
+    return {
+      ...next,
+      currentRoomId: previous.currentRoomId,
+      presence: previous.presence,
+      hostility: 'dead',
+      health: { current: 0, max: previous.health?.max ?? 1, state: 'dead' },
+      remains: next.remains ?? previous.remains,
+      inventory: {},
+      goal: undefined,
+      goalStack: undefined,
+      scheduleGoal: undefined,
+      speech: undefined,
+      flags: {
+        ...next.flags,
+        dead: true,
+        frontierCampfire: undefined,
+        frontierCampCenter: undefined,
+      },
+    };
+  }
+  const presence = next.presence ?? previous?.presence;
+  const dead = next.health?.state === 'dead' || next.hostility === 'dead';
+  const wasAlive = previous && previous.health?.state !== 'dead' && previous.hostility !== 'dead';
+  if (
+    !dead ||
+    !wasAlive ||
+    next.remains ||
+    !['human', 'goblin', 'moleman'].includes(next.species) ||
+    !presence
+  ) {
+    return next;
+  }
+  return {
+    ...next,
+    presence: { ...presence, materialized: true, stationary: true },
+    hostility: 'dead',
+    health: { current: 0, max: next.health?.max ?? 1, state: 'dead' },
+    goal: undefined,
+    goalStack: undefined,
+    scheduleGoal: undefined,
+    speech: undefined,
+    flags: { ...next.flags, frontierCampfire: undefined, frontierCampCenter: undefined },
+    remains: {
+      kind: 'body',
+      score: next.role === 'bandit' ? 6 : 2,
+      inventory: { ...next.inventory },
+    },
+    inventory: {},
+  };
+}
+
 function isDisposableDeadActor(actor: Actor): boolean {
   return (
     (actor.health?.state === 'dead' || actor.hostility === 'dead') &&
+    !actor.remains &&
     actor.thickness === 'thin' &&
     !actor.knownToPlayer &&
     actor.relationships.length === 0 &&
@@ -661,6 +738,8 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
     goalStack: existing.goalStack ?? incoming.goalStack,
     activity: existing.activity ?? incoming.activity,
     speech: existing.speech ?? incoming.speech,
+    inventory: existing.inventory ?? incoming.inventory,
+    remains: existing.remains ?? incoming.remains,
     soul: existing.soul ?? incoming.soul,
     lore: existing.lore ?? incoming.lore,
     flags: { ...incoming.flags, ...existing.flags },

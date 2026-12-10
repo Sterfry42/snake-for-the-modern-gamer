@@ -237,10 +237,12 @@ export class FactionEventSystem {
     roomId?: string;
     townId?: string;
     biomeDanger: number;
+    /** Legacy caller compatibility; personal warrants do not drive bandit activity. */
     wantedLevel?: number;
+    regionalBanditPressure?: number;
     createdAt: number;
   }): FactionCurrentEvent | undefined {
-    const pressure = context.biomeDanger * 4 + (context.wantedLevel ?? 0) * 6;
+    const pressure = context.biomeDanger * 4 + (context.regionalBanditPressure ?? 0);
     if (pressure < 24) return undefined;
     const alreadyActive = this.currentEvents.some(
       (event) =>

@@ -82,6 +82,17 @@ describe('skill tree mana credits', () => {
     expect(tree.getStats().mana).toBe(tree.getStats().manaMax);
   });
 
+  it('uses learned-spell capacity for an immediate restore before the next tick', () => {
+    const runtime = createRuntime();
+    const tree = new SkillTreeSystem(runtime, 100);
+    runtime.flags.set('arcane.spellbook.known', ['firebolt']);
+
+    tree.restoreMana(30);
+
+    expect(tree.getManaState()).toEqual({ mana: 20, max: 20, regen: 0.5, enabled: true });
+    expect(runtime.flags.get('derived.manaMax')).toBe(20);
+  });
+
   it('drains queued potion restores on the next tick', () => {
     const runtime = createRuntime();
     const tree = new SkillTreeSystem(runtime, 100);

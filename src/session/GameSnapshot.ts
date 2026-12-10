@@ -19,6 +19,7 @@ export interface HostedCheckpointSummary {
 }
 
 export function isViewportNpc(actor: Actor): boolean {
+  if (actor.remains && actor.presence?.materialized) return true;
   return Boolean(
     actor.presence?.materialized &&
     actor.health?.state !== 'dead' &&

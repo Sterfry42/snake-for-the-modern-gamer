@@ -100,7 +100,9 @@ export class QuestHud {
   }
 
   update(quests: Quest[], gridWidth: number): void {
-    const visibleQuests = quests.slice(0, MAX_VISIBLE_QUESTS);
+    const tracked = this.scene.getActiveQuestMarkerQuestId();
+    const ordered = [...quests].sort((a, b) => Number(b.id === tracked) - Number(a.id === tracked));
+    const visibleQuests = ordered.slice(0, MAX_VISIBLE_QUESTS);
     this.hasContent = visibleQuests.length > 0;
     if (!this.hasContent) {
       this.text.setText('');
@@ -110,13 +112,19 @@ export class QuestHud {
 
     const lines = visibleQuests.map((quest) => {
       const questStrings = i18n.getQuestString(quest.id);
-      const desc = questStrings?.description ?? quest.description;
+      const name = questStrings?.label ?? quest.label;
       const objective = this.scene
         .getQuestSubtasks(quest.id)
         .find((line) => line.startsWith('[ ]'));
-      return objective ? `${questStrings?.label ?? quest.label}: ${objective}` : `[ ] ${desc}`;
+      const prefix = quest.id === tracked ? '[*]' : '[ ]';
+      return objective ? `${prefix} ${name}: ${objective.slice(3).trim()}` : `${prefix} ${name}`;
     });
-    const content = [i18n.getFeatureString('questsHeader'), ...lines].join('\n');
+    const remaining = quests.length - visibleQuests.length;
+    const content = [
+      i18n.getFeatureString('questsHeader'),
+      ...lines,
+      ...(remaining > 0 ? [`+${remaining} more`] : []),
+    ].join('\n');
 
     this.text.setWordWrapWidth(Math.max(100, Math.floor(gridWidth * 0.65)));
     this.text.setText(content);

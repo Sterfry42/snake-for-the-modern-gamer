@@ -84,11 +84,7 @@ class MuseumCuratorQuest extends Quest {
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {
-    return this.progressSinceAccept(runtime, 'archaeology:artifactsRecovered') >= 2;
-  }
-
-  protected override baselineKeys(): readonly string[] {
-    return ['archaeology:artifactsRecovered'];
+    return Number(runtime.getFlag<number>('archaeology:artifactsRecovered') ?? 0) >= 2;
   }
 
   override onReward(runtime: QuestRuntime): void {

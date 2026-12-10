@@ -58,6 +58,14 @@ describe('predator and prey faction conflict', () => {
     expect(relation).toBe('hostile');
   });
 
+  it('does not make peaceful prey initiate faction combat', () => {
+    const wolf = animalActor('wolf', 'wolf:1', 2, 2);
+    const possum = animalActor('possum', 'possum:1', 5, 5);
+    expect(
+      findFactionConflictGoals([wolf, possum]).some((entry) => entry.actorId === possum.id),
+    ).toBe(false);
+  });
+
   it('ignores prey in other rooms', () => {
     const wolf = animalActor('wolf', 'wolf:1', 2, 2);
     const possum = animalActor('possum', 'possum:1', 5, 5);

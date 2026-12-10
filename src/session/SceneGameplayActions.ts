@@ -82,6 +82,14 @@ export function executeSceneGameplayAction(
         }
         case 'garden':
           return game.interactHouseGarden();
+        case 'arcane-shrine':
+          return game.chooseArcaneShrineInteraction(command.optionId ?? '');
+        case 'town-bounty': {
+          if (!game.isNearTownQuestBoard())
+            return { ok: false, reason: 'Move closer to the town board.' };
+          const { ok, message } = game.acceptTownQuestBoardQuest(command.optionId);
+          return { ok, message };
+        }
         case 'alchemy':
           return command.optionId
             ? game.chooseAlchemyStationInteraction(command.optionId)

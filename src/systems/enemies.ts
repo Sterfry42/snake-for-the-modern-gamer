@@ -1,7 +1,13 @@
+import type { ActorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import type { GridConfig } from '../config/gameConfig.js';
 import { hslToHex } from '../config/palette.js';
 import type { RoamingSnakeConfig } from '../config/roamingSnakeConfig.js';
-import { CARDINAL_DIRECTIONS, type Vector2Like } from '../core/math.js';
+import {
+  CARDINAL_DIRECTIONS,
+  manhattanDistance,
+  stableStringHashPositive,
+  type Vector2Like,
+} from '../core/math.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
 import { encounterSightRadius, trackActorTarget } from '../actors/actorPerception.js';
 import { isCaveRoomId } from '../caves/caveGenerator.js';
@@ -15,6 +21,7 @@ import { isSolidTile } from '../world/tiles.js';
 export interface EnemyInstance {
   id: string;
   actorId?: string;
+  visualIdentity?: ActorVisualIdentity;
   roomId: string;
   position: Vector2Like;
   body?: Vector2Like[];
@@ -24,6 +31,12 @@ export interface EnemyInstance {
   aimDirection: Vector2Like;
   flashTicks: number;
   chillTicks?: number;
+  arcaneRole?: 'wizard' | 'ordinary';
+  carriedPotion?: 'potion-shield' | 'potion-speed-boost' | null;
+  arcaneTome?: boolean;
+  arcaneAction?: { kind: 'firebolt' | 'drink'; ticks: number; direction?: Vector2Like };
+  potionTicks?: number;
+  potionEffect?: 'shield' | 'speed';
   lastKnownPlayerPosition?: Vector2Like;
   name?: string;
   currentHearts?: number;
@@ -48,7 +61,30 @@ export interface BulletInstance {
   direction: Vector2Like;
   owner: 'enemy' | 'player';
   ownerPlayerId?: string;
+  magic?: 'firebolt';
   style?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'goblin' | 'player';
+}
+
+/** Stable loadouts do not reroll on room entry or save restore. */
+export function withBanditArcana(enemy: EnemyInstance): EnemyInstance {
+  if (enemy.arcaneRole) return enemy;
+  const bandit =
+    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
+    (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')));
+  if (!bandit) return enemy;
+  const key = enemy.actorId ?? enemy.id;
+  const wizard = stableStringHashPositive(key + ':wizard') % 100 < 8;
+  const potion = stableStringHashPositive(key + ':potion') % 100 < 13;
+  return {
+    ...enemy,
+    arcaneRole: wizard ? 'wizard' : 'ordinary',
+    arcaneTome: wizard && stableStringHashPositive(key + ':tome') % 100 < 60,
+    carriedPotion: potion
+      ? stableStringHashPositive(key + ':kind') % 2
+        ? 'potion-shield'
+        : 'potion-speed-boost'
+      : null,
+  };
 }
 
 export interface DuelBossDisplay {
@@ -778,6 +814,8 @@ export class EnemyManager {
     occupied.add(`${headLocal.x},${headLocal.y}`);
 
     for (let enemy of roomEnemies) {
+      enemy = withBanditArcana(enemy);
+      if ((enemy.potionTicks ?? 0) > 0) enemy = { ...enemy, potionTicks: enemy.potionTicks! - 1 };
       if (this.farm?.carrying?.(enemy.id)) {
         occupied.delete(`${enemy.position.x},${enemy.position.y}`);
         if (enemy.moveCooldown > 0) {
@@ -880,25 +918,87 @@ export class EnemyManager {
 
       const bandit = enemy.id.toLowerCase().includes('bandit');
       const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
-      const track = bandit
-        ? trackActorTarget(
-            room,
-            enemy.position,
-            headLocal,
-            enemy.lastKnownPlayerPosition,
-            encounterSightRadius(this.grid.cols),
-            (cell) => Boolean(this.farm?.isSolid(room, cell.x, cell.y)),
-          )
-        : undefined;
+      const track =
+        bandit || enemy.arcaneRole !== undefined
+          ? trackActorTarget(
+              room,
+              enemy.position,
+              headLocal,
+              enemy.lastKnownPlayerPosition,
+              encounterSightRadius(this.grid.cols),
+              (cell) => Boolean(this.farm?.isSolid(room, cell.x, cell.y)),
+            )
+          : undefined;
       if (track) {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
         if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
+      }
+      if (enemy.arcaneAction) {
+        const action = enemy.arcaneAction;
+        if (action.ticks > 1) {
+          nextEnemies.push({ ...enemy, arcaneAction: { ...action, ticks: action.ticks - 1 } });
+          continue;
+        }
+        if (action.kind === 'drink' && enemy.carriedPotion) {
+          nextEnemies.push({
+            ...enemy,
+            arcaneAction: undefined,
+            carriedPotion: null,
+            potionEffect: enemy.carriedPotion === 'potion-shield' ? 'shield' : 'speed',
+            potionTicks: enemy.carriedPotion === 'potion-shield' ? 70 : 90,
+          });
+          continue;
+        }
+        if (action.kind === 'firebolt' && action.direction) {
+          const direction = action.direction;
+          const x = enemy.position.x + direction.x,
+            y = enemy.position.y + direction.y;
+          if (
+            x >= 0 &&
+            y >= 0 &&
+            x < this.grid.cols &&
+            y < this.grid.rows &&
+            room.layout[y]?.[x] !== '#' &&
+            room.layout[y]?.[x] !== '%'
+          ) {
+            const bullets = this.bullets.get(currentRoomId) ?? [];
+            bullets.push({
+              id: `bullet-${this.idCounter++}`,
+              roomId: currentRoomId,
+              position: { ...enemy.position },
+              direction,
+              owner: 'enemy',
+              style: 'enemy',
+              magic: 'firebolt',
+            });
+            this.bullets.set(currentRoomId, bullets);
+          }
+          nextEnemies.push({ ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 });
+          continue;
+        }
+        enemy = { ...enemy, arcaneAction: undefined };
+      }
+      const visible = track?.visible === true;
+      if (
+        enemy.carriedPotion &&
+        visible &&
+        !cropTarget &&
+        manhattanDistance(enemy.position, headLocal) > 1
+      ) {
+        nextEnemies.push({ ...enemy, arcaneAction: { kind: 'drink', ticks: 3 } });
+        continue;
       }
       const snakeCharging =
         (!bandit || track?.visible === true) &&
         this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
+      if (
+        enemy.potionEffect === 'speed' &&
+        (enemy.potionTicks ?? 0) > 0 &&
+        enemy.potionTicks! % 3 === 0
+      )
+        moveCooldown -= 1;
       if (moveCooldown <= 0) {
         if (enemy.encounterKind === 'shark') {
           position = this.tryMoveShark(enemy, room, headLocal, occupied);
@@ -935,9 +1035,20 @@ export class EnemyManager {
         nextCooldown <= 0 &&
         !snakeCharging &&
         enemy.encounterKind !== 'shark' &&
-        (!bandit || track?.visible)
+        ((!bandit && enemy.arcaneRole !== 'wizard') || track?.visible)
       ) {
         const shot = this.tryCreateShot({ ...enemy, position }, headLocal, room);
+        if (shot && enemy.arcaneRole === 'wizard') {
+          nextEnemies.push({
+            ...enemy,
+            position,
+            aimDirection: shot.direction,
+            arcaneAction: { kind: 'firebolt', ticks: 4, direction: shot.direction },
+            moveCooldown,
+          });
+          occupied.add(`${position.x},${position.y}`);
+          continue;
+        }
         if (shot) {
           const bullets = this.bullets.get(currentRoomId) ?? [];
           bullets.push(shot, ...this.createBonusShots(enemy, shot, room));
@@ -1129,6 +1240,7 @@ export class EnemyManager {
     origin: Vector2Like,
     direction: Vector2Like,
     ownerPlayerId?: string,
+    magic?: BulletInstance['magic'],
   ): boolean {
     const spawnX = origin.x + direction.x;
     const spawnY = origin.y + direction.y;
@@ -1152,6 +1264,7 @@ export class EnemyManager {
       direction,
       owner: 'player',
       ownerPlayerId,
+      magic,
       style: 'player',
     });
     this.bullets.set(roomId, bullets);
@@ -1636,6 +1749,11 @@ export class EnemyManager {
     const enemies = this.enemies.get(roomId) ?? [];
     const target = enemies.find((enemy) => enemy.id === enemyId);
     if (!target) {
+      return undefined;
+    }
+    if (target.potionEffect === 'shield' && (target.potionTicks ?? 0) > 0) {
+      target.potionTicks = 0;
+      target.flashTicks = 2;
       return undefined;
     }
     const currentHearts = target.currentHearts ?? 1;

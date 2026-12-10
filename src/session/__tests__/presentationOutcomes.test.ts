@@ -29,6 +29,68 @@ function setup() {
 }
 
 describe('authoritative presentation and multiplayer combat', () => {
+  it('validates shrine commands, shares the study reward once, and restores shrine state from a save', async () => {
+    const makeGame = () =>
+      new SnakeGame(
+        { ...defaultGameConfig, rng: { seed: 'arcane-shrine-integration' } },
+        new QuestRegistry(),
+      );
+    const game = makeGame();
+    const roomId = '110,18,0';
+    game.getRoom('109,18,0');
+    const room = game.getRoom(roomId);
+    const shrine = room.arcaneShrine!;
+    const alternate = makeGame();
+    expect(alternate.getRoom(roomId).arcaneShrine).toEqual(shrine);
+    expect(shrine).toMatchObject({ id: roomId + ':arcane-shrine' });
+    for (let y = shrine.y - 1; y <= shrine.y + 1; y++) {
+      expect(room.layout[y].slice(shrine.x - 1, shrine.x + 2)).toBe('...');
+    }
+
+    const session = new AuthoritativeGameSession({ game, manageBasicFeatures: true });
+    const alice = session.registerConnection('shrine-alice', 'Alice');
+    const bob = session.registerConnection('shrine-bob', 'Bob');
+    const study = {
+      type: 'worldInteraction',
+      action: 'arcane-shrine',
+      optionId: 'study',
+      playerId: alice,
+    } as const;
+    const meditate = { ...study, optionId: 'meditate' } as const;
+    expect(isClientCommand(study)).toBe(true);
+    expect(isClientCommand(meditate)).toBe(true);
+    expect(isClientCommand({ ...study, optionId: 'unknown' })).toBe(false);
+    expect(await session.executeCommand(study)).toMatchObject({ ok: false });
+
+    game.placeSnakeBodyAtLocal(roomId, shrine, { x: 1, y: 0 });
+    expect(await session.executeCommand(meditate)).toMatchObject({ ok: false });
+    expect(await session.executeCommand(study)).toMatchObject({ ok: true });
+    expect(game.getInventory().getItemCount(shrine.rewardItemId)).toBe(1);
+    expect(
+      game.runForPlayer(bob, () => game.getInventory().getItemCount(shrine.rewardItemId)),
+    ).toBe(0);
+    game.runForPlayer(bob, () => game.placeSnakeBodyAtLocal(roomId, shrine, { x: 1, y: 0 }));
+    expect(await session.executeCommand({ ...study, playerId: bob })).toMatchObject({ ok: false });
+
+    game.addItem('spell-tome-firebolt', 1);
+    expect(game.learnSpellFromTome('spell-tome-firebolt')).toMatchObject({ ok: true });
+    expect(await session.executeCommand(meditate)).toMatchObject({ ok: true });
+    expect(await session.executeCommand(meditate)).toMatchObject({ ok: false });
+    const frame = session.getLocalRenderSnapshot();
+    expect(frame.viewport.rooms[roomId].room.arcaneShrine).toMatchObject({
+      claimed: true,
+      lastMeditationDay: game.getAtmosphereState().worldDay,
+    });
+
+    const legacySave = alternate.getSaveData();
+    expect(legacySave.arcaneShrines).toBeUndefined();
+    const restored = makeGame();
+    expect(restored.loadFromSaveData(legacySave)).toBe(true);
+    expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
+    expect(restored.getNearbyArcaneShrine()).toMatchObject({ canStudy: false, canMeditate: false });
+    expect(restored.getInventory().getItemCount(shrine.rewardItemId)).toBe(1);
+  });
+
   it('keeps bomb fuses on world time while both players hold menus and damages every snake in the blast', async () => {
     const { game, room, session, alice, bob, events } = setup();
     game.runForPlayer(bob, () => {

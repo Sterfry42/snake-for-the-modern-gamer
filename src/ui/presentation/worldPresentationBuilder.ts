@@ -44,6 +44,8 @@ export interface RuntimeNpcPresentation {
   y: number;
   visual?: NpcVisualDescriptor;
   badges?: readonly string[];
+  width?: number;
+  height?: number;
 }
 
 export interface BuildWorldPresentationOptions {
@@ -301,8 +303,8 @@ function pushRoomSprites(
       kind: 'npc',
       x: placement.offsetX + npc.x + 0.5,
       y: placement.offsetY + npc.y + 0.5,
-      width: 0.64,
-      height: 1,
+      width: npc.width ?? 0.64,
+      height: npc.height ?? 1,
       anchorY: 1,
       color: 0xf6bd60,
       visual: assets.getNpcTexture(npc.visual),

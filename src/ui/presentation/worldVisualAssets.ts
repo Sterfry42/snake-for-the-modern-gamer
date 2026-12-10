@@ -1,3 +1,5 @@
+import { animalThreatColor, enemyThreatColor } from './entityThreat.js';
+import { enemyVisualIdentity, ensureActorWorldTextures } from './actorWorldVisuals.js';
 import type Phaser from 'phaser';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { Vector2Like } from '../../core/math.js';
@@ -93,7 +95,18 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
       const variant = segmentIndex === 0 ? this.headVariant(enemy.aimDirection) : 'body-horizontal';
       return { defaultTextureKey: keys[variant], firstPersonTextureKey: keys[variant] };
     }
+    const identity = enemyVisualIdentity(enemy);
+    if (identity) {
+      const keys = ensureActorWorldTextures(
+        this.spriteFactory,
+        identity,
+        64,
+        enemyThreatColor(enemy),
+      );
+      return { defaultTextureKey: keys.idle, firstPersonTextureKey: keys.idle };
+    }
     const keys = this.spriteFactory.ensureRecipe(enemySpriteRecipe, 64, {
+      threatColor: enemyThreatColor(enemy),
       bodyColor: enemy.encounterKind === 'goblin' ? '#4f8a32' : '#a82d3d',
       accentColor: '#f28482',
       outlineColor: '#2b1116',
@@ -151,6 +164,7 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
       outlineColor: '#4a3422',
       eyeColor: '#101820',
       flashColor: '#ffffff',
+      threatColor: animalThreatColor(animal),
     });
     const variant = `${animal.type}-down` as AnimalSpriteVariant;
     const key = keys[variant] ?? keys['rabbit-down'];

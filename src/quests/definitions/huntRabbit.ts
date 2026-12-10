@@ -3,7 +3,7 @@ import type { QuestRuntime } from '../quest.js';
 
 class HuntRabbitQuest extends Quest {
   constructor() {
-    super('hunt-rabbit', 'Rabbit Run', 'Hunt 3 rabbits and collect raw meat');
+    super('hunt-rabbit', 'Meat for the Kitchen', 'Collect 3 raw meat from hunted animals');
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {

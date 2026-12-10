@@ -22,6 +22,9 @@ type MenuState = {
 );
 
 const ACTOR_ACTIONS = new Set([
+  'loot-remains',
+  'eat-remains',
+  'bury-remains',
   'inspect',
   'wake',
   'talk',
@@ -178,7 +181,13 @@ export class GameInteractionMenus {
         'They watch you with careful uncertainty.',
       ];
     } else if (action === 'wake') outcome.pages = this.game.wakeActor(command.actorId).pages;
-    else if (action === 'road-first-aid' || action === 'road-restitution') {
+    else if (
+      action === 'road-first-aid' ||
+      action === 'road-restitution' ||
+      action === 'loot-remains' ||
+      action === 'eat-remains' ||
+      action === 'bury-remains'
+    ) {
       const result = await this.game.chooseActorInteraction(command.actorId, action);
       outcome.pages = [result.message];
       return { ok: result.ok, message: result.message, actorOutcome: outcome };
@@ -198,7 +207,7 @@ export class GameInteractionMenus {
       const large = this.game.isCurrentTownLargeQuestGiverActor(command.actorId);
       const request = large
         ? { quest: this.game.getTownLargeQuestForActor(command.actorId), state: 'available' }
-        : this.game.requestQuestFromGiver(this.game.getCurrentRoom().id);
+        : this.game.requestQuestFromActor(command.actorId);
       if (!request.quest) return { ok: false, reason: 'No work is available here right now.' };
       state.offeredQuest =
         request.state === 'available' ? { id: request.quest.id, large } : undefined;
@@ -219,16 +228,18 @@ export class GameInteractionMenus {
           : this.game.getOfferedQuest()?.id) !== offered.id
       )
         return { ok: false, reason: 'That quest is no longer offered.' };
-      state.offeredQuest = undefined;
-      if (this.game.isCurrentTownLargeQuestGiverActor(command.actorId)) {
+      if (offered.large) {
         if (action === 'accept-quest') {
           const result = this.game.acceptTownLargeQuest(command.actorId);
           if (!result.ok) return { ok: false, reason: result.message };
         }
       } else if (action === 'accept-quest') {
-        if (!this.game.acceptOfferedQuest())
-          return { ok: false, reason: 'That quest is no longer offered.' };
+        if (!this.game.acceptOfferedQuest(command.actorId))
+          return { ok: false, reason: 'That quest is no longer offered, or your journal is full.' };
       } else this.game.rejectOfferedQuest();
+      state.offeredQuest = undefined;
+      if (action === 'accept-quest' && this.game.getCompletedQuestIds().includes(offered.id))
+        outcome.pages = ["Oh, you've already done it! Here is your reward."];
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
       outcome.dating = { talk: this.game.getRelationshipTalk(profile), cutscene: cutscene?.pages };
@@ -255,7 +266,7 @@ export class GameInteractionMenus {
   }
 
   open(playerId: PlayerId, actorId: string): CommandResult {
-    if (!this.game.canInteractWithActor(actorId))
+    if (!this.game.canInteractWithActor(actorId, true))
       return { ok: false, reason: 'Move closer to interact.' };
     this.clear(playerId);
     this.states.set(playerId, { id: ++this.nextId, actorId, kind: 'actor' });
@@ -275,7 +286,7 @@ export class GameInteractionMenus {
   getView(playerId: PlayerId): GameInteractionView | null {
     const state = this.states.get(playerId);
     if (!state) return null;
-    if (!this.game.canInteractWithActor(state.actorId)) {
+    if (!this.game.canInteractWithActor(state.actorId, true)) {
       this.clear(playerId);
       return null;
     }
@@ -446,10 +457,16 @@ export class GameInteractionMenus {
         if (this.game.getTownLargeQuestForActor(state.actorId)?.id === state.questId)
           accepted = this.game.acceptTownLargeQuest(state.actorId).ok;
       } else if (this.game.getOfferedQuest()?.id === state.questId) {
-        accepted = Boolean(this.game.acceptOfferedQuest());
+        accepted = Boolean(this.game.acceptOfferedQuest(state.actorId));
       }
       if (!accepted) return { ok: false, reason: 'That quest is no longer available.' };
-      this.dialogue(playerId, state.actorId, [`Accepted: ${state.title}.`]);
+      this.dialogue(
+        playerId,
+        state.actorId,
+        this.game.getCompletedQuestIds().includes(state.questId)
+          ? ["Oh, you've already done it! Here is your reward.", `Completed: ${state.title}.`]
+          : [`Accepted: ${state.title}.`],
+      );
       return { ok: true };
     }
     if (state.kind === 'shop' && optionId.startsWith('offer:')) {
@@ -499,6 +516,9 @@ export class GameInteractionMenus {
       return { ok: result.ok, message: result.message, color: result.color };
     }
     if (
+      optionId === 'loot-remains' ||
+      optionId === 'eat-remains' ||
+      optionId === 'bury-remains' ||
       optionId === 'tavern-rest' ||
       optionId === 'road-first-aid' ||
       optionId === 'road-restitution' ||
@@ -540,7 +560,7 @@ export class GameInteractionMenus {
     const large = this.game.isCurrentTownLargeQuestGiverActor(actorId);
     const request = large
       ? { quest: this.game.getTownLargeQuestForActor(actorId), state: 'available' }
-      : this.game.requestQuestFromGiver(this.game.getCurrentRoom().id);
+      : this.game.requestQuestFromActor(actorId);
     if (!request.quest) {
       this.dialogue(playerId, actorId, ['No work is available here right now.']);
       return { ok: true };

@@ -1,3 +1,4 @@
+import { drawThreatRing } from './threatRingRecipe.js';
 import { stableStringHashPositive } from '../../core/math.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import type { QuestGiverSpritePalette, QuestGiverSpriteVariant } from './questGiverRecipe.js';
@@ -7,6 +8,8 @@ interface ActorFacePalette extends QuestGiverSpritePalette {
   hat: number;
   ears: number;
   hatColor: string;
+  shroud?: boolean;
+  threatColor?: string;
 }
 
 const CANVAS = 14;
@@ -115,16 +118,24 @@ export function actorFacePalette(
   id: string,
   base: QuestGiverSpritePalette,
   goblin: boolean,
+  shroud = false,
 ): ActorFacePalette {
   const seed = stableStringHashPositive(id + ':face');
   const colors = ['#3d7a2f', '#73964c', '#487d57', '#879a46'];
   const hats = ['#ac874f', '#8461a1', '#a85b4d', '#596572'];
+  const shrouds = ['#a23e48', '#49464f', '#66704b', '#967154', '#775587', '#456381'];
   return {
     ...base,
-    robeColor: goblin ? colors[seed % colors.length] : base.robeColor,
-    hat: Math.floor(seed / 16) % HATS.length,
+    shroud,
+    robeColor: shroud
+      ? shrouds[seed % shrouds.length]
+      : goblin
+        ? colors[seed % colors.length]
+        : base.robeColor,
+    hat: shroud ? 0 : Math.floor(seed / 16) % HATS.length,
     ears: goblin ? 1 + (Math.floor(seed / 4) % (EARS.length - 1)) : 0,
     hatColor: hats[Math.floor(seed / 64) % hats.length],
+    eyeColor: shroud ? '#fff1bd' : base.eyeColor,
   };
 }
 
@@ -158,11 +169,16 @@ export function buildActorFacePixels(
     }
   }
   for (const [key, color] of colors) pixels.set(key, color);
+  if (palette.shroud) {
+    for (let x = 2; x <= 5; x += 1) pixels.set(`${x},3`, palette.outlineColor);
+  }
   // The face is sacred: accessory layers cannot overwrite these landmarks.
   for (const x of [2, 5]) {
     pixels.set(`${x},3`, variant === 'blink' ? palette.outlineColor : palette.eyeColor);
   }
-  for (const x of [3, 4]) pixels.set(`${x},5`, palette.trimColor);
+  for (const x of [3, 4]) {
+    pixels.set(`${x},5`, palette.shroud ? palette.robeColor : palette.trimColor);
+  }
   return pixels;
 }
 
@@ -179,6 +195,8 @@ export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant,
         palette.hat,
         palette.ears,
         palette.hatColor,
+        palette.shroud ? 'shroud' : 'face',
+        palette.threatColor ?? '',
       ].join('-');
     },
     draw(context, variant, size, palette) {
@@ -189,6 +207,7 @@ export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant,
         const [x, y] = key.split(',').map(Number);
         fillPixel(context, x + OFFSET, y + OFFSET, pixelSize, color);
       }
+      if (palette.threatColor) drawThreatRing(context, size, palette.threatColor);
       context.restore();
     },
   };
