@@ -223,6 +223,11 @@ export class MinecraftFeature extends Feature {
       this.hudText?.setVisible(false);
       this.paletteText?.setVisible(false);
       this.hudGraphics?.clear();
+      // Clean break: the block grid lives on its own depth-12 Graphics object
+      // that only render() touches, so without this the last frame of Minecraft
+      // blocks stays painted over the snake room after you leave. The wise old
+      // snake leaves no trace.
+      this.renderLayer?.clear();
       return;
     }
 
@@ -287,8 +292,19 @@ export class MinecraftFeature extends Feature {
     this.controlsText.setOrigin(0, 1);
     this.controlsText.setDepth(45);
 
+    // Feed the hover highlight from the live pointer every frame. The world can
+    // scroll under a stationary mouse, so polling the active pointer beats a
+    // pointermove listener. updateHoveredBlock clamps out-of-room tiles back to
+    // no-hover, and the render layer tints the outline by breakability so the
+    // player can read "can I break this?" before wasting a swing.
+    const pointer = scene.input.activePointer;
+    this.updateHoveredBlock(pointer.worldX, pointer.worldY, scene);
+
     // Render minecraft layer
-    this.renderLayer?.render(scene);
+    this.renderLayer?.render(scene, {
+      player: this.player ?? null,
+      creativeMode: this.creativeMode,
+    });
 
     // Sky overlay
     if (this.dayNight && this.skyOverlay) {
@@ -387,6 +403,10 @@ export class MinecraftFeature extends Feature {
       }
     } else {
       this.creativeMode = false;
+      // Bank the world on the way out: inventory, blocks, mobs, and time of day
+      // are staged into the save flag so nothing is lost when Minecraft mode
+      // closes. The block grid is wiped on the next onRender (clean break).
+      this.saveToScene(scene);
       // Switch back to snake mode
       scene.setFlag('ui.suppressHud', undefined);
       scene.setFlag('ui.questInteraction', undefined);

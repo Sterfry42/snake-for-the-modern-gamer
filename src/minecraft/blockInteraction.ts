@@ -13,6 +13,45 @@ export interface BreakResult {
   message?: string;
 }
 
+/**
+ * How breakable a block is for the player standing in front of it right now.
+ *
+ * - `breakable`: solid (or a torch) and the equipped tool can mine it.
+ * - `too-hard`: minable in principle, but the current tool is below the tier.
+ * - `unbreakable`: never mineable (water, lava, crops, and other non-solid kinds).
+ *
+ * The wise old snake considers this the most delicious predicate ever — one
+ * gate, reused by the break path and the render layer so the highlight you see
+ * is exactly the gate `Q` will hit.
+ */
+export type BlockBreakability = 'breakable' | 'too-hard' | 'unbreakable';
+
+export function getBlockBreakability(
+  blockType: string,
+  player: MinecraftPlayer | null,
+  creativeMode: boolean,
+): BlockBreakability {
+  // Torches are not solid but must remain recoverable.
+  if (!isSolidBlock(blockType) && blockType !== 'torch') {
+    return 'unbreakable';
+  }
+  if (creativeMode) {
+    return 'breakable';
+  }
+  if (!player) {
+    return 'too-hard';
+  }
+  return player.canInteractWithBlock(blockType) ? 'breakable' : 'too-hard';
+}
+
+export function isBlockBreakable(
+  blockType: string,
+  player: MinecraftPlayer | null,
+  creativeMode = false,
+): boolean {
+  return getBlockBreakability(blockType, player, creativeMode) === 'breakable';
+}
+
 export interface BreakResultCreative extends BreakResult {
   creativeMode: boolean;
   blockType?: string;
@@ -65,13 +104,11 @@ export function tryBreakBlock(
     return { success: false, message: 'No block here.' };
   }
 
-  // Torches are not solid but must remain recoverable.
-  if (!isSolidBlock(blockType) && blockType !== 'torch') {
+  const breakability = getBlockBreakability(blockType, player, false);
+  if (breakability === 'unbreakable') {
     return { success: false, message: 'Cannot break this block.' };
   }
-
-  const canMine = player.canInteractWithBlock(blockType);
-  if (!canMine) {
+  if (breakability === 'too-hard') {
     const hardness = getBlockHardness(blockType);
     return {
       success: false,

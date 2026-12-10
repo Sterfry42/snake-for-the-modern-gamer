@@ -1,4 +1,5 @@
 import type SnakeScene from '../scenes/snakeScene.js';
+import type { MinecraftPlayer } from './player.js';
 import { RENDER_DISTANCE } from './config.js';
 import { ChunkManager } from './chunk.js';
 import {
@@ -7,7 +8,24 @@ import {
   isSolidBlock,
   getBlockType,
 } from './blockRegistry.js';
+import { getBlockBreakability } from './blockInteraction.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
+
+/** Context the feature hands the renderer so the hover highlight can tell the
+ *  player, up front, whether the block under the cursor can actually be broken
+ *  with the tool in hand. */
+export interface RenderContext {
+  player: MinecraftPlayer | null;
+  creativeMode: boolean;
+}
+
+// Hover outline colors keyed to breakability, so "can I mine this?" is answered
+// by looking, not by wasting a swing. Green = now, amber = need a better tool,
+// red = never (water, lava, crops...). The wise old snake knows the difference.
+const BREAKABLE_COLOR = 0x33ff66;
+const TOO_HARD_COLOR = 0xffb020;
+const UNBREAKABLE_COLOR = 0xff4444;
+const NEUTRAL_HOVER_COLOR = 0xffffff;
 
 // Depth band for the Minecraft world layer. The room floor is drawn as an
 // opaque RenderTexture at depth 9.99 (SnakeRenderer places it at
@@ -42,7 +60,14 @@ export class MinecraftRenderLayer {
     this.hoveredBlockY = y;
   }
 
-  render(scene: SnakeScene): void {
+  /** Wipe every block and highlight pixel. Called when Minecraft mode switches
+   *  off so the world leaves no residue on the snake room — a clean break. */
+  clear(): void {
+    this.graphics.clear();
+    this.highlightGraphics?.clear();
+  }
+
+  render(scene: SnakeScene, context?: RenderContext): void {
     this.graphics.clear();
     this.highlightGraphics?.clear();
 
@@ -94,9 +119,18 @@ export class MinecraftRenderLayer {
         this.graphics.fillRect(x + 1, y + cellSize - 3, cellSize - 2, 2);
       }
 
-      // Highlight hovered block
+      // Highlight hovered block, tinted by whether it can actually be broken.
       if (block.x === this.hoveredBlockX && block.y === this.hoveredBlockY) {
-        this.highlightGraphics?.lineStyle(2, 0xffffff, 0.6);
+        const hoverColor = context
+          ? {
+              breakable: BREAKABLE_COLOR,
+              'too-hard': TOO_HARD_COLOR,
+              unbreakable: UNBREAKABLE_COLOR,
+            }[getBlockBreakability(block.type, context.player, context.creativeMode)]
+          : NEUTRAL_HOVER_COLOR;
+        this.highlightGraphics?.fillStyle(hoverColor, 0.18);
+        this.highlightGraphics?.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
+        this.highlightGraphics?.lineStyle(2, hoverColor, 0.9);
         this.highlightGraphics?.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
       }
     }
