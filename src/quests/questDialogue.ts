@@ -4,8 +4,11 @@
 import type { Quest } from './quest.js';
 import type { QuestDialogue } from '../i18n/types.js';
 import { i18n } from '../i18n/i18nManager.js';
+import { questRewardPreview } from './questPresentation.js';
 
 const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
+  'magic-first-spell': { title: 'A Little Experimental Magic', pages: ['I have a spare introductory tome. Read it from your inventory and learn a spell.', 'If you already know one, show me! I will give you a mana crystal for your trouble.'] },
+  'alchemy-basics': { title: 'First Steps in Alchemy', pages: ['Here is a Phase Potion recipe, ingredients, and a station if you need one. Read the recipe from your inventory.', 'Place a station on open ground or use a wizard bench. Interact with it and brew the potion.'] },
   'farm-helping-hand': {
     title: 'A Helping Hand',
     pages: ['I have more land than hands this season. See those empty tilled plots? I will give you seeds and a filled watering can.', 'Plant three crops and water each one. No need to wait for the harvest. You can keep the tools.'],
@@ -224,17 +227,12 @@ export function getQuestDialogue(
   quest: Pick<Quest, 'id' | 'label' | 'description'>,
 ): QuestDialogue {
   const translation = i18n.getQuestDialogue(quest.id);
-
-  if (translation) {
-    return translation;
-  }
-
-  return (
-    CUSTOM_DIALOGUES[quest.id] ?? {
-      title: i18n.getQuestString(quest.id)?.label ?? quest.label,
-      pages: buildFallbackQuestPages(quest),
-    }
-  );
+  const dialogue = CUSTOM_DIALOGUES[quest.id] ?? translation ?? {
+    title: i18n.getQuestString(quest.id)?.label ?? quest.label,
+    pages: buildFallbackQuestPages(quest),
+  };
+  const reward = questRewardPreview(quest.id);
+  return { ...dialogue, pages: [...dialogue.pages, 'Objective: ' + quest.description + (reward ? '\nReward: ' + reward : '')] };
 }
 
 function buildFallbackQuestPages(quest: Pick<Quest, 'id' | 'label' | 'description'>): string[] {

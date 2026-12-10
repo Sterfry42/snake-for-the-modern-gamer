@@ -192,6 +192,7 @@ import {
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
 import { FARM_HELP_ID, FARM_HELP_FLAG, type FarmHelpState } from '../quests/definitions/farmHelpingHand.js';
+import { counterQuestSubtasks } from '../quests/questPresentation.js';
 import { BOUNTY_QUEST_IDS, PROFESSION_QUESTS, PROFESSION_QUEST_IDS, CONTEXT_ONLY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
 import {
@@ -3366,6 +3367,7 @@ export class SnakeGame implements QuestRuntime {
         }
       }
 
+      if (consumption.changed) this.setFlag('applesEaten', Number(this.getFlag<number>('applesEaten') ?? 0) + 1);
       appleRewards = consumption.rewards;
       appleWorldPosition = consumption.worldPosition ?? null;
       appleStateChanged = appleStateChanged || consumption.changed;
@@ -17524,6 +17526,8 @@ export class SnakeGame implements QuestRuntime {
         artifactCount += 1;
       }
     }
+    this.setFlag('archaeology:excavationsCompleted', Number(this.getFlag<number>('archaeology:excavationsCompleted') ?? 0) + 1);
+    this.setFlag('archaeology:artifactsRecovered', Number(this.getFlag<number>('archaeology:artifactsRecovered') ?? 0) + artifactCount);
     return {
       score: this.getScore() - scoreBefore,
       itemCount,
@@ -19635,6 +19639,7 @@ export class SnakeGame implements QuestRuntime {
       return { eaten: false, current: this.apples.getSnapshot(roomId), roomsChanged };
     }
     roomsChanged.add(roomId);
+    this.setFlag('applesEaten', Number(this.getFlag<number>('applesEaten') ?? 0) + 1);
     if (!this.isRaccoonMode()) {
       this.addScore(Math.max(0, consumption.rewards.bonusScore));
       this.snake.grow(Math.max(0, consumption.rewards.growth));
@@ -21016,7 +21021,19 @@ export class SnakeGame implements QuestRuntime {
     if (!giverRoomId) {
       return;
     }
-    if (quest.id === FARM_HELP_ID) {
+    if (quest.id === 'magic-first-spell') {
+      if (!(this.getFlag<string[]>('arcane.spellbook.known') ?? []).length && !this.inventory.getItemCount('spell-tome-arcane-pulse'))
+        this.addItem('spell-tome-arcane-pulse', 1);
+    } else if (quest.id === 'alchemy-basics') {
+      if (!quest.isCompleted(this)) {
+        const alchemy = this.getFlag<{ knownRecipes?: string[]; placedStation?: unknown }>(ALCHEMY_STATE_FLAG);
+        if (!alchemy?.knownRecipes?.includes('phase') && !this.inventory.getItemCount('recipe-scroll-phase')) this.addItem('recipe-scroll-phase', 1);
+        if (!alchemy?.placedStation && !this.inventory.getItemCount(ALCHEMY_STATION_ITEM_ID)) this.addItem(ALCHEMY_STATION_ITEM_ID, 1);
+        for (const id of ['ingredient-pearl-apple', 'ingredient-quartz', 'ingredient-dew']) {
+          if (!this.inventory.getItemCount(id)) this.addItem(id, 1);
+        }
+      }
+    } else if (quest.id === FARM_HELP_ID) {
       const crop = CROPS.find((entry) => !entry.contraband && !entry.specialty && entry.seasons.includes(this.atmosphere.getState().season));
       const cells = this.farming.cells(giverRoomId).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).slice(0, 3);
       if (!crop || cells.length !== 3) return;
@@ -21369,7 +21386,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const instance = this.getStagedQuestInstances().find((quest) => quest.questId === questId);
     if (!instance) {
-      return [];
+      return counterQuestSubtasks(questId, this);
     }
     if (instance.stage === 'failed') {
       return [`[!] Failed: ${instance.failureReason ?? 'quest failed'}`];
@@ -25559,11 +25576,16 @@ export class SnakeGame implements QuestRuntime {
         this.syncPredationFlags();
       }
     }
+    const materialCounters: Record<string, string> = { 'raw-meat': 'rawMeatCollected', hide: 'hideCollected', honey: 'honeyCollected', egg: 'eggsCollected' };
     for (const drop of drops) {
       if (getItem(drop.itemId)) {
         this.inventory.addItem(drop.itemId, drop.count);
+        const counter = materialCounters[drop.itemId];
+        if (counter) this.setFlag(counter, Number(this.getFlag<number>(counter) ?? 0) + drop.count);
       }
     }
+    const huntCounter = huntedAnimal.animalType === 'bear' ? 'bearsHunted' : huntedAnimal.animalType === 'fish' ? 'fishHunted' : undefined;
+    if (huntCounter) this.setFlag(huntCounter, Number(this.getFlag<number>(huntCounter) ?? 0) + 1);
 
     const [roomX, roomY] = this.snake.currentRoomId.split(',').map(Number);
     const worldPosition = fallbackWorldPosition ?? {
@@ -26507,6 +26529,7 @@ export class SnakeGame implements QuestRuntime {
       'recipesDiscovered',
       'potionsCrafted',
       'potionsUsed',
+      'applesEaten', 'rawMeatCollected', 'hideCollected', 'honeyCollected', 'eggsCollected', 'bearsHunted', 'fishHunted', 'animalsDiscovered',
       'baseball.stats',
       'achievement.hotSurvivalMs',
       'achievement.coldSurvivalMs',

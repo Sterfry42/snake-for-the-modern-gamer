@@ -11,7 +11,7 @@ export const RETIRED_QUEST_IDS = new Set([
 /** These need modern gameplay objectives or region-specific acquisition before re-release. */
 export const SUSPENDED_QUEST_IDS = new Set([
   'garden-tutorial', 'garden-expansion', 'garden-companions', 'garden-master',
-  'seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt',
+  'seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt', 'bird-watcher',
 ]);
 
 export function isQuestInCirculation(id: string): boolean {
@@ -26,7 +26,7 @@ export const BOUNTY_QUEST_IDS = new Set([
 /** Ordered candidates: earlier lessons must be completed before later ones. */
 export const PROFESSION_QUESTS: Readonly<Record<string, readonly string[]>> = {
   potionMaker: ['alchemy-basics', 'alchemy-apprentice', 'alchemy-master'],
-  wizard: ['alchemy-basics', 'alchemy-apprentice', 'alchemy-master'],
+  wizard: ['magic-first-spell', 'alchemy-basics', 'alchemy-apprentice', 'alchemy-master'],
   shopkeeper: ['buy-2-upgrades'],
   hunter: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],
   trapper: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],

@@ -12,6 +12,7 @@ import { isLocatorItemId } from '../world/biomeLocators.js';
 import { positiveMod } from '../world/generation/worldHash.js';
 import type { EquipableItem, EquipmentSlot, Item } from '../inventory/item.js';
 import type { Quest } from '../quests/quest.js';
+import { questJournalCategory, questRewardPreview } from '../quests/questPresentation.js';
 import { i18n } from '../i18n/i18nManager.js';
 import type { VillageShopHatId, VillageShopStyleId } from '../shops/villageShop.js';
 import {
@@ -4259,7 +4260,7 @@ export class SkillTreeOverlay {
     }
     this.setStructuredContentHeight(content, y);
     this.detailTitle.setText(selected ? (i18n.getQuestString(selected.id)?.label ?? selected.label) : 'Quests').setVisible(true);
-    this.detailSubtitle.setText(selected ? (completedIds.has(selected.id) ? 'Completed' :
+    this.detailSubtitle.setText(selected ? questJournalCategory(selected.id) + ' | ' + (completedIds.has(selected.id) ? 'Completed' :
       activeIds.has(selected.id) ? (tracked === selected.id ? 'Active | Tracked' : 'Active') : 'Inactive / failed') : 'Accepted tasks').setVisible(true);
     this.detailRankText.setText('').setVisible(false);
     const subtasks = selected ? this.scene.getQuestSubtasks(selected.id) : [];
@@ -4267,6 +4268,7 @@ export class SkillTreeOverlay {
     this.detailBody.setText(selected ? [
       i18n.getQuestString(selected.id)?.description ?? selected.description,
       ...subtasks,
+      ...(questRewardPreview(selected.id) ? ['Reward: ' + questRewardPreview(selected.id)] : []),
       ...objectives.map((objective) => this.formatQuestObjective(objective)),
       ...(activeIds.has(selected.id) ? [objectives.length ? 'Click card to toggle map tracking.' :
         'No fixed destination. Click card to toggle HUD tracking.'] : []),
