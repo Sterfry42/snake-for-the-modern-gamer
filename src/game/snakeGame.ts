@@ -11424,7 +11424,10 @@ export class SnakeGame implements QuestRuntime {
       this.markEnemyActorDefeated(enemy);
       this.setFlag('achievement.enemyDefeated', { enemyId: enemy.id, method: 'gun' });
       this.setFlag('achievement.gunKill', { targetId: enemy.id });
-      const defeatedRaidBandit = enemy.id.startsWith('npc-hostile:raidBandit-');
+      const defeatedRaidBandit = this.factionEvents.getEventsForRoom(enemy.roomId, 12).some(
+        (event) => event.type === 'raid-active' &&
+          this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(event.id))?.banditEnemyIds.includes(enemy.id),
+      );
       if (defeatedRaidBandit) {
         this.noteBanditRaidDefeat(enemy, false);
         const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
@@ -11714,7 +11717,7 @@ export class SnakeGame implements QuestRuntime {
     return this.factionEvents.getEvents(limit);
   }
 
-  startBanditRaidForCurrentRoom(severity = 48): FactionCurrentEvent {
+  startBanditRaidForCurrentRoom(severity = 48, raiders: readonly Actor[] = []): FactionCurrentEvent {
     const room = this.getCurrentRoom();
     this.ensureActorsFromRoomContent(room);
     this.materializeActorsForRoom(room);
@@ -11731,7 +11734,7 @@ export class SnakeGame implements QuestRuntime {
       tags: ['bandit', 'raid', 'active', 'danger'],
     });
     this.recordRumorFromFactionEvent(event);
-    this.spawnBanditRaidForEvent(event, room);
+    this.spawnBanditRaidForEvent(event, room, raiders);
     this.setFlag('factions.v2.save', this.factionEvents.save());
     return event;
   }
@@ -12333,46 +12336,68 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     this.setFlag('frontier.nextRaidAtMs', now + 180_000);
-    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4));
+    const raiders = this.actors.registry.getByRoom(room.id).filter(
+      (actor) =>
+        actor.role === 'bandit' &&
+        typeof actor.flags.frontierParty === 'string' &&
+        actor.presence?.materialized &&
+        actor.goal?.kind !== 'sleep',
+    );
+    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4), raiders);
   }
 
-  private spawnBanditRaidForEvent(event: FactionCurrentEvent, room: RoomSnapshot): void {
+  private spawnBanditRaidForEvent(
+    event: FactionCurrentEvent,
+    room: RoomSnapshot,
+    raiders: readonly Actor[] = [],
+  ): void {
     const raidKey = this.banditRaidFlagKey(event.id);
     const existingState = this.getFlag<BanditRaidRuntimeState>(raidKey);
     if (existingState?.banditEnemyIds.length) {
       return;
     }
     const count = event.severity >= 62 ? 4 : event.severity >= 48 ? 3 : 2;
-    const spawns = this.findBanditRaidSpawnPositions(room, count);
+    const roster = raiders.filter((actor) => actor.presence && actor.health?.state !== 'dead');
+    const spawns = roster.length > 0
+      ? roster.map((actor) => actor.presence!.position)
+      : this.findBanditRaidSpawnPositions(room, count);
     if (spawns.length === 0) {
       return;
     }
     const banditEnemyIds: string[] = [];
     spawns.forEach((position, index) => {
-      const idSuffix = `raidBandit-${this.hashText(event.id)}-${index}`;
-      const actorId = `enemy:${room.id}:${idSuffix}`;
-      const enemy = this.enemies.spawnHostileNpc(
+      const raider = roster[index];
+      const idSuffix = raider
+        ? `frontierBandit-${this.hashText(raider.id)}`
+        : `raidBandit-${this.hashText(event.id)}-${index}`;
+      const actorId = raider?.id ?? `enemy:${room.id}:${idSuffix}`;
+      const existing = this.enemies.getEnemiesInRoom(room.id).find((enemy) => enemy.actorId === actorId);
+      const enemy = existing ?? this.enemies.spawnHostileNpc(
         room.id,
         position,
-        `Raid Bandit ${index + 1}`,
-        1,
+        raider?.displayName ?? `Raid Bandit ${index + 1}`,
+        raider?.health?.max ?? 1,
         idSuffix,
-        1,
+        raider?.health?.current ?? 1,
         actorId,
       );
       enemy.fireCooldown = Math.min(enemy.fireCooldown, 1 + index);
       enemy.moveCooldown = Math.min(enemy.moveCooldown, 1);
       banditEnemyIds.push(enemy.id);
-      this.actors.registry.ensureEnemyActor({
-        actorId,
-        enemyId: enemy.id,
-        roomId: room.id,
-        name: enemy.name,
-        encounterKind: enemy.encounterKind,
-        currentHearts: enemy.currentHearts,
-        maxHearts: enemy.maxHearts,
-        createdAtRoomNumber: this.getRoomsVisitedCount(),
-      });
+      if (raider) {
+        this.syncActorFromHostileEnemy(enemy);
+      } else {
+        this.actors.registry.ensureEnemyActor({
+          actorId,
+          enemyId: enemy.id,
+          roomId: room.id,
+          name: enemy.name,
+          encounterKind: enemy.encounterKind,
+          currentHearts: enemy.currentHearts,
+          maxHearts: enemy.maxHearts,
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+        });
+      }
     });
     this.setFlag(raidKey, {
       eventId: event.id,
@@ -12429,9 +12454,6 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void {
-    if (!enemy.id.startsWith('npc-hostile:raidBandit-')) {
-      return;
-    }
     for (const event of this.factionEvents.getEventsForRoom(enemy.roomId, 12)) {
       if (event.type !== 'raid-active') {
         continue;
@@ -15185,7 +15207,13 @@ export class SnakeGame implements QuestRuntime {
     playerHeadLocal: Vector2Like | undefined,
   ): Vector2Like | undefined {
     if (actor.goal?.kind === 'attackActor' && actor.goal.targetActorId) {
-      return this.actors.getActor(actor.goal.targetActorId)?.presence?.position;
+      const target = this.actors.getActor(actor.goal.targetActorId);
+      if (!target?.presence || target.currentRoomId !== room.id || target.health?.state === 'dead') {
+        this.actors.setTargetThreat(actor.id, undefined, 'target-unavailable');
+        this.actors.resumeGoal(actor.id);
+        return undefined;
+      }
+      return target.presence.position;
     }
     if (
       actor.goal?.kind === 'seekPlayer' &&

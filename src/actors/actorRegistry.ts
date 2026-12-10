@@ -556,12 +556,13 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
     !wasAlive ||
     next.remains ||
     !['human', 'goblin', 'moleman'].includes(next.species) ||
-    !next.presence
+    !(next.presence ?? previous.presence)
   ) {
     return next;
   }
   return {
     ...next,
+    presence: next.presence ?? previous.presence,
     remains: { kind: 'body', score: next.role === 'bandit' ? 6 : 2, inventory: { ...next.inventory } },
     inventory: {},
   };
