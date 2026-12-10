@@ -623,7 +623,7 @@ export class SnakeRenderer {
       );
     }
     const action = opts.arcaneAction;
-    if (!action) this.lastArcaneSequence = -1;
+    if (action && action.roomId !== currentRoomId) this.lastArcaneSequence = action.sequence;
     if (action && action.roomId === currentRoomId && snakeBody[0]) {
       const now = opts.renderTimeMs ?? this.scene.time.now;
       if (action.sequence !== this.lastArcaneSequence) {
@@ -4091,6 +4091,7 @@ export class SnakeRenderer {
 
   private drawEnemyArcaneAction(enemy: EnemyInstance, offset: Vector2Like): void {
     const action = enemy.arcaneAction;
+    if (!action && !(enemy.potionTicks && enemy.potionTicks > 0)) return;
     const cell = this.grid.cell;
     const x = (offset.x + enemy.position.x + 0.5) * cell;
     const y = (offset.y + enemy.position.y + 0.5) * cell;
