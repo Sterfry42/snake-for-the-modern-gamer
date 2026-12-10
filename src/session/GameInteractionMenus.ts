@@ -228,17 +228,17 @@ export class GameInteractionMenus {
           : this.game.getOfferedQuest()?.id) !== offered.id
       )
         return { ok: false, reason: 'That quest is no longer offered.' };
-      state.offeredQuest = undefined;
-      if (this.game.isCurrentTownLargeQuestGiverActor(command.actorId)) {
+      if (offered.large) {
         if (action === 'accept-quest') {
           const result = this.game.acceptTownLargeQuest(command.actorId);
           if (!result.ok) return { ok: false, reason: result.message };
         }
       } else if (action === 'accept-quest') {
-        if (!this.game.acceptOfferedQuest())
-          return { ok: false, reason: 'That quest is no longer offered.' };
-        if (this.game.getCompletedQuestIds().includes(offered.id)) outcome.pages = ["Oh, you've already done it! Here is your reward."];
+        if (!this.game.acceptOfferedQuest(command.actorId))
+          return { ok: false, reason: 'That quest is no longer offered, or your journal is full.' };
       } else this.game.rejectOfferedQuest();
+      state.offeredQuest = undefined;
+      if (action === 'accept-quest' && this.game.getCompletedQuestIds().includes(offered.id)) outcome.pages = ["Oh, you've already done it! Here is your reward."];
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
       outcome.dating = { talk: this.game.getRelationshipTalk(profile), cutscene: cutscene?.pages };
@@ -456,7 +456,7 @@ export class GameInteractionMenus {
         if (this.game.getTownLargeQuestForActor(state.actorId)?.id === state.questId)
           accepted = this.game.acceptTownLargeQuest(state.actorId).ok;
       } else if (this.game.getOfferedQuest()?.id === state.questId) {
-        accepted = Boolean(this.game.acceptOfferedQuest());
+        accepted = Boolean(this.game.acceptOfferedQuest(state.actorId));
       }
       if (!accepted) return { ok: false, reason: 'That quest is no longer available.' };
       this.dialogue(playerId, state.actorId, this.game.getCompletedQuestIds().includes(state.questId)

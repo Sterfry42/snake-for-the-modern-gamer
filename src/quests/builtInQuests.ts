@@ -6,6 +6,7 @@ export const builtInQuestLoaders = [
   () => import('./definitions/storyChapters.js'),
   () => import('./definitions/alchemyBasics.js'),
   () => import('./definitions/magicFirstSpell.js'),
+  () => import('./definitions/starforgedHeliopause.js'),
   () => import('./definitions/alchemyMaster.js'),
   () => import('./definitions/animalAmbassador.js'),
   () => import('./definitions/archaeologyQuests.js'),

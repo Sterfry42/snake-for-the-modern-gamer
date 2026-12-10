@@ -9952,6 +9952,10 @@ export class SnakeGame implements QuestRuntime {
         giverActorId: transition.action.bindGiver ? actor.id : state.giverActorId,
       };
       this.setFlag(`quest.story.${definition.id}`, next);
+      if (mustAccept && !this.getFlag('quest.giver.' + definition.id)) {
+        this.recordQuestOrigin(definition.id, actor.id);
+        this.setActiveQuestMarkerQuestId(definition.id);
+      }
       const consequence = storyQuestConsequence(definition.id, key);
       let message = consequence?.message ?? transition.action.description;
       if (consequence?.bindActor) {
@@ -17526,8 +17530,6 @@ export class SnakeGame implements QuestRuntime {
         artifactCount += 1;
       }
     }
-    this.setFlag('archaeology:excavationsCompleted', Number(this.getFlag<number>('archaeology:excavationsCompleted') ?? 0) + 1);
-    this.setFlag('archaeology:artifactsRecovered', Number(this.getFlag<number>('archaeology:artifactsRecovered') ?? 0) + artifactCount);
     return {
       score: this.getScore() - scoreBefore,
       itemCount,
@@ -20662,6 +20664,7 @@ export class SnakeGame implements QuestRuntime {
     if (!accepted) {
       return { ok: false, message: 'That notice has already been handled.' };
     }
+    this.recordQuestOrigin(accepted.id, undefined, this.getCurrentTown()?.name + ' notice board');
     this.setActiveQuestMarkerQuestId(accepted.id);
     return { ok: true, message: `Accepted: ${accepted.label}.`, quest: accepted };
   }
@@ -20708,6 +20711,7 @@ export class SnakeGame implements QuestRuntime {
     if (!accepted) {
       return { ok: false, message: 'That job slipped away before you could accept it.' };
     }
+    this.recordQuestOrigin(accepted.id, actorId);
     this.setActiveQuestMarkerQuestId(accepted.id);
     return { ok: true, message: `Accepted: ${accepted.label}.`, quest: accepted };
   }
@@ -20768,9 +20772,21 @@ export class SnakeGame implements QuestRuntime {
     return this.questController.getOffered();
   }
 
-  acceptOfferedQuest(): Quest | null {
+  private recordQuestOrigin(questId: string, actorId?: string, source?: string): void {
+    const actor = actorId ? this.actors.getActor(actorId) : undefined;
+    this.setFlag('quest.giver.' + questId, {
+      actorId: actor?.id,
+      name: actor?.displayName ?? source,
+      roomId: this.snake.currentRoomId,
+    });
+  }
+
+  acceptOfferedQuest(actorId?: string): Quest | null {
     const quest = this.questController.acceptOffered(this);
-    if (quest && !this.getCompletedQuestIds().includes(quest.id)) this.setActiveQuestMarkerQuestId(quest.id);
+    if (quest) {
+      this.recordQuestOrigin(quest.id, actorId);
+      if (!this.getCompletedQuestIds().includes(quest.id)) this.setActiveQuestMarkerQuestId(quest.id);
+    }
     return quest;
   }
 
@@ -20941,7 +20957,7 @@ export class SnakeGame implements QuestRuntime {
     const selectedQuestId = this.getFlag<string>(key);
     const offerable = this.questController
       .getOfferableQuests(this, this.snake.currentRoomId)
-      .filter((candidate) => !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id))
+      .filter((candidate) => !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) && !CONTEXT_ONLY_QUEST_IDS.has(candidate.id))
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
       return offerable.find((quest) => quest.id === selectedQuestId) ?? null;
@@ -20986,6 +21002,7 @@ export class SnakeGame implements QuestRuntime {
       questId === 'find-my-baby' ||
       questId === 'goblin-ledger-debt' ||
       questId === 'freak-you' ||
+      questId === FARM_HELP_ID || questId === 'starforged-heliopause' ||
       getStoryQuestDefinition(questId) !== undefined
     );
   }
@@ -26562,6 +26579,7 @@ export class SnakeGame implements QuestRuntime {
     for (const [key, value] of Object.entries(this.snake.flags)) {
       if (
         (key.startsWith('quest.baseline.') ||
+          key.startsWith('quest.giver.') ||
           key.startsWith('quest.story.') ||
           key.startsWith('quest.crystal.') ||
           key.startsWith('archaeology:') ||
@@ -27181,9 +27199,10 @@ export class SnakeGame implements QuestRuntime {
       this,
       giverRoomId,
     );
-    if (offered) {
-      this.questController.acceptOffered(this);
-    }
+    // This is required relationship progression, not an optional job. Keep it
+    // registered even when the optional quest journal is at capacity.
+    if (!offered || !this.questController.acceptOffered(this, true)) return;
+    this.setActiveQuestMarkerQuestId('deep-lying-bouquet');
     const targetRoomId = this.pickObjectiveRoom(
       giverRoomId,
       7,
@@ -27310,6 +27329,11 @@ export class SnakeGame implements QuestRuntime {
       37,
       (candidate) => candidate !== giverRoomId && getBiomeForRoom(candidate).id !== 'sunken-ocean',
     );
+    if (!this.questController.acceptSpecificQuestById('starforged-heliopause', this, giverRoomId)) {
+      return { message: 'Make space in your quest journal before following the signal.' };
+    }
+    this.recordQuestOrigin('starforged-heliopause', undefined, 'Starforged Envoy');
+    this.setActiveQuestMarkerQuestId('starforged-heliopause');
     this.setFlag('starforged.envoyRoomId', giverRoomId);
     this.setStagedQuestInstances([
       ...this.getStagedQuestInstances(),
@@ -27411,6 +27435,11 @@ export class SnakeGame implements QuestRuntime {
       if (predicate(candidate)) {
         return candidate;
       }
+    }
+    // Prefer a farther valid biome to a nearby room that violates the quest's
+    // terrain restriction. Bounded search avoids generating rooms.
+    for (const candidate of this.getObjectiveRoomCandidates(originRoomId, maxRadius + 1, maxRadius * 3)) {
+      if (predicate(candidate)) return candidate;
     }
     return this.pickOffsetRoom(originRoomId, minRadius, maxRadius, salt);
   }
@@ -27651,6 +27680,7 @@ export class SnakeGame implements QuestRuntime {
       ...current,
       stage: 'completed',
     }));
+    this.questController.completeQuestById(questId, this);
     this.setFlag('starforged.pendingFakeTitle', { at: this.getFlag<number>('timeMs') ?? 0 });
     return { message: 'The artifact accepts your hand. The room forgets which game this is.' };
   }

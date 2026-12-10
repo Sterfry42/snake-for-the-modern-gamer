@@ -68,6 +68,7 @@ const REWARDS: Readonly<Record<string, string>> = {
   'green-purchase': 'Hazard Halo Helmet',
   'goblin-ledger-debt': '18 score, Goblin Receipt card',
   'deep-lying-bouquet': 'Wedding progression',
+  'starforged-heliopause': 'A mysterious transformation',
   'kappas-challenge': 'Kappa Card, Katana Blueprint',
   'tanukis-shenanigans': '30 score, Furoshiki Cloak',
 };

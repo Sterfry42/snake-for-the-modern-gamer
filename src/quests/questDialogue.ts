@@ -227,12 +227,13 @@ export function getQuestDialogue(
   quest: Pick<Quest, 'id' | 'label' | 'description'>,
 ): QuestDialogue {
   const translation = i18n.getQuestDialogue(quest.id);
-  const dialogue = CUSTOM_DIALOGUES[quest.id] ?? translation ?? {
+  const revised = ['farm-helping-hand', 'magic-first-spell', 'alchemy-basics'].includes(quest.id);
+  const dialogue = (revised ? CUSTOM_DIALOGUES[quest.id] : translation) ?? CUSTOM_DIALOGUES[quest.id] ?? {
     title: i18n.getQuestString(quest.id)?.label ?? quest.label,
     pages: buildFallbackQuestPages(quest),
   };
   const reward = questRewardPreview(quest.id);
-  return { ...dialogue, pages: [...dialogue.pages, 'Objective: ' + quest.description + (reward ? '\nReward: ' + reward : '')] };
+  return { ...dialogue, pages: [...dialogue.pages, 'Objective: ' + (i18n.getQuestString(quest.id)?.description ?? quest.description) + (reward ? '\nReward: ' + reward : '')] };
 }
 
 function buildFallbackQuestPages(quest: Pick<Quest, 'id' | 'label' | 'description'>): string[] {

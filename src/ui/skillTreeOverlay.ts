@@ -4263,9 +4263,11 @@ export class SkillTreeOverlay {
     this.detailSubtitle.setText(selected ? questJournalCategory(selected.id) + ' | ' + (completedIds.has(selected.id) ? 'Completed' :
       activeIds.has(selected.id) ? (tracked === selected.id ? 'Active | Tracked' : 'Active') : 'Inactive / failed') : 'Accepted tasks').setVisible(true);
     this.detailRankText.setText('').setVisible(false);
+    const origin = selected ? this.scene.getFlag<{ name?: string; roomId?: string }>('quest.giver.' + selected.id) : undefined;
     const subtasks = selected ? this.scene.getQuestSubtasks(selected.id) : [];
     const objectives = selected ? this.scene.getQuestObjectiveSummaries(selected.id) : [];
     this.detailBody.setText(selected ? [
+      ...(origin?.name ? ['From: ' + origin.name + (origin.roomId ? ' (' + origin.roomId + ')' : '')] : []),
       i18n.getQuestString(selected.id)?.description ?? selected.description,
       ...subtasks,
       ...(questRewardPreview(selected.id) ? ['Reward: ' + questRewardPreview(selected.id)] : []),

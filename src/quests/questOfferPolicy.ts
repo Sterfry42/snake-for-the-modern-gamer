@@ -38,12 +38,12 @@ export const PROFESSION_QUEST_IDS = new Set([
   ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator', 'farm-helping-hand',
 ]);
 export const CONTEXT_ONLY_QUEST_IDS = new Set([
-  'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet',
+  'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet', 'starforged-heliopause',
 ]);
 export function questCategory(id: string): string {
   if (BOUNTY_QUEST_IDS.has(id)) return 'Bounty';
   if (PROFESSION_QUEST_IDS.has(id)) return 'Profession';
-  if (CONTEXT_ONLY_QUEST_IDS.has(id) && id !== 'deep-lying-bouquet') return 'Regional';
+  if (CONTEXT_ONLY_QUEST_IDS.has(id) && id !== 'deep-lying-bouquet' && id !== 'starforged-heliopause') return 'Regional';
   if (['seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt'].includes(id)) return 'Regional';
   return 'Adventure';
 }

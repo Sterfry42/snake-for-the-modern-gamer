@@ -77,6 +77,14 @@ describe('quest controller acceptance and restore', () => {
     expect(controller.handleCompletions(runtime)).toEqual([first]);
   });
 
+  it('allows required progression to enter a full optional journal', () => {
+    const { controller, runtime, first, second } = fixture(1);
+    expect(controller.acceptSpecificQuestById('first', runtime)).toBe(first);
+    expect(controller.offerSpecificQuestById('second', runtime)).toBe(second);
+    expect(controller.acceptOffered(runtime, true)).toBe(second);
+    expect(controller.getActive()).toEqual([first, second]);
+  });
+
   it('never silently accepts a quest that cannot enter the active list', () => {
     const { controller, runtime, first, second } = fixture(1);
     expect(controller.acceptSpecificQuestById('first', runtime, '1,1,0')).toBe(first);

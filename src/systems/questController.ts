@@ -113,13 +113,13 @@ export class QuestController {
     this.offeredByRoomId = undefined;
   }
 
-  acceptOffered(runtime: QuestRuntime): Quest | null {
+  acceptOffered(runtime: QuestRuntime, requiredProgression = false): Quest | null {
     if (!this.offered) {
       return null;
     }
     // Do not record acceptance and award a baseline for a quest we cannot track.
     // Keep the offer pending so it can be accepted after a slot opens.
-    if (this.active.length >= this.maxActiveQuests) {
+    if (!requiredProgression && this.active.length >= this.maxActiveQuests) {
       return null;
     }
     const quest = this.offered;
@@ -138,7 +138,7 @@ export class QuestController {
       }
       return quest;
     }
-    if (this.active.length < this.maxActiveQuests) {
+    if (requiredProgression || this.active.length < this.maxActiveQuests) {
       this.active.push(quest);
     }
     return quest;
