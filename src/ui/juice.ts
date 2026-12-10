@@ -4760,9 +4760,6 @@ export class JuiceManager {
     if (level > 0.36) {
       this.fillPulse(worldX, worldY, 12, 68, 0x77cfff, 0.04 + level * 0.06, 420);
     }
-    if (level > 0.52) {
-      this.coldScreenEdges(level);
-    }
     if (level > 0.8)
       this.playTone({
         frequency: 130,
@@ -4810,39 +4807,15 @@ export class JuiceManager {
     }
   }
 
-  private coldScreenEdges(level: number): void {
-    const cam = this.scene.cameras.main;
-    const width = cam.width;
-    const height = cam.height;
-    const thickness = 12 + level * 26;
-    const alpha = 0.05 + level * 0.12;
-    const frost = this.scene.add.graphics().setScrollFactor(0).setDepth(27);
-    frost.fillStyle(0x9ad1ff, alpha);
-    frost.fillRect(0, 0, width, thickness);
-    frost.fillRect(0, height - thickness, width, thickness);
-    frost.fillRect(0, 0, thickness, height);
-    frost.fillRect(width - thickness, 0, thickness, height);
-    frost.lineStyle(1, 0xe8f4ff, Math.min(0.35, alpha * 1.7));
-    const crackCount = 4 + Math.floor(level * 8);
-    for (let i = 0; i < crackCount; i += 1) {
-      const fromLeft = this.rng() < 0.5;
-      const x = fromLeft
-        ? Phaser.Math.Between(2, Math.floor(thickness))
-        : width - Phaser.Math.Between(2, Math.floor(thickness));
-      const y = Phaser.Math.Between(8, height - 8);
-      frost.lineBetween(
-        x,
-        y,
-        x + (fromLeft ? 1 : -1) * Phaser.Math.Between(8, 24),
-        y + Phaser.Math.Between(-10, 10),
-      );
-    }
-    this.scene.tweens.add({
-      targets: frost,
-      alpha: 0,
-      duration: 520,
-      ease: 'Sine.easeOut',
-      onComplete: () => frost.destroy(),
+  /** Distinct, low-volume pre-damage cue routed through the existing effects mixer. */
+  thermalWarning(hazard: 'hot' | 'cold', intensity: number): void {
+    const level = Phaser.Math.Clamp(intensity, 0, 1);
+    this.playTone({
+      frequency: hazard === 'cold' ? 680 : 105,
+      frequencyEnd: hazard === 'cold' ? 940 : 70,
+      duration: hazard === 'cold' ? 0.11 : 0.34,
+      type: hazard === 'cold' ? 'triangle' : 'sine',
+      volume: 0.015 + level * 0.035,
     });
   }
 

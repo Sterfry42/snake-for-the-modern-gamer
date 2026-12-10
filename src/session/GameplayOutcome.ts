@@ -46,6 +46,7 @@ export const GAMEPLAY_FEEDBACK_KEYS = [
   'ui.playerShot',
   'ui.powerupPickup',
   'ui.questInteraction',
+  'ui.chasmFall',
   'ui.relationshipEvent',
   'ui.relationshipReward',
   'ui.rootedColossus',

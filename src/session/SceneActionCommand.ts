@@ -141,7 +141,7 @@ export type SceneActionCommand = { playerId: PlayerId } & (
   | { type: 'construction'; action: 'step' | 'face'; direction: Vector2Like }
   | { type: 'construction'; action: 'claim' | 'confirm' | 'cancel' }
   | { type: 'construction'; action: 'demolish'; structureId: string }
-  | { type: 'vehicleAction'; action: 'buyGarageCar' }
+  | { type: 'vehicleAction'; action: 'buyGarageCar' | 'buyGarageHelicopter' }
   | { type: 'vehicleAction'; action: 'enter'; carId: string }
   | { type: 'vehicleAction'; action: 'exit' }
   | { type: 'vehicleAction'; action: 'input'; throttle: -1 | 0 | 1; steering: -1 | 0 | 1 }

@@ -76,6 +76,7 @@ export interface RoomGenerationContext {
   canvas: TerrainCanvas;
   layout: RoomLayout;
   portals: RoomSnapshot['portals'];
+  wildernessCamp?: RoomSnapshot['wildernessCamp'];
   questGiver?: RoomSnapshot['questGiver'];
   village?: RoomSnapshot['village'];
   goblinCamp?: RoomSnapshot['goblinCamp'];

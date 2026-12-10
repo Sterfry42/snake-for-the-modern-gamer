@@ -172,6 +172,16 @@ import {
   rotationFromDirection,
 } from '../building/structureBlueprint.js';
 import { QuestController } from '../systems/questController.js';
+import {
+  FISHING_DERBY_FLAG,
+  FISHING_DERBY_QUEST_ID,
+  startFishingDerby,
+  derbyRemainingMs,
+  derbyStandings,
+  recordDerbyCatch,
+  finishFishingDerby,
+  type FishingDerby,
+} from '../fishing/fishingDerby.js';
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
@@ -329,6 +339,7 @@ import {
   detachedCar,
   projectCar,
   GARAGE_CAR_PRICE_SCORE,
+  GARAGE_HELICOPTER_PRICE_SCORE,
   type ParkedCar,
   type DrivingCarState,
 } from '../vehicles/car.js';
@@ -348,6 +359,7 @@ import {
   type VehicleMotionRuntime,
 } from '../vehicles/vehicleSimulation.js';
 import {
+  findPoliceRoadblock,
   localVehicleWaypoint,
   roadDrivingTarget,
   steerVehicleTo,
@@ -474,6 +486,7 @@ import { findActorGridPath } from '../actors/actorNavigation.js';
 import {
   canDetectActorTarget,
   encounterSightRadius,
+  hasOverheadCover,
   trackActorTarget,
 } from '../actors/actorPerception.js';
 import {
@@ -561,6 +574,7 @@ import { ALL_EMOTICON_IDS } from '../emoticons/emoticonCatalog.js';
 import { createDebugTransactionId } from '../debug/debugContext.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { isChasmTile } from '../world/chasms.js';
 import { serializeErrorLike, serializeRoomSnapshot } from '../debug/debugSerializers.js';
 
 type GuildInitiationStatus = {
@@ -1410,6 +1424,7 @@ export class SnakeGame implements QuestRuntime {
   private world: WorldService;
   readonly vehicleSimulation = new VehicleSimulation(this);
   private readonly roadVehicleMotion = new Map<string, VehicleMotionRuntime>();
+  private readonly policeAirFireAt = new Map<string, number>();
   private apples: AppleService;
   private snake: SnakeState;
   public readonly bosses: BossManager;
@@ -1608,6 +1623,7 @@ export class SnakeGame implements QuestRuntime {
     this.gameplayFeedback.clear();
     this.pendingCombatResults.clear();
     this.roadVehicleMotion.clear();
+    this.policeAirFireAt.clear();
     if (this.runtimeMode === 'client-replica')
       throw new Error('Client replica cannot reset a game');
     if (!options.preserveRunSeed && !this.config.rng.seed) {
@@ -1776,6 +1792,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('equipment.hazardMapSense', undefined);
     this.setFlag('equipment.radiationTimerScalar', undefined);
     this.setFlag('fishing.caughtFish', {});
+    this.setFlag(FISHING_DERBY_FLAG, undefined);
     this.initializeStartingEmoticon();
     this.setFlag('roomEntryTimeMs', 0);
     const head = this.snake.bodySegments[0];
@@ -4024,7 +4041,12 @@ export class SnakeGame implements QuestRuntime {
       snakeDirection: this.snake.directionVector,
       currentPlayerId: this.localPlayerId,
       otherPlayers: this.getPlayers()
-        .filter((player) => player.id !== this.localPlayerId && isPlayerInWorld(player))
+        .filter(
+          (player) =>
+            player.id !== this.localPlayerId &&
+            isPlayerInWorld(player) &&
+            this.getPlayerVehicle(player)?.kind !== 'helicopter',
+        )
         .map((player) => ({
           id: player.id,
           roomId: player.snake.currentRoomId,
@@ -4312,6 +4334,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   activateManeuver(relativeDirection?: Vector2Like): ManeuverUseResult {
+    if (this.getFlag('vehicle.active')) return this.failManeuver('form', 'Exit the vehicle first.');
     if (this.isRaccoonMode()) {
       return this.failManeuver('form', 'Maneuvers need a snake body.');
     }
@@ -4724,6 +4747,7 @@ export class SnakeGame implements QuestRuntime {
 
   private isLayerStepBoundary(room: RoomSnapshot, x: number, y: number): boolean {
     return (
+      isChasmTile(room, x, y) ||
       Boolean(room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) ||
       Boolean(room.layerEntrances?.some((entry) => entry.x === x && entry.y === y)) ||
       isTownBuildingExterior(room, x, y)
@@ -4736,6 +4760,19 @@ export class SnakeGame implements QuestRuntime {
     y: number,
     roomsChanged: Set<string>,
   ): SnakeStepOutcome['traversal'] {
+    const address = parseCoordinateRoomId(room.id);
+    if (address && !room.layer && !room.cave && address.z === 0) {
+      const { cols, rows } = this.config.grid;
+      const dx = Math.floor(x / cols);
+      const dy = Math.floor(y / rows);
+      const target =
+        dx || dy ? this.world.getRoom(`${address.x + dx},${address.y + dy},${address.z}`) : room;
+      const localX = x - dx * cols;
+      const localY = y - dy * rows;
+      if (isChasmTile(target, localX, localY)) {
+        return this.fallIntoChasm(target, localX, localY, roomsChanged);
+      }
+    }
     if (room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) {
       return this.exitCurrentLayer(roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
     }
@@ -4763,6 +4800,58 @@ export class SnakeGame implements QuestRuntime {
       return 'blocked';
     }
     return this.enterLayer(entrance, roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
+  }
+
+  private fallIntoChasm(
+    room: RoomSnapshot,
+    x: number,
+    y: number,
+    roomsChanged: Set<string>,
+  ): SnakeStepOutcome['traversal'] {
+    const address = parseCoordinateRoomId(room.id);
+    if (!address) return 'blocked';
+    const below = this.world.getRoom(`${address.x},${address.y},${address.z - 1}`);
+    const direction = this.snake.directionVector;
+    const blocked = [
+      ...this.collectActorOccupancy(below.id),
+      ...this.collectEnemyOccupancy(below.id),
+      ...this.collectBossOccupancy(below.id),
+      ...below.portals.map((portal) => ({ x: portal.x, y: portal.y })),
+    ];
+    const vehicles = this.getVehicleObstacleCells(below.id);
+    for (let row = 0; row < below.layout.length; row++) {
+      for (let col = 0; col < below.layout[row].length; col++) {
+        if (
+          this.isEffectivelySolidCell(below, col, row) ||
+          vehicles.has(vectorKey({ x: col, y: row }))
+        ) {
+          blocked.push({ x: col, y: row });
+        }
+      }
+    }
+    for (const facing of [direction, ...CARDINAL_DIRECTIONS]) {
+      try {
+        const spawn = findSafePlayerSpawn({
+          room: below,
+          preferredBody: [{ x, y }],
+          preferredDirection: facing,
+          blocked,
+          players: this.layerPeerOccupancy(below.id),
+          forwardClearance: 3,
+        });
+        const landing = spawn.body[0];
+        this.snake.teleportTo(below.id, landing, spawn.direction);
+        roomsChanged.add(room.id);
+        roomsChanged.add(below.id);
+        this.setFlag('ui.chasmFall', true);
+        this.lastBlockedTraversal.delete(this.localPlayerId);
+        return 'transitioned';
+      } catch (error) {
+        if (!(error instanceof SpawnAreaUnavailable)) throw error;
+      }
+    }
+    this.showTraversalRejection('There is no safe landing below.', 'movement');
+    return 'blocked';
   }
 
   private enterLayer(
@@ -5199,6 +5288,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private resolveRivalSnakeHeadCollision(roomsChanged: Set<string>): void {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld()) return;
     const playerSegments = Array.from(this.snake.bodySegments);
     for (const rival of this.enemies.getRivalSnakes()) {
       if (rival.roomId !== this.snake.currentRoomId) continue;
@@ -5216,6 +5306,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private checkRivalSnakeBodyCollision(): boolean {
+    if (
+      this.isAirborne() ||
+      !this.isLocalPlayerInWorld() ||
+      hasCollisionInvulnerability(this.snake.flags)
+    )
+      return false;
     const playerHead = this.snake.bodySegments[0];
     if (!playerHead) return false;
     for (const rival of this.enemies.getRivalSnakes()) {
@@ -5337,6 +5433,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private resolveRoamingSnakeHeadCollision(roomsChanged: Set<string>): void {
+    if (this.isAirborne() || !this.isLocalPlayerInWorld()) return;
     const playerSegments = Array.from(this.snake.bodySegments);
     const roamingSnakes = this.enemies.getRoamingSnakes();
 
@@ -5357,6 +5454,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private checkRoamingSnakeBodyCollision(): boolean {
+    if (
+      this.isAirborne() ||
+      !this.isLocalPlayerInWorld() ||
+      hasCollisionInvulnerability(this.snake.flags)
+    )
+      return false;
     const playerHead = this.snake.bodySegments[0];
     if (!playerHead) return false;
 
@@ -6300,7 +6403,11 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private damagePlayerFromBomb(bomb: BombInstance): boolean {
-    if (!this.isLocalPlayerInWorld() || bomb.roomId !== this.snake.currentRoomId) {
+    if (
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      bomb.roomId !== this.snake.currentRoomId
+    ) {
       return false;
     }
     const hitSegment = this.snake.bodySegments.some((segment) =>
@@ -7223,6 +7330,7 @@ export class SnakeGame implements QuestRuntime {
   private clearRegionalPursuit(pursuit: RegionalPursuit): void {
     for (const id of pursuit.officerIds) this.releaseLawOfficer(id);
     this.setFlag('law.pursuit', undefined);
+    this.dismissPoliceAircraft(this.localPlayerId);
   }
 
   private directLawOfficer(actor: Actor, pursuit: RegionalPursuit): void {
@@ -8187,6 +8295,11 @@ export class SnakeGame implements QuestRuntime {
     return this.world.getRoom(roomId);
   }
 
+  /** A survey may sample neighboring palettes without materializing their rooms. */
+  getRoomBackgroundColor(roomId: string): number {
+    return this.world.getRoomBackgroundColor(roomId);
+  }
+
   peekCachedRoom(roomId: string): RoomSnapshot | undefined {
     return this.world.peekCachedRoom(roomId);
   }
@@ -8958,8 +9071,12 @@ export class SnakeGame implements QuestRuntime {
     return !player || isPlayerInWorld(player);
   }
 
+  private isAirborne(): boolean {
+    return this.getFlag<DrivingCarState>('vehicle.active')?.kind === 'helicopter';
+  }
+
   private getPhysicalSnakeBody(): readonly Vector2Like[] {
-    return this.isLocalPlayerInWorld() ? this.snake.bodySegments : [];
+    return this.isLocalPlayerInWorld() && !this.isAirborne() ? this.snake.bodySegments : [];
   }
 
   private collectActorOccupancy(roomId: string): Vector2Like[] {
@@ -9060,6 +9177,18 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (
+      actor.flags.wildernessKind === 'derby' &&
+      actorCanSpeakNow(actor) &&
+      !this.questController.getAcceptedIds().includes(FISHING_DERBY_QUEST_ID)
+    ) {
+      menu.options.push({
+        id: 'quest:fishing-derby:join',
+        label: 'Join the fishing derby (3 minutes; spare rod)',
+        enabled: true,
+        priority: 95,
+      });
+    }
     if (actor.flags.source === 'road-driver' && actor.presence?.materialized) {
       const injured = (actor.health?.current ?? 3) < (actor.health?.max ?? 3);
       if (injured && actor.health?.state === 'wounded') {
@@ -9201,6 +9330,43 @@ export class SnakeGame implements QuestRuntime {
         actorId,
         message: 'No one is there.',
         reason: 'missing-actor',
+      };
+    }
+    if (actionId === 'quest:fishing-derby:join') {
+      const room = this.getCurrentRoom();
+      const camp = room.wildernessCamp;
+      if (
+        camp?.kind !== 'derby' ||
+        actor.flags.wildernessKind !== 'derby' ||
+        !this.canInteractWithActor(actorId) ||
+        !actorCanSpeakNow(actor) ||
+        !this.questController.acceptSpecificQuestById(FISHING_DERBY_QUEST_ID, this, room.id)
+      ) {
+        return {
+          ok: false,
+          action: actionId,
+          actorId,
+          message: 'The derby is unavailable, or your quest log is full.',
+          reason: 'unsupported-action',
+        };
+      }
+      this.setFlag(
+        FISHING_DERBY_FLAG,
+        startFishingDerby(room.id, Number(this.getFlag('timeMs') ?? 0), camp.residents),
+      );
+      if (
+        !['fishing-rod', 'fishing-rod-carpenter', 'fishing-rod-master'].some(
+          (id) => this.inventory.getItemCount(id) > 0,
+        )
+      )
+        this.addItem('fishing-rod', 1);
+      this.setActiveQuestMarkerQuestId(FISHING_DERBY_QUEST_ID);
+      return {
+        ok: true,
+        action: actionId,
+        actorId,
+        message:
+          'Three minutes! Equip your rod, fish this bank, and beat our catch counts. Keep the spare rod, win or lose.',
       };
     }
     if (actionId.startsWith('quest:')) {
@@ -13056,9 +13222,61 @@ export class SnakeGame implements QuestRuntime {
         roomDangerActive,
         random: this._rng,
       });
+      const huntingTarget =
+        actor?.role === 'hunter' &&
+        actor.flags.source === 'wilderness-camp' &&
+        actor.goal?.reason === 'schedule:hunt' &&
+        decision.kind !== 'fleeThreat'
+          ? this.animals
+              .getAnimalsInRoom(room.id)
+              .filter(
+                (animal) =>
+                  !animal.isTamed &&
+                  AnimalRegistry.getDefinition(animal.type).snakeEncounter === 'hunt' &&
+                  manhattanDistance(body.position, animal.position) <= 10,
+              )
+              .sort(
+                (a, b) =>
+                  manhattanDistance(body.position, a.position) -
+                  manhattanDistance(body.position, b.position),
+              )[0]
+          : undefined;
+      if (actor && huntingTarget && manhattanDistance(body.position, huntingTarget.position) <= 1) {
+        const now = Number(this.getFlag<number>('timeMs') ?? 0);
+        if (now >= Number(actor.flags.nextHuntAtMs ?? 0)) {
+          const hit = this.animals.damageAnimal(room.id, huntingTarget.position, 1);
+          const hunterId = actor.id;
+          this.actors.registry.update(hunterId, (current) => ({
+            ...current,
+            flags: { ...current.flags, nextHuntAtMs: now + 3_000 },
+            inventory: hit.defeated
+              ? { ...current.inventory, 'raw-meat': (current.inventory?.['raw-meat'] ?? 0) + 1 }
+              : current.inventory,
+          }));
+          if (hit.defeated) {
+            const animal = hit.defeated;
+            this.actors.registry.ensureAnimalActor({
+              actorId: animal.actorId ?? actorIdForAnimal(room.id, animal.id),
+              animalId: animal.id,
+              animalType: animal.type,
+              animalName: AnimalRegistry.getDefinition(animal.type).name,
+              roomId: room.id,
+              currentHearts: 0,
+            });
+          }
+          this.actors.setActivity(
+            hunterId,
+            { kind: 'combat-ranged', source: 'combat' },
+            'wilderness-hunt',
+          );
+        }
+        continue;
+      }
       const travelTarget =
         actor && decision.kind !== 'fleeThreat'
-          ? this.getActorLoadedTravelTarget(actor, room, trackedHead)
+          ? huntingTarget
+            ? this.reachableActorInteractionTile(room, actor, huntingTarget.position)
+            : this.getActorLoadedTravelTarget(actor, room, trackedHead)
           : undefined;
       if (
         actor?.goal?.kind === 'attackActor' &&
@@ -17462,8 +17680,9 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
-  spawnCarNearSnake(): ParkedCar | null {
+  spawnCarNearSnake(helicopter = false): ParkedCar | null {
     const room = this.getCurrentRoom();
+    if (helicopter && parseCoordinateRoomId(room.id)?.z !== 0) return null;
     const head = this.snake.bodySegments[0];
     if (!head) {
       return null;
@@ -17478,23 +17697,36 @@ export class SnakeGame implements QuestRuntime {
         }
       }
     }
-    const spot = candidates.find((candidate) => this.canPlaceCarAt(room, candidate));
+    const blocked = this.vehicleSimulation.blocker(room.id, 'debug-candidate');
+    const spot = candidates.find(
+      (candidate) =>
+        this.canPlaceCarAt(room, candidate) &&
+        !getCarCollisionCells(createParkedCar('debug-candidate', candidate)).some(blocked),
+    );
     if (!spot) {
       return null;
     }
-    return this.addCarToRoom(this.snake.currentRoomId, spot);
+    const car = this.addCarToRoom(this.snake.currentRoomId, spot);
+    if (helicopter) {
+      car.kind = 'helicopter';
+      this.parkCar(room.id, car);
+    }
+    return car;
   }
 
-  buyGarageCar(): { ok: boolean; message: string; car?: ParkedCar } {
+  buyGarageCar(helicopter = false): { ok: boolean; message: string; car?: ParkedCar } {
     const room = this.getCurrentRoom();
     const garage = room.garage;
     if (!garage) {
       return { ok: false, message: 'No garage nearby.' };
     }
-    if (this.getScore() < GARAGE_CAR_PRICE_SCORE) {
-      return { ok: false, message: `A car costs ${GARAGE_CAR_PRICE_SCORE} score.` };
+    if (helicopter && parseCoordinateRoomId(room.id)?.z !== 0)
+      return { ok: false, message: 'Helicopters require open surface airspace.' };
+    const price = helicopter ? GARAGE_HELICOPTER_PRICE_SCORE : GARAGE_CAR_PRICE_SCORE;
+    if (this.getScore() < price) {
+      return { ok: false, message: `This vehicle costs ${price} score.` };
     }
-    const id = `${garage.id}:car`;
+    const id = `${garage.id}:${helicopter ? 'helicopter' : 'car'}`;
     if (
       this.getPlayers().some((player) =>
         normalizePhoneState(
@@ -17515,10 +17747,26 @@ export class SnakeGame implements QuestRuntime {
     if (existing) {
       return { ok: false, message: 'Your car is already in the garage.', car: existing };
     }
+    if (helicopter) {
+      const aircraft: ParkedCar = { ...createParkedCar(id, garage.carSpawn), kind: 'helicopter' };
+      const blocked = this.vehicleSimulation.blocker(room.id, id);
+      const pose = findNearestValidCarPose(
+        { ...aircraft, roomId: room.id, speed: 0 },
+        this.config.grid,
+        (cell) => blocked(cell) || room.layout[cell.y]?.[cell.x] === '~',
+        { maxRadius: 6, step: 0.5 },
+      );
+      if (!pose) return { ok: false, message: 'No clear space for the helicopter.' };
+      this.addScore(-price);
+      aircraft.owner = { kind: 'player', id: this.getLocalPlayerId() };
+      const purchased = { ...aircraft, x: pose.x, y: pose.y };
+      this.parkCar(room.id, purchased);
+      return { ok: true, message: 'Helicopter purchased.', car: purchased };
+    }
     if (!this.canPlaceCarAt(room, garage.carSpawn)) {
       return { ok: false, message: 'The garage bay is blocked.' };
     }
-    this.addScore(-GARAGE_CAR_PRICE_SCORE);
+    this.addScore(-price);
     const car = this.addCarToRoom(this.snake.currentRoomId, garage.carSpawn, id);
     return { ok: true, message: 'Car purchased.', car };
   }
@@ -17538,7 +17786,7 @@ export class SnakeGame implements QuestRuntime {
   /** Transfer a real vehicle out of the shared fleet, not just its visible sprite. */
   takeCar(roomId: string, carId: string): boolean {
     const car = this.getCars(roomId).find((entry) => entry.id === carId);
-    if (!car) return false;
+    if (!car || car.policeAirborne) return false;
     const room = this.world.getRoom(roomId);
     const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
     const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
@@ -17966,7 +18214,12 @@ export class SnakeGame implements QuestRuntime {
     const candidates = this.getCars(roomId).map((car) => ({ car, roomId }));
     for (const player of this.getPlayers()) {
       const car = isPlayerInWorld(player) ? this.getPlayerVehicle(player) : undefined;
-      if (car && car.health > 0 && vehicleRoomDistance(roomId, car.roomId) <= 2) {
+      if (
+        car &&
+        car.kind !== 'helicopter' &&
+        car.health > 0 &&
+        vehicleRoomDistance(roomId, car.roomId) <= 2
+      ) {
         candidates.push({ car, roomId: car.roomId });
       }
     }
@@ -17982,6 +18235,7 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     return candidates.flatMap((candidate) => {
+      if (candidate.car.policeAirborne) return [];
       const origin = candidate.roomId;
       const cells = getCarCollisionRooms(
         { ...candidate.car, roomId: origin },
@@ -18142,8 +18396,14 @@ export class SnakeGame implements QuestRuntime {
           a.player.id.localeCompare(b.player.id),
       );
     const target = targets[0];
+    if (car.roadblock && (car.roadblock.expiresAt <= nowMs || car.roadblock.roomId !== room.id)) {
+      car.roadblock = undefined;
+    }
     if (!target) {
-      if (car.search && car.search.expiresAt <= nowMs) car.search = undefined;
+      if (car.search && car.search.expiresAt <= nowMs) {
+        car.search = undefined;
+        car.roadblock = undefined;
+      }
       const followed = players.find((player) => player.id === car.search?.playerId);
       if (
         car.search &&
@@ -18199,6 +18459,50 @@ export class SnakeGame implements QuestRuntime {
       expiresAt: nowMs + getLawTier(response.responseLevel).searchMs,
     };
     const targetCar = this.getPlayerVehicle(player);
+    if (
+      car.roadblock &&
+      (car.roadblock.playerId !== player.id ||
+        response.responseLevel < 4 ||
+        manhattanDistance(car.roadblock.position, position) < 3)
+    )
+      car.roadblock = undefined;
+    if (
+      !car.roadblock &&
+      response.responseLevel >= 4 &&
+      targetCar &&
+      targetCar.kind !== 'helicopter' &&
+      Math.abs(targetCar.speed) > 2
+    ) {
+      const peers = this.world
+        .getSimulatedRoadCarsInRoom(room.id)
+        .filter(
+          (other) =>
+            other.id !== car.id &&
+            other.kind === 'police' &&
+            other.search?.playerId === player.id &&
+            other.search.expiresAt > nowMs,
+        );
+      if (peers.length && !peers.some((other) => other.roadblock)) {
+        const forward = carForwardVector(targetCar.angle);
+        const direction = targetCar.speed < 0 ? { x: -forward.x, y: -forward.y } : forward;
+        const blocked = this.vehicleSimulation.blocker(room.id, car.id);
+        const site = findPoliceRoadblock(
+          room,
+          position,
+          direction,
+          car,
+          this.config.grid,
+          (cell) => blocked(cell) || room.layout[cell.y]?.[cell.x] === '~',
+        );
+        if (site)
+          car.roadblock = {
+            ...site,
+            roomId: room.id,
+            playerId: player.id,
+            expiresAt: nowMs + 12000,
+          };
+      }
+    }
     return this.runForPlayer(player.id, () => {
       const pursuit = this.getRegionalPursuit();
       if (!pursuit || pursuit.originTownId !== response.originTownId) {
@@ -18216,7 +18520,13 @@ export class SnakeGame implements QuestRuntime {
           if (guard && this.lawOfficerAvailable(guard)) this.directLawOfficer(guard, next);
         }
       }
-      if (distance > 5 || Math.abs(car.speed) > 1 || (targetCar && Math.abs(targetCar.speed) > 1))
+      if (
+        car.roadblock ||
+        targetCar?.kind === 'helicopter' ||
+        distance > 5 ||
+        Math.abs(car.speed) > 1 ||
+        (targetCar && Math.abs(targetCar.speed) > 1)
+      )
         return false;
       const cells = getCarCollisionCells(car);
       const blocked = this.vehicleSimulation.blocker(room.id, car.id);
@@ -18349,7 +18659,7 @@ export class SnakeGame implements QuestRuntime {
       if (
         replacement.readyAt > nowMs ||
         players.some(
-          (player) => vehicleRoomDistance(player.snake.currentRoomId, replacement.depotRoomId) <= 2,
+          (player) => vehicleRoomDistance(player.snake.currentRoomId, replacement.depotRoomId) <= 1,
         )
       )
         continue;
@@ -18414,11 +18724,24 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     const processed = new Set<string>();
+    for (const player of this.getPlayers()) {
+      if (!isPlayerInWorld(player)) {
+        this.dismissPoliceAircraft(player.id);
+        continue;
+      }
+      this.runForPlayer(player.id, () => this.advancePoliceAircraft(player, elapsed, nowMs));
+      processed.add(`police-air:${player.id}`);
+    }
     for (const roomId of roomIds) {
       const room = this.world.peekCachedRoom(roomId);
       if (!room) continue;
       for (const scheduled of this.world.getRoadTrafficCars(room, nowMs)) {
-        if (processed.has(scheduled.id) || this.justBoardedVehicles.has(scheduled.id)) continue;
+        if (
+          scheduled.policeAirborne ||
+          processed.has(scheduled.id) ||
+          this.justBoardedVehicles.has(scheduled.id)
+        )
+          continue;
         processed.add(scheduled.id);
         const car = this.materializeRoadCar(room, scheduled);
         if (!car) continue;
@@ -18434,6 +18757,126 @@ export class SnakeGame implements QuestRuntime {
     for (const id of this.roadVehicleMotion.keys()) {
       if (!processed.has(id)) this.roadVehicleMotion.delete(id);
     }
+  }
+
+  private dismissPoliceAircraft(playerId: string): void {
+    const id = `police-air:${playerId}`;
+    this.world.removeSimulatedRoadCar(id);
+    this.roadVehicleMotion.delete(id);
+    this.policeAirFireAt.delete(id);
+  }
+
+  /** Air support shares the ground pursuit's last confirmed sighting and jurisdiction. */
+  private advancePoliceAircraft(player: PlayerRuntime, elapsed: number, nowMs: number): void {
+    const pursuit = this.getRegionalPursuit();
+    const id = `police-air:${player.id}`;
+    const level = pursuit ? clampWanted(this.getLawRecord(pursuit.originTownId) - pursuit.hops) : 0;
+    if (!pursuit || level < 5) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const known = parseCoordinateRoomId(pursuit.lastKnownRoomId);
+    if (!known || known.z !== 0) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const { cols, rows } = this.config.grid;
+    let aircraft = this.world.getSimulatedRoadCar(id);
+    if (!aircraft) {
+      if (!this.world.peekCachedRoom(pursuit.lastKnownRoomId)) return;
+      const p = pursuit.lastKnownPosition;
+      const x = p.x < cols / 2 ? cols - 4 : 2;
+      const y = Math.max(2, Math.min(rows - 4, p.y));
+      aircraft = {
+        ...createParkedCar(id, { x, y }, x > p.x ? -Math.PI / 2 : Math.PI / 2),
+        kind: 'helicopter',
+        owner: { kind: 'town', id: pursuit.originTownId },
+        policeAirborne: true,
+        policeSiren: true,
+        roadTraffic: true,
+        activity: 'pursuit',
+        roomId: pursuit.lastKnownRoomId,
+        patrolRoomId: pursuit.lastKnownRoomId,
+        speed: 0,
+      };
+      this.world.setSimulatedRoadCar(aircraft);
+    }
+    const current = parseCoordinateRoomId(aircraft.roomId);
+    if (!current || current.z !== 0) {
+      this.dismissPoliceAircraft(player.id);
+      return;
+    }
+    const center = VehicleSimulation.center(aircraft);
+    const room = this.world.peekCachedRoom(aircraft.roomId);
+    const head = player.snake.bodySegments[0];
+    const vehicle = this.getPlayerVehicle(player);
+    const local = vehicle
+      ? VehicleSimulation.center(vehicle)
+      : head
+        ? this.worldToLocalInRoom(player.snake.currentRoomId, head)
+        : undefined;
+    const target = local ? { x: Math.floor(local.x), y: Math.floor(local.y) } : undefined;
+    const visible = Boolean(
+      room &&
+      target &&
+      player.snake.currentRoomId === aircraft.roomId &&
+      room.layout[target.y]?.[target.x] &&
+      Math.hypot(target.x - center.x, target.y - center.y) <= 14 &&
+      !hasOverheadCover(room, target) &&
+      !isTownBuildingExterior(room, target.x, target.y),
+    );
+    if (visible && target && nowMs - pursuit.lastSeenAtMs >= 500) {
+      const next = {
+        ...pursuit,
+        lastSeenAtMs: nowMs,
+        lastKnownPosition: target,
+        lastKnownRoomId: aircraft.roomId,
+      };
+      this.setFlag('law.pursuit', next);
+      for (const officerId of next.officerIds) {
+        const officer = this.actors.getActor(officerId);
+        if (officer) this.directLawOfficer(officer, next);
+      }
+    }
+    const goal = visible && target ? target : pursuit.lastKnownPosition;
+    const goalRoom = visible ? current : known;
+    const destination = {
+      x: goal.x + (goalRoom.x - current.x) * cols,
+      y: goal.y + (goalRoom.y - current.y) * rows,
+    };
+    if (visible && target) {
+      const side = center.x < target.x ? -1 : 1;
+      destination.x = Math.max(2, Math.min(cols - 3, target.x + side * 5));
+      destination.y = target.y;
+      if (level >= 6 && nowMs >= (this.policeAirFireAt.get(id) ?? 0)) {
+        const origin = { x: Math.floor(center.x), y: Math.floor(center.y) };
+        const dx = target.x - origin.x;
+        const dy = target.y - origin.y;
+        const distance = Math.max(Math.abs(dx), Math.abs(dy));
+        if (distance >= 2 && distance <= 10 && (!dx || !dy || Math.abs(dx) === Math.abs(dy))) {
+          this.enemies.fireEnemyBullet(aircraft.roomId, origin, {
+            x: Math.sign(dx),
+            y: Math.sign(dy),
+          });
+          this.policeAirFireAt.set(id, nowMs + 1700);
+        }
+      }
+    }
+    const motion = this.roadVehicleMotion.get(id) ?? createVehicleMotionRuntime();
+    this.roadVehicleMotion.set(id, motion);
+    const flyingCar = aircraft;
+    this.vehicleSimulation.move(
+      flyingCar,
+      motion,
+      steerVehicleTo(flyingCar, destination, 8),
+      elapsed,
+      nowMs,
+      (previousRoom) => {
+        if (previousRoom !== flyingCar.roomId)
+          this.world.setSimulatedRoadCar(flyingCar, previousRoom);
+      },
+    );
+    flyingCar.roadTrafficSpeed = flyingCar.speed;
   }
 
   private driveRoadCar(
@@ -18472,18 +18915,27 @@ export class SnakeGame implements QuestRuntime {
       car.patrolRoomId = room.id;
     }
     const search = car.search;
-    car.activity = search ? 'pursuit' : car.kind === 'police' ? 'patrol' : 'driving';
+    const roadblock = search && car.roadblock?.roomId === room.id ? car.roadblock : undefined;
+    car.activity = roadblock
+      ? 'roadblock'
+      : search
+        ? 'pursuit'
+        : car.kind === 'police'
+          ? 'patrol'
+          : 'driving';
     car.policeSiren = search ? true : undefined;
-    let target = search
-      ? search.roomId === room.id
-        ? { x: search.position.x + 0.5, y: search.position.y + 0.5 }
-        : vehicleExitToward(room, search.roomId, this.config.grid, (id) =>
+    let target = roadblock
+      ? roadblock.position
+      : search
+        ? search.roomId === room.id
+          ? { x: search.position.x + 0.5, y: search.position.y + 0.5 }
+          : vehicleExitToward(room, search.roomId, this.config.grid, (id) =>
+              this.world.getVehicleTransitions(id),
+            )
+        : (patrol?.position ??
+          vehicleExitToward(room, car.patrolRoomId, this.config.grid, (id) =>
             this.world.getVehicleTransitions(id),
-          )
-      : (patrol?.position ??
-        vehicleExitToward(room, car.patrolRoomId, this.config.grid, (id) =>
-          this.world.getVehicleTransitions(id),
-        ));
+          ));
     const terrainBlocked = this.vehicleSimulation.blocker(room.id, car.id);
     const pedestrians = this.actors
       .getActorsInRoom(room.id)
@@ -18509,7 +18961,15 @@ export class SnakeGame implements QuestRuntime {
     });
     if (target) {
       const distance = Math.hypot(target.x - center.x, target.y - center.y);
-      if (search?.roomId === room.id && distance <= 3.6) yielding = true;
+      if (roadblock && distance <= 0.85) {
+        yielding = true;
+        if (Math.abs(car.speed) <= 0.4) {
+          const pose = { ...car, angle: roadblock.angle };
+          if (!getCarCollisionCells(pose).some(terrainBlocked)) car.angle = roadblock.angle;
+        }
+      } else if (!roadblock && search?.roomId === room.id && distance <= 3.6) {
+        yielding = true;
+      }
       if (!yielding) {
         target = localVehicleWaypoint(
           car,
@@ -19899,6 +20359,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === FISHING_DERBY_QUEST_ID) {
+      return (
+        giverRoomId === this.snake.currentRoomId &&
+        this.getCurrentRoom().wildernessCamp?.kind === 'derby'
+      );
+    }
     const chapter = getStoryQuestDefinition(questId);
     if (chapter && chapter.id !== 'crystal-clause' && chapter.id !== 'crystal-aftermath') {
       return giverRoomId === this.snake.currentRoomId && this.storyQuestState(chapter) !== null;
@@ -19949,6 +20415,15 @@ export class SnakeGame implements QuestRuntime {
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (derby && !derby.result)
+      markers.push({
+        questId: FISHING_DERBY_QUEST_ID,
+        roomId: derby.roomId,
+        kind: 'target',
+        label: 'Riverside Derby',
+        color: 0x5dd6a2,
+      });
     for (const instance of this.getStagedQuestInstances()) {
       if (instance.stage === 'failed' || instance.stage === 'completed') {
         continue;
@@ -20193,7 +20668,47 @@ export class SnakeGame implements QuestRuntime {
     return markers;
   }
 
+  recordFishingDerbyCatch(roomId: string): void {
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (!derby) return;
+    const next = recordDerbyCatch(derby, roomId, Number(this.getFlag('timeMs') ?? 0));
+    if (next !== derby) this.setFlag(FISHING_DERBY_FLAG, next);
+  }
+
+  tickFishingDerby(nowMs: number): void {
+    const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+    if (!derby || derby.result) return;
+    const next = finishFishingDerby(derby, nowMs);
+    if (next === derby) return;
+    this.setFlag(FISHING_DERBY_FLAG, next);
+    if (next.result === 'won') {
+      this.questController.completeQuestById(FISHING_DERBY_QUEST_ID, this);
+    } else {
+      this.questController.failQuestById(FISHING_DERBY_QUEST_ID);
+    }
+    this.setFlag('ui.questInteraction', {
+      message:
+        next.result === 'won'
+          ? 'You won the fishing derby! +250 score.'
+          : 'The fishing derby ended. Better luck next time!',
+    });
+  }
+
   getQuestSubtasks(questId: string): string[] {
+    if (questId === FISHING_DERBY_QUEST_ID) {
+      const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
+      if (!derby) return [];
+      const now = Number(this.getFlag('timeMs') ?? 0);
+      const seconds = Math.ceil(derbyRemainingMs(derby, now) / 1000);
+      return [
+        derby.result
+          ? derby.result === 'won'
+            ? 'Won!'
+            : 'Competition lost'
+          : `Remaining: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`,
+        ...derbyStandings(derby, now).map((entry) => `${entry.name}: ${entry.catches} fish`),
+      ];
+    }
     const chapter = getStoryQuestDefinition(questId);
     if (chapter) {
       const state = this.storyQuestState(chapter);
@@ -21067,7 +21582,7 @@ export class SnakeGame implements QuestRuntime {
     hazard: 'hot' | 'cold' | null;
     active: boolean;
   } {
-    if (this.isImmortal()) {
+    if (this.isImmortal() || this.isAirborne()) {
       return {
         current: 0,
         max: 10,
@@ -25322,6 +25837,7 @@ export class SnakeGame implements QuestRuntime {
       'fishing.caughtFish',
       'fishing.catchJournal',
       'fishing.caughtFish',
+      FISHING_DERBY_FLAG,
       'fishCaught',
       'recipesDiscovered',
       'potionsCrafted',
@@ -25691,6 +26207,7 @@ export class SnakeGame implements QuestRuntime {
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
       this.roadVehicleMotion.clear();
+      this.policeAirFireAt.clear();
       this.world.restoreRoadTraffic(data.roadTraffic);
       this.construction.load(data.construction);
       this.farming.load(data.farming, this.config.grid);
@@ -27661,7 +28178,8 @@ export class SnakeGame implements QuestRuntime {
       ),
     );
 
-    const neutralTemperatureShelter = this.isNeutralTemperatureShelter(room, biome);
+    const neutralTemperatureShelter =
+      this.isAirborne() || this.isNeutralTemperatureShelter(room, biome);
     if (!biome.temperatureHazard || neutralTemperatureShelter) {
       const exposureRecoveryRate = neutralTemperatureShelter ? 1.5 : 2.5;
       hotExposureMs = Math.max(0, hotExposureMs - deltaMs * exposureRecoveryRate);
@@ -27873,7 +28391,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private applyBulletDamage(hits: number, style?: BulletInstance['style']): boolean {
-    if (!this.isLocalPlayerInWorld() || hits <= 0) {
+    if (!this.isLocalPlayerInWorld() || this.isAirborne() || hits <= 0) {
       return false;
     }
     if (hasCollisionInvulnerability(this.snake.flags)) {

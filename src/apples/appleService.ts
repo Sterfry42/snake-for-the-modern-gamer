@@ -2,6 +2,7 @@ import type { AppleSystemConfig, AppleTypeConfig, GridConfig } from '../config/g
 import type { Vector2Like } from '../core/math.js';
 import type { RandomGenerator } from '../core/rng.js';
 import type { WorldService } from '../world/worldService.js';
+import { isChasmTile } from '../world/chasms.js';
 import type { SpecialStats } from '../stats/specialTypes.js';
 import type { AtmosphereState } from '../world/atmosphereTypes.js';
 import { createDefaultSpecialStats } from '../stats/specialStats.js';
@@ -168,7 +169,7 @@ export class AppleService {
   ): AppleSpawnResult {
     const room = this.world.getRoom(roomId);
     const tile = room.layout[position.y]?.[position.x];
-    if (tile !== '.' && tile !== '~') {
+    if ((tile !== '.' && tile !== '~') || isChasmTile(room, position.x, position.y)) {
       return { snapshot: this.getSnapshot(roomId), changed: false };
     }
     const global = this.toGlobal(roomId, position);
@@ -630,12 +631,13 @@ export class AppleService {
     const isCaveRoom = roomId.startsWith('cave:');
     const [roomX, roomY] = isCaveRoom ? [0, 0] : roomId.split(',').map(Number);
     const roomApples = this.getRoomApples(roomId);
+    const room = this.world.getRoom(roomId);
 
     for (let y = 0; y < layout.length; y++) {
       const row = layout[y];
       for (let x = 0; x < row.length; x++) {
         const tile = row[x];
-        if (tile !== '.' && tile !== '~') continue;
+        if ((tile !== '.' && tile !== '~') || isChasmTile(room, x, y)) continue;
         // Avoid spawning on treasure chests
         if (this.world.hasTreasureAt(roomId, x, y)) continue;
         if (roomApples.some((apple) => apple.position.x === x && apple.position.y === y)) continue;

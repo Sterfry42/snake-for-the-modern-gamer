@@ -356,6 +356,7 @@ export class QuestController {
   }
 
   private canOfferFromGiver(quest: Quest, runtime?: QuestRuntime, giverRoomId?: string): boolean {
+    if (quest.encounterOnly && (!runtime || !giverRoomId)) return false;
     if (!runtime) {
       return true;
     }

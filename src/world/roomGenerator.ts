@@ -2,6 +2,8 @@ import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
 import { createRng, type RandomGenerator } from '../core/rng.js';
 import { biomeCountsAs } from './biomes.js';
 import type { RoomSnapshot } from './types.js';
+import { buildChasmTerrain } from './chasms.js';
+import { tryPlaceWildernessCamp } from './wildernessCamp.js';
 import { SeededBiomeMap } from './generation/biomeMap.js';
 import { RoomGenerationPipeline } from './generation/roomGenerationPipeline.js';
 import type { RoomGenerationContext, RoomGenerationOperations } from './generation/types.js';
@@ -206,6 +208,11 @@ export class RoomGenerator implements RoomGenerationOperations {
     return { room, diagnostics };
   }
 
+  /** Resolve a terrain palette without generating a room or consuming gameplay RNG. */
+  getBackgroundColor(roomId: string): number {
+    return this.biomeMap.createPalette(roomId).backgroundColor;
+  }
+
   createGenerationContext(roomId: string, grid: GridConfig = this.grid): RoomGenerationContext {
     const canvas = new TerrainCanvas(grid);
     const portals: RoomSnapshot['portals'] = [];
@@ -239,12 +246,22 @@ export class RoomGenerator implements RoomGenerationOperations {
 
   finalizeGenerationContext(context: RoomGenerationContext): RoomSnapshot {
     const townRoom = Boolean(context.town);
+    const layout = context.canvas.toRows();
+    const formation = context.terrainFormation;
+    const chasm =
+      this.geographyFirst &&
+      !townRoom &&
+      parseCoordinateRoomId(context.roomId)?.z === 0 &&
+      formation?.waterCells
+        ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
+        : undefined;
     const vegetation = context.vegetation.filter(
       (entry) => !entry.ambientTree || context.layout[entry.y]?.[entry.x] === '#',
     );
     return {
       id: context.roomId,
-      layout: context.canvas.toRows(),
+      layout,
+      ...(chasm ? { chasm } : {}),
       archetypeId: townRoom ? undefined : context.archetype?.id,
       terrainFormation: context.terrainFormation
         ? {
@@ -256,6 +273,7 @@ export class RoomGenerator implements RoomGenerationOperations {
           }
         : undefined,
       portals: context.portals,
+      wildernessCamp: context.wildernessCamp,
       questGiver: context.questGiver,
       village: context.village,
       goblinCamp: context.goblinCamp,
@@ -521,6 +539,52 @@ export class RoomGenerator implements RoomGenerationOperations {
       ),
       this.structureResolver,
     ).place(context);
+    if (
+      parseCoordinateRoomId(context.roomId)?.z !== 0 ||
+      context.roomId === this.config.originRoomId ||
+      context.townMembership ||
+      context.townAdjacency ||
+      context.townRoad ||
+      context.isOcean ||
+      context.isDenseForest ||
+      context.village ||
+      context.goblinCamp ||
+      context.questGiver ||
+      context.garage ||
+      context.snakeMcDonalds ||
+      context.snakeCanes ||
+      context.shrine ||
+      context.ramenStand ||
+      context.koiPond ||
+      context.tenguCamp ||
+      context.roadsideMonument ||
+      context.allNiteDiner ||
+      context.fireworkStand ||
+      context.jackalopeLodge ||
+      context.gridironYard ||
+      context.billboardOracle ||
+      context.roadCrew ||
+      context.molemanDigSite ||
+      context.lavenderFarm ||
+      context.cheeseShop
+    ) {
+      return;
+    }
+    const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);
+    const camp = tryPlaceWildernessCamp(
+      context.layout,
+      context.roomId,
+      context.palette.biomeId,
+      createRng(`${this.worldGenerationIdentity.seed}:wilderness:${context.roomId}`),
+      forbidden,
+    );
+    if (camp) {
+      context.wildernessCamp = camp;
+      context.protectedCells = mergeProtectedCells(
+        context.protectedCells,
+        new Set(camp.protectedCells.map(vectorKey)),
+      );
+    }
   }
 
   placeRandomObstacles(context: RoomGenerationContext): void {

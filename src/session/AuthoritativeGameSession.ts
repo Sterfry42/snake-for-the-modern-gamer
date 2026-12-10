@@ -1225,7 +1225,7 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
           if (command.action === 'exit') return this.vehicles.exit();
           if (command.action === 'input')
             return this.vehicles.input(command.throttle, command.steering);
-          const result = this.game.buyGarageCar();
+          const result = this.game.buyGarageCar(command.action === 'buyGarageHelicopter');
           return { ok: result.ok, message: result.message };
         }
         if (command.type === 'archaeologyAction') {
@@ -1464,6 +1464,9 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     for (const player of this.simulationPlayers(true)) player.snake.flags.timeMs = now;
     this.game.advanceRoadTraffic(previousTime, now);
     this.game.updateAtmosphere(elapsed);
+    for (const player of this.simulationPlayers()) {
+      this.game.runForPlayer(player.id, () => this.game.tickFishingDerby(now));
+    }
     if (this.manageBasicFeatures)
       for (const player of this.simulationPlayers())
         this.game.runForPlayer(player.id, () => {
@@ -2130,6 +2133,24 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     return this.runClockStep(() => this.game.bulletClockStep());
   }
 
+  /**
+   * Synchronous, frame-local presentation read. Do not retain or publish this
+   * snapshot: its room data is owned by the simulation. In particular this
+   * must not consume local replication revisions or clone the whole world.
+   */
+  getLocalRenderSnapshot(): GameSnapshot {
+    const snapshot = this.game.getSnapshot(this.localPlayerId);
+    for (const player of Object.values(snapshot.players)) {
+      const runtime = this.game.getPlayer(player.id);
+      if (!player.isLocal && runtime?.lifecycle && runtime.lifecycle.kind !== 'active') {
+        player.alive = false;
+      }
+      player.activeEmoticon = this.expressions.get(player.id)?.id ?? null;
+    }
+    snapshot.connections = Object.fromEntries(this.connections);
+    return snapshot;
+  }
+
   getSnapshot(playerId = this.localPlayerId): GameSnapshot {
     this.lastSnapshot = this.buildSnapshot(true, playerId);
     return this.lastSnapshot;
@@ -2662,6 +2683,11 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     this.game.runForPlayer(playerId, () => {
       this.vehicles.abandon();
       this.game.clearDeathInteractionState();
+      const player = this.game.getPlayer(playerId);
+      if (player && this.game.getPlayerHealth().current > 0) {
+        player.alive = true;
+        player.lifecycle = { kind: 'active' };
+      }
     });
     this.archaeology.reset(playerId);
     this.minigames.reset(playerId);

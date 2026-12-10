@@ -34,7 +34,16 @@ export class AuthoritativeVehicles {
   abandon(): void {
     const car = this.active;
     if (car) {
-      this.game.parkCar(car.roomId, car);
+      if (car.kind === 'helicopter') {
+        const pose = findNearestValidCarPose(car, this.game.config.grid, this.landingBlocker(car), {
+          maxRadius: 8,
+          step: 0.5,
+        });
+        if (pose) this.game.parkCar(pose.roomId, pose);
+        else this.game.rememberDestroyedOwnedCar(car);
+      } else {
+        this.game.parkCar(car.roomId, car);
+      }
       this.game.setFlag('vehicle.active', undefined);
       this.game.setFlag('vehicle.driving', undefined);
     }
@@ -63,6 +72,8 @@ export class AuthoritativeVehicles {
     const head = this.game.getSnakeBody()[0];
     const coordinate = parseCoordinateRoomId(room.id);
     if (!car || car.health <= 0 || !head) return { ok: false, reason: 'That car is unavailable.' };
+    if (car.kind === 'helicopter' && coordinate?.z !== 0)
+      return { ok: false, reason: 'Helicopters require open surface airspace.' };
     const local = {
       x: head.x - (coordinate?.x ?? 0) * this.game.config.grid.cols,
       y: head.y - (coordinate?.y ?? 0) * this.game.config.grid.rows,
@@ -102,9 +113,18 @@ export class AuthoritativeVehicles {
   exit(): CommandResult {
     const car = this.active;
     if (!car) return { ok: false, reason: 'You are not driving.' };
-    const blocked = this.game.vehicleSimulation.blocker(car.roomId, car.id);
-    const pose = findNearestValidCarPose(car, this.game.config.grid, blocked);
-    if (!pose) return { ok: false, reason: 'No room to exit.' };
+    const flying = car.kind === 'helicopter';
+    const blocked = flying
+      ? this.landingBlocker(car)
+      : this.game.vehicleSimulation.blocker(car.roomId, car.id);
+    const pose = findNearestValidCarPose(
+      car,
+      this.game.config.grid,
+      blocked,
+      flying ? { maxRadius: 0 } : {},
+    );
+    if (!pose || (flying && Math.hypot(pose.x - car.x, pose.y - car.y) > 0.1))
+      return { ok: false, reason: flying ? 'Find clear ground to land.' : 'No room to exit.' };
     const exit = this.game.findVehicleExit(pose);
     if (!exit) return { ok: false, reason: 'No room to exit.' };
     this.game.parkCar(pose.roomId, pose);
@@ -121,7 +141,8 @@ export class AuthoritativeVehicles {
     const runtime = this.driver;
     const now = Number(this.game.getFlag<number>('timeMs') ?? 0);
     if (held) {
-      this.game.vehicleSimulation.contact(car, { ...car, speed: 0 }, runtime, now);
+      if (car.kind !== 'helicopter')
+        this.game.vehicleSimulation.contact(car, { ...car, speed: 0 }, runtime, now);
     } else if (car.health > 0) {
       car.driver ??= { kind: 'player', id: this.game.getLocalPlayerId() };
       car.occupants ??= [car.driver];
@@ -141,12 +162,20 @@ export class AuthoritativeVehicles {
             });
           }
           this.anchor(car);
-          const apple = this.game.consumeAppleAtForVehicle(car.roomId, cells, forward);
-          if (apple.eaten) onApple?.(apple);
+          if (car.kind !== 'helicopter') {
+            const apple = this.game.consumeAppleAtForVehicle(car.roomId, cells, forward);
+            if (apple.eaten) onApple?.(apple);
+          }
         },
       );
     }
     if (car.health <= 0) this.destroy(car);
+  }
+
+  private landingBlocker(car: DrivingCarState): (cell: Vector2Like) => boolean {
+    const room = this.game.getRoom(car.roomId);
+    const blocked = this.game.vehicleSimulation.blocker(car.roomId, car.id);
+    return (cell) => blocked(cell) || room.layout[cell.y]?.[cell.x] === '~';
   }
 
   private destroy(car: DrivingCarState): void {

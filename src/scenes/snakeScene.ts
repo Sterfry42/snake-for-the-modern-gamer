@@ -230,6 +230,7 @@ import {
   CAR_MAX_HEARTS,
   CAR_WIDTH_TILES,
   GARAGE_CAR_PRICE_SCORE,
+  GARAGE_HELICOPTER_PRICE_SCORE,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -1303,6 +1304,12 @@ export default class SnakeScene extends Phaser.Scene {
   private deathChoicePending = false;
   private remoteCreationStage = '';
   private binocularsViewportActive = false;
+  private surveyScale = 1;
+  private surveyFocus: Vector2Like | null = null;
+  private surveyLayer: number | null = null;
+  private surveyAnimating = false;
+  private surveyRooms: readonly RoomRenderEntry[] = [];
+  private aircraftGraphics: Phaser.GameObjects.Graphics | null = null;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
@@ -1454,7 +1461,10 @@ export default class SnakeScene extends Phaser.Scene {
   private livesHud!: Phaser.GameObjects.Text;
   private maneuverHud!: Phaser.GameObjects.Text;
   private sidewinderPrimed = false;
-  private temperatureHud!: Phaser.GameObjects.Text;
+  private thermalVignette: Phaser.GameObjects.Graphics | null = null;
+  private thermalVignetteLevel = 0;
+  private thermalVignetteHazard: 'hot' | 'cold' = 'cold';
+  private nextThermalWarningAtMs = 0;
   private radiationHud!: Phaser.GameObjects.Text;
   private villageHud!: Phaser.GameObjects.Text;
   private wantedHud!: Phaser.GameObjects.Text;
@@ -1963,14 +1973,6 @@ export default class SnakeScene extends Phaser.Scene {
       })
       .setDepth(28)
       .setVisible(false);
-    this.temperatureHud = this.add
-      .text(8, this.grid.rows * this.grid.cell - 48, '', {
-        fontFamily: 'monospace',
-        fontSize: '14px',
-        color: '#9ad1ff',
-      })
-      .setDepth(28)
-      .setVisible(false);
     this.radiationHud = this.add
       .text((this.grid.cols * this.grid.cell) / 2, 8, '', {
         fontFamily: 'monospace',
@@ -2240,7 +2242,13 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private presentRoomTransition(roomId: string, head?: Vector2Like): void {
-    if (!head) return;
+    if (
+      !head ||
+      this.drivingCar?.kind === 'helicopter' ||
+      this.binocularsViewportActive ||
+      this.surveyAnimating
+    )
+      return;
     const position = this.tileToWorldInRoom(head, roomId);
     this.juice.roomTransition(position.x, position.y);
   }
@@ -3641,6 +3649,7 @@ export default class SnakeScene extends Phaser.Scene {
     return (
       this.isFirstPersonPresentationRequested() &&
       !this.binocularsViewportActive &&
+      !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
       this.snakeGame.getCharacterMode() !== 'raccoon'
@@ -3651,6 +3660,7 @@ export default class SnakeScene extends Phaser.Scene {
     return (
       this.isFirstPersonPresentationRequested() &&
       !this.binocularsViewportActive &&
+      !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
       this.snakeGame.getCharacterMode() !== 'raccoon'
@@ -3923,7 +3933,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private tryActivateManeuver(relativeDirection?: { x: number; y: number }): boolean {
-    if (this.paused || this.titleVisible || this.deathCutscene) return false;
+    if (this.drivingCar || this.paused || this.titleVisible || this.deathCutscene) return false;
     if (this.sceneClient) {
       void this.submitRemote({
         type: 'maneuverAction',
@@ -4791,6 +4801,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('equipment.itemPhoenixConsumed', undefined);
     }
 
+    if (this.getFlag<boolean>('ui.chasmFall')) {
+      this.playDaggerfellTransition();
+      this.setFlag('ui.chasmFall', undefined);
+    }
     const questInteraction = this.getFlag<{ message?: string }>('ui.questInteraction');
     if (questInteraction?.message) {
       this.showQuestHintPopup(questInteraction.message, '#9ad1ff');
@@ -7345,6 +7359,17 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.aircraftGraphics?.destroy();
+    this.aircraftGraphics = null;
+    this.surveyScale = 1;
+    this.surveyRooms = [];
+    this.surveyFocus = null;
+    this.surveyLayer = null;
+    this.surveyAnimating = false;
+    this.thermalVignette?.destroy();
+    this.thermalVignette = null;
+    this.thermalVignetteLevel = 0;
+    this.nextThermalWarningAtMs = 0;
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
     this.closeComputerTerminal?.();
@@ -8130,6 +8155,14 @@ export default class SnakeScene extends Phaser.Scene {
         color: '#ff6b6b',
       };
     }
+    if (code === 'helicopter' || code === 'spawnhelicopter') {
+      const car = this.snakeGame?.spawnCarNearSnake(true);
+      if (car) {
+        this.isDirty = true;
+        return { ok: true, message: 'Spawned a helicopter nearby!', color: '#5dd6a2' };
+      }
+      return { ok: false, message: 'Find clear surface terrain.', color: '#ff6b6b' };
+    }
     if (code === 'car' || code === 'spawncar') {
       const car = this.snakeGame?.spawnCarNearSnake();
       if (car) {
@@ -8565,6 +8598,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   get currentRoomId(): string {
+    if (this.drivingCar) return this.drivingCar.roomId;
     if (this.sceneClient)
       return (
         this.gameConnection?.getMovementPresentation?.()?.roomId ??
@@ -11838,6 +11872,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.pollControllerInput();
     if (this.titleVisible) {
       this.graphics?.clear();
+      this.aircraftGraphics?.clear();
       this.questHud?.setVisible(false);
       this.bossHud?.hide();
       this.questHint?.setVisible(false);
@@ -11846,7 +11881,11 @@ export default class SnakeScene extends Phaser.Scene {
       this.carHud?.setVisible(false);
       this.livesHud?.setVisible(false);
       this.maneuverHud?.setVisible(false);
-      this.temperatureHud?.setVisible(false);
+      this.thermalVignette?.setVisible(false);
+      this.thermalVignetteLevel = 0;
+      this.surveyScale = 1;
+      this.surveyFocus = null;
+      this.surveyAnimating = false;
       this.radiationHud?.setVisible(false);
       this.villageHud?.setVisible(false);
       this.wantedHud?.setVisible(false);
@@ -11884,6 +11923,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
       const phone = this.ensurePhoneOverlay();
       if (
@@ -11902,15 +11942,35 @@ export default class SnakeScene extends Phaser.Scene {
     this.updatePerformanceHud(delta);
     const firstPersonActive = this.isFirstPersonPresentationActive();
     const dlss5PresentationActive = this.shouldUseDlss5Presentation();
-    const dlss5TopDownRetainedActive = dlss5PresentationActive && !firstPersonActive;
-    this.juice.setWorldEffectsVisible(!firstPersonActive && !this.binocularsViewportActive);
+    const dlss5TopDownRetainedActive =
+      dlss5PresentationActive &&
+      !firstPersonActive &&
+      !this.binocularsViewportActive &&
+      this.drivingCar?.kind !== 'helicopter' &&
+      !this.surveyAnimating;
+    this.juice.setWorldEffectsVisible(
+      !firstPersonActive &&
+        !this.binocularsViewportActive &&
+        this.drivingCar?.kind !== 'helicopter' &&
+        !this.surveyAnimating,
+    );
     if (dlss5PresentationActive) {
       this.prewarmDlss5PortraitsForCurrentRoom();
     }
-    if (!dlss5TopDownRetainedActive || this.isDirty) {
-      this.updateVillageResidentSprites();
+    const surveyFrame =
+      this.binocularsViewportActive ||
+      this.drivingCar?.kind === 'helicopter' ||
+      this.surveyAnimating ||
+      this.surveyScale < 1 ||
+      this.surveyRooms.length > 0;
+    // Survey draw() advances the camera before projecting residents. Doing
+    // the ordinary pass here too projects every actor against yesterday's camera.
+    if (!surveyFrame) {
+      if (!dlss5TopDownRetainedActive || this.isDirty) {
+        this.updateVillageResidentSprites();
+      }
+      this.updateResidentFramePresentation(!dlss5TopDownRetainedActive);
     }
-    this.updateResidentFramePresentation(!dlss5TopDownRetainedActive);
     if (!firstPersonActive && !this.paused) {
       this.ambientAccumulatorMs += Math.min(this.ambientFrameMs, 1000 / 12);
       while (this.ambientAccumulatorMs + 0.000001 >= 1000 / 60) {
@@ -11928,7 +11988,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.flushArchipelagoTrapQueue();
       this.cleanupExpiredMasonryBlocks();
     }
-    if (this.isDirty || (dlss5PresentationActive && firstPersonActive)) {
+    if (
+      this.isDirty ||
+      this.surveyAnimating ||
+      this.surveyRooms.length > 0 ||
+      (dlss5PresentationActive && firstPersonActive)
+    ) {
       this.draw();
       this.isDirty = false;
     }
@@ -12475,6 +12540,7 @@ export default class SnakeScene extends Phaser.Scene {
       (Boolean(this.snakeGame.getFarmTool()) && !this.paused) ||
       mode === 'action' ||
       mode === 'driving' ||
+      (mode === 'fishing' && Boolean(this.snakeGame.getFlag('fishing.derby'))) ||
       mode === 'manual-room'
     );
   }
@@ -13698,13 +13764,24 @@ export default class SnakeScene extends Phaser.Scene {
         this.choicePopupVisible ||
         Boolean(this.arcadeSnakeRenderer?.isOpen()),
     );
+    const session = this.gameSession;
+    const localSurvey =
+      !this.sceneClient &&
+      session instanceof LocalGameSession &&
+      (this.binocularsViewportActive ||
+        this.drivingCar?.kind === 'helicopter' ||
+        this.surveyScale < 1);
     const snapshot =
-      this.sceneClient && this.currentSnapshot
-        ? this.currentSnapshot
-        : this.gameSession.getSnapshot();
-    this.currentSnapshot = snapshot;
+      localSurvey && session instanceof LocalGameSession
+        ? session.getLocalRenderSnapshot()
+        : this.sceneClient && this.currentSnapshot
+          ? this.currentSnapshot
+          : session.getSnapshot();
+    if (!localSurvey) this.currentSnapshot = snapshot;
     const authoritativePlayer = snapshot.players[snapshot.localPlayerId];
-    const predictedMovement = this.gameConnection.getMovementPresentation?.();
+    const predictedMovement = this.drivingCar
+      ? undefined
+      : this.gameConnection.getMovementPresentation?.();
     const localPlayer =
       authoritativePlayer && predictedMovement
         ? { ...authoritativePlayer, ...predictedMovement }
@@ -13746,16 +13823,26 @@ export default class SnakeScene extends Phaser.Scene {
         ? { id: visibleRoomId, room: cachedPredictedRoom, layout: cachedPredictedRoom.layout }
         : undefined);
     const binocularsView =
-      this.binocularsViewportActive && localPlayer
-        ? this.buildBinocularsRenderView(localPlayer.roomId, roomSnapshot)
+      (this.binocularsViewportActive ||
+        this.drivingCar?.kind === 'helicopter' ||
+        this.surveyScale < 1) &&
+      localPlayer
+        ? this.buildBinocularsRenderView(localPlayer.roomId, localPlayer.body[0], roomSnapshot)
         : null;
+    const hadSurveyRooms = this.surveyRooms.length > 0;
+    this.surveyRooms = binocularsView?.rooms ?? [];
     const room = roomSnapshot?.room ?? this.snakeGame.getCurrentRoom();
     const snakeBody = localPlayer?.body ?? Array.from(this.snakeGame.getSnakeBody());
     const renderedSnakeBody = this.drivingCar?.roomId === room.id ? [] : snakeBody;
     const mountedPeers = new Set(
-      (snapshot.clientState?.cars ?? []).flatMap((car) =>
-        car.driver?.kind === 'player' ? [car.driver.id] : [],
-      ),
+      localSurvey
+        ? this.snakeGame
+            .getPlayers()
+            .filter((player) => Boolean(player.snake.flags['vehicle.active']))
+            .map((player) => player.id)
+        : (snapshot.clientState?.cars ?? []).flatMap((car) =>
+            car.driver?.kind === 'player' ? [car.driver.id] : [],
+          ),
     );
     let currentApple = roomSnapshot ? (roomSnapshot.apples ?? null) : this.currentApple;
     let hiddenAppleTile: Vector2Like | undefined;
@@ -13865,7 +13952,7 @@ export default class SnakeScene extends Phaser.Scene {
       binocularsActive: Boolean(binocularsView),
     });
     const presentationScene =
-      roomSnapshot && (firstPersonRendered || dlss5PresentationEnabled)
+      roomSnapshot && (firstPersonRendered || (dlss5PresentationEnabled && !binocularsView))
         ? this.buildCurrentWorldPresentationScene(roomSnapshot, {
             snakeBody,
             direction,
@@ -13967,20 +14054,35 @@ export default class SnakeScene extends Phaser.Scene {
         computer,
         atmosphere,
         presentationScene:
-          dlss5PresentationEnabled && displayPresentationScene
+          !binocularsView && dlss5PresentationEnabled && displayPresentationScene
             ? displayPresentationScene
             : undefined,
         thermalBody: temperature,
         lightningStrike: binocularsView ? null : this.snakeGame.getLightningStrikeView(room.id),
         renderTimeMs: this.time.now,
         renderRooms: binocularsView?.rooms,
-        renderScale: binocularsView ? 1 / 3 : 1,
+        renderScale: binocularsView?.scale ?? 1,
+        surveyBackgroundColor: binocularsView
+          ? (roomId) => this.snakeGame.getRoomBackgroundColor(roomId)
+          : undefined,
       });
     }
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
     this.drawStructurePlacementPreview(!binocularsView && !firstPersonRendered);
-    if (!binocularsView && !firstPersonRendered) {
-      this.drawCars(room.id);
+    this.aircraftGraphics?.clear();
+    if (!firstPersonRendered) {
+      if (binocularsView) {
+        for (const entry of binocularsView.rooms) {
+          for (const car of this.snakeGame.getCars(entry.roomId)) {
+            if (car.id !== this.drivingCar?.id)
+              this.drawCar(car, false, entry.offset, binocularsView.scale);
+          }
+          if (this.drivingCar?.roomId === entry.roomId)
+            this.drawCar(this.drivingCar, true, entry.offset, binocularsView.scale);
+        }
+      } else {
+        this.drawCars(room.id);
+      }
     }
     this.juice.setBombFuseActive(visibleBombs.length > 0);
     this.updateDrowningVisuals(drowningDanger);
@@ -14064,7 +14166,9 @@ export default class SnakeScene extends Phaser.Scene {
       )}`;
       setHudTextColor(this.carHud, this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df');
       this.carHud
-        .setText(`Car: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`)
+        .setText(
+          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`,
+        )
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
     } else {
@@ -14129,29 +14233,8 @@ export default class SnakeScene extends Phaser.Scene {
       .setText(`${formatWantedStars(wanted)}${searching ? ' SEARCHING' : ''}`)
       .setColor(wanted >= 3 ? '#ff6b6b' : '#ffd166')
       .setVisible(wanted > 0 && !this.isInHouse());
-    const screenBottom = this.grid.rows * this.grid.cell;
-    const bottomY = screenBottom - 22;
-    this.temperatureHud.setPosition(8, bottomY);
-    if (!this.isInHouse() && temperature.active) {
-      const filled = Math.max(0, Math.min(temperature.max, temperature.current));
-      const empty = Math.max(0, temperature.max - filled);
-      const label = temperature.hazard === 'hot' ? 'HEAT' : 'COLD';
-      const color = temperature.hazard === 'hot' ? '#ffb36b' : '#9ad1ff';
-      setHudTextColor(this.temperatureHud, color);
-      this.temperatureHud.setText(`${label}: ${'■'.repeat(filled)}${'□'.repeat(empty)}`);
-      this.temperatureHud.setVisible(true);
+    if (!this.isInHouse()) {
       this.tickThermalBodyJuice(temperature, head);
-      if (
-        head &&
-        filled >= Math.ceil(temperature.max * 0.66) &&
-        this.time.now >= this.nextDangerPulseAtMs
-      ) {
-        const world = this.tileToWorld(head);
-        this.juice.dangerPulse(world.x, world.y, filled / Math.max(1, temperature.max));
-        this.nextDangerPulseAtMs = this.time.now + 360;
-      }
-    } else {
-      this.temperatureHud.setVisible(false);
     }
 
     if (!this.isInHouse() && head && pActive && this.time.now >= this.nextPowerupSparkAtMs) {
@@ -14205,6 +14288,31 @@ export default class SnakeScene extends Phaser.Scene {
       this.radiationHud.setVisible(false);
     }
 
+    if (binocularsView) {
+      // Boss bodies use global tiles, while this graphics layer already applies the survey scale.
+      for (const entry of binocularsView.rooms) {
+        for (const boss of this.snakeGame.getBosses(entry.roomId)) {
+          const style = this.phaseBossStyle(boss, this.time.now);
+          for (const [index, segment] of boss.body.entries()) {
+            const point = this.snakeRenderer.getWorldPosition(segment, entry.roomId);
+            const x = point.x + entry.offset.x * this.grid.cell;
+            const y = point.y + entry.offset.y * this.grid.cell;
+            const { size, grow, bobY } = this.phaseBossSegmentMetrics(boss, this.time.now, index);
+            this.graphics
+              .fillStyle(
+                style?.color ??
+                  (boss.kind === 'angel'
+                    ? 0xfff2a8
+                    : boss.kind === 'freak-you'
+                      ? 0xff2d55
+                      : 0xff00ff),
+                style?.alpha ?? 0.9,
+              )
+              .fillRect(x + grow, y + grow + bobY, size, size);
+          }
+        }
+      }
+    }
     if (!binocularsView && !firstPersonRendered) {
       // Render bosses
       this.drawFreakYouPortalFx(room.id);
@@ -14295,8 +14403,6 @@ export default class SnakeScene extends Phaser.Scene {
         }
       }
 
-      this.featureManager.call('onRender', this, this.graphics);
-
       // Draw bullet train station if present
       if (room.bulletTrainStation) {
         this.drawBulletTrainStation(room.bulletTrainStation);
@@ -14308,6 +14414,13 @@ export default class SnakeScene extends Phaser.Scene {
       }
 
       this.drawQuestRoomActors(this.snakeGame.getQuestRoomActors(room.id));
+    }
+
+    if (!firstPersonRendered) this.featureManager.call('onRender', this, this.graphics);
+    // Only survey frames require a second projection after camera interpolation.
+    if (binocularsView || hadSurveyRooms) {
+      this.updateVillageResidentSprites();
+      this.updateResidentFramePresentation(true);
     }
 
     // Update simple house HUD
@@ -14395,34 +14508,86 @@ export default class SnakeScene extends Phaser.Scene {
 
   private buildBinocularsRenderView(
     centerRoomId: string,
+    head: Vector2Like | undefined,
     centerSnapshot?: ClientRoomSnapshot,
   ): {
     roomIds: ReadonlySet<string>;
     rooms: readonly RoomRenderEntry[];
+    scale: number;
   } | null {
     const center = parseCoordinateRoomId(centerRoomId);
     if (!center) {
+      this.surveyScale = 1;
+      this.surveyFocus = null;
+      this.surveyLayer = null;
+      this.surveyAnimating = false;
       return null;
     }
-
-    const roomOffsets = [-1, 0, 1] as const;
+    const { cols, rows } = this.grid;
+    const roomCenter = { x: (center.x + 0.5) * cols, y: (center.y + 0.5) * rows };
+    const aircraft = this.drivingCar?.kind === 'helicopter' ? this.drivingCar : null;
+    const surveying = this.binocularsViewportActive || Boolean(aircraft);
+    const targetScale = aircraft ? 1 / 3 : this.binocularsViewportActive ? 1 / 3 : 1;
+    const targetFocus =
+      aircraft && aircraft.roomId === centerRoomId
+        ? {
+            x: center.x * cols + aircraft.x + CAR_WIDTH_TILES / 2,
+            y: center.y * rows + aircraft.y + CAR_HEIGHT_TILES / 2,
+          }
+        : surveying && head
+          ? { x: head.x + 0.5, y: head.y + 0.5 }
+          : roomCenter;
+    if (
+      !this.surveyFocus ||
+      this.surveyLayer !== center.z ||
+      Math.abs(this.surveyFocus.x - targetFocus.x) > cols * 2 ||
+      Math.abs(this.surveyFocus.y - targetFocus.y) > rows * 2
+    ) {
+      this.surveyFocus = roomCenter;
+      this.surveyLayer = center.z;
+    }
+    const blend = 1 - Math.exp(-Math.min(this.ambientFrameMs, 100) / 105);
+    this.surveyScale += (targetScale - this.surveyScale) * blend;
+    this.surveyFocus.x += (targetFocus.x - this.surveyFocus.x) * blend;
+    this.surveyFocus.y += (targetFocus.y - this.surveyFocus.y) * blend;
+    const scaleSettled = Math.abs(this.surveyScale - targetScale) < 0.002;
+    const focusSettled =
+      Math.hypot(this.surveyFocus.x - targetFocus.x, this.surveyFocus.y - targetFocus.y) < 0.04;
+    if (scaleSettled) this.surveyScale = targetScale;
+    if (focusSettled) this.surveyFocus = targetFocus;
+    this.surveyAnimating = !scaleSettled || !focusSettled;
+    if (!surveying && scaleSettled && focusSettled) {
+      this.surveyFocus = null;
+      return null;
+    }
+    // Use world coordinates: crossing a seam changes room IDs, not camera position.
+    // Binary fractions keep room-local tile lookups exact while allowing sub-tile motion.
+    const left = Math.round((this.surveyFocus.x - cols / (2 * this.surveyScale)) * 16) / 16;
+    const top = Math.round((this.surveyFocus.y - rows / (2 * this.surveyScale)) * 16) / 16;
+    const right = left + cols / this.surveyScale;
+    const bottom = top + rows / this.surveyScale;
+    const minX = Math.min(center.x, Math.floor(left / cols));
+    const maxX = Math.max(center.x, Math.ceil(right / cols) - 1);
+    const minY = Math.min(center.y, Math.floor(top / rows));
+    const maxY = Math.max(center.y, Math.ceil(bottom / rows) - 1);
     const roomIds = new Set<string>();
     const rooms: RoomRenderEntry[] = [];
-
-    for (const dy of roomOffsets) {
-      for (const dx of roomOffsets) {
-        const roomId = `${center.x + dx},${center.y + dy},${center.z}`;
-        roomIds.add(roomId);
+    for (let y = minY; y <= maxY; y += 1) {
+      for (let x = minX; x <= maxX; x += 1) {
+        const roomId = `${x},${y},${center.z}`;
         const room =
-          roomId === centerRoomId
-            ? (centerSnapshot?.room ?? this.snakeGame.getRoom(roomId))
-            : this.snakeGame.getRoom(roomId);
+          (roomId === centerRoomId ? centerSnapshot?.room : undefined) ??
+          (this.sceneClient
+            ? this.snakeGame.peekCachedRoom(roomId)
+            : this.snakeGame.getRoom(roomId));
+        if (!room) continue;
+        roomIds.add(roomId);
         rooms.push({
           room,
           roomId,
           offset: {
-            x: (dx + 1) * this.grid.cols,
-            y: (dy + 1) * this.grid.rows,
+            x: x * cols - left,
+            y: y * rows - top,
           },
           apple:
             roomId === centerRoomId
@@ -14456,7 +14621,82 @@ export default class SnakeScene extends Phaser.Scene {
     return {
       roomIds,
       rooms,
+      scale: this.surveyScale,
     };
+  }
+
+  /** Screen-space body warning, independent of the current world render scale. */
+  private updateThermalVignette(delta: number): void {
+    const temperature = this.snakeGame.getPlayerTemperature();
+    const target =
+      !this.isInHouse() && !this.deathCutscene && !this.remoteDeath && temperature.active
+        ? Phaser.Math.Clamp(temperature.current / Math.max(1, temperature.max), 0, 1)
+        : 0;
+    if (temperature.hazard && target > 0) {
+      this.thermalVignetteHazard = temperature.hazard;
+    }
+    const dt = Math.max(0, Math.min(delta, 100));
+    this.thermalVignetteLevel += (target - this.thermalVignetteLevel) * (1 - Math.exp(-dt / 300));
+    const level = this.thermalVignetteLevel;
+    if (level < 0.015) {
+      this.thermalVignette?.setVisible(false);
+      return;
+    }
+    const cold = this.thermalVignetteHazard === 'cold';
+    const color = cold ? 0xa3dfff : 0xff7135;
+    const width = this.grid.cols * this.grid.cell;
+    const height = this.grid.rows * this.grid.cell;
+    const depth = Math.min(width, height) * (0.09 + level * 0.15);
+    const graphics =
+      this.thermalVignette ??
+      (this.thermalVignette = this.add.graphics().setScrollFactor(0).setDepth(27));
+    graphics.clear().setVisible(true);
+    const pulse = 0.92 + 0.08 * Math.sin(this.time.now / 260);
+    const bands = 24;
+    for (let i = 0; i < bands; i += 1) {
+      const inset = (i / bands) * depth;
+      const band = depth / bands + 1;
+      const alpha = level * pulse * 0.65 * (1 - i / bands) ** 2;
+      graphics.fillStyle(color, alpha);
+      graphics.fillRect(inset, inset, width - inset * 2, band);
+      graphics.fillRect(inset, height - inset - band, width - inset * 2, band);
+      graphics.fillRect(inset, inset + band, band, height - 2 * (inset + band));
+      graphics.fillRect(width - inset - band, inset + band, band, height - 2 * (inset + band));
+    }
+    const count = Math.ceil(level * 24);
+    for (let i = 0; i < count; i += 1) {
+      const side = i % 4;
+      const fraction = ((i * 37 + 13) % 97) / 97;
+      const inward = depth * (0.15 + ((i * 17) % 53) / 100);
+      const x = side === 0 ? inward : side === 1 ? width - inward : fraction * width;
+      const y = side === 2 ? inward : side === 3 ? height - inward : fraction * height;
+      const radius = 3 + level * (3 + (i % 4) * 2);
+      if (cold) {
+        graphics.lineStyle(1.3, 0xeafaff, level * 0.8);
+        for (let arm = 0; arm < 6; arm += 1) {
+          const angle = (arm * Math.PI) / 3;
+          const dx = Math.cos(angle);
+          const dy = Math.sin(angle);
+          graphics.lineBetween(x, y, x + dx * radius, y + dy * radius);
+          for (const branch of [-1, 1]) {
+            const a = angle + (branch * Math.PI) / 3;
+            graphics.lineBetween(
+              x + dx * radius * 0.55,
+              y + dy * radius * 0.55,
+              x + dx * radius * 0.55 + Math.cos(a) * radius * 0.36,
+              y + dy * radius * 0.55 + Math.sin(a) * radius * 0.36,
+            );
+          }
+        }
+      } else {
+        graphics.fillStyle(0xffc17f, level * (0.25 + 0.18 * Math.sin(this.time.now / 500 + i)));
+        graphics.fillCircle(x, y, radius * 0.25);
+      }
+    }
+    if (!this.paused && target >= 0.3 && this.time.now >= this.nextThermalWarningAtMs) {
+      this.juice.thermalWarning(cold ? 'cold' : 'hot', target);
+      this.nextThermalWarningAtMs = this.time.now + 2600 - target * 1500;
+    }
   }
 
   private updateDrowningVisuals(danger: number): void {
@@ -15371,6 +15611,7 @@ export default class SnakeScene extends Phaser.Scene {
     const caughtFish = this.getFlag<Record<string, number>>('fishing.caughtFish') ?? {};
     caughtFish[result.fish.typeId] = (caughtFish[result.fish.typeId] ?? 0) + 1;
     this.setFlag('fishing.caughtFish', caughtFish);
+    this.snakeGame.recordFishingDerbyCatch(this.snakeGame.getCurrentRoom().id);
     this.recordAchievementEvent({
       type: 'fishing:caught',
       fishTypeId: result.fish.typeId,
@@ -16291,29 +16532,45 @@ export default class SnakeScene extends Phaser.Scene {
     };
     this.paused = true;
     this.setChoicePopupVisible(true);
-    this.villageShopPopup.show(`${garage.name} SHOP`, [option], async (id) => {
-      this.paused = false;
-      if (id === 'buy-car') {
-        const result = await this.gameConnection.send({
-          type: 'vehicleAction',
-          action: 'buyGarageCar',
-          playerId: this.snakeGame.getLocalPlayerId(),
-        });
-        const car = this.snakeGame
-          .getCars(room.id)
-          .find((entry) => entry.id === `${garage.id}:car`);
-        this.showQuestHintPopup(
-          result.message ?? 'Unavailable.',
-          result.ok ? '#5dd6a2' : '#ff6b6b',
-        );
-        if (result.ok && car) {
-          const world = this.carCenterToWorld(car);
-          this.cameras.main.shake(120, 0.0025);
-          this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
-        }
-      }
+    const helicopterOption: NormalizedChoiceOption = {
+      id: 'buy-helicopter',
+      title: `Buy Helicopter - ${GARAGE_HELICOPTER_PRICE_SCORE} score`,
+      description: 'Fly over surface terrain. Interact again over clear ground to land.',
+    };
+    this.villageShopPopup.show(`${garage.name} SHOP`, [option, helicopterOption], async (id) => {
+      this.villageShopPopup.hide();
       this.setChoicePopupVisible(false);
-      this.isDirty = true;
+      this.paused = false;
+      this.syncRemoteMovementHold();
+      try {
+        if (id === 'buy-car' || id === 'buy-helicopter') {
+          const result = await this.gameConnection.send({
+            type: 'vehicleAction',
+            action: id === 'buy-helicopter' ? 'buyGarageHelicopter' : 'buyGarageCar',
+            playerId: this.snakeGame.getLocalPlayerId(),
+          });
+          const car = this.snakeGame
+            .getCars(room.id)
+            .find(
+              (entry) =>
+                entry.id === `${garage.id}:${id === 'buy-helicopter' ? 'helicopter' : 'car'}`,
+            );
+          this.showQuestHintPopup(
+            result.message ?? 'Unavailable.',
+            result.ok ? '#5dd6a2' : '#ff6b6b',
+          );
+          if (result.ok && car) {
+            const world = this.carCenterToWorld(car);
+            this.cameras.main.shake(120, 0.0025);
+            this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
+          }
+        }
+      } finally {
+        this.setChoicePopupVisible(false);
+        this.paused = false;
+        this.syncRemoteMovementHold();
+        this.isDirty = true;
+      }
     });
   }
 
@@ -16405,7 +16662,9 @@ export default class SnakeScene extends Phaser.Scene {
       this.cameras.main.shake(280, 0.011);
     } else if (previous && car) {
       if (previous.roomId !== car.roomId) {
-        this.markStaticRoomsDirty(new Set([previous.roomId, car.roomId]));
+        if (car.kind !== 'helicopter') {
+          this.markStaticRoomsDirty(new Set([previous.roomId, car.roomId]));
+        }
         this.currentApple = this.snakeGame.getApple(car.roomId);
       }
       if (previous.health > car.health && this.time.now - this.carLastCollisionFxAtMs > 90) {
@@ -16414,7 +16673,11 @@ export default class SnakeScene extends Phaser.Scene {
         this.spawnCarSpark(world.x, world.y, 0xff6b6b);
         this.cameras.main.shake(150, 0.005);
       }
-      if (Math.abs(car.speed) > 2 && this.time.now - this.carLastTrailAtMs > 95) {
+      if (
+        car.kind !== 'helicopter' &&
+        Math.abs(car.speed) > 2 &&
+        this.time.now - this.carLastTrailAtMs > 95
+      ) {
         this.carLastTrailAtMs = this.time.now;
         this.addCarTireTracks(car);
       }
@@ -16566,9 +16829,19 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
-  private drawCar(car: ParkedCar, occupied: boolean): void {
+  private drawCar(
+    car: ParkedCar,
+    occupied: boolean,
+    offset: Vector2Like = { x: 0, y: 0 },
+    scale = 1,
+  ): void {
     const cell = this.grid.cell;
-    const center = this.carCenterToWorld(car);
+    const local = this.carCenterToWorld(car);
+    const center = { x: local.x + offset.x * cell, y: local.y + offset.y * cell };
+    if (car.kind === 'helicopter') {
+      this.drawHelicopter(car, occupied || Boolean(car.policeAirborne), center, scale);
+      return;
+    }
     const width = CAR_WIDTH_TILES * cell;
     const height = CAR_HEIGHT_TILES * cell;
     const g = this.graphics;
@@ -16647,6 +16920,55 @@ export default class SnakeScene extends Phaser.Scene {
         new Phaser.Geom.Line(width * 0.28, -height * 0.5, width * 0.34, -height * 0.72),
       );
     }
+    g.restore();
+  }
+
+  private drawHelicopter(
+    car: ParkedCar,
+    flying: boolean,
+    center: Vector2Like,
+    scale: number,
+  ): void {
+    const g = this.aircraftGraphics ?? (this.aircraftGraphics = this.add.graphics().setDepth(25));
+    const groundCell = this.grid.cell * scale;
+    const cell = groundCell * (flying ? 1.65 : 1);
+    g.save();
+    g.translateCanvas(center.x * scale, center.y * scale);
+    g.fillStyle(0x101820, 0.28);
+    g.fillEllipse(
+      flying ? groundCell * 1.2 : 0,
+      flying ? groundCell * 1.4 : 0,
+      groundCell * 2.6,
+      groundCell * 2,
+    );
+    g.rotateCanvas(car.angle);
+    g.fillStyle(0xb7c3c6, 1);
+    g.fillRoundedRect(-cell * 0.13, cell * 0.55, cell * 0.26, cell * 1.4, 3);
+    g.fillRect(-cell * 0.48, cell * 1.65, cell * 0.96, cell * 0.16);
+    g.fillStyle(car.health <= 2 ? 0xaa4848 : car.policeAirborne ? 0xe9edf3 : 0xe0b74e, 1);
+    g.fillRoundedRect(-cell * 0.65, -cell * 1.05, cell * 1.3, cell * 2.1, 5);
+    g.fillStyle(0x284b61, 1);
+    g.fillRoundedRect(-cell * 0.48, -cell * 0.85, cell * 0.96, cell * 0.72, 4);
+    g.fillStyle(0x34424a, 0.8);
+    g.fillRect(-cell * 0.8, -cell * 0.6, cell * 0.12, cell * 1.6);
+    g.fillRect(cell * 0.68, -cell * 0.6, cell * 0.12, cell * 1.6);
+    if (car.policeAirborne) {
+      const phase = Math.floor(this.time.now / 150) % 2;
+      g.fillStyle(0xff3b48, phase === 0 ? 1 : 0.4);
+      g.fillCircle(-cell * 0.48, 0, cell * 0.16);
+      g.fillStyle(0x448fff, phase === 1 ? 1 : 0.4);
+      g.fillCircle(cell * 0.48, 0, cell * 0.16);
+    }
+    if (flying) {
+      g.fillStyle(0xc9d9df, 0.16);
+      g.fillCircle(0, 0, cell * 1.65);
+      g.rotateCanvas(this.time.now * 0.035);
+    }
+    g.lineStyle(Math.max(1, cell * 0.12), 0xdce5e7, 0.85);
+    g.lineBetween(-cell * 1.65, 0, cell * 1.65, 0);
+    g.lineBetween(0, -cell * 1.65, 0, cell * 1.65);
+    g.fillStyle(0x41494d, 1);
+    g.fillCircle(0, 0, cell * 0.2);
     g.restore();
   }
 
@@ -24866,7 +25188,10 @@ export default class SnakeScene extends Phaser.Scene {
 
   private updateVillageResidentSprites(): void {
     const currentRoom = this.snakeGame.getCurrentRoom();
-    const presentationKey = `${currentRoom.id}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
+    const roomIds = this.surveyRooms.length
+      ? this.surveyRooms.map((entry) => entry.roomId)
+      : [currentRoom.id];
+    const presentationKey = `${roomIds.join('|')}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
     if (
       presentationKey === this.residentPresentationKey &&
       this.time.now - this.residentPresentationAtMs < 100
@@ -24887,10 +25212,9 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.isFirstPersonPresentationActive()) {
       return;
     }
-    const room = this.snakeGame.getCurrentRoom();
     const goblinStanding = this.snakeGame.getFactionAlignment('goblin-camps').standing;
-    const residents = this.snakeGame
-      .getPresentRelationshipProfilesForRoom(room.id)
+    const residents = roomIds
+      .flatMap((roomId) => this.snakeGame.getPresentRelationshipProfilesForRoom(roomId))
       .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent');
     if (residents.length === 0 || this.questPopup.isVisible()) {
       return;
@@ -24910,7 +25234,8 @@ export default class SnakeScene extends Phaser.Scene {
       const actorPresence = actor?.presence;
       if (
         !actor ||
-        actorPresence?.roomId !== room.id ||
+        !actorPresence ||
+        !roomIds.includes(actorPresence.roomId) ||
         !actorPresence.materialized ||
         actor.health?.state === 'dead' ||
         actor.hostility === 'dead' ||
@@ -25028,26 +25353,50 @@ export default class SnakeScene extends Phaser.Scene {
   private updateResidentFramePresentation(updatePositions: boolean): void {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
-      if (!target.sprite.visible || actor?.presence?.roomId !== this.currentRoomId) continue;
+      if (!target.sprite.visible || !actor?.presence) continue;
+      const entry = this.surveyRooms.find((room) => room.roomId === actor.presence!.roomId);
+      if (this.surveyRooms.length ? !entry : actor.presence.roomId !== this.currentRoomId) continue;
+      const scale = entry ? this.surveyScale : 1;
+      for (const object of [
+        target.sprite,
+        target.indicator,
+        target.sleepText,
+        target.speechText,
+        target.badgeText,
+        target.activityPropSprite,
+      ]) {
+        if (object === target.activityPropSprite) continue; // prop dimensions are set by its authored presentation
+        object.setScale(scale);
+      }
       const texture = this.actorWorldTextureAt(target.textures, target.blinkOffset);
       if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
-      const world = this.tileToWorldLocalInRoom(actor.presence.position);
+      const local = this.tileToWorldLocalInRoom(actor.presence.position);
+      const world = {
+        x: (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,
+        y: (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale,
+      };
       if (updatePositions) {
-        const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8;
-        target.sprite.setPosition(world.x, world.y - 2 + bob);
-        target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 + bob);
-        target.sleepText.setPosition(world.x, world.y - this.grid.cell * 0.66 + bob);
-        target.speechText.setPosition(world.x, world.y - this.grid.cell * 0.78 + bob);
+        const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
+        target.sprite.setPosition(world.x, world.y - 2 * scale + bob);
+        target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 * scale + bob);
+        target.sleepText.setPosition(world.x, world.y - this.grid.cell * 0.66 * scale + bob);
+        target.speechText.setPosition(world.x, world.y - this.grid.cell * 0.78 * scale + bob);
         target.badgeText.setPosition(
-          world.x - this.grid.cell * 0.2,
-          world.y + this.grid.cell * 0.18 + bob,
+          world.x - this.grid.cell * 0.2 * scale,
+          world.y + this.grid.cell * 0.18 * scale + bob,
         );
         target.activityPropSprite.setPosition(
-          world.x + this.grid.cell * 0.28,
-          world.y + this.grid.cell * 0.24 + bob,
+          world.x + this.grid.cell * 0.28 * scale,
+          world.y + this.grid.cell * 0.24 * scale + bob,
         );
+        const prop = getActorPresentation(actor).activityProp;
+        if (prop)
+          target.activityPropSprite.setDisplaySize(
+            Math.max(8, Math.floor(this.grid.cell * prop.maxTileWidth)) * scale,
+            Math.max(8, Math.floor(this.grid.cell * prop.maxTileHeight)) * scale,
+          );
       }
-      if (this.paused) continue;
+      if (this.paused || entry) continue;
       if (this.random() < 1 - Math.pow(0.96, this.ambientFrameMs / (1000 / 60))) {
         this.juice.wandererAura(world.x, world.y - 4, target.auraColor);
       }
@@ -25235,8 +25584,9 @@ export default class SnakeScene extends Phaser.Scene {
         this.cameras.main.shake(90, 0.0025);
         this.juice.dangerPulse(world.x, world.y, ratio);
       }
-    } else if (critical) {
-      this.cameras.main.shake(90, 0.002);
+    } else {
+      this.juice.coldBodyStage(world.x, world.y, ratio);
+      if (critical) this.cameras.main.shake(90, 0.002);
     }
     this.nextThermalJuiceAtMs = this.time.now + Math.max(160, 520 - ratio * 260);
   }

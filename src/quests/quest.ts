@@ -30,6 +30,8 @@ export interface QuestRuntime {
 }
 
 export abstract class Quest {
+  readonly encounterOnly: boolean = false;
+
   constructor(
     public readonly id: string,
     public readonly label: string,

@@ -19,6 +19,19 @@ describe('LocalGameSession', () => {
     });
   });
 
+  it('restores local authority participation after a successful revival', () => {
+    const game = createGame();
+    game.reset({ preserveRunSeed: true });
+    const session = new LocalGameSession({ game });
+    const player = game.getPlayer(game.getLocalPlayerId())!;
+    player.alive = false;
+    game.setFlag('player.health', game.getPlayerHealth().max);
+    session.finishLocalDeathRecovery();
+    expect(player.alive).toBe(true);
+    expect(player.lifecycle?.kind).toBe('active');
+    expect(session.getSnapshot().players[player.id]?.alive).toBe(true);
+  });
+
   it('produces a snapshot with the local player and current room', () => {
     const game = createGame();
     game.reset({ preserveRunSeed: true });
@@ -58,6 +71,35 @@ describe('LocalGameSession', () => {
     expect(snapshot.tick).toBe(100);
     expect(snapshot.players[snapshot.localPlayerId]?.body).toEqual(game.getSnakeBody());
     expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it('samples neighboring ground colors without materializing rooms', () => {
+    const game = createGame();
+    game.reset({ preserveRunSeed: true });
+    const roomId = '40,40,0';
+    expect(game.peekCachedRoom(roomId)).toBeUndefined();
+    const color = game.getRoomBackgroundColor(roomId);
+    expect(game.peekCachedRoom(roomId)).toBeUndefined();
+    expect(game.getRoom(roomId).backgroundColor).toBe(color);
+    expect(game.getRoomBackgroundColor(roomId)).toBe(color);
+  });
+
+  it('reads local render state without consuming replication or building client selectors', () => {
+    const game = createGame();
+    game.reset({ preserveRunSeed: true });
+    const session = new LocalGameSession({ game });
+    const replication = vi.spyOn(game, 'getLocalRoomReplication');
+    const selectors = vi.spyOn(game, 'getSceneClientState');
+    const frame = session.getLocalRenderSnapshot();
+    expect(frame.players[frame.localPlayerId]?.body).toEqual(game.getSnakeBody());
+    expect(frame.viewport.rooms[frame.viewport.centerRoomId]?.room.id).toBe(
+      game.getCurrentRoom().id,
+    );
+    expect(replication).not.toHaveBeenCalled();
+    expect(selectors).not.toHaveBeenCalled();
+    session.getSnapshot();
+    expect(replication).toHaveBeenCalledTimes(1);
+    expect(selectors).toHaveBeenCalledTimes(1);
   });
 
   it('copies player body data instead of exposing the snake array directly', () => {

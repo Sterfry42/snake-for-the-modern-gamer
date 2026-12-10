@@ -295,6 +295,7 @@ export function isClientCommand(value: unknown): value is ClientCommand {
     case 'vehicleAction':
       return (
         value.action === 'buyGarageCar' ||
+        value.action === 'buyGarageHelicopter' ||
         value.action === 'exit' ||
         (value.action === 'enter' && validIdentifier(value.carId)) ||
         (value.action === 'input' &&

@@ -5,8 +5,8 @@ import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type { TransitionContract } from '../world/generation/transitionContracts.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { roadPathLength, roomRoads, sampleRoad, type TownRoadSegment } from '../world/townRoads.js';
-import type { DrivingCarState } from './car.js';
-import { CAR_MAX_FORWARD_SPEED, type CarControlInput } from './carPhysics.js';
+import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES, type DrivingCarState } from './car.js';
+import { CAR_MAX_FORWARD_SPEED, getCarCollisionCells, type CarControlInput } from './carPhysics.js';
 import { isVehicleTerrainBlocked, VehicleSimulation } from './vehicleSimulation.js';
 
 export function steerVehicleTo(
@@ -202,4 +202,51 @@ export function vehicleExitToward(
     }
   }
   return closest?.first;
+}
+
+/** Choose a real road surface ahead of a sighted suspect, never an invisible barrier. */
+export function findPoliceRoadblock(
+  room: RoomSnapshot,
+  suspect: Vector2Like,
+  direction: Vector2Like,
+  cruiser: DrivingCarState,
+  grid: GridConfig,
+  blocked: (cell: Vector2Like) => boolean,
+): { position: Vector2Like; angle: number } | undefined {
+  const center = VehicleSimulation.center(cruiser);
+  const candidates: { position: Vector2Like; angle: number; score: number }[] = [];
+  for (const road of roomRoads(room)) {
+    const length = roadPathLength(road.points);
+    for (let distance = 3; distance < length - 3; distance += 2) {
+      const sample = sampleRoad(road.points, distance);
+      if (
+        !sample ||
+        sample.x < 3 ||
+        sample.y < 3 ||
+        sample.x > grid.cols - 3 ||
+        sample.y > grid.rows - 3
+      )
+        continue;
+      const dx = sample.x - suspect.x;
+      const dy = sample.y - suspect.y;
+      const range = Math.hypot(dx, dy);
+      const ahead = dx * direction.x + dy * direction.y;
+      if (range < 6 || range > 16 || ahead < 4) continue;
+      const angle = Math.atan2(sample.dx, -sample.dy) + Math.PI / 2;
+      const pose = {
+        ...cruiser,
+        x: sample.x - CAR_WIDTH_TILES / 2,
+        y: sample.y - CAR_HEIGHT_TILES / 2,
+        angle,
+      };
+      if (getCarCollisionCells(pose).some(blocked)) continue;
+      candidates.push({
+        position: { x: sample.x, y: sample.y },
+        angle,
+        score: Math.hypot(sample.x - center.x, sample.y - center.y) + range * 0.35,
+      });
+    }
+  }
+  candidates.sort((a, b) => a.score - b.score);
+  return candidates[0];
 }
