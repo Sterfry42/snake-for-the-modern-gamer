@@ -14006,6 +14006,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         townDoorBanner,
+        arcaneAction: binocularsView ? undefined : this.getFlag<{ sequence: number; kind: 'firebolt' | 'drink'; itemId?: string; direction?: Vector2Like; roomId: string }>('ui.arcaneAction'),
         hiddenAppleTile,
         wallSenseRadius,
         snakeColor,
