@@ -1,4 +1,3 @@
-import { arcaneShrineReward } from '../world/arcaneShrine.js';
 import {
   frontierFollowerOrders,
   frontierTravelGroups,
@@ -3555,12 +3554,7 @@ export class SnakeGame implements QuestRuntime {
         } else {
           let awardedName: string | undefined;
           let awardedId: string | undefined;
-          const shrineReward = arcaneShrineReward(room);
-          if (shrineReward) {
-            awardedId = shrineReward;
-            this.addItem(awardedId, 1);
-            awardedName = getItem(awardedId)?.name ?? awardedId;
-          } else if (room.cave) {
+          if (room.cave) {
             awardedId = this.cavesRuntime.pickRewardId(room.cave.templateId, `chest:${room.id}`);
             this.addItem(awardedId, 1);
             awardedName = getItem(awardedId)?.name ?? awardedId;
@@ -24437,6 +24431,41 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('ui.itemReward', { itemId: result.outputItemId, count: result.quantity });
     }
     return result;
+  }
+
+  getNearbyArcaneShrine() {
+    const room = this.getCurrentRoom();
+    const shrine = room.arcaneShrine;
+    const head = this.snake.bodySegments[0];
+    if (!shrine || !head) return null;
+    const local = this.worldToLocal(room.id, head);
+    if (Math.abs(local.x - shrine.x) + Math.abs(local.y - shrine.y) > 1) return null;
+    const day = this.atmosphere.getState().worldDay;
+    const hasMana = (this.getFlag<string[]>('arcane.spellbook.known') ?? []).length > 0 ||
+      Number(this.getFlag<number>('derived.manaMax') ?? 0) > 0 ||
+      Boolean(this.getFlag('mana.enabled'));
+    return { shrine, canStudy: !shrine.claimed,
+      canMeditate: shrine.lastMeditationDay !== day, hasMana };
+  }
+
+  chooseArcaneShrineInteraction(action: string): { ok: boolean; message: string } {
+    const view = this.getNearbyArcaneShrine();
+    if (!view) return { ok: false, message: 'No arcane shrine is within reach.' };
+    const shrine = view.shrine;
+    if (action === 'study') {
+      if (shrine.claimed) return { ok: false, message: 'The inscriptions have already yielded their secret.' };
+      this.addItem(shrine.rewardItemId, 1);
+      shrine.claimed = true;
+      return { ok: true, message: 'The crystal reveals ' + (getItem(shrine.rewardItemId)?.name ?? shrine.rewardItemId) + '.' };
+    }
+    if (action === 'meditate') {
+      if (!view.canMeditate) return { ok: false, message: 'The shrine is dormant. Return another day.' };
+      if (!view.hasMana) return { ok: false, message: 'Learn a spell or unlock Mana Bloom before meditating.' };
+      this.queueManaRestore(30);
+      shrine.lastMeditationDay = this.atmosphere.getState().worldDay;
+      return { ok: true, message: 'You meditate beneath the crystal. Restores up to 30 mana.' };
+    }
+    return { ok: false, message: 'Unknown shrine action.' };
   }
 
   getNearbyAlchemyStationInteraction(): AlchemyStationInteractionView | null {
