@@ -1,3 +1,4 @@
+import { arcaneShrineReward } from '../world/arcaneShrine.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import { actorWorldTextureSize, enemyVisualIdentity, ensureActorWorldTextures } from './presentation/actorWorldVisuals.js';
 import { villageDressingAt, type VillageDressing } from '../world/village.js';
@@ -2980,6 +2981,18 @@ export class SnakeRenderer {
     const x = spot.x * this.grid.cell;
     const y = spot.y * this.grid.cell;
     const cell = this.grid.cell;
+    if (arcaneShrineReward(room)) {
+      const g = this.graphics;
+      g.fillStyle(0x555762, 1).fillRect(x + cell * 0.1, y + cell * 0.73, cell * 0.8, cell * 0.17);
+      g.fillStyle(0x9694a5, 1).fillRect(x + cell * 0.22, y + cell * 0.57, cell * 0.56, cell * 0.18);
+      g.fillStyle(0x796e9f, 1).fillRect(x + cell * 0.16, y + cell * 0.25, cell * 0.16, cell * 0.36);
+      g.fillRect(x + cell * 0.68, y + cell * 0.25, cell * 0.16, cell * 0.36);
+      g.fillStyle(0xb28aff, 0.2).fillCircle(x + cell * 0.5, y + cell * 0.36, cell * 0.35);
+      g.fillStyle(0xb28aff, 1).fillTriangle(x + cell * 0.5, y + cell * 0.1, x + cell * 0.66, y + cell * 0.39, x + cell * 0.34, y + cell * 0.39);
+      g.fillTriangle(x + cell * 0.34, y + cell * 0.39, x + cell * 0.66, y + cell * 0.39, x + cell * 0.5, y + cell * 0.58);
+      g.fillStyle(0xf0ddff, 1).fillRect(x + cell * 0.46, y + cell * 0.28, cell * 0.08, cell * 0.16);
+      return;
+    }
     const pad = Math.max(2, Math.floor(cell * 0.08));
     const left = x + pad;
     const top = y + pad;
