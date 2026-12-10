@@ -11819,6 +11819,7 @@ export default class SnakeScene extends Phaser.Scene {
     const room = this.snakeGame?.peekCachedRoom(this.currentRoomId);
     const lifecycle = this.getLifecycleDiagnostics();
     const render = this.snakeRenderer.getRenderDiagnostics();
+    const cache = this.snakeRenderer.getStaticCacheCounters();
     const scheduler = this.simulationScheduler.getDiagnostics();
     const clockLines = scheduler.clocks
       .filter(
@@ -11845,7 +11846,8 @@ export default class SnakeScene extends Phaser.Scene {
           `Render calls/frame: ${lifecycle.renderCallsPerFrame}`,
           `Room: ${room?.id ?? 'none'}`,
           `Biome: ${room?.biomeId ?? 'none'}`,
-          `Static: ${render.staticCacheStatus}`,
+          `Static: ${render.staticCacheStatus} (${cache.rooms} rooms)`,
+          `Cache: ${cache.hits} hits / ${cache.rebuilds} builds / ${cache.evictions} evictions`,
           `Tiles: ${render.staticTileCount}`,
           `Dynamic: ${render.dynamicObjectCount}`,
           `Forest: trees ${render.treeTileCount} detailed ${render.detailedTreeTileCount} cheap ${render.cheapForestTileCount}`,
