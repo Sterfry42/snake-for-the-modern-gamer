@@ -24131,6 +24131,7 @@ export class SnakeGame implements QuestRuntime {
     if (!fired) {
       return { fired: false, directHit: false };
     }
+    this.recordArcanePresentation('firebolt', undefined, direction);
     this.syncSpellTargetRoom(roomId);
     const afterIds = new Set(this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.id));
     const defeated = before.filter((enemy) => beforeIds.has(enemy.id) && !afterIds.has(enemy.id));
@@ -24630,6 +24631,12 @@ export class SnakeGame implements QuestRuntime {
     return result;
   }
 
+  private recordArcanePresentation(kind: 'firebolt' | 'drink', itemId?: string, direction?: Vector2Like): void {
+    const sequence = Number(this.getFlag<number>('arcane.presentationSequence') ?? 0) + 1;
+    this.setFlag('arcane.presentationSequence', sequence);
+    this.setFlag('ui.arcaneAction', { sequence, kind, itemId, direction, roomId: this.snake.currentRoomId });
+  }
+
   useAlchemyPotion(potionItemId: string): PotionUseResult {
     const state = this.getAlchemyState();
     const result = useAlchemyPotion(state, { inventory: this.inventory }, potionItemId, (effect) =>
@@ -24638,6 +24645,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
       this.setFlag('potionsUsed', Number(this.getFlag<number>('potionsUsed') ?? 0) + 1);
+      this.recordArcanePresentation('drink', potionItemId);
     }
     return result;
   }
@@ -25060,6 +25068,7 @@ export class SnakeGame implements QuestRuntime {
 
     if (itemId === 'mana-potion') {
       this.queueManaRestore(MANA_POTION_RESTORE);
+      this.recordArcanePresentation('drink', itemId);
       this.inventory.removeItem(itemId, 1);
       this.setFlag('ui.itemUsed', {
         itemId,
@@ -25286,6 +25295,7 @@ export class SnakeGame implements QuestRuntime {
     if (effect.disorientTicks) {
       parts.push('You feel disoriented.');
     }
+    if (itemId === 'healing-potion') this.recordArcanePresentation('drink', itemId);
     this.setFlag('ui.itemUsed', { itemId, itemName: item.name, healed });
     return { ok: true, message: parts.join(' '), color: '#9cff9c', consume: true };
   }
