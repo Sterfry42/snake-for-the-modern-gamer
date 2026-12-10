@@ -1,1 +1,0 @@
-import{S as o}from"./countingQuest-DdpsMtes.js";import"./quest-DCM-IEEX.js";const r=new o("score-50","Rookie Points","Reach a score of 50",50,15,{type:"style",id:"charcoal-silk"});export{r as default};

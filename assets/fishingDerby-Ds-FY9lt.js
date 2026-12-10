@@ -1,0 +1,1 @@
+import{Q as r}from"./quest-DavCx9fq.js";import{l as t,m as s}from"./index-D6FLE1uI.js";class n extends r{encounterOnly=!0;constructor(){super(t,"The Riverside Derby","Catch more fish than the other anglers in three minutes.")}isCompleted(e){return e.getFlag(s)?.result==="won"}onReward(e){e.addScore(250)}}const u=new n;export{u as default};
