@@ -82,6 +82,8 @@ export function executeSceneGameplayAction(
         }
         case 'garden':
           return game.interactHouseGarden();
+        case 'arcane-shrine':
+          return game.chooseArcaneShrineInteraction(command.optionId ?? '');
         case 'alchemy':
           return command.optionId
             ? game.chooseAlchemyStationInteraction(command.optionId)
