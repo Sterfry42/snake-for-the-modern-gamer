@@ -1,3 +1,4 @@
+import { placeArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
 import type { WorldWork, WorldResult } from './WorldWork.js';
 import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
@@ -559,6 +560,8 @@ export class WorldService {
       this.stampRollercoasterStation(room);
 
       this.addReciprocalPortalsForRoom(room);
+      const shrine = placeArcaneShrine(room, this.worldSeed);
+      if (shrine) room.arcaneShrine = shrine;
       if (room.chasm) {
         const address = parseCoordinateRoomId(roomId);
         if (address) {
