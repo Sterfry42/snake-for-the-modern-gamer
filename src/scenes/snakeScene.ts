@@ -4,7 +4,7 @@ import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
 } from '../session/AuthoritativeAchievements.js';
-import { isManualMovementArea } from '../world/manualMovementPolicy.js';
+import { isManualMovementArea, isManualMovementHoldActive } from '../world/manualMovementPolicy.js';
 import { openComputerTerminal } from '../computers/computerTerminal.js';
 import { PERSONAL_COMPUTER_ITEM_ID, type ComputerLocation } from '../computers/computerWorld.js';
 import type {
@@ -8421,7 +8421,10 @@ export default class SnakeScene extends Phaser.Scene {
     }
     if (this.isManualHouseMovementActive()) {
       this.setManualResumeDir(direction.x, direction.y);
-      this.consumeManualResumePause();
+      // Minecraft mode holds manual movement for the whole mode. The one-shot
+      // resume token has to survive until the mode ends, or the action clock
+      // takes the snake back over after the very first step.
+      if (!this.minecraftMode) this.consumeManualResumePause();
     } else {
       this.setDir(direction.x, direction.y);
     }
@@ -16460,12 +16463,13 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private isManualHouseMovementActive(): boolean {
-    return (
-      !this.paused &&
-      !this.offeredQuest &&
-      (this.isTurnBasedFreeZone() ||
-        Boolean(this.getFlag<boolean>('traversal.manualResumePending')))
-    );
+    return isManualMovementHoldActive({
+      paused: this.paused,
+      questOffered: Boolean(this.offeredQuest),
+      minecraftMode: this.minecraftMode,
+      manualResumePending: Boolean(this.getFlag<boolean>('traversal.manualResumePending')),
+      inTurnBasedFreeZone: this.isTurnBasedFreeZone(),
+    });
   }
 
   private isTurnBasedFreeZone(): boolean {

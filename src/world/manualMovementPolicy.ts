@@ -75,6 +75,26 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
   return boundsForPoints(points);
 }
 
+/**
+ * Scene-level manual movement hold: true when the player advances the snake one
+ * tile per keypress instead of letting the action clock slide it continuously.
+ *
+ * Minecraft mode is a persistent hold for the whole mode — the one-shot
+ * `manualResumePending` token (the house "step out and resume" flow) must not
+ * end it. The wise old snake knows a maze walked one square at a time is a
+ * maze remembered one square at a time.
+ */
+export function isManualMovementHoldActive(state: {
+  paused: boolean;
+  questOffered: boolean;
+  minecraftMode: boolean;
+  manualResumePending: boolean;
+  inTurnBasedFreeZone: boolean;
+}): boolean {
+  if (state.paused || state.questOffered) return false;
+  return state.minecraftMode || state.manualResumePending || state.inTurnBasedFreeZone;
+}
+
 /** Shared player movement policy. This never decides whether world clocks run. */
 export function isManualMovementArea(
   room: RoomSnapshot,

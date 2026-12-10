@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { createRng } from '../../core/rng.js';
-import { getManualMovementBounds, isManualMovementArea } from '../manualMovementPolicy.js';
+import {
+  getManualMovementBounds,
+  isManualMovementArea,
+  isManualMovementHoldActive,
+} from '../manualMovementPolicy.js';
 import { RoomGenerator } from '../roomGenerator.js';
 import { parseCoordinateRoomId } from '../roomAddress.js';
 import { SeededBiomeMap } from '../generation/biomeMap.js';
@@ -10,6 +14,51 @@ import {
   MultiRoomStructureResolver,
 } from '../generation/townStructureResolver.js';
 import { createWorldGenerationIdentity } from '../generation/worldGenerationIdentity.js';
+
+describe('manual movement hold', () => {
+  const baseline = {
+    paused: false,
+    questOffered: false,
+    minecraftMode: false,
+    manualResumePending: false,
+    inTurnBasedFreeZone: false,
+  };
+
+  it('holds manual movement in Minecraft mode without a resume token', () => {
+    // Regression: the one-shot resume token is consumed by the first manual
+    // step, and that must never end the Minecraft-mode hold.
+    expect(isManualMovementHoldActive({ ...baseline, minecraftMode: true })).toBe(true);
+    expect(
+      isManualMovementHoldActive({
+        ...baseline,
+        minecraftMode: true,
+        manualResumePending: false,
+      }),
+    ).toBe(true);
+  });
+
+  it('holds manual movement for the resume token and turn-based free zones', () => {
+    expect(isManualMovementHoldActive({ ...baseline, manualResumePending: true })).toBe(true);
+    expect(isManualMovementHoldActive({ ...baseline, inTurnBasedFreeZone: true })).toBe(true);
+  });
+
+  it('leaves the snake on auto-movement when nothing holds it', () => {
+    expect(isManualMovementHoldActive(baseline)).toBe(false);
+  });
+
+  it('suppresses the hold while paused or a quest is offered', () => {
+    expect(isManualMovementHoldActive({ ...baseline, paused: true, minecraftMode: true })).toBe(
+      false,
+    );
+    expect(
+      isManualMovementHoldActive({
+        ...baseline,
+        questOffered: true,
+        manualResumePending: true,
+      }),
+    ).toBe(false);
+  });
+});
 
 describe('town gate movement', () => {
   it('limits manual steps outside the gate to four tiles', () => {
