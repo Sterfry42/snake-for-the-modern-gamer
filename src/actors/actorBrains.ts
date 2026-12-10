@@ -75,10 +75,12 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   }
 
   const shareableMemory = actor ? chooseShareableMemory(actor) : undefined;
-  const gossipTarget = chooseNearbySocialTarget(context, {
-    requireAdjacent: isAnchored,
-    preferRumorOpportunity: true,
-  });
+  const gossipTarget = shareableMemory
+    ? chooseNearbySocialTarget(context, {
+        requireAdjacent: isAnchored,
+        preferRumorOpportunity: true,
+      })
+    : undefined;
   if (shareableMemory && gossipTarget && context.random() < 0.35) {
     return {
       kind: 'shareRumor',
@@ -89,7 +91,9 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     };
   }
 
-  const socialTarget = chooseNearbySocialTarget(context, { requireAdjacent: isAnchored });
+  const socialTarget = context.roomDangerActive
+    ? undefined
+    : chooseNearbySocialTarget(context, { requireAdjacent: isAnchored });
   if (!context.roomDangerActive && socialTarget && context.random() < 0.25) {
     return {
       kind: 'approachSocialLink',
@@ -182,16 +186,23 @@ function directionsAwayFromNearest(
   position: Vector2Like,
   threats: readonly Vector2Like[],
 ): Vector2Like[] {
-  const nearest = threats
-    .map((threat) => ({ threat, distance: manhattanDistance(position, threat) }))
-    .sort((a, b) => a.distance - b.distance)[0]?.threat;
+  let nearest: Vector2Like | undefined;
+  let nearestDistance = Infinity;
+  for (const threat of threats) {
+    const distance = manhattanDistance(position, threat);
+    if (distance < nearestDistance) {
+      nearest = threat;
+      nearestDistance = distance;
+    }
+  }
   if (!nearest) {
     return [HOLD];
   }
+  const target = nearest;
   return [...CARDINAL_DIRECTIONS]
     .sort((a, b) => {
-      const aDistance = manhattanDistance({ x: position.x + a.x, y: position.y + a.y }, nearest);
-      const bDistance = manhattanDistance({ x: position.x + b.x, y: position.y + b.y }, nearest);
+      const aDistance = manhattanDistance({ x: position.x + a.x, y: position.y + a.y }, target);
+      const bDistance = manhattanDistance({ x: position.x + b.x, y: position.y + b.y }, target);
       return bDistance - aDistance;
     })
     .concat(HOLD);
