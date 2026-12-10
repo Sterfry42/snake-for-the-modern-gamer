@@ -905,7 +905,7 @@ export class EnemyManager {
 
       const bandit = enemy.id.toLowerCase().includes('bandit');
       const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
-      const track = bandit
+      const track = bandit || enemy.arcaneRole !== undefined
         ? trackActorTarget(
             room,
             enemy.position,
@@ -935,10 +935,10 @@ export class EnemyManager {
           const direction = action.direction;
           const x = enemy.position.x + direction.x, y = enemy.position.y + direction.y;
           if (x >= 0 && y >= 0 && x < this.grid.cols && y < this.grid.rows &&
-              !isSolidTile(room.layout[y]?.[x] ?? '#')) {
+              room.layout[y]?.[x] !== '#' && room.layout[y]?.[x] !== '%') {
             const bullets = this.bullets.get(currentRoomId) ?? [];
             bullets.push({ id: `bullet-${this.idCounter++}`, roomId: currentRoomId,
-              position: { x, y }, direction, owner: 'enemy', style: 'enemy', magic: 'firebolt' });
+              position: { ...enemy.position }, direction, owner: 'enemy', style: 'enemy', magic: 'firebolt' });
             this.bullets.set(currentRoomId, bullets);
           }
           nextEnemies.push({ ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 });
@@ -946,7 +946,7 @@ export class EnemyManager {
         }
         enemy = { ...enemy, arcaneAction: undefined };
       }
-      const visible = track?.visible ?? (Math.abs(enemy.position.x - headLocal.x) + Math.abs(enemy.position.y - headLocal.y) <= encounterSightRadius(this.grid.cols));
+      const visible = track?.visible === true;
       if (enemy.carriedPotion && visible && !cropTarget) {
         nextEnemies.push({ ...enemy, arcaneAction: { kind: 'drink', ticks: 3 } });
         continue;
@@ -956,7 +956,7 @@ export class EnemyManager {
         this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
-      if (enemy.potionEffect === 'speed' && (enemy.potionTicks ?? 0) > 0) moveCooldown -= 1;
+      if (enemy.potionEffect === 'speed' && (enemy.potionTicks ?? 0) > 0 && enemy.potionTicks! % 3 === 0) moveCooldown -= 1;
       if (moveCooldown <= 0) {
         if (enemy.encounterKind === 'shark') {
           position = this.tryMoveShark(enemy, room, headLocal, occupied);
@@ -993,7 +993,7 @@ export class EnemyManager {
         nextCooldown <= 0 &&
         !snakeCharging &&
         enemy.encounterKind !== 'shark' &&
-        (!bandit || track?.visible)
+        ((!bandit && enemy.arcaneRole !== 'wizard') || track?.visible)
       ) {
         const shot = this.tryCreateShot({ ...enemy, position }, headLocal, room);
         if (shot && enemy.arcaneRole === 'wizard') {
