@@ -3,6 +3,7 @@
  */
 import type { Quest, QuestRuntime } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
+import { isQuestInCirculation } from '../quests/questOfferPolicy.js';
 
 export interface QuestGiverRequest {
   quest: Quest | null;
@@ -150,7 +151,7 @@ export class QuestController {
 
   offerSpecificQuestById(id: string, runtime: QuestRuntime, giverRoomId?: string): Quest | null {
     const quest = this.registry.getById(id);
-    if (!quest) {
+    if (!quest || !isQuestInCirculation(id)) {
       return null;
     }
     if (!this.canOfferFromGiver(quest, runtime, giverRoomId)) {
@@ -165,9 +166,8 @@ export class QuestController {
     if (this.offered?.id === quest.id) {
       return quest;
     }
-    if (quest.isCompleted(runtime)) {
-      return null;
-    }
+    // A historical/current-state objective may already be satisfied. Accept it
+    // normally so the player receives recognition and the reward exactly once.
     this.offered = quest;
     this.offeredByRoomId = giverRoomId;
     if (giverRoomId) {
@@ -202,7 +202,7 @@ export class QuestController {
   getQuestForGiver(roomId: string, runtime: QuestRuntime): QuestGiverRequest {
     let assignedId = this.giverAssignments.get(roomId);
     let quest = assignedId ? (this.registry.getById(assignedId) ?? null) : null;
-    if (quest && !this.canOfferFromGiver(quest, runtime, roomId)) {
+    if (quest && (!isQuestInCirculation(quest.id) || !this.canOfferFromGiver(quest, runtime, roomId))) {
       this.giverAssignments.delete(roomId);
       assignedId = undefined;
       quest = null;
@@ -310,7 +310,7 @@ export class QuestController {
           break;
         }
         const quest = this.registry.getById(id);
-        if (!quest) {
+        if (!quest || !isQuestInCirculation(id)) {
           continue;
         }
         if (this.active.some((q) => q.id === quest.id) || this.completed.includes(quest.id)) {
@@ -344,7 +344,7 @@ export class QuestController {
     }
     return this.registry
       .getAvailable(exclude)
-      .filter((quest) => this.canOfferFromGiver(quest, runtime, giverRoomId));
+      .filter((quest) => isQuestInCirculation(quest.id) && this.canOfferFromGiver(quest, runtime, giverRoomId));
   }
 
   private pickEligibleQuest(runtime?: QuestRuntime, giverRoomId?: string): Quest | null {

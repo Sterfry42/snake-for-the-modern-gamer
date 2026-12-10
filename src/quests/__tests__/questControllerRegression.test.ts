@@ -36,6 +36,33 @@ function fixture(maxActiveQuests = 2) {
 }
 
 describe('quest controller acceptance and restore', () => {
+  it('offers an already satisfied objective and rewards it exactly once on acceptance', () => {
+    const { controller, runtime, first } = fixture();
+    const completed = vi.spyOn(first, 'isCompleted').mockReturnValue(true);
+    const reward = vi.spyOn(first, 'onReward');
+    try {
+      expect(controller.offerSpecificQuestById('first', runtime)).toBe(first);
+      expect(controller.acceptOffered(runtime)).toBe(first);
+      expect(controller.getCompletedIds()).toEqual(['first']);
+      expect(controller.getActive()).toEqual([]);
+      expect(controller.offerSpecificQuestById('first', runtime)).toBeNull();
+      expect(reward).toHaveBeenCalledTimes(1);
+    } finally {
+      completed.mockRestore();
+      reward.mockRestore();
+    }
+  });
+
+  it('baselines new counting quests even if lifetime progress exceeds the target', () => {
+    const { controller, runtime, first } = fixture();
+    runtime.setFlag('applesEaten', 12);
+    expect(controller.acceptSpecificQuestById('first', runtime)).toBe(first);
+    expect(controller.getActive()).toEqual([first]);
+    runtime.setFlag('applesEaten', 14);
+    expect(controller.handleCompletions(runtime)).toEqual([]);
+    runtime.setFlag('applesEaten', 15);
+    expect(controller.handleCompletions(runtime)).toEqual([first]);
+  });
   it('preserves counting quest baseline across save restoration', () => {
     const { controller, runtime, first } = fixture();
     expect(controller.acceptSpecificQuestById('first', runtime, '1,1,0')).toBe(first);
