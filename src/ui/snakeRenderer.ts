@@ -300,6 +300,10 @@ export class SnakeRenderer {
   private readonly bombTextureKey: string;
   private readonly powerupSprites: Phaser.GameObjects.Image[] = [];
   private surveyBackgroundColor?: (roomId: string) => number;
+  private readonly surveyColorsThisDraw = new Map<string, number>();
+  private staticCacheHits = 0;
+  private staticCacheRebuilds = 0;
+  private staticCacheEvictions = 0;
   private renderScale = 1;
   /** Rebuilt in place every render; render() must not hand out a second map. */
   private readonly roomPlacements = new Map<string, RoomPlacement>();
@@ -449,6 +453,7 @@ export class SnakeRenderer {
 
     const opts = options ?? {};
     this.surveyBackgroundColor = opts.surveyBackgroundColor;
+    this.surveyColorsThisDraw.clear();
     this.renderScale = Phaser.Math.Clamp(opts.renderScale ?? 1, 0.05, 4);
     // Scale setters flush render state; only pay when the scale actually moved.
     if (this.lastRenderScale !== this.renderScale) {
@@ -495,16 +500,12 @@ export class SnakeRenderer {
       if (!roomPlacements.has(roomId)) {
         if (layer.floors.visible) layer.floors.setVisible(false);
         if (layer.walls.visible) layer.walls.setVisible(false);
-      }
-      if (!roomPlacements.has(roomId)) {
         layer.sceneryContainers?.forEach((container) => {
           if (container.visible) container.setVisible(false);
         });
       }
     }
     this.beginRenderDiagnostics(room, snakeBody, appleInfo ?? null, opts);
-
-
 
     this.drawTownDoorBanner(opts.townDoorBanner);
     this.drawAtmosphereBaseTint(opts.atmosphere);
@@ -1134,16 +1135,33 @@ export class SnakeRenderer {
    * per-draw JSON.stringify plus layout.join('/') double serialization;
    * grid inputs are included because drawGrid is baked into the floor layer.
    */
+  getStaticCacheCounters(): { hits: number; rebuilds: number; evictions: number; rooms: number } {
+    return {
+      hits: this.staticCacheHits,
+      rebuilds: this.staticCacheRebuilds,
+      evictions: this.staticCacheEvictions,
+      rooms: this.staticRoomLayers.size,
+    };
+  }
+
+  private resolveSurveyColor(roomId: string, resolve: (roomId: string) => number): number {
+    const cached = this.surveyColorsThisDraw.get(roomId);
+    if (cached !== undefined) return cached;
+    const color = resolve(roomId);
+    this.surveyColorsThisDraw.set(roomId, color);
+    return color;
+  }
+
   private surveyNeighborColors(room: RoomSnapshot): readonly [number, number, number, number] {
     const own = room.backgroundColor;
     const resolve = this.surveyBackgroundColor;
     if (!this.isCoordinateRoomId(room.id) || !resolve) return [own, own, own, own];
     const [x = 0, y = 0, z = 0] = room.id.split(',').map(Number);
     return [
-      resolve(`${x - 1},${y},${z}`),
-      resolve(`${x + 1},${y},${z}`),
-      resolve(`${x},${y - 1},${z}`),
-      resolve(`${x},${y + 1},${z}`),
+      this.resolveSurveyColor(`${x - 1},${y},${z}`, resolve),
+      this.resolveSurveyColor(`${x + 1},${y},${z}`, resolve),
+      this.resolveSurveyColor(`${x},${y - 1},${z}`, resolve),
+      this.resolveSurveyColor(`${x},${y + 1},${z}`, resolve),
     ];
   }
 
@@ -1254,6 +1272,9 @@ export class SnakeRenderer {
       }
       layer = { signature, floors, walls, scenery: this.describeRoomScenery(room) };
       this.renderDiagnostics.staticCacheStatus = 'rebuilt';
+      this.staticCacheRebuilds++;
+    } else {
+      this.staticCacheHits++;
     }
     this.staticRoomLayers.delete(room.id);
     this.staticRoomLayers.set(room.id, layer);
@@ -1274,6 +1295,7 @@ export class SnakeRenderer {
       const evicted = this.staticRoomLayers.get(oldest);
       if (evicted) this.destroyStaticRoomLayer(evicted);
       this.staticRoomLayers.delete(oldest);
+      this.staticCacheEvictions++;
     }
     return layer;
   }
