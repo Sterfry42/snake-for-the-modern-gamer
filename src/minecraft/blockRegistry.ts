@@ -2,12 +2,22 @@ import type { BlockType } from './types.js';
 
 const BLOCK_DEFINITIONS: BlockType[] = [
   { id: 'dirt', kind: 'solid', color: '#8B6914', hardness: 1 },
-  { id: 'grass', kind: 'solid', color: '#5B8C2A', hardness: 1 },
-  { id: 'stone', kind: 'solid', color: '#808080', hardness: 3, tool: 'pickaxe' },
+  { id: 'grass', kind: 'solid', color: '#5B8C2A', hardness: 1, drops: 'dirt' },
+  // Vanilla-style drops: mining stone yields cobblestone, grass yields dirt.
+  {
+    id: 'stone',
+    kind: 'solid',
+    color: '#808080',
+    hardness: 3,
+    tool: 'pickaxe',
+    drops: 'cobblestone',
+  },
   { id: 'cobblestone', kind: 'solid', color: '#6B6B6B', hardness: 3 },
   { id: 'wood', kind: 'solid', color: '#6B4226', hardness: 2, tool: 'axe' },
+  // Tree canopy: generated terrain only, breaks into seeds to feed the farming loop.
+  { id: 'leaves', kind: 'solid', color: '#3A7D1E', hardness: 0.2, drops: 'seeds' },
   { id: 'planks', kind: 'solid', color: '#C19A5B', hardness: 2, tool: 'axe' },
-  { id: 'torch', kind: 'light', color: '#FFD700', hardness: 0 },
+  { id: 'torch', kind: 'light', color: '#FFD700', hardness: 0, drops: 'torch_item' },
   { id: 'lava', kind: 'light', color: '#FF4500', hardness: 0 },
   { id: 'water', kind: 'transparent', color: '#1E90FF', hardness: 0 },
   { id: 'glass', kind: 'transparent', color: '#ADD8E6', hardness: 1 },
@@ -22,8 +32,9 @@ const BLOCK_DEFINITIONS: BlockType[] = [
   { id: 'furnace', kind: 'solid', color: '#808080', hardness: 3.5, tool: 'pickaxe' },
   { id: 'chest', kind: 'solid', color: '#9C6C28', hardness: 2 },
   { id: 'bed', kind: 'solid', color: '#CC0000', hardness: 1 },
-  { id: 'pumpkin', kind: 'solid', color: '#E8872A', hardness: 2 },
-  { id: 'farmland', kind: 'solid', color: '#5C3A1E', hardness: 1 },
+  { id: 'pumpkin', kind: 'solid', color: '#E8872A', hardness: 2, drops: 'pumpkin_item' },
+  // Farmland breaks back into dirt, like vanilla tilled soil.
+  { id: 'farmland', kind: 'solid', color: '#5C3A1E', hardness: 1, drops: 'dirt' },
   { id: 'wheat_crop', kind: 'crop', color: '#D4C44A', hardness: 0 },
   // Structural blocks
   { id: 'bookshelf', kind: 'solid', color: '#C19A5B', hardness: 2, tool: 'axe' },

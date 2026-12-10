@@ -28,6 +28,29 @@ export interface PlaceResultCreative extends PlaceResult {
   blockType?: string;
 }
 
+/**
+ * Resolves the block the player actually sees and interacts with at a tile.
+ * Player edits in `room.minecraftBlocks` win; otherwise the generated chunk
+ * terrain underneath is the block. This keeps the rendered chunk world and
+ * the interaction layer in agreement without duplicating terrain data.
+ */
+export function getEffectiveBlock(
+  room: RoomSnapshot,
+  chunkManager: ChunkManager | undefined,
+  tileX: number,
+  tileY: number,
+): string | undefined {
+  const override = room.minecraftBlocks?.[`${tileX},${tileY}`];
+  if (override) return override;
+  if (!chunkManager) return undefined;
+
+  const chunkX = Math.floor(tileX / CHUNK_SIZE);
+  const chunkY = Math.floor(tileY / CHUNK_SIZE);
+  const localX = tileX - chunkX * CHUNK_SIZE;
+  const localY = tileY - chunkY * CHUNK_SIZE;
+  return chunkManager.getBlock(room.id, chunkX, chunkY, localX, localY);
+}
+
 export function tryBreakBlock(
   scene: SnakeScene,
   player: MinecraftPlayer,
@@ -36,13 +59,14 @@ export function tryBreakBlock(
   chunkManager?: ChunkManager,
 ): BreakResult {
   const room = scene.snakeGame.getCurrentRoom();
-  const blockType = room.minecraftBlocks?.[`${tileX},${tileY}`];
+  const blockType = getEffectiveBlock(room, chunkManager, tileX, tileY);
 
   if (!blockType) {
     return { success: false, message: 'No block here.' };
   }
 
-  if (!isSolidBlock(blockType)) {
+  // Torches are not solid but must remain recoverable.
+  if (!isSolidBlock(blockType) && blockType !== 'torch') {
     return { success: false, message: 'Cannot break this block.' };
   }
 
@@ -62,10 +86,17 @@ export function tryBreakBlock(
   const localX = tileX - chunkX * CHUNK_SIZE;
   const localY = tileY - chunkY * CHUNK_SIZE;
 
-  delete room.minecraftBlocks![`${tileX},${tileY}`];
-  chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
+  if (room.minecraftBlocks) {
+    delete room.minecraftBlocks[`${tileX},${tileY}`];
+  }
+  // Tilling never removes the soil underneath: breaking farmland reverts to
+  // the generated terrain rather than leaving a hole.
+  if (blockType !== 'farmland') {
+    chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
+  }
 
-  player.addItem(drops, 1);
+  // Drop granting is owned by the callers (see MinecraftFeature break paths);
+  // granting here too would double every drop.
 
   scene.juice.blockBreak(
     tileX * scene.grid.cell + scene.grid.cell / 2,
@@ -86,7 +117,7 @@ export function tryBreakBlockCreative(
   chunkManager?: ChunkManager,
 ): BreakResultCreative {
   const room = scene.snakeGame.getCurrentRoom();
-  const blockType = room.minecraftBlocks?.[`${tileX},${tileY}`];
+  const blockType = getEffectiveBlock(room, chunkManager, tileX, tileY);
 
   if (!blockType) {
     return { success: false, message: 'No block here.', creativeMode: true };
@@ -98,8 +129,12 @@ export function tryBreakBlockCreative(
   const localX = tileX - chunkX * CHUNK_SIZE;
   const localY = tileY - chunkY * CHUNK_SIZE;
 
-  delete room.minecraftBlocks![`${tileX},${tileY}`];
-  chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
+  if (room.minecraftBlocks) {
+    delete room.minecraftBlocks[`${tileX},${tileY}`];
+  }
+  if (blockType !== 'farmland') {
+    chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
+  }
 
   // No drops in creative mode
   scene.juice.blockBreak(

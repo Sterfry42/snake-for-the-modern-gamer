@@ -371,7 +371,8 @@ export function craft(
     return { success: false, message: 'Unknown recipe.' };
   }
 
-  // Check ingredients
+  // Check ingredients against a projection so a failed craft never touches
+  // the real inventory.
   const inventoryCopy = playerInventory.map((i) => ({ ...i }));
   for (const ingredient of recipe.ingredients) {
     const idx = inventoryCopy.findIndex((i) => i.itemId === ingredient.itemId);
@@ -384,9 +385,21 @@ export function craft(
     inventoryCopy[idx]!.count -= ingredient.count;
   }
 
-  // Consume ingredients
-  for (let i = inventoryCopy.length - 1; i >= 0; i--) {
-    if (inventoryCopy[i]!.count <= 0) {
+  // Consume ingredients from the real inventory. The previous implementation
+  // subtracted from a throwaway copy and only spliced fully-used slots, so
+  // partial stacks never decreased — one log yielded infinite planks.
+  for (const ingredient of recipe.ingredients) {
+    let remaining = ingredient.count;
+    for (const slot of playerInventory) {
+      if (remaining <= 0) break;
+      if (slot.itemId !== ingredient.itemId) continue;
+      const take = Math.min(slot.count, remaining);
+      slot.count -= take;
+      remaining -= take;
+    }
+  }
+  for (let i = playerInventory.length - 1; i >= 0; i--) {
+    if (playerInventory[i]!.count <= 0) {
       playerInventory.splice(i, 1);
     }
   }

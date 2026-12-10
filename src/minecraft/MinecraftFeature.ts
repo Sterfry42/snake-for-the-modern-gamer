@@ -13,6 +13,7 @@ import {
   tryPlaceBlock,
   tryBreakBlockCreative,
   tryPlaceBlockCreative,
+  getEffectiveBlock,
 } from './blockInteraction.js';
 import { blockCellKey } from './cellKey.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
@@ -20,8 +21,10 @@ import {
   getRecipeById,
   canCraft,
   craft as craftRecipe,
-  getCraftingTableRecipes,
+  getInventoryRecipes,
+  RECIPES,
 } from './crafting.js';
+import type { CraftingRecipe } from './types.js';
 import type { MinecraftSaveData } from './types.js';
 import { serializeMinecraftState, deserializeMinecraftState } from './save.js';
 import { CHUNK_SIZE, HUNGER_DAMAGE_INTERVAL_TICKS } from './config.js';
@@ -43,7 +46,13 @@ import {
   getChestContents,
 } from './chest.js';
 import { tryPlaceBed, trySleep } from './bed.js';
-import { tryPlantSeeds, tryPlantPumpkin, tickCrops, tryHarvestCrop } from './farming.js';
+import {
+  tryPlantSeeds,
+  tryPlantPumpkin,
+  tickCrops,
+  tryHarvestCrop,
+  tryCreateFarmland,
+} from './farming.js';
 
 export class MinecraftFeature extends Feature {
   private _rng: RandomGenerator | null = null;
@@ -71,6 +80,24 @@ export class MinecraftFeature extends Feature {
   private _rngInjected = false;
   lastActionStep = 0;
   craftingTableNearby = false;
+  private craftingUIMode: 'hand' | 'table' | null = null;
+
+  // Survival placement table: crafting yields item ids (planks_item, torch_item,
+  // pumpkin_item) while the world places block ids (planks, torch, pumpkin).
+  // This mapping is the only bridge between the two vocabularies.
+  private static readonly HELD_BLOCK_SOURCES: ReadonlyArray<{ item: string; block: string }> = [
+    { item: 'dirt', block: 'dirt' },
+    { item: 'cobblestone', block: 'cobblestone' },
+    { item: 'stone', block: 'stone' },
+    { item: 'sand', block: 'sand' },
+    { item: 'planks_item', block: 'planks' },
+    { item: 'torch_item', block: 'torch' },
+    { item: 'furnace', block: 'furnace' },
+    { item: 'chest', block: 'chest' },
+    { item: 'bed', block: 'bed' },
+    { item: 'crafting_table', block: 'crafting_table' },
+    { item: 'pumpkin_item', block: 'pumpkin' },
+  ] as const;
 
   constructor() {
     super('minecraft', 'Minecraft block building mode');
@@ -228,7 +255,7 @@ export class MinecraftFeature extends Feature {
       height - 110,
       [
         'WASD: Move',
-        'Q: Break | R: Place',
+        'Q: Break | R: Place | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
         'Right-click: Interact',
@@ -248,7 +275,7 @@ export class MinecraftFeature extends Feature {
     this.controlsText.setText(
       [
         'WASD: Move',
-        'Q: Break | R: Place',
+        'Q: Break | R: Place | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
         'Right-click: Interact',
@@ -492,7 +519,12 @@ export class MinecraftFeature extends Feature {
       return false;
     }
 
-    const blockType = room.minecraftBlocks?.[`${worldTileX},${worldTileY}`];
+    const blockType = getEffectiveBlock(
+      room,
+      this.chunkManager ?? undefined,
+      worldTileX,
+      worldTileY,
+    );
     if (!blockType) return false;
 
     if (button === 1) {
@@ -619,6 +651,15 @@ export class MinecraftFeature extends Feature {
           return true;
         }
         return true;
+      }
+
+      // Tilling: right-clicking dirt or grass with a shovel makes farmland.
+      if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
+        const tillResult = this.tryTillFarmland(scene, worldTileX, worldTileY, blockType, room);
+        if (tillResult !== null) {
+          scene.setFlag('ui.questInteraction', { message: tillResult });
+          return true;
+        }
       }
 
       // Place block
@@ -828,10 +869,23 @@ export class MinecraftFeature extends Feature {
       this.closeCraftingUI(scene);
       return;
     }
-    this.openCraftingUI(scene);
+    this.openCraftingUI(scene, 'table');
   }
 
-  private openCraftingUI(scene: SnakeScene): void {
+  /**
+   * Hand crafting: the survival-mode crafting surface for recipes that do not
+   * need a table. Without this, the ten basic recipes (including the crafting
+   * table itself) had no way to be reached.
+   */
+  toggleHandCraftingUI(scene: SnakeScene): void {
+    if (this.craftingUIOpen) {
+      this.closeCraftingUI(scene);
+      return;
+    }
+    this.openCraftingUI(scene, 'hand');
+  }
+
+  private openCraftingUI(scene: SnakeScene, mode: 'hand' | 'table'): void {
     if (!this.player) return;
 
     // Remove existing UI if any
@@ -839,7 +893,7 @@ export class MinecraftFeature extends Feature {
       this.craftingUI.destroy();
     }
 
-    const recipes = getCraftingTableRecipes();
+    const recipes: CraftingRecipe[] = mode === 'table' ? [...RECIPES] : getInventoryRecipes();
     const width = 340;
     const entryHeight = 52;
     const headerHeight = 40;
@@ -861,7 +915,7 @@ export class MinecraftFeature extends Feature {
 
     // Title
     const titleText = scene.add
-      .text(width / 2, 22, 'Crafting Table', {
+      .text(width / 2, 22, mode === 'table' ? 'Crafting Table' : 'Hand Crafting', {
         fontFamily: 'monospace',
         fontSize: '16px',
         fontStyle: 'bold',
@@ -1036,7 +1090,13 @@ export class MinecraftFeature extends Feature {
 
     this.craftingUI = container;
     this.craftingUIOpen = true;
-    scene.setFlag('ui.questInteraction', { message: 'Crafting table. Click a recipe to craft.' });
+    this.craftingUIMode = mode;
+    scene.setFlag('ui.questInteraction', {
+      message:
+        mode === 'table'
+          ? 'Crafting table. Click a recipe to craft.'
+          : 'Hand crafting. Click a recipe to craft.',
+    });
   }
 
   private closeCraftingUI(scene: SnakeScene): void {
@@ -1045,7 +1105,11 @@ export class MinecraftFeature extends Feature {
       this.craftingUI = null;
     }
     this.craftingUIOpen = false;
-    scene.setFlag('ui.questInteraction', { message: 'Crafting table closed.' });
+    const closedMode = this.craftingUIMode;
+    this.craftingUIMode = null;
+    scene.setFlag('ui.questInteraction', {
+      message: closedMode === 'table' ? 'Crafting table closed.' : 'Crafting closed.',
+    });
   }
 
   private buildHUDText(): string {
@@ -1087,7 +1151,7 @@ export class MinecraftFeature extends Feature {
         });
       }
       // Refresh the UI
-      this.openCraftingUI(scene);
+      this.openCraftingUI(scene, this.craftingUIMode ?? 'hand');
     } else {
       scene.setFlag('ui.questInteraction', { message: result.message ?? 'Failed to craft.' });
     }
@@ -1099,25 +1163,38 @@ export class MinecraftFeature extends Feature {
     return blockTypes[slot] ?? blockTypes[0];
   }
 
-  private getHeldBlockType(): string | null {
-    const blockTypes = [
-      'dirt',
-      'cobblestone',
-      'planks',
-      'stone',
-      'sand',
-      'torch',
-      'furnace',
-      'chest',
-      'bed',
-      'pumpkin',
-    ];
-    for (const bt of blockTypes) {
-      if (this.player && this.player.getItemCount(bt) > 0) {
-        return bt;
+  private getHeldBlockType(): { item: string; block: string } | null {
+    if (!this.player) return null;
+    for (const source of MinecraftFeature.HELD_BLOCK_SOURCES) {
+      if (this.player.getItemCount(source.item) > 0) {
+        return source;
       }
     }
-    return 'dirt';
+    return null;
+  }
+
+  private tryTillFarmland(
+    scene: SnakeScene,
+    x: number,
+    y: number,
+    blockType: string,
+    room: RoomSnapshot,
+  ): string | null {
+    if (!this.player) return null;
+    const hasShovel = ['wooden_shovel', 'stone_shovel', 'iron_shovel'].some(
+      (tool) => this.player!.getItemCount(tool) > 0,
+    );
+    if (!hasShovel) return null;
+
+    const result = tryCreateFarmland(room, this.player, x, y, blockType);
+    if (result.success) {
+      scene.juice.blockPlace(
+        x * scene.grid.cell + scene.grid.cell / 2,
+        y * scene.grid.cell + scene.grid.cell / 2,
+      );
+      return 'Tilled farmland! Right-click with seeds to plant.';
+    }
+    return result.message ?? 'Cannot till here.';
   }
 
   private tryPlaceBlockWithSelection(
@@ -1128,18 +1205,20 @@ export class MinecraftFeature extends Feature {
     if (!this.player) return { success: false };
 
     const room = scene.snakeGame.getCurrentRoom();
-    const blockType = this.getHeldBlockType();
+    const held = this.getHeldBlockType();
 
-    if (!blockType) {
-      return { success: false, message: 'No block type to place.' };
+    if (!held) {
+      return { success: false, message: 'No placeable blocks in inventory.' };
     }
+
+    const blockType = held.block;
 
     // Special block placement (furnace, chest, bed)
     if (isPlaceableSpecialBlock(blockType)) {
       if (blockType === 'furnace') {
         const result = tryPlaceFurnace(this.furnaces, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
@@ -1147,7 +1226,7 @@ export class MinecraftFeature extends Feature {
       if (blockType === 'chest') {
         const result = tryPlaceChest(this.chests, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
@@ -1155,15 +1234,27 @@ export class MinecraftFeature extends Feature {
       if (blockType === 'bed') {
         const result = tryPlaceBed(this.beds, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
       }
     }
 
-    // Regular block placement
-    return tryPlaceBlock(scene, this.player, x, y, blockType, this.chunkManager ?? undefined);
+    // Regular block placement. Consumption is mandatory: placing a block
+    // removes exactly one of the held item, no free construction.
+    const placeResult = tryPlaceBlock(
+      scene,
+      this.player,
+      x,
+      y,
+      blockType,
+      this.chunkManager ?? undefined,
+    );
+    if (placeResult.success) {
+      this.player.removeItem(held.item, 1);
+    }
+    return placeResult;
   }
 
   private handleMobDeath(
@@ -1465,7 +1556,7 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = room.minecraftBlocks?.[`${head.x},${head.y}`];
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, head.x, head.y);
     if (!blockType) return false;
 
     // Harvest crops
@@ -1564,7 +1655,7 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = room.minecraftBlocks?.[`${head.x},${head.y}`];
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, head.x, head.y);
 
     // Try special block interactions first
     if (blockType === 'furnace') {
@@ -1604,6 +1695,15 @@ export class MinecraftFeature extends Feature {
         return true;
       }
       return true;
+    }
+
+    // Tilling: R on dirt or grass with a shovel makes farmland.
+    if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
+      const tillResult = this.tryTillFarmland(scene, head.x, head.y, blockType, room);
+      if (tillResult !== null) {
+        scene.setFlag('ui.questInteraction', { message: tillResult });
+        return true;
+      }
     }
 
     // Place block

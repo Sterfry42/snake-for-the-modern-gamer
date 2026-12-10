@@ -2935,6 +2935,11 @@ export default class SnakeScene extends Phaser.Scene {
           this.isDirty = true;
           return;
         }
+        if (key === 'x') {
+          this.minecraftFeature?.toggleHandCraftingUI(this);
+          this.isDirty = true;
+          return;
+        }
         if (this.minecraftFeature && this.minecraftFeature.isCreativeMode()) {
           if (key === '[') {
             this.minecraftFeature.cyclePaletteSlot(-1);
