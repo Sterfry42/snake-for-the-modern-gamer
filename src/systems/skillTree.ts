@@ -674,7 +674,10 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
       return;
     }
     this.syncLearnedMana();
-    if (!this.manaEnabled) return;
+    if (!this.manaEnabled) {
+      this.enableMana({ max: Math.max(30, value), regen: 0.5 });
+      return;
+    }
     this.manaCurrent = Math.min(this.manaMax, this.manaCurrent + value);
     this.runtime.notifyManaChanged(this.manaCurrent, this.manaMax, this.manaRegen);
   }
