@@ -77,7 +77,11 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     this.arcanePulseUnlocked = state.stats.arcanePulseUnlocked;
     this.arcaneVeilUnlocked = state.stats.arcaneVeilUnlocked;
     this.derivedStats.clear();
-    for (const source of state.sources) this.derivedStats.setSource(source);
+    this.derivedModifierSources.clear();
+    for (const source of state.sources) {
+      this.derivedStats.setSource(source);
+      this.derivedModifierSources.set(source.id, source);
+    }
   }
 
   exportClientState(): SkillTreeClientState {
@@ -403,9 +407,8 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
 
   /** Spell knowledge contributes independently of purchased perks. */
   private syncLearnedMana(): void {
-    const known = this.spellbook.getKnownIds().length > 0;
     const id = 'mana.learnedSpell';
-    if (!known || this.derivedModifierSources.has(id)) return;
+    if (this.derivedModifierSources.has(id) || this.spellbook.getKnownIds().length === 0) return;
     const wasEnabled = this.manaEnabled;
     this.manaEnabled = true;
     this.setDerivedStatSource({ id, category: 'status', modifiers: [
@@ -504,7 +507,7 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
         ],
       });
     }
-    this.manaCurrent = this.manaMax;
+    if (!wasEnabled) this.manaCurrent = this.manaMax;
     this.runtime.notifyManaChanged(this.manaCurrent, this.manaMax, this.manaRegen);
     if (!wasEnabled) {
       this.runtime.notifyManaUnlocked();
@@ -665,9 +668,8 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     if (value <= 0) {
       return;
     }
-    if (!this.manaEnabled) {
-      this.enableMana({ max: Math.max(30, value), regen: 0.5 });
-    }
+    this.syncLearnedMana();
+    if (!this.manaEnabled) return;
     this.manaCurrent = Math.min(this.manaMax, this.manaCurrent + value);
     this.runtime.notifyManaChanged(this.manaCurrent, this.manaMax, this.manaRegen);
   }
