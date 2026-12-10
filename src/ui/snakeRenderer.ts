@@ -1,4 +1,3 @@
-import { arcaneShrineReward } from '../world/arcaneShrine.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import { actorWorldTextureSize, enemyVisualIdentity, ensureActorWorldTextures } from './presentation/actorWorldVisuals.js';
 import { villageDressingAt, type VillageDressing } from '../world/village.js';
@@ -537,6 +536,7 @@ export class SnakeRenderer {
         this.drawAtmosphereGroundJuice(entry.room, opts.atmosphere, opts.renderTimeMs ?? 0);
         this.drawAtmosphereParticles(entry.room, opts.atmosphere, false, opts.renderTimeMs ?? 0);
         this.drawTreasure(entry.room);
+        this.drawArcaneShrine(entry.room);
       });
       if (opts.renderRooms && !vegetationViewer) {
         this.drawRetainedScenery(layer, entry.offset);
@@ -2975,24 +2975,35 @@ export class SnakeRenderer {
     return this.appleSprites[index]!;
   }
 
+  private drawArcaneShrine(room: RoomSnapshot): void {
+    const shrine = room.arcaneShrine;
+    if (!shrine) return;
+    const cell = this.grid.cell;
+    const x = (shrine.x + 0.5) * cell, y = (shrine.y + 0.5) * cell;
+    const g = this.graphics;
+    g.fillStyle(0x777b72, 0.95).fillRoundedRect(x-cell*1.45, y-cell*1.45, cell*2.9, cell*2.9, cell*0.2);
+    g.lineStyle(1, 0x4e554d, 0.8).strokeRoundedRect(x-cell*1.4,y-cell*1.4,cell*2.8,cell*2.8,cell*0.2);
+    for (const dx of [-1,1]) for (const dy of [-1,1]) {
+      const px = x + dx*cell, py = y + dy*cell;
+      g.fillStyle(0x555762,1).fillRect(px-cell*.22,py-cell*.32,cell*.44,cell*.64);
+      g.fillStyle(0xaaa7b0,1).fillRect(px-cell*.27,py-cell*.36,cell*.54,cell*.16);
+      g.fillStyle(0xb28aff,.85).fillRect(px-cell*.05,py-cell*.07,cell*.1,cell*.2);
+    }
+    g.lineStyle(2,0xb28aff,.45).strokeCircle(x,y,cell*.78);
+    g.fillStyle(0x555762,1).fillRect(x-cell*.36,y+cell*.18,cell*.72,cell*.25);
+    g.fillStyle(0x9694a5,1).fillRect(x-cell*.3,y+cell*.08,cell*.6,cell*.15);
+    g.fillStyle(0xb28aff,shrine.claimed?.12:.24).fillCircle(x,y-cell*.2,cell*.43);
+    g.fillStyle(0xb28aff,1).fillTriangle(x,y-cell*.64,x+cell*.24,y-cell*.2,x-cell*.24,y-cell*.2);
+    g.fillTriangle(x-cell*.24,y-cell*.2,x+cell*.24,y-cell*.2,x,y+cell*.06);
+    g.fillStyle(0xe0cbff,1).fillTriangle(x,y-cell*.64,x,y+cell*.06,x-cell*.24,y-cell*.2);
+  }
+
   private drawTreasure(room: RoomSnapshot): void {
     const spot = room.treasure;
     if (!spot) return;
     const x = spot.x * this.grid.cell;
     const y = spot.y * this.grid.cell;
     const cell = this.grid.cell;
-    if (arcaneShrineReward(room)) {
-      const g = this.graphics;
-      g.fillStyle(0x555762, 1).fillRect(x + cell * 0.1, y + cell * 0.73, cell * 0.8, cell * 0.17);
-      g.fillStyle(0x9694a5, 1).fillRect(x + cell * 0.22, y + cell * 0.57, cell * 0.56, cell * 0.18);
-      g.fillStyle(0x796e9f, 1).fillRect(x + cell * 0.16, y + cell * 0.25, cell * 0.16, cell * 0.36);
-      g.fillRect(x + cell * 0.68, y + cell * 0.25, cell * 0.16, cell * 0.36);
-      g.fillStyle(0xb28aff, 0.2).fillCircle(x + cell * 0.5, y + cell * 0.36, cell * 0.35);
-      g.fillStyle(0xb28aff, 1).fillTriangle(x + cell * 0.5, y + cell * 0.1, x + cell * 0.66, y + cell * 0.39, x + cell * 0.34, y + cell * 0.39);
-      g.fillTriangle(x + cell * 0.34, y + cell * 0.39, x + cell * 0.66, y + cell * 0.39, x + cell * 0.5, y + cell * 0.58);
-      g.fillStyle(0xf0ddff, 1).fillRect(x + cell * 0.46, y + cell * 0.28, cell * 0.08, cell * 0.16);
-      return;
-    }
     const pad = Math.max(2, Math.floor(cell * 0.08));
     const left = x + pad;
     const top = y + pad;
