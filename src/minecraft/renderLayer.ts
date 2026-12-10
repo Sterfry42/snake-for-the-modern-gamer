@@ -9,6 +9,17 @@ import {
 } from './blockRegistry.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
 
+// Depth band for the Minecraft world layer. The room floor is drawn as an
+// opaque RenderTexture at depth 9.99 (SnakeRenderer places it at
+// scene.graphics.depth - 0.01, and the scene graphics sit at depth 10), so a
+// block grid rendered any lower is completely buried. Walls start at 14.99 and
+// every gameplay sprite is above that (animals 18, apple 20, snake 22,
+// enemies 23). The blocks therefore live in the (9.99, 14.99) window: visible
+// over the floor, out of the way of the snake and interactables. The wise old
+// snake can see every block from up here.
+const MINECRAFT_BLOCK_DEPTH = 12;
+const MINECRAFT_HOVER_DEPTH = 13;
+
 export class MinecraftRenderLayer {
   private graphics: Phaser.GameObjects.Graphics;
   private chunkManager: ChunkManager;
@@ -17,9 +28,12 @@ export class MinecraftRenderLayer {
   private hoveredBlockY: number = -1;
   constructor(scene: SnakeScene, chunkManager: ChunkManager) {
     this.chunkManager = chunkManager;
-    this.graphics = scene.add.graphics().setDepth(3);
+    this.graphics = scene.add.graphics().setDepth(MINECRAFT_BLOCK_DEPTH);
     this.graphics.setBlendMode(Phaser.BlendModes.NORMAL);
-    this.highlightGraphics = scene.add.graphics().setDepth(4).setBlendMode(Phaser.BlendModes.ADD);
+    this.highlightGraphics = scene.add
+      .graphics()
+      .setDepth(MINECRAFT_HOVER_DEPTH)
+      .setBlendMode(Phaser.BlendModes.ADD);
   }
 
   setHoveredBlock(x: number, y: number): void {
@@ -64,11 +78,11 @@ export class MinecraftRenderLayer {
         this.graphics.fillRect(x, y, cellSize, cellSize);
       }
 
-      this.graphics.fillStyle(color, 0.35);
+      this.graphics.fillStyle(color, 0.6);
       this.graphics.fillRect(x + 1, y + 1, cellSize - 2, cellSize - 2);
 
       const darkColor = hexToNumber(darkenColorStr(colorStr, 0.3));
-      this.graphics.lineStyle(1, darkColor, 0.35);
+      this.graphics.lineStyle(1, darkColor, 0.5);
       this.graphics.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
 
       const lightColorStr = lightenColorStr(colorStr, 0.15);

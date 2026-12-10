@@ -180,6 +180,7 @@ IDs are stable and never reused. The 2026-10-05 audit pass resolved the items be
 - **#36 / #37 / #38 (P0):** Cross-room Minecraft persistence and hydration, protected edited/restored chunks, fishing journal round-trip.
 - **#46 (P1):** Minecraft survival loop restored. Interactions resolve through `getEffectiveBlock()` (override layer + generated chunks); deterministic trees with leaf-seed drops; bare-hand mining for tier ≤ 1 blocks; hand-crafting UI (X key) plus full-recipe table UI; `craft()` now consumes real ingredients (partial stacks no longer free); placement consumes held items via `HELD_BLOCK_SOURCES` item→block mapping; farmland tilling wired to dirt/grass right-click/R; double drop grants and free-dirt placement fallback removed. Regression suite: `src/minecraft/__tests__/survivalLoop.test.ts`.
 - **#44 / #45 (P0):** Independent cosmetic RNG and saved gameplay RNG state.
+- **#46 follow-up (P2):** Minecraft block grid and hover outline rendered below the opaque room floor (depth 3/4 vs. floor RenderTexture 9.99), so no breakable blocks were visible in Minecraft mode. Moved both into the (9.99, 14.99) band as `MINECRAFT_BLOCK_DEPTH` (12) / `MINECRAFT_HOVER_DEPTH` (13) — above the floor, below walls and all gameplay sprites — and raised block fill alpha 0.35→0.6 (outline 0.5) for readability. Regression suite: `src/minecraft/__tests__/renderLayer.test.ts`.
 
 **Still open from that pass:** #14 full actor service migration; #33 retirement of legacy public writers; #41 lossless known-actor history compaction.
 
