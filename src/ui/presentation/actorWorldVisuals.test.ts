@@ -19,8 +19,16 @@ describe('persistent humanoid visual identity', () => {
     };
     const hostile = enemyVisualIdentity(enemy);
     expect(hostile).toEqual(identity);
+    expect(hostile).toBe(identity);
     expect(actorWorldPalette(hostile!)).toEqual(actorWorldPalette(identity));
     expect(actorWorldPalette(identity).ears).toBeGreaterThan(0);
+    const wizard = enemyVisualIdentity({ ...enemy, arcaneRole: 'wizard' });
+    expect(wizard).toEqual({ ...identity, wizard: true });
+    expect(actorWorldPalette(wizard!)).toMatchObject({
+      ears: actorWorldPalette(identity).ears,
+      hat: 2,
+      hatColor: '#8461a1',
+    });
     expect(
       enemyVisualIdentity({ ...enemy, visualIdentity: undefined, encounterKind: 'shark' }),
     ).toBeUndefined();

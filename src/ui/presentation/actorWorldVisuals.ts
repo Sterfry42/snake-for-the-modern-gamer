@@ -43,8 +43,12 @@ export function actorWorldPalette(identity: ActorVisualIdentity) {
 }
 
 export function enemyVisualIdentity(enemy: EnemyInstance): ActorVisualIdentity | undefined {
-  if (enemy.visualIdentity)
-    return { ...enemy.visualIdentity, wizard: withBanditArcana(enemy).arcaneRole === 'wizard' };
+  if (enemy.visualIdentity) {
+    if (!enemy.visualIdentity.wizard && withBanditArcana(enemy).arcaneRole === 'wizard') {
+      return { ...enemy.visualIdentity, wizard: true };
+    }
+    return enemy.visualIdentity;
+  }
   if (enemy.encounterKind === 'goblin') {
     return { id: enemy.actorId ?? enemy.id, species: 'goblin', factionId: 'goblin-camps' };
   }
@@ -54,12 +58,13 @@ export function enemyVisualIdentity(enemy: EnemyInstance): ActorVisualIdentity |
     enemy.encounterKind === 'duelist'
   ) {
     const bandit = isMaskedBanditEnemy(enemy);
-    return {
+    const identity: ActorVisualIdentity = {
       id: enemy.actorId ?? enemy.id,
       species: 'human',
       factionId: bandit ? 'bandits' : undefined,
-      wizard: withBanditArcana(enemy).arcaneRole === 'wizard',
     };
+    if (withBanditArcana(enemy).arcaneRole === 'wizard') identity.wizard = true;
+    return identity;
   }
   return undefined;
 }
