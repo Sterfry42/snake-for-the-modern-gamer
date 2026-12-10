@@ -28,6 +28,7 @@ export const builtInQuestLoaders = [
   () => import('./definitions/gardenExpansion.js'),
   () => import('./definitions/gardenMaster.js'),
   () => import('./definitions/gardenTutorial.js'),
+  () => import('./definitions/farmHelpingHand.js'),
   () => import('./definitions/goblinLedgerDebt.js'),
   () => import('./definitions/greenPurchase.js'),
   () => import('./definitions/herdMaster.js'),

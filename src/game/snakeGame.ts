@@ -191,6 +191,7 @@ import {
 } from '../fishing/fishingDerby.js';
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
+import { FARM_HELP_ID, FARM_HELP_FLAG, type FarmHelpState } from '../quests/definitions/farmHelpingHand.js';
 import { BOUNTY_QUEST_IDS, PROFESSION_QUESTS, PROFESSION_QUEST_IDS, CONTEXT_ONLY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
 import {
@@ -8891,6 +8892,25 @@ export class SnakeGame implements QuestRuntime {
       },
       action,
     );
+    if (result.ok && (action.action === 'plant' || action.action === 'water')) {
+      const help = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+      const plot = help?.roomId === room.id ? help.plots.find((entry) => entry.x === x && entry.y === y) : undefined;
+      const cell = this.farming.get(room.id, x, y);
+      if (help && plot && cell?.tutorialOwnerId === this.localPlayerId && cell.crop?.plantedBy === this.localPlayerId) {
+        if (action.action === 'plant') plot.planted = true;
+        if (action.action === 'water' && plot.planted) plot.watered = true;
+        this.setFlag(FARM_HELP_FLAG, { ...help, plots: help.plots.map((entry) => ({ ...entry })) });
+        if (help.plots.every((entry) => entry.planted && entry.watered)) {
+          for (const entry of help.plots) {
+            const assigned = this.farming.get(room.id, entry.x, entry.y);
+            if (assigned?.tutorialOwnerId !== this.localPlayerId) continue;
+            delete assigned.tutorialOwnerId;
+            delete assigned.tutorialPlot;
+            this.farming.touch(room.id, assigned);
+          }
+        }
+      }
+    }
     if (result.ok && villageTheft && incidentId && previousCrop) {
       const summary = `The player stole ${previousCrop} from ${room.village?.name ?? 'the village'}.`;
       this.recordFarmIncident({
@@ -20838,6 +20858,15 @@ export class SnakeGame implements QuestRuntime {
         actor.hostility === 'hostile' || actor.hostility === 'dead' ||
         !actorCanSpeakNow(actor) || actor.flags.questCrystalBound === true ||
         actor.presence?.roomId !== this.snake.currentRoomId) return null;
+    const room = this.getCurrentRoom();
+    if (room.village?.archetype === 'farming' && (actor.role === 'resident' || actor.role === 'shopkeeper') &&
+        !this.questController.getAcceptedIds().includes(FARM_HELP_ID) &&
+        this.farming.cells(room.id).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3 &&
+        CROPS.some((crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(this.atmosphere.getState().season))) {
+      return this.registry.getById(FARM_HELP_ID) ?? null;
+    }
+    if (actor.species === 'moleman' && room.molemanDigSite && !this.questController.getAcceptedIds().includes('archaeology.museum-curator'))
+      return this.registry.getById('archaeology.museum-curator') ?? null;
     const candidates = PROFESSION_QUESTS[actor.role] ?? [];
     const accepted = new Set(this.questController.getAcceptedIds());
     const completed = new Set(this.questController.getCompletedIds());
@@ -20957,6 +20986,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === FARM_HELP_ID) return this.world.peekCachedRoom(giverRoomId)?.village?.archetype === 'farming' &&
+      this.farming.cells(giverRoomId).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3;
     if (questId === FISHING_DERBY_QUEST_ID) {
       return (
         giverRoomId === this.snake.currentRoomId &&
@@ -20985,7 +21016,18 @@ export class SnakeGame implements QuestRuntime {
     if (!giverRoomId) {
       return;
     }
-    if (quest.id === 'tax-collector-future-body') {
+    if (quest.id === FARM_HELP_ID) {
+      const crop = CROPS.find((entry) => !entry.contraband && !entry.specialty && entry.seasons.includes(this.atmosphere.getState().season));
+      const cells = this.farming.cells(giverRoomId).filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).slice(0, 3);
+      if (!crop || cells.length !== 3) return;
+      for (const cell of cells) { cell.tutorialOwnerId = this.localPlayerId; this.farming.touch(giverRoomId, cell); }
+      const state: FarmHelpState = { roomId: giverRoomId, seedItemId: crop.seedItemId, plots: cells.map(({x, y}) => ({x, y})) };
+      this.setFlag(FARM_HELP_FLAG, state);
+      this.inventory.addItem(crop.seedItemId, 3);
+      if (!this.inventory.getItemCount('watering-can') && !this.inventory.getItemCount('garden-watering-can')) this.inventory.addItem('watering-can', 1);
+      this.setFlag('farm.canCharges', 8);
+      this.setFlag('ui.questInteraction', { message: 'Plant and water the three assigned empty village plots. Seeds and water provided.' });
+    } else if (quest.id === 'tax-collector-future-body') {
       this.startTaxCollectorQuest(giverRoomId);
     } else if (quest.id === 'find-my-baby') {
       this.startFindMyBabyQuest(giverRoomId);
@@ -21012,6 +21054,10 @@ export class SnakeGame implements QuestRuntime {
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const farmHelp = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+    if (farmHelp && this.getActiveQuests().some((quest) => quest.id === FARM_HELP_ID)) {
+      markers.push({ questId: FARM_HELP_ID, roomId: farmHelp.roomId, kind: 'target', label: 'Village teaching fields', color: 0xffd166 });
+    }
     const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
     if (derby && !derby.result)
       markers.push({
@@ -21292,6 +21338,16 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getQuestSubtasks(questId: string): string[] {
+    if (questId === FARM_HELP_ID) {
+      const state = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+      if (!state) return [];
+      const planted = state.plots.filter((plot) => plot.planted).length;
+      const watered = state.plots.filter((plot) => plot.watered).length;
+      return [
+        `${planted === 3 ? '[x]' : '[ ]'} Plant village crops (${planted}/3)`,
+        `${watered === 3 ? '[x]' : '[ ]'} Water planted crops (${watered}/3)`,
+      ];
+    }
     if (questId === FISHING_DERBY_QUEST_ID) {
       const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
       if (!derby) return [];
@@ -25411,6 +25467,12 @@ export class SnakeGame implements QuestRuntime {
           roles: [role],
           tags: ['silent', 'sleeping'],
         };
+      }
+      const work = this.getProfessionQuestForActor(actor.id);
+      if (work && this.stableQuestSortValue(actor.id + ':quest-bark') % 3 !== 0) {
+        const lines = work.id === FARM_HELP_ID ? ['My fields are half empty. Could use a hand planting.'] :
+          ['I have a little job, if you have a minute.', 'There is something you might be able to help me with.', 'Interested in a bit of work?'];
+        return { id: 'actor-quest-offer:' + work.id, text: lines[this.stableQuestSortValue(actor.id) % lines.length], priority: 80, roles: [role], tags: ['quest'], portraitId: actor.portraitId };
       }
       const line = selectActorVoiceLine({
         actor,

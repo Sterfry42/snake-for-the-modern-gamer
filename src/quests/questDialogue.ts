@@ -6,6 +6,10 @@ import type { QuestDialogue } from '../i18n/types.js';
 import { i18n } from '../i18n/i18nManager.js';
 
 const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
+  'farm-helping-hand': {
+    title: 'A Helping Hand',
+    pages: ['I have more land than hands this season. See those empty tilled plots? I will give you seeds and a filled watering can.', 'Plant three crops and water each one. No need to wait for the harvest. You can keep the tools.'],
+  },
   'explore-6-rooms': {
     title: 'The First Survey',
     pages: [

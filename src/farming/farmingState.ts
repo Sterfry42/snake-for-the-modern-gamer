@@ -137,13 +137,22 @@ export class FarmingState {
       (crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(season),
     );
     if (!seasonal.length) return;
+    const teachingVillage = stableStringHashUnsigned(room.id + ':teaching-farm') % 3 === 0;
+    let teachingPlots = 0;
     for (let y = area.top; y < area.top + area.height; y++) {
       for (let x = area.left; x < area.left + area.width; x++) {
         if (!isVillageFarmPlot(room, x, y)) continue;
         const existing = this.get(room.id, x, y);
-        if (existing && !dawn) continue;
+        const teachingSlot = teachingVillage && teachingPlots++ < 3;
+        if (existing?.tutorialPlot || existing && !dawn) continue;
         const cell = existing ?? this.till(room.id, room.biomeId, x, y, 'loam');
         if (!cell) continue;
+        if (!existing && teachingSlot) {
+          cell.tutorialPlot = true;
+          cell.moisture = 25;
+          this.touch(room.id, cell);
+          continue;
+        }
         const hash = stableStringHashUnsigned(`${room.id}:${y}:village-crop`);
         const def = seasonal[hash % seasonal.length];
         if (!cell.crop || cell.crop.stage === 'withered') {
@@ -440,6 +449,10 @@ export class FarmingState {
         cell.fertility = finite(raw.fertility, 0, 100);
         cell.weeds = finite(raw.weeds, 0, 100);
         cell.magicBed = raw.magicBed === true;
+        if (raw.tutorialPlot === true) {
+          cell.tutorialPlot = true;
+          if (typeof raw.tutorialOwnerId === 'string') cell.tutorialOwnerId = raw.tutorialOwnerId;
+        }
         if (room.roomId === '0,-1,0' && typeof raw.annexOwnerId === 'string')
           cell.annexOwnerId = raw.annexOwnerId;
         const plant = raw.crop;

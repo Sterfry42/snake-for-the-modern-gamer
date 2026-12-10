@@ -35,7 +35,7 @@ export const PROFESSION_QUESTS: Readonly<Record<string, readonly string[]>> = {
 };
 
 export const PROFESSION_QUEST_IDS = new Set([
-  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator',
+  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator', 'farm-helping-hand',
 ]);
 export const CONTEXT_ONLY_QUEST_IDS = new Set([
   'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet',
