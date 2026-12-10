@@ -6,6 +6,7 @@ export interface ActorVisualIdentity {
   species: ActorSpecies;
   factionId?: string;
   role?: ActorRole;
+  wizard?: boolean;
 }
 
 export function actorVisualIdentity(actor: Actor): ActorVisualIdentity | undefined {
