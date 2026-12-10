@@ -435,14 +435,9 @@ export class SnakeRenderer {
   ): void {
     this.snakeLayer.setVisible(true);
     this.graphics.clear();
-    this.baseTintGraphics
-      .clear()
-      .setDepth(this.graphics.depth - 0.02)
-      .setScale(this.renderScale);
-    for (const layer of this.staticRoomLayers.values()) {
-      layer.floors.setVisible(false);
-      layer.walls.setVisible(false);
-      layer.sceneryContainers?.forEach((container) => container.setVisible(false));
+    this.baseTintGraphics.clear();
+    if (this.baseTintGraphics.depth !== this.graphics.depth - 0.02) {
+      this.baseTintGraphics.setDepth(this.graphics.depth - 0.02);
     }
     this.graphics.clearMask();
     this.overlayGraphics.clear();
@@ -496,17 +491,20 @@ export class SnakeRenderer {
       this.roomPlacements.set(entry.roomId, { room: entry.room, offset: entry.offset });
     }
     const roomPlacements = this.roomPlacements;
+    for (const [roomId, layer] of this.staticRoomLayers) {
+      if (!roomPlacements.has(roomId)) {
+        if (layer.floors.visible) layer.floors.setVisible(false);
+        if (layer.walls.visible) layer.walls.setVisible(false);
+      }
+      if (!roomPlacements.has(roomId)) {
+        layer.sceneryContainers?.forEach((container) => {
+          if (container.visible) container.setVisible(false);
+        });
+      }
+    }
     this.beginRenderDiagnostics(room, snakeBody, appleInfo ?? null, opts);
 
-    this.furnitureSprites.forEach((sprite) => sprite.setVisible(false));
-    this.vegetationSprites.forEach((sprite) => sprite.setVisible(false));
-    this.appleSprites.forEach((sprite) => sprite.setVisible(false));
-    this.enemySprites.forEach((sprite) => sprite.setVisible(false));
-    this.bulletSprites.forEach((sprite) => sprite.setVisible(false));
-    this.footballSprites.forEach((sprite) => sprite.setVisible(false));
-    this.bombSprites.forEach((sprite) => sprite.setVisible(false));
-    this.animalSprites.forEach((sprite) => sprite.setVisible(false));
-    this.powerupSprites.forEach((sprite) => sprite.setVisible(false));
+
 
     this.drawTownDoorBanner(opts.townDoorBanner);
     this.drawAtmosphereBaseTint(opts.atmosphere);
@@ -521,6 +519,8 @@ export class SnakeRenderer {
     let enemyIndex = 0;
     let bulletIndex = 0;
     let animalIndex = 0;
+    let footballIndex = 0;
+    let bombIndex = 0;
     for (const entry of renderRooms) {
       const layer = this.drawCachedRoom(entry.room, entry.offset);
       this.withRoomOffset(entry.offset, () => {
@@ -537,6 +537,9 @@ export class SnakeRenderer {
       if (opts.renderRooms && !vegetationViewer) {
         this.drawRetainedScenery(layer, entry.offset);
       } else {
+        layer.sceneryContainers?.forEach((container) => {
+          if (container.visible) container.setVisible(false);
+        });
         for (const item of layer.scenery) {
           const sprite =
             item.depth === FURNITURE_LAYER_DEPTH
@@ -574,12 +577,21 @@ export class SnakeRenderer {
       enemyIndex = this.drawEnemies(entry.followers ?? EMPTY_ENEMIES, entry.offset, enemyIndex);
       animalIndex = this.drawAnimals(entry.animals ?? [], entry.offset, animalIndex);
       bulletIndex = this.drawBullets(entry.bullets ?? [], entry.offset, bulletIndex);
-      this.drawFootballs(entry.footballs ?? [], entry.offset);
-      this.drawBombs(entry.bombs ?? [], entry.offset);
+      footballIndex = this.drawFootballs(entry.footballs ?? [], entry.offset, footballIndex);
+      bombIndex = this.drawBombs(entry.bombs ?? [], entry.offset, bombIndex);
       this.withRoomOffset(entry.offset, () => {
         this.drawAtmosphereParticles(entry.room, opts.atmosphere, true, opts.renderTimeMs ?? 0);
       });
     }
+    this.hideUnusedSprites(this.furnitureSprites, furnitureIndex);
+    this.hideUnusedSprites(this.vegetationSprites, vegetationIndex);
+    this.hideUnusedSprites(this.appleSprites, appleIndex);
+    this.hideUnusedSprites(this.enemySprites, enemyIndex);
+    this.hideUnusedSprites(this.bulletSprites, bulletIndex);
+    this.hideUnusedSprites(this.footballSprites, footballIndex);
+    this.hideUnusedSprites(this.bombSprites, bombIndex);
+    this.hideUnusedSprites(this.animalSprites, animalIndex);
+    this.hideUnusedSprites(this.powerupSprites, powerupIndex);
     this.highlightWalls(room, snakeBody, currentRoomId, opts.wallSenseRadius ?? 0, roomPlacements);
     if (opts.characterMode === 'raccoon') {
       this.drawRaccoonPlayer(
@@ -638,6 +650,13 @@ export class SnakeRenderer {
       currentRoomId,
       roomPlacements,
     );
+  }
+
+  private hideUnusedSprites(sprites: readonly Phaser.GameObjects.Image[], used: number): void {
+    for (let index = used; index < sprites.length; index++) {
+      const sprite = sprites[index];
+      if (sprite?.visible) sprite.setVisible(false);
+    }
   }
 
   hide(): void {
@@ -1238,22 +1257,17 @@ export class SnakeRenderer {
     }
     this.staticRoomLayers.delete(room.id);
     this.staticRoomLayers.set(room.id, layer);
-    layer.floors
-      .setPosition(
-        offset.x * this.grid.cell * this.renderScale,
-        offset.y * this.grid.cell * this.renderScale,
-      )
-      .setScale(this.renderScale)
-      .setDepth(this.graphics.depth - 0.01)
-      .setVisible(true);
-    layer.walls
-      .setPosition(
-        offset.x * this.grid.cell * this.renderScale,
-        offset.y * this.grid.cell * this.renderScale,
-      )
-      .setScale(this.renderScale)
-      .setDepth(this.wallGraphics.depth - 0.01)
-      .setVisible(true);
+    const x = offset.x * this.grid.cell * this.renderScale;
+    const y = offset.y * this.grid.cell * this.renderScale;
+    for (const texture of [layer.floors, layer.walls]) {
+      if (texture.x !== x || texture.y !== y) texture.setPosition(x, y);
+      if (texture.scaleX !== this.renderScale || texture.scaleY !== this.renderScale) {
+        texture.setScale(this.renderScale);
+      }
+      const depth = (texture === layer.floors ? this.graphics.depth : this.wallGraphics.depth) - 0.01;
+      if (texture.depth !== depth) texture.setDepth(depth);
+      if (!texture.visible) texture.setVisible(true);
+    }
     while (this.staticRoomLayers.size > 25) {
       const oldest = this.staticRoomLayers.keys().next().value;
       if (oldest === undefined) break;
@@ -4190,10 +4204,14 @@ export class SnakeRenderer {
     return spriteIndex;
   }
 
-  private drawFootballs(footballs: readonly FootballInstance[], offset: Vector2Like): void {
+  private drawFootballs(
+    footballs: readonly FootballInstance[],
+    offset: Vector2Like,
+    startIndex: number,
+  ): number {
     const cell = this.grid.cell;
     footballs.forEach((football, index) => {
-      const sprite = this.ensureFootballSprite(index);
+      const sprite = this.ensureFootballSprite(startIndex + index);
       const presentationPosition = this.getPresentationTilePosition(`football:${football.id}`);
       const cx = (presentationPosition?.x ?? offset.x + football.position.x) * cell + cell / 2;
       const cy = (presentationPosition?.y ?? offset.y + football.position.y) * cell + cell / 2;
@@ -4214,12 +4232,17 @@ export class SnakeRenderer {
         this.graphics.strokeCircle(cx, cy, cell * 0.42);
       }
     });
+    return startIndex + footballs.length;
   }
 
-  private drawBombs(bombs: readonly BombInstance[], offset: Vector2Like): void {
+  private drawBombs(
+    bombs: readonly BombInstance[],
+    offset: Vector2Like,
+    startIndex: number,
+  ): number {
     const cell = this.grid.cell;
     bombs.forEach((bomb, index) => {
-      const sprite = this.ensureBombSprite(index);
+      const sprite = this.ensureBombSprite(startIndex + index);
       const presentationPosition = this.getPresentationTilePosition(`bomb:${bomb.id}`);
       const cx = (presentationPosition?.x ?? offset.x + bomb.position.x) * cell + cell / 2;
       const cy = (presentationPosition?.y ?? offset.y + bomb.position.y) * cell + cell / 2;
@@ -4246,6 +4269,7 @@ export class SnakeRenderer {
       this.graphics.fillStyle(fuseRatio > 0.35 ? 0xffd166 : 0xff5a5f, 1);
       this.graphics.fillCircle(cx + cell * 0.38, cy - cell * 0.46, cell * 0.08);
     });
+    return startIndex + bombs.length;
   }
 
   private ensureEnemySprite(index: number): Phaser.GameObjects.Image {
