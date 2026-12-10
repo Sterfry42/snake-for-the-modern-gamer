@@ -207,7 +207,7 @@ export class GameInteractionMenus {
       const large = this.game.isCurrentTownLargeQuestGiverActor(command.actorId);
       const request = large
         ? { quest: this.game.getTownLargeQuestForActor(command.actorId), state: 'available' }
-        : this.game.requestQuestFromGiver(this.game.getCurrentRoom().id);
+        : this.game.requestQuestFromActor(command.actorId);
       if (!request.quest) return { ok: false, reason: 'No work is available here right now.' };
       state.offeredQuest =
         request.state === 'available' ? { id: request.quest.id, large } : undefined;
@@ -237,6 +237,7 @@ export class GameInteractionMenus {
       } else if (action === 'accept-quest') {
         if (!this.game.acceptOfferedQuest())
           return { ok: false, reason: 'That quest is no longer offered.' };
+        if (this.game.getCompletedQuestIds().includes(offered.id)) outcome.pages = ["Oh, you've already done it! Here is your reward."];
       } else this.game.rejectOfferedQuest();
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
@@ -458,7 +459,9 @@ export class GameInteractionMenus {
         accepted = Boolean(this.game.acceptOfferedQuest());
       }
       if (!accepted) return { ok: false, reason: 'That quest is no longer available.' };
-      this.dialogue(playerId, state.actorId, [`Accepted: ${state.title}.`]);
+      this.dialogue(playerId, state.actorId, this.game.getCompletedQuestIds().includes(state.questId)
+        ? ["Oh, you've already done it! Here is your reward.", `Completed: ${state.title}.`]
+        : [`Accepted: ${state.title}.`]);
       return { ok: true };
     }
     if (state.kind === 'shop' && optionId.startsWith('offer:')) {
@@ -552,7 +555,7 @@ export class GameInteractionMenus {
     const large = this.game.isCurrentTownLargeQuestGiverActor(actorId);
     const request = large
       ? { quest: this.game.getTownLargeQuestForActor(actorId), state: 'available' }
-      : this.game.requestQuestFromGiver(this.game.getCurrentRoom().id);
+      : this.game.requestQuestFromActor(actorId);
     if (!request.quest) {
       this.dialogue(playerId, actorId, ['No work is available here right now.']);
       return { ok: true };

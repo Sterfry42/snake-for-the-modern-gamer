@@ -17,3 +17,33 @@ export const SUSPENDED_QUEST_IDS = new Set([
 export function isQuestInCirculation(id: string): boolean {
   return !RETIRED_QUEST_IDS.has(id) && !SUSPENDED_QUEST_IDS.has(id);
 }
+
+export const BOUNTY_QUEST_IDS = new Set([
+  'eat-5-apples', 'hide-collector', 'egg-hunter', 'honey-collector', 'hunt-rabbit', 'bear-hunter',
+  'fisherman',
+]);
+
+/** Ordered candidates: earlier lessons must be completed before later ones. */
+export const PROFESSION_QUESTS: Readonly<Record<string, readonly string[]>> = {
+  potionMaker: ['alchemy-basics', 'alchemy-apprentice', 'alchemy-master'],
+  wizard: ['alchemy-basics', 'alchemy-apprentice', 'alchemy-master'],
+  shopkeeper: ['buy-2-upgrades'],
+  hunter: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],
+  trapper: ['tame-the-fox', 'wolf-tamer', 'herd-master', 'animal-ambassador'],
+  fisher: ['big-catcher', 'rare-collector', 'biome-explorer', 'legendary-hunter'],
+  mapper: ['treasure-hunter'],
+};
+
+export const PROFESSION_QUEST_IDS = new Set([
+  ...Object.values(PROFESSION_QUESTS).flat(), 'bird-watcher', 'archaeology.museum-curator',
+]);
+export const CONTEXT_ONLY_QUEST_IDS = new Set([
+  'kappas-challenge', 'tanukis-shenanigans', 'deep-lying-bouquet',
+]);
+export function questCategory(id: string): string {
+  if (BOUNTY_QUEST_IDS.has(id)) return 'Bounty';
+  if (PROFESSION_QUEST_IDS.has(id)) return 'Profession';
+  if (CONTEXT_ONLY_QUEST_IDS.has(id) && id !== 'deep-lying-bouquet') return 'Regional';
+  if (['seven-dragon-temples', 'shrine-maidens-request', 'ramen-recipe-hunt'].includes(id)) return 'Regional';
+  return 'Adventure';
+}

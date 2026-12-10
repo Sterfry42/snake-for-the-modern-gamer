@@ -191,6 +191,7 @@ import {
 } from '../fishing/fishingDerby.js';
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
+import { BOUNTY_QUEST_IDS, PROFESSION_QUESTS, PROFESSION_QUEST_IDS, CONTEXT_ONLY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
 import {
   clearSavedGameData,
@@ -9591,6 +9592,9 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (actor.role !== 'questGiver' && this.getProfessionQuestForActor(actor.id)) {
+      menu.options.push({ id: 'take-quest', label: 'Take Quest', enabled: true, priority: 86 });
+    }
     if (
       actor.flags.wildernessKind === 'derby' &&
       actorCanSpeakNow(actor) &&
@@ -20513,7 +20517,7 @@ export class SnakeGame implements QuestRuntime {
     return this.questController
       .getOfferableQuests(this)
       .filter((quest) => !TOWN_QUEST_EXCLUDED_IDS.has(quest.id))
-      .filter((quest) => this.getQuestScale(quest.id) === 'small')
+      .filter((quest) => BOUNTY_QUEST_IDS.has(quest.id) && this.getQuestScale(quest.id) === 'small')
       .sort(
         (a, b) =>
           this.stableQuestSortValue(`${town.id}:board:${a.id}`) -
@@ -20701,11 +20705,7 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('quest.activeMarkerId', undefined);
       return true;
     }
-    const known = new Set([
-      ...this.questController.getAcceptedIds(),
-      ...this.questController.getActive().map((quest) => quest.id),
-      ...this.questController.getCompletedIds(),
-    ]);
+    const known = new Set(this.questController.getActive().map((quest) => quest.id));
     if (!known.has(questId)) {
       return false;
     }
@@ -20714,7 +20714,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getActiveQuestMarkerQuestId(): string | undefined {
-    return this.getFlag<string>('quest.activeMarkerId');
+    const tracked = this.getFlag<string>('quest.activeMarkerId');
+    return this.questController.getActive().some((quest) => quest.id === tracked) ? tracked : undefined;
   }
 
   getQuestObjectiveSummaries(questId: string): QuestObjectiveSummary[] {
@@ -20743,7 +20744,9 @@ export class SnakeGame implements QuestRuntime {
   }
 
   acceptOfferedQuest(): Quest | null {
-    return this.questController.acceptOffered(this);
+    const quest = this.questController.acceptOffered(this);
+    if (quest && !this.getCompletedQuestIds().includes(quest.id)) this.setActiveQuestMarkerQuestId(quest.id);
+    return quest;
   }
 
   rejectOfferedQuest(): void {
@@ -20829,6 +20832,39 @@ export class SnakeGame implements QuestRuntime {
     return Boolean(this.questController.acceptOffered(this));
   }
 
+  getProfessionQuestForActor(actorId: string): Quest | null {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.kind === 'animal' || actor.kind === 'enemy' ||
+        actor.hostility === 'hostile' || actor.hostility === 'dead' ||
+        !actorCanSpeakNow(actor) || actor.flags.questCrystalBound === true ||
+        actor.presence?.roomId !== this.snake.currentRoomId) return null;
+    const candidates = PROFESSION_QUESTS[actor.role] ?? [];
+    const accepted = new Set(this.questController.getAcceptedIds());
+    const completed = new Set(this.questController.getCompletedIds());
+    // A stable actor hash makes availability differ between NPCs without rerolling
+    // each time the menu opens. Trust provides a second way to unlock work.
+    const trust = actor.opinions.player?.trust ?? actor.mood.trust;
+    if (this.stableQuestSortValue(actor.id + ':profession-quest') % 100 >= 45 && trust < 10) return null;
+    const eligible = candidates.filter((id) => isQuestInCirculation(id) && !accepted.has(id));
+    if (actor.role === 'potionMaker' || actor.role === 'wizard') {
+      const next = candidates.find((id) => !completed.has(id));
+      return next && eligible.includes(next) ? this.registry.getById(next) ?? null : null;
+    }
+    const id = eligible.sort((a, b) => this.stableQuestSortValue(actor.id + a) -
+      this.stableQuestSortValue(actor.id + b))[0];
+    return id ? this.registry.getById(id) ?? null : null;
+  }
+
+  requestQuestFromActor(actorId: string): QuestGiverRequest {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || !this.canInteractWithActor(actorId)) return { quest: null, state: 'none' };
+    if (actor.role === 'questGiver') return this.requestQuestFromGiver(this.snake.currentRoomId);
+    const candidate = this.getProfessionQuestForActor(actorId);
+    if (!candidate) return { quest: null, state: 'none' };
+    const quest = this.questController.offerSpecificQuestById(candidate.id, this, this.snake.currentRoomId);
+    return { quest, state: quest ? 'available' : 'none' };
+  }
+
   requestQuestFromGiver(roomId: string): QuestGiverRequest {
     const turnIn = this.tryGetStagedQuestTurnIn(roomId);
     if (turnIn) {
@@ -20846,7 +20882,7 @@ export class SnakeGame implements QuestRuntime {
         state: 'active',
       };
     }
-    return this.questController.getQuestForGiver(roomId, this);
+    return this.questController.getQuestForGiver(roomId, this, (quest) => !PROFESSION_QUEST_IDS.has(quest.id) && !CONTEXT_ONLY_QUEST_IDS.has(quest.id) && !getStoryQuestDefinition(quest.id));
   }
 
   private getQuestScale(questId: string): 'small' | 'large' {
@@ -20971,8 +21007,7 @@ export class SnakeGame implements QuestRuntime {
     if (!activeQuestId) {
       return markers;
     }
-    const filtered = markers.filter((marker) => marker.questId === activeQuestId);
-    return filtered.length > 0 ? filtered : markers;
+    return markers.filter((marker) => marker.questId === activeQuestId);
   }
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
