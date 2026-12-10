@@ -6,16 +6,21 @@ import { AuthoritativeGameSession } from '../session/AuthoritativeGameSession.js
 import { SceneReadReplica } from '../session/SceneReadReplica.js';
 import { createBaseActor } from '../actors/actorFactory.js';
 import { WORLD_DAY_MS } from './farmingState.js';
-import { CROPS } from './cropCatalog.js';
+import { CROPS, getCrop, produceItem } from './cropCatalog.js';
 import { tryPlaceVillage } from '../world/village.js';
 import { generateHumanTown } from '../world/town.js';
 import { referenceRetailPrice } from '../shops/shopProfiles.js';
 import type { SceneActionCommand } from '../session/SceneActionCommand.js';
+import worldWorkQuests, {
+  FARM_ORDER_FLAG,
+  FARM_ORDER_ID,
+  type FarmOrder,
+} from '../quests/definitions/worldWorkQuests.js';
 
-function fixture() {
+function fixture(registry = new QuestRegistry()) {
   const game = new SnakeGame(
     { ...defaultGameConfig, rng: { seed: 'agriculture-authority' } },
-    new QuestRegistry(),
+    registry,
   );
   game.reset();
   const room = game.getCurrentRoom();
@@ -59,6 +64,67 @@ function fixture() {
 }
 
 describe('agriculture real authoritative session transactions', () => {
+  it('delivers mixed-quality produce once and follows the farmer when they move', async () => {
+    const registry = new QuestRegistry();
+    for (const quest of worldWorkQuests) registry.register(quest);
+    const { game, session, room, alice, bob } = fixture(registry);
+    const layout = room.layout.map((row) => row.split(''));
+    const placed = tryPlaceVillage(layout, game.config.grid, () => 0, 'provence-valley');
+    expect(placed?.village.archetype).toBe('farming');
+    room.village = placed!.village;
+
+    const farmer = createBaseActor({
+      id: 'harvest-order-farmer',
+      displayName: 'Farmer',
+      kind: 'civilian',
+      role: 'resident',
+      species: 'human',
+      thickness: 'medium',
+      currentRoomId: room.id,
+    });
+    farmer.presence = { roomId: room.id, position: { x: 5, y: 6 }, materialized: true };
+    const actors = game.getActorSystem().registry;
+    actors.upsert(farmer);
+    const open = { type: 'openActor', playerId: alice, actorId: farmer.id } as const;
+    const choose = (optionId: string, menuId = session.getSnapshot(alice).ui.interaction!.id) =>
+      session.executeCommand({ type: 'selectInteraction', playerId: alice, menuId, optionId });
+
+    expect(await session.executeCommand(open)).toMatchObject({ ok: true });
+    expect(await choose('take-quest')).toMatchObject({ ok: true });
+    expect(await choose('accept')).toMatchObject({ ok: true });
+    expect(game.getActiveQuestMarkerQuestId()).toBe(FARM_ORDER_ID);
+    expect(game.runForPlayer(bob, () => game.getAcceptedQuestIds())).not.toContain(FARM_ORDER_ID);
+    const order = game.getFlag<FarmOrder>(FARM_ORDER_FLAG)!;
+    const crop = getCrop(order.cropId)!;
+    const ordinary = produceItem(crop, 'normal');
+    const good = produceItem(crop, 'good');
+    game.addItem(ordinary, 2);
+    game.addItem(good, 3);
+
+    expect(await session.executeCommand(open)).toMatchObject({ ok: true });
+    const oldMenu = session.getSnapshot(alice).ui.interaction!.id;
+    actors.update(farmer.id, (actor) => ({
+      ...actor,
+      presence: { roomId: room.id, position: { x: 12, y: 10 }, materialized: true },
+    }));
+    const deliver = `quest:${FARM_ORDER_ID}:deliver`;
+    expect(await choose(deliver, oldMenu)).toMatchObject({ ok: false });
+    expect(game.getInventory().getItemCount(ordinary)).toBe(2);
+    expect(game.getInventory().getItemCount(good)).toBe(3);
+
+    game.placeSnakeBodyAtLocal(room.id, { x: 11, y: 10 }, { x: 1, y: 0 });
+    expect(await session.executeCommand(open)).toMatchObject({ ok: true });
+    const before = game.getScore();
+    const deliveryMenu = session.getSnapshot(alice).ui.interaction!.id;
+    expect(await choose(deliver, deliveryMenu)).toMatchObject({ ok: true });
+    expect(await choose(deliver, deliveryMenu)).toMatchObject({ ok: false });
+    expect(game.getInventory().getItemCount(ordinary)).toBe(0);
+    expect(game.getInventory().getItemCount(good)).toBe(1);
+    expect(game.getInventory().getItemCount('farm-compost')).toBe(2);
+    expect(game.getScore()).toBe(before + 45);
+    expect(game.getCompletedQuestIds()).toContain(FARM_ORDER_ID);
+  });
+
   it('village crops are real, require an explicit theft choice and never refill on reentry', async () => {
     const { game, session, room, alice, contextToken } = fixture();
     const layout = room.layout.map((row) => row.split(''));
