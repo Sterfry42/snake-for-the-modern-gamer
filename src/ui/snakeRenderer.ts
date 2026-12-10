@@ -186,6 +186,7 @@ interface SnakeRenderOptions {
     phase: 'warning' | 'strike';
   } | null;
   renderTimeMs?: number;
+  arcaneAction?: { sequence: number; kind: 'firebolt' | 'drink'; itemId?: string; direction?: Vector2Like; roomId: string };
   townDoorBanner?: {
     x: number;
     y: number;
@@ -302,6 +303,8 @@ export class SnakeRenderer {
   private surveyBackgroundColor?: (roomId: string) => number;
   private renderScale = 1;
   /** Rebuilt in place every render; render() must not hand out a second map. */
+  private lastArcaneSequence = -1;
+  private arcanePresentationStart = 0;
   private readonly roomPlacements = new Map<string, RoomPlacement>();
   private readonly presentationSprites = new Map<string, WorldRenderScene['sprites'][number]>();
   private activePresentationSprites: ReadonlyMap<string, WorldRenderScene['sprites'][number]> =
@@ -617,6 +620,22 @@ export class SnakeRenderer {
         opts.ghostly ?? false,
         roomPlacements,
       );
+    }
+    const action = opts.arcaneAction;
+    if (!action) this.lastArcaneSequence = -1;
+    if (action && action.roomId === currentRoomId && snakeBody[0]) {
+      const now = opts.renderTimeMs ?? this.scene.time.now;
+      if (action.sequence !== this.lastArcaneSequence) {
+        this.lastArcaneSequence = action.sequence;
+        this.arcanePresentationStart = now;
+      }
+      const elapsed = now - this.arcanePresentationStart;
+      const duration = action.kind === 'drink' ? 350 : 220;
+      if (elapsed >= 0 && elapsed < duration) {
+        const head = this.getRenderTilePosition(snakeBody[0], currentRoomId, room, roomPlacements);
+        if (head) this.drawArcanePresentation((head.x + 0.5) * this.grid.cell, (head.y + 0.5) * this.grid.cell,
+          action.kind, elapsed / duration, action.direction, action.itemId);
+      }
     }
     this.drawOtherPlayers(room, currentRoomId, opts.otherPlayers ?? [], roomPlacements);
     this.drawPlayerNameplates(
@@ -4063,29 +4082,50 @@ export class SnakeRenderer {
     const x = (offset.x + enemy.position.x + 0.5) * cell;
     const y = (offset.y + enemy.position.y + 0.5) * cell;
     const g = this.overlayGraphics;
-    if (action?.kind === 'firebolt' && action.direction) {
-      const progress = 1 - action.ticks / 4;
-      const d = action.direction;
+    if (action) this.drawArcanePresentation(x, y, action.kind,
+      1 - action.ticks / (action.kind === 'firebolt' ? 4 : 3), action.direction, enemy.carriedPotion ?? undefined,
+      this.roomPlacements.get(enemy.roomId)?.room, enemy.position);
+    if ((enemy.potionTicks ?? 0) > 0) {
+      g.lineStyle(2, enemy.potionEffect === 'shield' ? 0x8fddff : 0xa9df70, 0.65)
+        .strokeCircle(x, y, cell * 0.6);
+    }
+  }
+
+  private drawArcanePresentation(x: number, y: number, kind: 'firebolt' | 'drink', progress: number,
+    direction?: Vector2Like, itemId?: string, room?: RoomSnapshot, origin?: Vector2Like): void {
+    const cell = this.grid.cell;
+    const g = this.overlayGraphics;
+    if (kind === 'firebolt' && direction) {
+      const d = direction;
       g.lineStyle(2, 0xffa044, 0.8).strokeCircle(x, y, cell * (0.4 + progress * 0.25));
-      for (let i = 1; i <= 7; i++) {
+      if (room && origin) for (let i = 1; i <= Math.max(this.grid.cols, this.grid.rows); i++) {
+        const tx = origin.x + d.x * i, ty = origin.y + d.y * i;
+        if (tx < 0 || ty < 0 || tx >= this.grid.cols || ty >= this.grid.rows ||
+            room.layout[ty]?.[tx] === '#' || room.layout[ty]?.[tx] === '%') break;
         g.fillStyle(0xff9b48, 0.12 + progress * 0.15).fillRect(
           x + d.x * cell * i - cell / 2, y + d.y * cell * i - cell / 2, cell, cell);
       }
       g.fillStyle(0xffc66b, 1).fillCircle(x + d.x * cell * 0.55, y + d.y * cell * 0.55, cell * (0.08 + progress * 0.12));
-      g.fillStyle(0x28221d, 0.9).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7, 3);
-      g.fillStyle(0xffb44a, 1).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7 * progress, 3);
-    } else if (action?.kind === 'drink') {
-      const progress = 1 - action.ticks / 3;
+      for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * 2 / 5 + progress * 3;
+        g.fillStyle(0xffc66b, 0.85).fillRect(x + Math.cos(angle) * cell * 0.55, y + Math.sin(angle) * cell * 0.55, 2, 2);
+      }
+      if (room) {
+        g.fillStyle(0x28221d, 0.9).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7, 3);
+        g.fillStyle(0xffb44a, 1).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7 * progress, 3);
+      }
+    } else if (kind === 'drink') {
       const px = x + cell * progress * 0.25;
       const py = y - cell * (0.8 - progress * 0.6);
-      const color = enemy.carriedPotion === 'potion-shield' ? 0x73cffa : 0xa9df70;
-      g.fillStyle(0x263139, 1).fillRect(px - cell * 0.17, py - cell * 0.12, cell * 0.34, cell * 0.3);
-      g.fillStyle(color, 1).fillRect(px - cell * 0.12, py, cell * 0.24, cell * 0.13);
-      g.fillStyle(0xd6bd8b, 1).fillRect(px - cell * 0.07, py - cell * 0.22, cell * 0.14, cell * 0.11);
-    }
-    if ((enemy.potionTicks ?? 0) > 0) {
-      g.lineStyle(2, enemy.potionEffect === 'shield' ? 0x8fddff : 0xa9df70, 0.65)
-        .strokeCircle(x, y, cell * 0.6);
+      const color = itemId === 'potion-shield' || itemId === 'mana-potion' ? 0x73cffa :
+        itemId === 'healing-potion' ? 0xff7777 : 0xa9df70;
+      g.save();
+      g.translateCanvas(px, py);
+      g.rotateCanvas(-progress * Math.PI * 0.55);
+      g.fillStyle(0x263139, 1).fillRect(-cell * 0.17, -cell * 0.12, cell * 0.34, cell * 0.3);
+      g.fillStyle(color, 1).fillRect(-cell * 0.12, 0, cell * 0.24, cell * 0.13);
+      g.fillStyle(0xd6bd8b, 1).fillRect(-cell * 0.07, -cell * 0.22, cell * 0.14, cell * 0.11);
+      g.restore();
     }
   }
 
