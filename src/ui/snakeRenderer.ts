@@ -4004,6 +4004,7 @@ export class SnakeRenderer {
       const segments =
         enemy.encounterKind === 'rival-snake' && enemy.body?.length ? enemy.body : [enemy.position];
       const identity = enemyVisualIdentity(enemy);
+      this.drawEnemyArcaneAction(enemy, offset);
       const threatColor = enemyThreatColor(enemy);
       const identitySize = identity ? actorWorldTextureSize(identity, this.grid.cell) : this.grid.cell;
       const humanoidTextures = identity
@@ -4054,6 +4055,38 @@ export class SnakeRenderer {
     });
 
     return spriteIndex;
+  }
+
+  private drawEnemyArcaneAction(enemy: EnemyInstance, offset: Vector2Like): void {
+    const action = enemy.arcaneAction;
+    const cell = this.grid.cell;
+    const x = (offset.x + enemy.position.x + 0.5) * cell;
+    const y = (offset.y + enemy.position.y + 0.5) * cell;
+    const g = this.overlayGraphics;
+    if (action?.kind === 'firebolt' && action.direction) {
+      const progress = 1 - action.ticks / 4;
+      const d = action.direction;
+      g.lineStyle(2, 0xffa044, 0.8).strokeCircle(x, y, cell * (0.4 + progress * 0.25));
+      for (let i = 1; i <= 7; i++) {
+        g.fillStyle(0xff9b48, 0.12 + progress * 0.15).fillRect(
+          x + d.x * cell * i - cell / 2, y + d.y * cell * i - cell / 2, cell, cell);
+      }
+      g.fillStyle(0xffc66b, 1).fillCircle(x + d.x * cell * 0.55, y + d.y * cell * 0.55, cell * (0.08 + progress * 0.12));
+      g.fillStyle(0x28221d, 0.9).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7, 3);
+      g.fillStyle(0xffb44a, 1).fillRect(x - cell * 0.35, y - cell * 0.85, cell * 0.7 * progress, 3);
+    } else if (action?.kind === 'drink') {
+      const progress = 1 - action.ticks / 3;
+      const px = x + cell * progress * 0.25;
+      const py = y - cell * (0.8 - progress * 0.6);
+      const color = enemy.carriedPotion === 'potion-shield' ? 0x73cffa : 0xa9df70;
+      g.fillStyle(0x263139, 1).fillRect(px - cell * 0.17, py - cell * 0.12, cell * 0.34, cell * 0.3);
+      g.fillStyle(color, 1).fillRect(px - cell * 0.12, py, cell * 0.24, cell * 0.13);
+      g.fillStyle(0xd6bd8b, 1).fillRect(px - cell * 0.07, py - cell * 0.22, cell * 0.14, cell * 0.11);
+    }
+    if ((enemy.potionTicks ?? 0) > 0) {
+      g.lineStyle(2, enemy.potionEffect === 'shield' ? 0x8fddff : 0xa9df70, 0.65)
+        .strokeCircle(x, y, cell * 0.6);
+    }
   }
 
   private drawEnemySnake(enemy: EnemyInstance, spriteIndex: number, offset: Vector2Like): number {
@@ -4639,6 +4672,10 @@ export class SnakeRenderer {
   }
 
   private paletteForBullet(bullet: BulletInstance): EnemySpritePalette {
+    if (bullet.magic === 'firebolt') return {
+      bodyColor: '#ff7733', accentColor: '#fff0a8', outlineColor: '#9c3d17',
+      eyeColor: '#fff8ef', bulletColor: '#ffb23e', bulletOutlineColor: '#d64b18',
+    };
     switch (bullet.style) {
       case 'player':
         return {
