@@ -1,3 +1,4 @@
+import type { ActorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import type { GridConfig } from '../config/gameConfig.js';
 import { hslToHex } from '../config/palette.js';
 import type { RoamingSnakeConfig } from '../config/roamingSnakeConfig.js';
@@ -15,6 +16,7 @@ import { isSolidTile } from '../world/tiles.js';
 export interface EnemyInstance {
   id: string;
   actorId?: string;
+  visualIdentity?: ActorVisualIdentity;
   roomId: string;
   position: Vector2Like;
   body?: Vector2Like[];

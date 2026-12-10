@@ -1,13 +1,5 @@
-import {
-  animalThreatColor,
-  enemyThreatColor,
-  isMaskedBanditEnemy,
-} from './entityThreat.js';
-import {
-  actorFacePalette,
-  actorFaceSpriteRecipe,
-  actorFaceTextureSize,
-} from '../spriteRecipes/actorFaceRecipe.js';
+import { animalThreatColor, enemyThreatColor } from './entityThreat.js';
+import { enemyVisualIdentity, ensureActorWorldTextures } from './actorWorldVisuals.js';
 import type Phaser from 'phaser';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { Vector2Like } from '../../core/math.js';
@@ -103,21 +95,9 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
       const variant = segmentIndex === 0 ? this.headVariant(enemy.aimDirection) : 'body-horizontal';
       return { defaultTextureKey: keys[variant], firstPersonTextureKey: keys[variant] };
     }
-    if (isMaskedBanditEnemy(enemy)) {
-      const keys = this.spriteFactory.ensureRecipe(actorFaceSpriteRecipe, actorFaceTextureSize(64), {
-        ...actorFacePalette(
-          enemy.actorId ?? enemy.id,
-          {
-            robeColor: '#a23e48',
-            trimColor: '#702b39',
-            outlineColor: '#211f27',
-            eyeColor: '#fff1bd',
-          },
-          false,
-          true,
-        ),
-        threatColor: enemyThreatColor(enemy),
-      });
+    const identity = enemyVisualIdentity(enemy);
+    if (identity) {
+      const keys = ensureActorWorldTextures(this.spriteFactory, identity, 64, enemyThreatColor(enemy));
       return { defaultTextureKey: keys.idle, firstPersonTextureKey: keys.idle };
     }
     const keys = this.spriteFactory.ensureRecipe(enemySpriteRecipe, 64, {

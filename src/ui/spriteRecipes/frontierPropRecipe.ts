@@ -1,18 +1,29 @@
 import type { Actor } from '../../actors/actorTypes.js';
+import { actorVisualIdentity, type ActorVisualIdentity } from '../../actors/actorVisualIdentity.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 
 type FrontierPropKind = 'body' | 'grave' | 'campfire' | 'outpost';
 
-export function frontierProps(actors: readonly Actor[]): Array<{
+export interface FrontierProp {
   id: string;
   kind: FrontierPropKind;
   x: number;
   y: number;
-}> {
-  const props: Array<{ id: string; kind: FrontierPropKind; x: number; y: number }> = [];
+  identity?: ActorVisualIdentity;
+  hasLoot?: boolean;
+}
+
+export function frontierProps(actors: readonly Actor[]): FrontierProp[] {
+  const props: FrontierProp[] = [];
   for (const actor of actors) {
     if (actor.remains && actor.presence) {
-      props.push({ id: `remains:${actor.id}`, kind: actor.remains.kind, ...actor.presence.position });
+      props.push({
+        id: `remains:${actor.id}`,
+        kind: actor.remains.kind,
+        ...actor.presence.position,
+        identity: actorVisualIdentity(actor),
+        hasLoot: actor.remains.score > 0 || Object.values(actor.remains.inventory).some((count) => count > 0),
+      });
       continue;
     }
     if (actor.presence && actor.flags.frontierOutpost === actor.presence.roomId) {

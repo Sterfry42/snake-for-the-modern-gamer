@@ -1,3 +1,4 @@
+import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import {
   PHONE_STATE_FLAG,
   normalizePhoneState,
@@ -21679,7 +21680,11 @@ export class SnakeGame implements QuestRuntime {
   getEnemies(roomId: string) {
     if (this.replicaSnapshot)
       return [...(this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])];
-    return this.enemies.getEnemiesInRoom(roomId);
+    return this.enemies.getEnemiesInRoom(roomId).map((enemy) => {
+      const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
+      const visualIdentity = actor ? actorVisualIdentity(actor) : undefined;
+      return visualIdentity ? { ...enemy, visualIdentity } : enemy;
+    });
   }
 
   getAnimals(roomId: string) {

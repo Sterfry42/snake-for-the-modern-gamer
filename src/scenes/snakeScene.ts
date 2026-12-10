@@ -166,20 +166,12 @@ import {
   type DatingSceneButton,
 } from '../ui/datingScenePopup.js';
 import { RuntimeSpriteFactory } from '../ui/runtimeSpriteFactory.js';
-import {
-  actorFacePalette,
-  actorFaceSpriteRecipe,
-  actorFaceTextureSize,
-} from '../ui/spriteRecipes/actorFaceRecipe.js';
+import { actorWorldPalette, ensureActorWorldTextures, ensureActorRemainsTexture } from '../ui/presentation/actorWorldVisuals.js';
 import {
   questGiverSpriteRecipe,
   type QuestGiverSpritePalette,
 } from '../ui/spriteRecipes/questGiverRecipe.js';
 import { actorIdForTownResident } from '../actors/actorFactory.js';
-import {
-  molemanSpriteRecipe,
-  type MolemanSpritePalette,
-} from '../ui/spriteRecipes/molemanRecipe.js';
 import { getActorPresentation } from '../actors/actorPresentation.js';
 import {
   actorActivityPropRecipe,
@@ -25200,21 +25192,6 @@ export default class SnakeScene extends Phaser.Scene {
       .setVisible(true);
   }
 
-  private getMolemanWorldTextures() {
-    return this.runtimeSpriteFactory.ensureRecipe(
-      molemanSpriteRecipe,
-      Math.max(18, Math.floor(this.grid.cell * 0.92)),
-      {
-        furColor: '#5b4630',
-        bellyColor: '#e0c089',
-        clawColor: '#fff2ba',
-        helmetColor: '#54706f',
-        outlineColor: '#1b130c',
-        eyeColor: '#fff7cf',
-      } satisfies MolemanSpritePalette,
-    );
-  }
-
   private actorWorldTextureAt(
     textures: VillageResidentRetainedTarget['textures'],
     blinkOffset: number,
@@ -25305,24 +25282,9 @@ export default class SnakeScene extends Phaser.Scene {
         badgeText.setVisible(false);
         return;
       }
-      const base = isGoblin
-        ? this.paletteForGoblinResident('neutral')
-        : this.paletteForResident(resident.actorId);
       this.prewarmDlss5PortraitForResident(resident);
-      const palette = actorFacePalette(
-        resident.actorId,
-        base,
-        isGoblin,
-        actor.factionId === 'bandits',
-      );
-      const textures =
-        actor.species === 'moleman'
-          ? this.getMolemanWorldTextures()
-          : this.runtimeSpriteFactory.ensureRecipe(
-              actorFaceSpriteRecipe,
-              actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-              palette,
-            );
+      const palette = actorWorldPalette(actor);
+      const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actor, this.grid.cell);
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
@@ -25395,15 +25357,27 @@ export default class SnakeScene extends Phaser.Scene {
           : Phaser.Display.Color.HexStringToColor(palette.trimColor).color,
       });
     });
-    const props = frontierProps(this.snakeGame.getActorSystem().registry.getByRoom(currentRoom.id, true));
+    const registry = this.snakeGame.getActorSystem().registry;
     const textures = this.runtimeSpriteFactory.ensureRecipe(frontierPropRecipe, this.grid.cell, {});
-    for (const [index, prop] of props.entries()) {
-      const world = this.tileToWorldLocalInRoom(prop);
-      this.ensureVillageResidentSprite(residents.length + index)
-        .setTexture(textures[prop.kind])
-        .setPosition(world.x, world.y)
-        .setAngle(0)
-        .setVisible(true);
+    let propIndex = residents.length;
+    for (const roomId of roomIds) {
+      const entry = this.surveyRooms.find((candidate) => candidate.roomId === roomId);
+      const scale = entry ? this.surveyScale : 1;
+      for (const prop of frontierProps(registry.getByRoom(roomId, true))) {
+        const local = this.tileToWorldLocalInRoom(prop);
+        const texture = prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
+          ? ensureActorRemainsTexture(this.runtimeSpriteFactory, prop.identity, prop.kind, Boolean(prop.hasLoot), this.grid.cell)
+          : textures[prop.kind];
+        this.ensureVillageResidentSprite(propIndex++)
+          .setTexture(texture)
+          .setPosition(
+            (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,
+            (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale,
+          )
+          .setScale(scale)
+          .setAngle(0)
+          .setVisible(true);
+      }
     }
   }
 
@@ -25509,18 +25483,7 @@ export default class SnakeScene extends Phaser.Scene {
         ) {
           return [];
         }
-        const isGoblin = profile.factionId === 'goblin-camps' || profile.species === 'goblin';
-        const base = isGoblin
-          ? this.paletteForGoblinResident('neutral')
-          : this.paletteForResident(profile.actorId);
-        const textures =
-          actor.species === 'moleman'
-            ? this.getMolemanWorldTextures()
-            : this.runtimeSpriteFactory.ensureRecipe(
-                actorFaceSpriteRecipe,
-                actorFaceTextureSize(Math.max(16, Math.floor(this.grid.cell * 0.84))),
-                actorFacePalette(profile.actorId, base, isGoblin, actor.factionId === 'bandits'),
-              );
+        const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actor, 64);
         return [
           {
             id: profile.actorId,
@@ -25542,7 +25505,9 @@ export default class SnakeScene extends Phaser.Scene {
       id: prop.id,
       x: prop.x,
       y: prop.y,
-      visual: { textureKey: textures[prop.kind] },
+      visual: { textureKey: prop.identity && (prop.kind === 'body' || prop.kind === 'grave')
+        ? ensureActorRemainsTexture(this.runtimeSpriteFactory, prop.identity, prop.kind, Boolean(prop.hasLoot), 64)
+        : textures[prop.kind] },
     }));
     return [...living, ...props];
   }
@@ -25916,17 +25881,6 @@ export default class SnakeScene extends Phaser.Scene {
     if (tags.has('spore-motes') || tags.has('petals')) {
       this.juice.notice(nearHead.x, nearHead.y - 4, tags.has('petals') ? 0xffa6c8 : 0xf2a8ff);
     }
-  }
-
-  private paletteForResident(identitySeed: string): QuestGiverSpritePalette {
-    const palettes: QuestGiverSpritePalette[] = [
-      { robeColor: '#536d94', trimColor: '#d4e4ff', outlineColor: '#182338', eyeColor: '#fffdf5' },
-      { robeColor: '#6d5a48', trimColor: '#e7c89a', outlineColor: '#241a12', eyeColor: '#fff4e0' },
-      { robeColor: '#4d7b5e', trimColor: '#cfeec8', outlineColor: '#163020', eyeColor: '#f4fff0' },
-      { robeColor: '#7a4e82', trimColor: '#f0d8a0', outlineColor: '#25132d', eyeColor: '#fff8e5' },
-    ];
-    const index = stableStringHashPositive(identitySeed) % palettes.length;
-    return palettes[index];
   }
 
   private paletteForGoblinResident(standing: string): QuestGiverSpritePalette {
