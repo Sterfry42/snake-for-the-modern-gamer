@@ -14053,7 +14053,29 @@ export class SnakeGame implements QuestRuntime {
     const actor = profile.actorId ? this.actors.getActor(profile.actorId) : undefined;
     const bodyRoomId =
       roomId ?? actor?.presence?.roomId ?? profile.homeRoomId ?? this.snake.currentRoomId;
-    const actorPresence = actor?.presence?.roomId === bodyRoomId ? actor.presence : undefined;
+    let actorPresence = actor?.presence?.roomId === bodyRoomId ? actor.presence : undefined;
+    if (actor && actorPresence && actor.townId) {
+      const desired = actorPresence.position;
+      const room = this.world.peekCachedRoom(bodyRoomId);
+      if (
+        room &&
+        this.actors
+          .getActorsInRoom(bodyRoomId)
+          .some(
+            (other) =>
+              other.id !== actor.id &&
+              other.presence?.materialized &&
+              other.presence.position.x === desired.x &&
+              other.presence.position.y === desired.y,
+          )
+      ) {
+        actorPresence = {
+          ...actorPresence,
+          position: this.resolveActorMaterializationPosition(room, desired),
+          materialized: false,
+        };
+      }
+    }
     const existing = this.npcBodies.get(profile.id);
     if (existing) {
       existing.actorId = profile.actorId ?? existing.actorId;
@@ -15174,13 +15196,7 @@ export class SnakeGame implements QuestRuntime {
             y: body.position.y + direction.y,
           }
         : { ...body.position };
-      this.actors.registry.update(actor.id, (current) => ({
-        ...current,
-        flags: {
-          ...current.flags,
-          actorTravelNextAtMs: nowMs + ACTOR_TRAVEL_MOVE_COOLDOWN_MS,
-        },
-      }));
+      const nextTravelAt = nowMs + ACTOR_TRAVEL_MOVE_COOLDOWN_MS;
       if (this.actorReachedLoadedTransitionTarget(currentRoom, nextPosition, travelTarget)) {
         const arrival = this.resolveOffscreenActorTransitionArrival(
           currentRoom,
@@ -15201,7 +15217,7 @@ export class SnakeGame implements QuestRuntime {
               anchor: arrival,
               materialized: false,
             });
-        this.actors.setPresence(actor.id, presence, 'offscreen-room-transition');
+        this.actors.setPresence(actor.id, presence, 'offscreen-room-transition', nextTravelAt);
         this.actors.recordActorTelemetry(
           'actor.transitioned',
           actor.id,
@@ -15230,7 +15246,7 @@ export class SnakeGame implements QuestRuntime {
               anchor: nextPosition,
               materialized: false,
             });
-        this.actors.setPresence(actor.id, presence, 'offscreen-travel-step');
+        this.actors.setPresence(actor.id, presence, 'offscreen-travel-step', nextTravelAt);
       }
       const arrivedAtUntargetedGoal =
         nextPosition.x === travelTarget.x &&

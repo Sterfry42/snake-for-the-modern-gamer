@@ -174,7 +174,7 @@ describe('modular settlement planning', () => {
             room,
             (room.layerEntrances ?? []).map((entry) => ({
               ...entry.returnPosition,
-              label: entry.label,
+              label: entry.label ?? entry.layerId,
             })),
           ),
         ).toEqual([]);

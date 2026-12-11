@@ -409,12 +409,16 @@ export class ActorSystem {
         nextGoal: compactActorGoal(next.goal),
       });
     }
-    this.emitActorTelemetry('actor.goal_changed', next, reason, {
+    this.recordGoalChange(previous, next, goal);
+    return next;
+  }
+
+  private recordGoalChange(previous: Actor | undefined, next: Actor, goal: ActorGoal): void {
+    this.emitActorTelemetry('actor.goal_changed', next, goal.reason ?? 'goal-request', {
       previousGoal: compactActorGoal(previous?.goal),
       nextGoal: compactActorGoal(next.goal),
       priority: goal.priority,
     });
-    return next;
   }
 
   resumeGoal(actorId: string, reason = 'resume-interrupted-goal'): Actor | undefined {
@@ -434,10 +438,15 @@ export class ActorSystem {
     return next;
   }
 
-  setPresence(actorId: string, presence: ActorPresence, reason: string): Actor | undefined {
+  setPresence(
+    actorId: string,
+    presence: ActorPresence,
+    reason: string,
+    nextTravelAt?: number,
+  ): Actor | undefined {
     const previous = this.registry.get(actorId);
     const mutationsBefore = this.registry.getMutationCount();
-    const next = this.registry.setPresence(actorId, presence);
+    const next = this.registry.setPresence(actorId, presence, nextTravelAt);
     if (!next) {
       return undefined;
     }
@@ -674,9 +683,15 @@ export class ActorSystem {
         actor.goal.reason?.includes('schedule') ||
         actor.goal.kind === actor.scheduleGoal?.kind;
       const scheduleChanged = !actorGoalEquals(previousScheduleGoal, goal);
-      const scheduled = scheduleChanged
-        ? this.registry.update(actor.id, (current) => ({ ...current, scheduleGoal: goal }))
-        : actor;
+      const goalChanged = accepted && !actorGoalEquals(actor.goal, goal);
+      const scheduled =
+        scheduleChanged || goalChanged
+          ? this.registry.update(actor.id, (current) => ({
+              ...current,
+              scheduleGoal: goal,
+              goal: goalChanged ? goal : current.goal,
+            }))
+          : actor;
       if (scheduled && scheduleChanged) {
         this.emitActorTelemetry('actor.schedule_changed', scheduled, goal.reason ?? 'schedule', {
           dayPhase: updateContext.atmosphere?.state.dayPhase,
@@ -695,8 +710,8 @@ export class ActorSystem {
           accepted,
         });
       }
-      if (accepted) {
-        this.requestGoal(actor.id, goal, { replaceLowerPriority: true });
+      if (scheduled && goalChanged) {
+        this.recordGoalChange(actor, scheduled, goal);
       }
     }
     return evaluated;

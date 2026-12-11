@@ -2309,11 +2309,23 @@ function generatedTownEntrances(
   room: RoomSnapshot;
   entrance: NonNullable<RoomSnapshot['layerEntrances']>[number];
 }> {
-  return generatedTownRooms(scenario, 8).flatMap((room) =>
-    (room.layerEntrances ?? [])
-      .filter((entrance) => entrance.kind === 'townInterior' && entrance.templateId === templateId)
-      .map((entrance) => ({ room, entrance })),
-  );
+  // Specialty shops are optional in modular towns. Search outward until we find the service.
+  const matches = [];
+  for (let radius = 0; radius <= 48; radius++) {
+    for (let y = -radius; y <= radius; y++) {
+      for (let x = -radius; x <= radius; x++) {
+        if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
+        const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
+        if (!room) continue;
+        for (const entrance of room.layerEntrances ?? []) {
+          if (entrance.kind !== 'townInterior' || entrance.templateId !== templateId) continue;
+          matches.push({ room, entrance });
+          if (matches.length >= (templateId === 'residentialHome' ? 2 : 1)) return matches;
+        }
+      }
+    }
+  }
+  throw new Error(`Missing town entrances for ${templateId}`);
 }
 
 function assertInteriorExitReachable(room: RoomSnapshot): void {

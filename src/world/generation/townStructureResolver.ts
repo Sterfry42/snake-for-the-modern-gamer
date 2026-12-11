@@ -53,6 +53,9 @@ export function modularTownLayoutForSeed(seed: number): ModularTownLayoutId {
   return 'modular-courtyard';
 }
 
+// Four gate directions and two horizontal reflections exhaust the seed-dependent geometry.
+const modularFootprints = new Map<string, HumanTownFootprint>();
+
 function modularFootprint(layout: ModularTownLayoutId, seed: number): HumanTownFootprint {
   const [width, height] = MODULAR_SHAPES[layout];
   const offsets: Array<{ dx: number; dy: number }> = [];
@@ -244,7 +247,13 @@ function getTownGateOffsets(placement: MultiRoomStructurePlacement, footprint: H
 
 export function getHumanTownFootprint(placement: MultiRoomStructurePlacement): HumanTownFootprint {
   if (isModularTownLayout(placement.layoutId))
-    return modularFootprint(placement.layoutId, placement.seed);
+    const orientation = positiveMod(placement.seed, 8);
+    const key = `${placement.layoutId}:${orientation}`;
+    const cached = modularFootprints.get(key);
+    if (cached) return cached;
+    const footprint = modularFootprint(placement.layoutId, orientation);
+    modularFootprints.set(key, footprint);
+    return footprint;
   if (!placement.layoutId || placement.layoutId === 'compact')
     return footprintForSeed(placement.seed);
   const horizontal = placement.layoutId === 'linear-east-west';
