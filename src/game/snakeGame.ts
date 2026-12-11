@@ -16601,6 +16601,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private normalizeTownQuestBoardTiles(room: RoomSnapshot): void {
+    if (room.town?.modularPlan) return; // The planner owns the actual board tile.
     const district = room.town?.districtByRoomId?.[room.id];
     if (district !== 'square' && district !== 'townCenter') {
       return;
@@ -16677,7 +16678,9 @@ export class SnakeGame implements QuestRuntime {
     const destRoomId = this.getTownGuildInteriorRoomId(town.id);
     const portals = room.portals.filter((portal) => portal.x !== grate.x || portal.y !== grate.y);
     if (portals.length !== room.portals.length) room.portals = portals;
+    const existing = room.layerEntrances?.find((entry) => entry.id === `town:${town.id}:guild-grate`);
     const entrance: LayerEntrance = {
+      ...existing,
       id: `town:${town.id}:guild-grate`,
       layerId: destRoomId,
       parentRoomId: room.id,
@@ -16687,10 +16690,12 @@ export class SnakeGame implements QuestRuntime {
       templateId: 'thievesGuild',
       label: 'Thieves Guild grate',
       discovered: true,
-      returnPosition: { ...grate },
+      returnPosition: existing?.returnPosition ?? { ...grate },
+      locked: false,
+      publicAccess: true,
+      doorKind: 'guildGrateOpen',
       tile: LAYER_ENTRANCE_TILE,
     };
-    const existing = room.layerEntrances?.find((entry) => entry.id === entrance.id);
     if (existing?.layerId === destRoomId && existing.discovered && !existing.locked) return;
     room.layerEntrances = [
       ...(room.layerEntrances ?? []).filter((entry) => entry.id !== entrance.id),
@@ -20950,7 +20955,9 @@ export class SnakeGame implements QuestRuntime {
     const room = this.getCurrentRoom();
     if (!room.town) return false;
     const district = getTownDistrictForRoom(room.town, room.id);
-    if (district !== 'square' && district !== 'townCenter') return false;
+    if (room.town.modularPlan
+      ? room.town.modularPlan.board?.roomId !== room.id
+      : district !== 'square' && district !== 'townCenter') return false;
     const head = this.worldToLocal(room.id, this.snake.head);
     return (
       room.layout[head.y]?.[head.x] === 'D' ||

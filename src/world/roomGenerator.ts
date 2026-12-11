@@ -248,7 +248,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     const townRoom = Boolean(context.town);
     const layout = context.canvas.toRows();
     const formation = context.terrainFormation;
-    const chasm = context.town?.modularPlan?.landmark?.kind === 'chasm'
+    const chasm = context.town?.modularPlan?.landmark?.kind === 'chasm' && context.town.physicalRoomIds.includes(context.roomId) && layout.some((row) => row.includes('~'))
       ? { mask: layout.map((row) => [...row].map((tile) => tile === '~' ? '1' : '0').join('')) }
       :
       this.geographyFirst &&
@@ -299,7 +299,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       molemanDigSite: townRoom ? undefined : context.molemanDigSite,
       lavenderFarm: townRoom ? undefined : context.lavenderFarm,
       cheeseShop: townRoom ? undefined : context.cheeseShop,
-      garage: townRoom ? undefined : context.garage,
+      garage: townRoom && !context.town?.modularPlan ? undefined : context.garage,
       bulletTrainStation: context.bulletTrainStation,
       rollercoasterStation: context.rollercoasterStation,
       temperatureReliefs: townRoom ? undefined : context.temperatureReliefs,

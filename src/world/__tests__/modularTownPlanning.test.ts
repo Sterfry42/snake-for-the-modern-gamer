@@ -44,6 +44,11 @@ describe('modular settlement planning', () => {
       for (const kind of ['townHall', 'generalStore', 'tavern', 'guildAccess']) expect(inventory).toContain(kind);
       expect(inventory.filter((kind) => kind === 'residentialHome').length).toBeGreaterThanOrEqual(2);
       expect(town.residents.some((resident) => resident.role === 'beggar')).toBe(true);
+      expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(true);
+      expect(town.modularPlan?.board?.roomId).toBe(town.buildings.find((building) => building.kind === 'townHall')?.roomId);
+      for (const [kind, role] of [['mapper', 'mapper'], ['wizardShop', 'wizard'], ['potionMaker', 'potionMaker'], ['butcherShop', 'butcher']] as const) {
+        expect(town.residents.some((resident) => resident.role === role)).toBe(inventory.includes(kind));
+      }
       kinds.add(inventory.filter((kind) => ['mapper', 'wizardShop', 'potionMaker', 'butcherShop'].includes(kind)).sort().join(','));
       if (town.modularPlan?.landmark) landmarks.add(town.modularPlan.landmark.kind);
       for (const id of ids) {
@@ -59,6 +64,10 @@ describe('modular settlement planning', () => {
           connections,
         });
         expect(room.layerEntrances?.length ?? 0).toBe(town.buildings.filter((building) => building.roomId === id && building.templateId).length);
+        const board = town.modularPlan?.board;
+        if (board?.roomId === id) expect(room.layout[board.y]?.[board.x]).toBe('D');
+        const garage = town.modularPlan?.features.find((feature) => feature.kind === 'garage' && feature.roomId === id);
+        if (garage) expect(room.garage?.bounds).toEqual(garage.bounds);
         expect(unreachableTargets(room, (room.layerEntrances ?? []).map((entry) => ({
           ...entry.returnPosition, label: entry.label,
         })))).toEqual([]);

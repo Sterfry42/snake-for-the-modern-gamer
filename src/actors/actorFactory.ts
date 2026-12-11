@@ -684,6 +684,8 @@ function personalityForTownRole(role: ActorRole, species: ActorSpecies): ActorPe
     return ['goblin', 'sharp', 'greedy'];
   }
   switch (role) {
+    case 'beggar':
+      return ['practical', 'melancholy', 'nosy'];
     case 'shopkeeper':
       return ['practical', 'greedy', 'sharp'];
     case 'equipmentMerchant':

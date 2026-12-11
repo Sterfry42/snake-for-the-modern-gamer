@@ -46,7 +46,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     );
     if (feature?.kind === 'graveyard' && tile === 'M') return prop('headstone', room.backgroundColor);
     if (feature?.kind === 'garden' && tile === 'P') return prop('lavender', DIRT);
-    if (feature?.kind === 'stalls' && tile === 'S') return prop('ticketBooth', STONE);
+    if (feature?.kind === 'stalls' && tile === 'S') return prop('marketStall', STONE);
     if (feature?.kind === 'detention' && tile === 'M') return prop('documents', STONE);
   }
   // Transit entrances have dedicated top-down artwork; never render a couch on the coaster.
@@ -260,7 +260,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
 
   if (room.town && !room.layer) {
     const district = room.town.districtByRoomId[room.id];
-    if (tile === 'P' && district === 'residentialStreet') {
+    if (!room.town.modularPlan && tile === 'P' && district === 'residentialStreet') {
       const width = room.layout[y].length;
       const centerY = Math.floor(room.layout.length / 2);
       const upper = y === 3 && ((x >= 2 && x <= 13) || (x >= width - 14 && x <= width - 3));
@@ -346,6 +346,8 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
   const town = room.town && !room.layer ? [
     room.town.districtByRoomId[room.id],
     room.town.buildings.filter((b) => b.roomId === room.id).map((b) => [b.kind, b.bounds]),
+    room.town.modularPlan?.features.filter((feature) => feature.roomId === room.id),
+    room.town.modularPlan?.landmark,
   ] : undefined;
   const fields = [
     room.wildernessCamp, room.goblinCamp, room.tenguCamp, room.snakeMcDonalds, room.snakeCanes,

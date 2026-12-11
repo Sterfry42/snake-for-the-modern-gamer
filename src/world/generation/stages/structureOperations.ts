@@ -822,7 +822,7 @@ export class StructureOperations {
     context.molemanDigSite = undefined;
     context.lavenderFarm = undefined;
     context.cheeseShop = undefined;
-    context.garage = undefined;
+    context.garage = room.garage;
   }
 
   private renderTownPerimeter(context: RoomGenerationContext): void {

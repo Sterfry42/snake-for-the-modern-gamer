@@ -91,6 +91,7 @@ export const STRUCTURE_PROP_PATTERNS = {
   coasterEntrance: 'RrrrrR/RyyyyR/oooooo/kyyyyk/kyyyyk/ssssss',
   ticketBooth: 'rrrrrr/WWWWWW/oBBBBo/oBBBBo/WWWWWW/oooooo',
   railSign: 'bbbbbb/bhhYhb/bhhhYb/bhhYhb/..ss../..ss..',
+  marketStall: 'rhrhrh/rhrhrh/oooooo/w.WW.w/w.ww.w/oooooo',
   headstone: '..ss../.sSSs./.sShs./.sSSs./ssssss/......',
   poolLadder: '.S..S./.SSSS./.S..S./.SSSS./.S..S./.SSSS.',
 } as const;

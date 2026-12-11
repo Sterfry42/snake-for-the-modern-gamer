@@ -4,11 +4,12 @@ import { parseCoordinateRoomId } from './roomAddress.js';
 import type { TownBuilding, TownStructure } from './town.js';
 import type { RoomArea } from './types.js';
 
-export type TownOutdoorKind = 'garden' | 'graveyard' | 'stalls' | 'detention';
+export type TownOutdoorKind = 'garden' | 'graveyard' | 'stalls' | 'detention' | 'garage';
 export interface TownOutdoorFeature {
   roomId: string;
   kind: TownOutdoorKind;
   bounds: RoomArea;
+  facesSouth: boolean;
 }
 
 export interface TownLandmark {
@@ -25,6 +26,8 @@ export interface ModularTownPlan {
   cols: number;
   rows: number;
   landmark?: TownLandmark;
+  center: { x: number; y: number };
+  board?: { roomId: string; x: number; y: number };
   features: TownOutdoorFeature[];
 }
 
@@ -65,6 +68,33 @@ export function townLandmarkTile(
   return (point.x + point.y) % 4 === 0 ? 'M' : '.';
 }
 
+/** A central pedestrian plaza or shoreline, shared across room boundaries. */
+export function townPlazaTile(plan: ModularTownPlan, roomId: string, x: number, y: number): boolean {
+  const point = worldPoint(plan, roomId, x, y);
+  if (!point) return false;
+  const center = plan.landmark ?? plan.center;
+  if (!center) return false;
+  const rx = plan.landmark ? plan.landmark.radiusX + 2 : 5;
+  const ry = plan.landmark ? plan.landmark.radiusY + 2 : 5;
+  const dx = (point.x + 0.5 - center.x) / rx;
+  const dy = (point.y + 0.5 - center.y) / ry;
+  return dx * dx + dy * dy <= 1;
+}
+
+function townCenter(town: TownStructure, grid: GridConfig): { x: number; y: number } {
+  const coords = town.physicalRoomIds.flatMap((id) => {
+    const coord = parseCoordinateRoomId(id);
+    return coord ? [coord] : [];
+  });
+  if (!coords.length) throw new Error(`No physical rooms for ${town.id}`);
+  const xs = coords.map((point) => point.x);
+  const ys = coords.map((point) => point.y);
+  return {
+    x: (Math.min(...xs) + Math.max(...xs) + 1) * grid.cols / 2,
+    y: (Math.min(...ys) + Math.max(...ys) + 1) * grid.rows / 2,
+  };
+}
+
 function selectLandmark(town: TownStructure, plan: ModularTownPlan): TownLandmark | undefined {
   const rng = createRng(`${town.id}:landmark:v1`);
   const roll = rng();
@@ -86,7 +116,8 @@ function selectLandmark(town: TownStructure, plan: ModularTownPlan): TownLandmar
   const fullCorner = [-1, 0].every((dx) => [-1, 0].every((dy) =>
     occupied.has(`${seamX + dx},${seamY + dy}`),
   ));
-  const kind = roll < 0.10 ? (rng() < 0.5 ? 'lake' : 'chasm') : rng() < 0.5 ? 'park' : 'ruins';
+  const dry = ['ember-waste', 'ember-caverns', 'glass-desert', 'amber-dunes', 'ash-steppe'].includes(town.biomeId);
+  const kind = roll < 0.10 ? (dry || rng() < 0.5 ? 'chasm' : 'lake') : rng() < 0.5 ? 'park' : 'ruins';
   if (!fullCorner) {
     // Keep uncommon major geography on footprints that can support it.
     if (kind === 'lake' || kind === 'chasm') return undefined;
@@ -112,7 +143,9 @@ function intersectsLandmark(plan: ModularTownPlan, roomId: string, bounds: RoomA
 export function planModularTown(town: TownStructure, grid: GridConfig): {
   plan: ModularTownPlan; buildings: TownBuilding[];
 } {
-  const plan: ModularTownPlan = { version: 1, cols: grid.cols, rows: grid.rows, features: [] };
+  const plan: ModularTownPlan = {
+    version: 1, cols: grid.cols, rows: grid.rows, center: townCenter(town, grid), features: [],
+  };
   plan.landmark = selectLandmark(town, plan);
   const rng = createRng(`${town.id}:lots:v1`);
   const tier = town.physicalRoomIds.length >= 8 ? 2 : town.physicalRoomIds.length >= 5 ? 1 : 0;
@@ -124,10 +157,10 @@ export function planModularTown(town: TownStructure, grid: GridConfig): {
   for (const roomId of town.physicalRoomIds) {
     const district = town.districtByRoomId[roomId] ?? 'square';
     for (const facesSouth of [true, false]) {
-      for (const left of [3, cx + 4]) {
-        const top = facesSouth ? 3 : cy + 4;
-        const width = left === 3 ? cx - 6 : grid.cols - left - 3;
-        const height = facesSouth ? cy - 6 : grid.rows - top - 3;
+      for (const left of [2, cx + 3]) {
+        const top = facesSouth ? 2 : cy + 3;
+        const width = left === 2 ? cx - 4 : grid.cols - left - 2;
+        const height = facesSouth ? cy - 4 : grid.rows - top - 2;
         const bounds = { left, top, width, height };
         if (width >= 6 && height >= 4 && !intersectsLandmark(plan, roomId, bounds)) {
           lots.push({ roomId, bounds, facesSouth, district });
@@ -146,7 +179,7 @@ export function planModularTown(town: TownStructure, grid: GridConfig): {
   const required = ['tavern', 'townHall', 'generalStore'] as const;
   const takeLot = (building: TownBuilding): boolean => {
     const minWidth = building.kind === 'tavern' ? 10 : building.kind === 'residentialHome' ? 6 : 7;
-    const minHeight = building.kind === 'tavern' ? 5 : 4;
+    const minHeight = building.kind === 'tavern' ? 7 : 4;
     const eligible = lots.filter((lot) => lot.bounds.width >= minWidth && lot.bounds.height >= minHeight);
     eligible.sort((a, b) => Number(b.district === building.district) - Number(a.district === building.district));
     const lot = eligible[0];
@@ -170,17 +203,27 @@ export function planModularTown(town: TownStructure, grid: GridConfig): {
   for (const home of homes.slice(0, 2)) {
     if (!takeLot(home)) throw new Error(`No required home lot in ${town.id}`);
   }
+  const hall = buildings.find((building) => building.kind === 'townHall');
+  if (hall) plan.board = { roomId: hall.roomId, x: cx + 3, y: cy - 2 };
+
   // Detention is a reserved civic holding area, not a new arrest system.
   const placeFeature = (kind: TownOutdoorKind, preferred: TownBuilding['district']) => {
-    const candidates = [...lots].sort((a, b) => Number(b.district === preferred) - Number(a.district === preferred));
+    const candidates = lots.filter((lot) => kind !== 'garage' ||
+      (lot.facesSouth && lot.bounds.width >= 12 && lot.bounds.height >= 8),
+    ).sort((a, b) => Number(b.district === preferred) - Number(a.district === preferred));
     const lot = candidates[0];
     if (!lot) return false;
     lots.splice(lots.indexOf(lot), 1);
-    plan.features.push({ kind, roomId: lot.roomId, bounds: { ...lot.bounds } });
+    const bounds = kind === 'garage'
+      ? { left: lot.bounds.left, top: lot.bounds.top, width: 12, height: 8 }
+      : { ...lot.bounds };
+    plan.features.push({ kind, roomId: lot.roomId, bounds, facesSouth: lot.facesSouth });
     return true;
   };
-  placeFeature('detention', 'townCenter');
+  if (!placeFeature('detention', 'townCenter')) throw new Error(`No detention lot in ${town.id}`);
   const inventoryRng = createRng(`${town.id}:inventory:v1`);
+  const garageChance = [0.20, 0.45, 0.75][tier]!;
+  if (createRng(`${town.id}:garage:v1`)() < garageChance) placeFeature('garage', 'marketStreet');
   for (const building of available) {
     const weights = OPTIONAL[building.kind];
     if (weights && inventoryRng() < weights[tier]) takeLot(building);
