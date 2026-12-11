@@ -5395,7 +5395,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private tickFrontierBandits(room: RoomSnapshot): void {
-    const head = this.snake.bodySegments[0];
+    const head = this.getPhysicalSnakeBody()[0];
     if (!head) return;
     const local = this.worldToLocalInRoom(room.id, head);
     const enemies = this.enemies.getEnemiesInRoom(room.id);
@@ -5404,9 +5404,9 @@ export class SnakeGame implements QuestRuntime {
         actor.role !== 'bandit' ||
         !actor.id.startsWith('frontier-party:') ||
         !actor.presence?.materialized ||
-        actor.goal?.kind === 'sleep' ||
-        actor.goal?.kind === 'attackActor' ||
-        (actor.opinions.player?.trust ?? 0) >= 50
+        actor.health?.state === 'dead' ||
+        actor.hostility === 'dead' ||
+        actor.hostility === 'downed'
       )
         continue;
       const existing = enemies.find((enemy) => enemy.actorId === actor.id);
@@ -5414,6 +5414,8 @@ export class SnakeGame implements QuestRuntime {
         this.syncActorFromHostileEnemy(existing);
         continue;
       }
+      if (actor.goal?.kind === 'sleep' || (actor.opinions.player?.trust ?? 0) >= 50) continue;
+      // Faction combat must not grant a bandit immunity from noticing the player.
       const track = trackActorTarget(
         room,
         actor.presence.position,
@@ -6731,6 +6733,11 @@ export class SnakeGame implements QuestRuntime {
     this.clearBombedPickups(bomb);
     this.damageBombedEnemies(bomb);
     this.damageBombedAnimals(bomb);
+    this.damageBossesMatching(
+      bomb.roomId,
+      (position) => this.isWithinBombRadius(position, bomb),
+      bomb.damage,
+    );
     const playerDied = this.damagePlayerFromBomb(bomb);
     for (const player of this.getPlayers()) {
       if (
@@ -23276,6 +23283,38 @@ export class SnakeGame implements QuestRuntime {
     return fired;
   }
 
+  /** Match the footprint once per boss, not once per occupied body segment. */
+  private damageBossesMatching(
+    roomId: string,
+    matches: (position: Vector2Like) => boolean,
+    hearts: number,
+    canHit: (id: string) => boolean = () => true,
+  ): string[] {
+    const defeated: string[] = [];
+    const room = this.world.getRoom(roomId);
+    for (const boss of this.bosses.getBossesInRoom(roomId)) {
+      if (
+        !boss.body.some((segment) => {
+          const local = this.worldToLocalInRoom(roomId, segment);
+          return Boolean(room.layout[local.y]?.[local.x]) && matches(local);
+        }) ||
+        !canHit(boss.id)
+      )
+        continue;
+      // Boss health is on a larger scale than ordinary hearts.
+      const hit = this.bosses.damageBoss(boss.id, hearts * 10);
+      if (hit.applied <= 0) continue;
+      if (hit.defeated) defeated.push(boss.id);
+      if (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey') {
+        const score = hit.defeated ? this.resolvePhaseBossDefeat(boss.id, boss.kind) : 0;
+        const callback =
+          boss.kind === 'jason-statham' ? this.jasonDamageCallback : this.freakTurkeyDamageCallback;
+        callback?.(boss.id, hit.defeated, score);
+      }
+    }
+    return defeated;
+  }
+
   damageCarImpactAt(
     roomId: string,
     cells: readonly Vector2Like[],
@@ -23307,6 +23346,14 @@ export class SnakeGame implements QuestRuntime {
       options.cooldowns?.set(id, nowMs);
       return true;
     };
+    result.defeated.push(
+      ...this.damageBossesMatching(
+        roomId,
+        (position) => hitKeys.has(`${position.x},${position.y}`),
+        CAR_IMPACT_DAMAGE_HEARTS,
+        (id) => canHit(`boss:${id}`),
+      ),
+    );
     for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
       if (!hitKeys.has(`${enemy.position.x},${enemy.position.y}`)) continue;
       if (!canHit(`enemy:${enemy.id}`)) continue;
