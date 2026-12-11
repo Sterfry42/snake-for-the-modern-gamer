@@ -57,7 +57,15 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
 
   if (room.goblinCamp && inside(room.goblinCamp.safeArea, x, y)) {
     if (tile === 'L') return prop('campfire', DIRT);
-    if (tile === 'T' || tile === 'S') return prop('goblinTent', DIRT);
+    if (tile === 'T') return prop('goblinTent', DIRT);
+    if (tile === 'S') {
+      const tent = room.goblinCamp.tents.find((p) => near({ x: p.x + 1, y: p.y + 1 }, x, y, 1, 1));
+      if (tent) {
+        if (x === tent.x && y === tent.y + 1) return prop('bedroll', DIRT);
+        if (x === tent.x + 2 && y === tent.y + 1) return prop('crate', DIRT);
+        return prop(null, DIRT);
+      }
+    }
     if (tile === 'E' && room.goblinCamp.tents.some((p) => p.x + 3 === x && p.y + 1 === y))
       return prop('crate');
   }
@@ -65,7 +73,15 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   if (room.tenguCamp) {
     const elder = room.tenguCamp.chieftain;
     if (near(elder, x, y, 9, 8)) {
-      if (tile === 'M') return prop('tenguTent', STONE);
+      if (tile === 'M') {
+        const feather = room.tenguCamp.feathers.find((p) => near({ x: p.x, y: p.y + 2 }, x, y, 1, 1));
+        if (feather) {
+          if (x === feather.x && y === feather.y + 1) return prop('tenguTent', STONE);
+          if (x === feather.x - 1 && y === feather.y + 2) return prop('bedroll', STONE);
+          if (x === feather.x + 1 && y === feather.y + 2) return prop('crate', STONE);
+          return prop(null, STONE);
+        }
+      }
       if (tile === 'L') return prop('campfire', STONE);
     }
   }
@@ -80,21 +96,27 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (mc && at(mc.toilet, x, y) && tile === 'R') return prop('toilet', STONE);
     if (at(restaurant.cashier, x, y) && (tile === 'C' || tile === 'V'))
       return prop(null, STONE);
-    if (ly === 1 && lx >= 2 && lx < 7 && (tile === 'M' || tile === 'V'))
-      return prop(lx === 4 ? (mc ? 'signMc' : 'signCanes') : null, STONE);
+    if (ly === 1 && lx >= 2 && lx < 7 && (tile === 'M' || tile === 'V')) {
+      if (lx === 4) return prop(mc ? 'signMc' : 'signCanes', STONE);
+      return prop(lx === 2 || lx === 6 ? 'menuBoard' : null, STONE);
+    }
     if (tile === 'T' && ly !== b.height - 2) return prop('table', STONE);
     if (tile === 'K') return prop(lx % 2 ? 'stove' : 'sink', STONE);
     if (tile === 'E') {
-      if (ly === 2 && lx === 5) return prop('register');
-      if (ly === 2 && lx === 8) return prop('fridge');
-      if (mc && ly === 2 && lx === 10) return prop('stove');
-      if (mc && ly === 9 && lx === 12) return prop('sink');
-      if (ly === 10 && lx === 2) return prop('trash');
+      const floor = mc
+        ? (ly >= 8 && lx >= 11 ? 0xb8bcb7 : (lx + ly) % 2 === 0 ? 0xb7ab96 : 0xada18e)
+        : ((lx + ly) % 2 === 0 ? 0xa88c69 : 0x9f835f);
+      if (ly === 2 && lx === 5) return prop('register', floor);
+      if (ly === 2 && lx === 8) return prop('fridge', floor);
+      if (mc && ly === 2 && lx === 10) return prop('stove', floor);
+      if (mc && ly === 9 && lx === 12) return prop('sink', floor);
+      if (ly === 10 && lx === 2) return prop('trash', floor);
       if (mc && (ly === 6 || ly === 8)) {
-        if (lx === 3 || lx === 7) return prop('table');
-        if (lx === 2 || lx === 4 || lx === 6 || lx === 8) return prop('chair');
+        if (lx === 3 || lx === 7) return prop('table', floor);
+        if (lx === 2 || lx === 4 || lx === 6 || lx === 8) return prop('chair', floor);
       }
-      if (canes && (ly === 5 || ly === 8) && lx === 4) return prop('chair');
+      if (canes && (ly === 5 || ly === 8) && lx === 4) return prop('chair', floor);
+      return prop(null, floor);
     }
   }
 
@@ -130,7 +152,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   if (room.garage && inside(room.garage.bounds, x, y)) {
     if (tile === 'C') return prop('toolbox', METAL);
     if (tile === 'K') return prop('tire', METAL);
-    if (tile === 'T') return prop('counter', METAL);
+    if (tile === 'T') return prop('workbench', METAL);
   }
   if (room.molemanDigSite && inside(room.molemanDigSite.bounds, x, y)) {
     if (tile === 'D') return prop('digPit', DIRT);
@@ -139,15 +161,25 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (tile === 'L') return prop('lantern', DIRT);
   }
 
-  if (room.village && inside(room.village.safeArea, x, y) && tile === 'L')
-    return prop('lantern', STONE);
+  if (room.village && inside(room.village.safeArea, x, y)) {
+    if (tile === 'L') return prop('lantern', STONE);
+    if (tile === 'E') {
+      const village = room.village;
+      const dx = x - village.safeArea.left;
+      const dy = y - village.safeArea.top;
+      if (!village.residents.some((p) => at(p, x, y)) && !at(village.shopkeeper, x, y)) {
+        if (dx === 1 && dy === 6) return prop(village.archetype === 'farming' ? 'hay' : 'barrel');
+        if (dx === 16 && dy === 7) return prop(village.archetype === 'fishing' ? 'net' : 'bench');
+      }
+    }
+  }
 
   if (room.allNiteDiner && near(room.allNiteDiner.cook, x, y, 7, 5)) {
     if (tile === 'R') return prop('table', STONE);
     if (tile === 'P') return prop('chair', STONE);
     if (tile === 'L') return prop('lantern', STONE);
     if (tile === 'F') return prop('stove', STONE);
-    if (tile === 'N') return prop('signCanes', STONE);
+    if (tile === 'N') return prop(x === room.allNiteDiner.cook.x ? 'signDiner' : null, STONE);
   }
   if (room.fireworkStand && near(room.fireworkStand.vendor, x, y, 10, 5)) {
     if (tile === 'F') return prop('fireworks', STONE);
@@ -180,6 +212,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
       if (tile === 'F') return prop('barrel', WOOD);
     }
     if (template === 'generalStore' && tile === 'M') return prop('crate', WOOD);
+    if (template === 'generalStore' && tile === 'S') return prop('bookshelf', WOOD);
     if (template === 'butcherShop') {
       if (tile === 'F') return prop('meat', WOOD);
       if (tile === 'R') return prop('table', WOOD);
@@ -194,7 +227,18 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (template === 'townHall' && (tile === 'M' || tile === 'S'))
       return prop('documents', WOOD);
     if (template === 'residentialHome' && tile === 'R') return prop('table', WOOD);
+    if (template === 'residentialHome' && tile === 'S') return prop('bookshelf', WOOD);
     if (template === 'thievesGuild' && tile === 'M') return prop('chest', WOOD);
+  }
+  if (room.questGiver && !room.village && !room.town && !room.shrine && !room.roadsideMonument &&
+      !room.jackalopeLodge && !room.lavenderFarm && !room.cheeseShop &&
+      tile === 'W' && near(room.questGiver, x, y, 3, 2)) {
+    const dx = x - room.questGiver.x;
+    const dy = y - room.questGiver.y;
+    if (dx === -2 && dy === -2) return prop('bookshelf');
+    if (dx === 2 && dy === -2) return prop('bedroll');
+    if (dx === -2 && dy === 1) return prop('table');
+    if (dx === 2 && dy === 1) return prop('candle');
   }
   return undefined;
 }
