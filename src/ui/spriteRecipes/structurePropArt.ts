@@ -87,6 +87,10 @@ export const STRUCTURE_PROP_PATTERNS = {
   coolWater: '.ssss./sBBBBs/sBhBBs/sBBBBs/.ssss./......',
   brazier: '..Y.../.RyY../.RRRy./ssssss/.sSSs./..ss..',
   altar: '..pp../.pPPp./.pppp./SSSSSS/.ssss./ssssss',
+  trainEntrance: 'rrrrrr/oooooo/hBooBh/hBooBh/hBooBh/ssssss',
+  coasterEntrance: 'RrrrrR/RyyyyR/oooooo/kyyyyk/kyyyyk/ssssss',
+  ticketBooth: 'rrrrrr/WWWWWW/oBBBBo/oBBBBo/WWWWWW/oooooo',
+  railSign: 'bbbbbb/bhhYhb/bhhhYb/bhhYhb/..ss../..ss..',
   poolLadder: '.S..S./.SSSS./.S..S./.SSSS./.S..S./.SSSS.',
 } as const;
 
