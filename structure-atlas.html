@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snake Structure Atlas</title>
+    <style>
+      :root { color-scheme: dark; font: 15px/1.5 system-ui, sans-serif; }
+      body { margin: 1.5rem auto; max-width: 1200px; padding: 0 1rem; background: #1d211e; color: #efeee8; }
+      h1, h2 { line-height: 1.2; }
+      .controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin: 1rem 0; }
+      input, select, button { font: inherit; padding: .3rem; }
+      .rooms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 1rem; }
+      .rooms canvas { width: 100%; height: auto; background: #242923; image-rendering: pixelated; }
+      .atlas { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: .6rem; }
+      .tile { display: flex; flex-direction: column; align-items: center; padding: .6rem; background: #2b312b; border-radius: 4px; }
+      .tile canvas { background: #52634a; image-rendering: pixelated; }
+      .enlarged { width: 72px; height: 72px; margin-top: .35rem; }
+      .caption { color: #c1c5b9; }
+    </style>
+  </head>
+  <body>
+    <h1>Snake Structure Atlas</h1>
+    <p class="caption">Developer-only semantic previews from real layout placers and runtime sprite recipes. Not a full Phaser screenshot; NPCs, weather, lighting and dynamic overlays are omitted.</p>
+    <h2>Structure comparison</h2>
+    <div class="controls">
+      <label>Structure <select id="structure"></select></label>
+      <label>Seed <input id="seed" value="snake-art-1" /></label>
+      <label>Biome <select id="biome">
+        <option value="verdigris-basin">Verdigris Basin</option>
+        <option value="jade-peak-province">Jade Peak</option>
+        <option value="liberty-badlands">Liberty Badlands</option>
+        <option value="provence-valley">Provence Valley</option>
+        <option value="elderwood-maze">Elderwood</option>
+      </select></label>
+      <label><input type="checkbox" id="collision" /> Solid tiles</label>
+      <label><input type="checkbox" id="glyphs" /> Raw glyphs</label>
+      <button id="generate">Generate</button>
+    </div>
+    <p id="status" role="status" class="caption"></p>
+    <p id="tile-inspector" role="status" class="caption">Select any tile in either preview to inspect its legacy glyph and resolved art.</p>
+    <div class="rooms">
+      <section><h3>Legacy glyph mapping</h3><canvas id="old"></canvas></section>
+      <section><h3>Contextual decoration</h3><canvas id="new"></canvas></section>
+    </div>
+    <h2>Shared prop catalogue</h2>
+    <div class="controls">
+      <label>Filter <input id="filter" placeholder="tent, cheese, fire..." /></label>
+      <label>Background <select id="background">
+        <option value="#52634a">Grass</option>
+        <option value="#6d5845">Wood</option>
+        <option value="#b7ab96">Stone</option>
+        <option value="#36323e">Cave</option>
+      </select></label>
+    </div>
+    <p class="caption">Each card shows the actual recipe at native 24px and 3× nearest-neighbor scale.</p>
+    <div id="atlas" class="atlas"></div>
+    <script type="module" src="/src/dev/structureAtlas.ts"></script>
+  </body>
+</html>

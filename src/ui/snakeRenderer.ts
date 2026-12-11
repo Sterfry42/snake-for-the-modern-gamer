@@ -1,3 +1,9 @@
+import {
+  roomDecorationAt,
+  roomDecorationSignature,
+  structureBarrierMarks,
+  structureBarrierMaterial,
+} from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import {
   actorWorldTextureSize,
@@ -61,6 +67,14 @@ import {
   type VegetationSpriteVariant,
 } from './spriteRecipes/vegetationRecipe.js';
 import type { EnemyInstance, BulletInstance } from '../systems/enemies.js';
+import { firearmDirections, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { traceProjectileCells } from '../systems/projectileGeometry.js';
+import {
+  heldWeaponRecipe,
+  heldWeaponVariant,
+  type HeldWeaponVariant,
+} from './spriteRecipes/heldWeaponRecipe.js';
+import { advancedProjectileAppearance } from './presentation/projectileAppearance.js';
 import type { AnimalInstance } from '../animals/types.js';
 import type { BombInstance, FootballInstance } from '../game/snakeGame.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
@@ -150,6 +164,7 @@ interface SnakeRenderOptions {
   ghostly?: boolean;
   direction?: Vector2Like;
   snakeRenderStyle?: 'sprite' | 'retro-grid';
+  equippedWeaponId?: string | null;
   characterMode?: 'snake' | 'raccoon';
   hiddenAppleTile?: Vector2Like;
   otherPlayers?: readonly {
@@ -161,6 +176,7 @@ interface SnakeRenderOptions {
     direction: Vector2Like;
     color?: number;
     appearance?: import('../players/playerTypes.js').PlayerAppearance;
+    equippedWeaponId?: string | null;
   }[];
   localPlayerName?: string;
   snakePalette?: SnakeSpritePalette;
@@ -277,11 +293,17 @@ export class SnakeRenderer {
   private dlss5LightGlowFx: Phaser.FX.Glow | null = null;
   private readonly otherSnakeSprites = new Map<
     string,
-    { sprites: Phaser.GameObjects.Image[]; hat: Phaser.GameObjects.Image }
+    {
+      sprites: Phaser.GameObjects.Image[];
+      hat: Phaser.GameObjects.Image;
+      weapon: Phaser.GameObjects.Image;
+    }
   >();
   private readonly snakeSprites: Phaser.GameObjects.Image[] = [];
   private readonly snakeLayer: Phaser.GameObjects.Container;
   private readonly hatSprite: Phaser.GameObjects.Image;
+  private readonly heldWeaponSprite: Phaser.GameObjects.Image;
+  private readonly heldWeaponTextureKeys: Record<HeldWeaponVariant, string>;
   private wallGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
@@ -415,6 +437,11 @@ export class SnakeRenderer {
       .setDepth(SNAKE_LAYER_DEPTH + 1)
       .setVisible(false)
       .setOrigin(0.5, 0.5);
+    this.heldWeaponTextureKeys = this.spriteFactory.ensureRecipe(heldWeaponRecipe, 32, null);
+    this.heldWeaponSprite = this.scene.add
+      .image(0, 0, this.heldWeaponTextureKeys.revolver)
+      .setDepth(SNAKE_LAYER_DEPTH + 1)
+      .setVisible(false);
     this.emoticonBubbleGraphics = this.scene.add
       .graphics()
       .setDepth(SNAKE_LAYER_DEPTH + 2)
@@ -647,6 +674,16 @@ export class SnakeRenderer {
     }
     const action = opts.arcaneAction;
     const headPosition = snakeBody[0];
+    this.drawHeldWeapon(
+      this.heldWeaponSprite,
+      opts.renderRooms || opts.ghostly ? null : opts.equippedWeaponId,
+      headPosition,
+      opts.direction ?? { x: 1, y: 0 },
+      room,
+      currentRoomId,
+      'snake',
+      roomPlacements,
+    );
     if (action && (action.roomId !== currentRoomId || opts.renderRooms || !headPosition)) {
       this.lastArcaneSequence = action.sequence;
       this.arcanePresentationStart = Number.NEGATIVE_INFINITY;
@@ -720,9 +757,11 @@ export class SnakeRenderer {
     this.otherSnakeSprites.forEach((retained) => {
       retained.sprites.forEach((sprite) => sprite.setVisible(false));
       retained.hat.setVisible(false);
+      retained.weapon.setVisible(false);
     });
     this.snakeLayer.setVisible(false);
     this.hatSprite.setVisible(false);
+    this.heldWeaponSprite.setVisible(false);
     this.emoticonBubbleGraphics.clear();
     this.emoticonBubbleText.setVisible(false);
     this.furnitureSprites.forEach((sprite) => sprite.setVisible(false));
@@ -1238,7 +1277,9 @@ export class SnakeRenderer {
       '|' +
       (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
-      (room.layer?.kind ?? '') +
+      (room.layer?.templateId ?? '') +
+      '|' +
+      roomDecorationSignature(room) +
       '|' +
       paletteConfig.grid.color +
       ',' +
@@ -1403,8 +1444,13 @@ export class SnakeRenderer {
         const rectX = x * this.grid.cell;
         const rectY = y * this.grid.cell;
         this.renderDiagnostics.staticTileCount += 1;
+        const decoration = roomDecorationAt(room, x, y);
         const villageDressing = villageDressingAt(room.village, x, y, tile);
-        if (villageDressing) {
+        if (decoration?.floor !== undefined) {
+          this.graphics
+            .fillStyle(decoration.floor, 1)
+            .fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        } else if (villageDressing) {
           this.drawVillageDressingTile(rectX, rectY, villageDressing, x, y);
         } else if (tile === '.' && roadCells?.has(`${x},${y}`)) {
           const color = (x + y) % 3 === 0 ? 0x68675f : 0x62625b;
@@ -1931,6 +1977,14 @@ export class SnakeRenderer {
           this.wallGraphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
           this.wallGraphics.lineStyle(2, room.wallOutlineColor, 0.85);
           this.wallGraphics.strokeRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        }
+        const material = structureBarrierMaterial(room, x, y);
+        if (material) {
+          for (const mark of structureBarrierMarks(material, this.grid.cell)) {
+            this.wallGraphics
+              .fillStyle(mark.color, mark.alpha)
+              .fillRect(rectX + mark.x, rectY + mark.y, mark.width, mark.height);
+          }
         }
       }
     }
@@ -2823,7 +2877,10 @@ export class SnakeRenderer {
     const scenery: RoomScenerySprite[] = [];
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
-        const variant = furnitureVariantForTile(room.layout[y][x]);
+        const decoration = roomDecorationAt(room, x, y);
+        const variant = decoration
+          ? decoration.variant
+          : furnitureVariantForTile(room.layout[y][x]);
         if (variant) {
           scenery.push({
             x,
@@ -3780,6 +3837,41 @@ export class SnakeRenderer {
       }
   }
 
+  private drawHeldWeapon(
+    sprite: Phaser.GameObjects.Image,
+    weaponId: string | null | undefined,
+    headPosition: Vector2Like | undefined,
+    facing: Vector2Like,
+    room: RoomSnapshot,
+    currentRoomId: string,
+    identity: string,
+    roomPlacements?: ReadonlyMap<string, RoomPlacement>,
+  ): void {
+    const weapon = heldWeaponVariant(weaponId);
+    const head = headPosition
+      ? this.getRenderTilePosition(headPosition, currentRoomId, room, roomPlacements)
+      : undefined;
+    if (!weapon || !head) {
+      sprite.setVisible(false);
+      return;
+    }
+    const position = this.getPresentationTilePosition(`${identity}:0`) ?? head;
+    const offset = {
+      x: -facing.y * this.grid.cell * 0.34,
+      y: facing.x * this.grid.cell * 0.34,
+    };
+    sprite
+      .setTexture(this.heldWeaponTextureKeys[weapon])
+      .setPosition(
+        this.scaledPx((position.x + 0.5) * this.grid.cell + offset.x),
+        this.scaledPx((position.y + 0.5) * this.grid.cell + offset.y),
+      )
+      .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
+      .setRotation(Math.atan2(facing.y, facing.x))
+      .setVisible(true);
+    this.registerRetainedPresentationTarget(`${identity}:0`, sprite, offset);
+  }
+
   private drawOtherPlayers(
     room: RoomSnapshot,
     currentRoomId: string,
@@ -3792,6 +3884,7 @@ export class SnakeRenderer {
       if (players.some((player) => player.id === id)) continue;
       retained.sprites.forEach((sprite) => sprite.destroy());
       retained.hat.destroy();
+      retained.weapon.destroy();
       this.otherSnakeSprites.delete(id);
     }
     for (const player of players) {
@@ -3803,9 +3896,23 @@ export class SnakeRenderer {
             .image(0, 0, this.hatTextureKeys['hat-up'])
             .setDepth(SNAKE_LAYER_DEPTH + 1)
             .setVisible(false),
+          weapon: this.scene.add
+            .image(0, 0, this.heldWeaponTextureKeys.revolver)
+            .setDepth(SNAKE_LAYER_DEPTH + 1)
+            .setVisible(false),
         };
         this.otherSnakeSprites.set(player.id, retained);
       }
+      this.drawHeldWeapon(
+        retained.weapon,
+        player.equippedWeaponId,
+        player.presentationBody?.[0] ?? player.body[0],
+        player.direction,
+        room,
+        currentRoomId,
+        `player:${player.id}`,
+        roomPlacements,
+      );
       if (player.appearance?.renderStyle === 'retro-grid') {
         this.drawRetroGridSnake(
           room,
@@ -4214,7 +4321,8 @@ export class SnakeRenderer {
 
   private drawEnemyArcaneAction(enemy: EnemyInstance, offset: Vector2Like): void {
     const action = enemy.arcaneAction;
-    if (!action && !(enemy.potionTicks && enemy.potionTicks > 0)) return;
+    const firearmAction = enemy.firearmAction;
+    if (!action && !firearmAction && !(enemy.potionTicks && enemy.potionTicks > 0)) return;
     const cell = this.grid.cell;
     const x = (offset.x + enemy.position.x + 0.5) * cell;
     const y = (offset.y + enemy.position.y + 0.5) * cell;
@@ -4230,6 +4338,41 @@ export class SnakeRenderer {
         this.roomPlacements.get(enemy.roomId)?.room,
         enemy.position,
       );
+    const weapon = getAdvancedFirearm(enemy.firearmId);
+    if (weapon && firearmAction) {
+      const progress = 1 - firearmAction.ticks / firearmAction.duration;
+      const color = weapon.aim === 'free' ? 0xff4e57 : 0xffbd68;
+      const room = this.roomPlacements.get(enemy.roomId)?.room;
+      g.lineStyle(2, color, 0.8).strokeCircle(x, y, cell * (0.42 + progress * 0.24));
+      const range = Math.min(weapon.range, Math.hypot(this.grid.cols, this.grid.rows));
+      for (const direction of firearmDirections(
+        weapon,
+        firearmAction.direction,
+        firearmAction.direction,
+      )) {
+        const end = {
+          x: enemy.position.x + direction.x * range,
+          y: enemy.position.y + direction.y * range,
+        };
+        for (const tile of traceProjectileCells(enemy.position, end)) {
+          if (
+            tile.x < 0 ||
+            tile.y < 0 ||
+            tile.x >= this.grid.cols ||
+            tile.y >= this.grid.rows ||
+            room?.layout[tile.y]?.[tile.x] === '#' ||
+            room?.layout[tile.y]?.[tile.x] === '%'
+          )
+            break;
+          g.fillStyle(color, 0.07 + progress * 0.13).fillRect(
+            (offset.x + tile.x) * cell,
+            (offset.y + tile.y) * cell,
+            cell,
+            cell,
+          );
+        }
+      }
+    }
     if ((enemy.potionTicks ?? 0) > 0) {
       g.lineStyle(2, enemy.potionEffect === 'shield' ? 0x8fddff : 0xa9df70, 0.65).strokeCircle(
         x,
@@ -4429,6 +4572,7 @@ export class SnakeRenderer {
         this.grid.cell,
         this.paletteForBullet(bullet),
       );
+      const appearance = advancedProjectileAppearance(bullet);
       const presentationPosition = this.getPresentationTilePosition(`projectile:${bullet.id}`);
       sprite
         .setTexture(textureKeys['bullet'])
@@ -4442,7 +4586,11 @@ export class SnakeRenderer {
               this.grid.cell / 2,
           ),
         )
-        .setDisplaySize(this.scaledPx(bulletSize), this.scaledPx(bulletSize))
+        .setDisplaySize(
+          this.scaledPx(appearance ? this.grid.cell * appearance.width : bulletSize),
+          this.scaledPx(appearance ? this.grid.cell * appearance.height : bulletSize),
+        )
+        .setRotation(appearance ? Math.atan2(bullet.direction.y, bullet.direction.x) : 0)
         .setVisible(true);
       this.registerRetainedPresentationTarget(`projectile:${bullet.id}`, sprite);
     });
@@ -4908,6 +5056,17 @@ export class SnakeRenderer {
   }
 
   private paletteForBullet(bullet: BulletInstance): EnemySpritePalette {
+    const appearance = advancedProjectileAppearance(bullet);
+    if (appearance) {
+      return {
+        bodyColor: appearance.fill,
+        accentColor: appearance.fill,
+        outlineColor: appearance.outline,
+        eyeColor: '#fff8ef',
+        bulletColor: appearance.fill,
+        bulletOutlineColor: appearance.outline,
+      };
+    }
     if (bullet.magic === 'firebolt')
       return {
         bodyColor: '#ff7733',

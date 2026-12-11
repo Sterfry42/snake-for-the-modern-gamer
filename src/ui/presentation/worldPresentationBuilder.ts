@@ -1,3 +1,5 @@
+import { roomDecorationAt, roomDecorationSignature } from './roomDecoration.js';
+import { isSolidTile } from '../../world/tiles.js';
 import type { ComputerLocation } from '../../computers/computerWorld.js';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { AnimalInstance } from '../../animals/types.js';
@@ -18,7 +20,11 @@ import {
 import { resolveRenderTile } from './tileVisualResolver.js';
 import type { RenderRoom, RenderSprite, WorldRenderScene } from './worldRenderScene.js';
 import type { NpcVisualDescriptor, WorldVisualAssetResolver } from './worldVisualAssets.js';
-import { furnitureVariantForTile } from '../spriteRecipes/furnitureRecipe.js';
+import {
+  furnitureVariantForTile,
+  type FurnitureSpriteVariant,
+} from '../spriteRecipes/furnitureRecipe.js';
+import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 const FREAKER_RAINBOW = [0xff4fd8, 0xff7b54, 0xffd166, 0x6eff95, 0x5fd7ff, 0xb46cff] as const;
 
@@ -59,8 +65,20 @@ export interface BuildWorldPresentationOptions {
   roomCache?: PresentationRoomCache;
 }
 
+interface FurnitureDescriptor {
+  x: number;
+  y: number;
+  variant: FurnitureSpriteVariant;
+}
+
+interface CachedPresentationRoom {
+  signature: string;
+  room: RenderRoom;
+  furniture: readonly FurnitureDescriptor[];
+}
+
 export class PresentationRoomCache {
-  private readonly entries = new Map<string, { signature: string; room: RenderRoom }>();
+  private readonly entries = new Map<string, CachedPresentationRoom>();
 
   get(
     room: RoomSnapshot,
@@ -72,6 +90,7 @@ export class PresentationRoomCache {
       room.biomeId,
       room.backgroundColor,
       room.wallColor,
+      roomDecorationSignature(room),
       placement,
       structures,
     ]);
@@ -79,13 +98,22 @@ export class PresentationRoomCache {
     if (existing?.signature === signature) return existing.room;
     const rendered = buildRenderRoom(room, placement, structures);
     this.entries.delete(room.id);
-    this.entries.set(room.id, { signature, room: rendered });
+    this.entries.set(room.id, {
+      signature,
+      room: rendered,
+      furniture: describeFurniture(room, structures),
+    });
     while (this.entries.size > 9) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
       this.entries.delete(oldest);
     }
     return rendered;
+  }
+
+  /** Only call after get() for the same room/placement in the current scene build. */
+  furnitureFor(roomId: string): readonly FurnitureDescriptor[] | undefined {
+    return this.entries.get(roomId)?.furniture;
   }
 }
 
@@ -131,7 +159,14 @@ export function buildWorldPresentationScene(
   for (const entry of options.rooms) {
     const placement = placements.get(entry.room.id);
     if (!placement) continue;
-    pushRoomSprites(sprites, entry, placement, options.grid, options.assets);
+    pushRoomSprites(
+      sprites,
+      entry,
+      placement,
+      options.grid,
+      options.assets,
+      options.roomCache?.furnitureFor(entry.room.room.id),
+    );
     for (const cell of entry.room.farm ?? []) {
       if (!cell.crop) continue;
       const position = localRenderPoint(cell, placement);
@@ -173,7 +208,14 @@ function buildRenderRoom(
   const tiles = room.layout.flatMap((row, y) =>
     [...row].map((tile, x) => {
       const effectiveTile = solidStructureCells.get(`${x},${y}`) ?? tile;
-      return resolveRenderTile(room, effectiveTile, x + placement.offsetX, y + placement.offsetY);
+      return resolveRenderTile(
+        room,
+        effectiveTile,
+        x + placement.offsetX,
+        y + placement.offsetY,
+        x,
+        y,
+      );
     }),
   );
   return {
@@ -221,6 +263,7 @@ function pushRoomSprites(
   placement: RenderRoomPlacement,
   grid: GridConfig,
   assets: WorldVisualAssetResolver,
+  furniture?: readonly FurnitureDescriptor[],
 ): void {
   const activeApple = entry.apple ?? entry.room.apples ?? null;
   if (activeApple && activeApple.roomId === entry.room.id) {
@@ -294,7 +337,7 @@ function pushRoomSprites(
       roomId: entry.room.id,
     });
   }
-  pushRoomItemSprites(sprites, entry, placement, assets);
+  pushRoomItemSprites(sprites, entry, placement, assets, furniture);
   pushPlacedStructureSprites(sprites, entry, placement);
   pushAuthoredNpcs(sprites, entry.room.room, placement, assets);
   for (const npc of entry.runtimeNpcs ?? []) {
@@ -454,9 +497,16 @@ function pushRoomItemSprites(
   entry: PresentationRoomInput,
   placement: RenderRoomPlacement,
   assets: WorldVisualAssetResolver,
+  furniture?: readonly FurnitureDescriptor[],
 ): void {
   const room = entry.room.room;
-  pushFurnitureSprites(sprites, room, placement, assets);
+  pushFurnitureSprites(
+    sprites,
+    room,
+    placement,
+    assets,
+    furniture ?? describeFurniture(room, placedStructuresForRoom(entry.room.structures)),
+  );
   if (entry.computer?.roomId === room.id) {
     pushSprite(sprites, {
       id: entry.computer.id,
@@ -511,13 +561,14 @@ function pushRoomItemSprites(
     });
   }
   for (const bullet of entry.bullets ?? entry.room.bullets ?? []) {
+    const appearance = advancedProjectileAppearance(bullet);
     pushSprite(sprites, {
       id: `projectile:${bullet.id}`,
       kind: 'projectile',
       position: localRenderPoint(bullet.position, placement),
-      width: 0.34,
-      height: 0.34,
-      color: bullet.owner === 'player' ? 0xffe0a3 : 0xffd166,
+      width: appearance?.width ?? 0.34,
+      height: appearance?.height ?? 0.34,
+      color: appearance?.color ?? (bullet.owner === 'player' ? 0xffe0a3 : 0xffd166),
       visual: assets.getProjectileTexture(bullet),
       roomId: bullet.roomId,
       facing: bullet.direction,
@@ -550,28 +601,83 @@ function pushRoomItemSprites(
   }
 }
 
+/** Static props are resolved once per presentation-room cache revision. */
+function describeFurniture(
+  room: RoomSnapshot,
+  structures: readonly PlacedStructure[],
+): FurnitureDescriptor[] {
+  const solid = new Set<string>();
+  for (const structure of structures) {
+    for (const cell of structure.cells) {
+      if (cell.solid) solid.add(`${cell.localX},${cell.localY}`);
+    }
+  }
+  const result: FurnitureDescriptor[] = [];
+  for (let y = 0; y < room.layout.length; y += 1) {
+    const row = room.layout[y] ?? '';
+    for (let x = 0; x < row.length; x += 1) {
+      if (isSolidTile(row[x]) || solid.has(`${x},${y}`)) continue;
+      const decoration = roomDecorationAt(room, x, y);
+      const variant = decoration ? decoration.variant : furnitureVariantForTile(row[x] ?? '');
+      if (variant) result.push({ x, y, variant });
+    }
+  }
+  // The dedicated transit renderer remains authoritative top-down. These
+  // billboards make the same entrances legible in first-person projection.
+  const occupied = new Set(result.map((item) => `${item.x},${item.y}`));
+  function addTransit(x: number, y: number, variant: FurnitureSpriteVariant): void {
+    const tile = room.layout[y]?.[x];
+    const key = `${x},${y}`;
+    if (!tile || isSolidTile(tile) || solid.has(key) || occupied.has(key)) return;
+    result.push({ x, y, variant });
+    occupied.add(key);
+  }
+  const train = room.bulletTrainStation;
+  if (train) {
+    if (room.layout[train.entranceY]?.[train.entranceX] === '@')
+      addTransit(train.entranceX, train.entranceY, 'trainEntrance');
+    for (const item of train.decorations) {
+      switch (item.type) {
+        case 'lantern':
+          addTransit(item.x, item.y, 'lantern');
+          break;
+        case 'ticket-booth':
+          addTransit(item.x, item.y, 'ticketBooth');
+          break;
+        case 'bench':
+          addTransit(item.x, item.y, 'bench');
+          break;
+        case 'sign':
+          addTransit(item.x, item.y, 'railSign');
+          break;
+      }
+    }
+  }
+  const coaster = room.rollercoasterStation;
+  if (coaster && room.layout[coaster.entranceY]?.[coaster.entranceX] === 'C')
+    addTransit(coaster.entranceX, coaster.entranceY, 'coasterEntrance');
+  return result;
+}
+
 function pushFurnitureSprites(
   sprites: RenderSprite[],
   room: RoomSnapshot,
   placement: RenderRoomPlacement,
   assets: WorldVisualAssetResolver,
+  furniture: readonly FurnitureDescriptor[],
 ): void {
-  for (let y = 0; y < room.layout.length; y += 1) {
-    const row = room.layout[y] ?? '';
-    for (let x = 0; x < row.length; x += 1) {
-      const variant = furnitureVariantForTile(row[x] ?? '');
-      if (!variant) continue;
-      pushSprite(sprites, {
-        id: `furniture:${room.id}:${variant}:${x},${y}`,
-        kind: 'furniture',
-        position: localRenderPoint({ x, y }, placement),
-        width: 0.8,
-        height: 0.8,
-        color: 0x8f5a67,
-        visual: assets.getFurnitureTexture(variant),
-        roomId: room.id,
-      });
-    }
+  for (const item of furniture) {
+    const { x, y, variant } = item;
+    pushSprite(sprites, {
+      id: `furniture:${room.id}:${variant}:${x},${y}`,
+      kind: 'furniture',
+      position: localRenderPoint({ x, y }, placement),
+      width: 0.8,
+      height: 0.8,
+      color: 0x8f5a67,
+      visual: assets.getFurnitureTexture(variant),
+      roomId: room.id,
+    });
   }
 }
 

@@ -1,6 +1,7 @@
 import type { Actor } from '../../actors/actorTypes.js';
 import { actorVisualIdentity, type ActorVisualIdentity } from '../../actors/actorVisualIdentity.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
+import { drawStructureProp } from './structurePropArt.js';
 
 type FrontierPropKind = 'body' | 'grave' | 'campfire' | 'outpost';
 
@@ -78,11 +79,7 @@ export const frontierPropRecipe: RuntimeSpriteRecipe<FrontierPropKind, Record<st
       pixel(3, 2, 2, 1, '#a33d39');
       pixel(3, 4, 2, 2, '#29252a');
     } else {
-      pixel(1, 6, 6, 1, '#62412a');
-      pixel(2, 4, 4, 2, '#ed7733');
-      pixel(3, 2, 2, 4, '#ffce63');
-      pixel(4, 1, 1, 2, '#ffce63');
-      pixel(4, 4, 1, 2, '#fff1bd');
+      drawStructureProp(context, 'campfire', size);
     }
   },
 };

@@ -1,5 +1,11 @@
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { drawPixels } from './spriteGeometry.js';
+import {
+  drawStructureProp,
+  isStructurePropVariant,
+  STRUCTURE_PROP_VARIANTS,
+  type StructurePropVariant,
+} from './structurePropArt.js';
 
 export type FurnitureSpriteVariant =
   | 'couch'
@@ -9,7 +15,8 @@ export type FurnitureSpriteVariant =
   | 'lamp'
   | 'garden'
   | 'gardenReady'
-  | 'computer';
+  | 'computer'
+  | StructurePropVariant;
 
 export interface FurnitureSpritePalette {
   couch: { fill: string; accent: string; outline: string };
@@ -52,6 +59,7 @@ const VARIANTS: readonly FurnitureSpriteVariant[] = [
   'garden',
   'gardenReady',
   'computer',
+  ...STRUCTURE_PROP_VARIANTS,
 ];
 
 function drawSprite(
@@ -79,6 +87,10 @@ export const furnitureSpriteRecipe: RuntimeSpriteRecipe<
     return JSON.stringify(palette);
   },
   draw(context, variant, size, palette): void {
+    if (isStructurePropVariant(variant)) {
+      drawStructureProp(context, variant, size);
+      return;
+    }
     if (variant === 'computer') {
       drawSprite(context, size, (pixelSize) => {
         drawPixels(

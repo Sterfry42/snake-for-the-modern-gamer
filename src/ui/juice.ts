@@ -2707,6 +2707,35 @@ export class JuiceManager {
     this.flashLine(x + dx * 5, y + dy * 5, x + dx * 16, y + dy * 16, 0xffe7ad, 2, 75);
   }
 
+  playerSword(cells: readonly { x: number; y: number }[], cellSize: number): void {
+    this.playTone({
+      frequency: 840,
+      frequencyEnd: 240,
+      duration: 0.14,
+      type: 'triangle',
+      volume: 0.08,
+    });
+    for (const cell of cells) {
+      const slash = this.scene.add.rectangle(
+        cell.x,
+        cell.y,
+        cellSize * 0.88,
+        cellSize * 0.88,
+        0xdbeafe,
+        0.5,
+      );
+      slash.setDepth(27).setStrokeStyle(1, 0xffffff, 0.85);
+      this.overlayLayer.add(slash);
+      this.scene.tweens.add({
+        targets: slash,
+        alpha: 0,
+        scale: 0.65,
+        duration: 160,
+        onComplete: () => slash.destroy(),
+      });
+    }
+  }
+
   playerShot(worldX: number, worldY: number, dx: number, dy: number) {
     this.playTone({
       frequency: 520,

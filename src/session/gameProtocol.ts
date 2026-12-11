@@ -337,6 +337,13 @@ export function isClientCommand(value: unknown): value is ClientCommand {
       return (
         (value.action === 'fire' || value.action === 'bomb') &&
         isCardinalDirection(value.direction) &&
+        (value.aim === undefined || (value.action === 'fire' && isUnitAim(value.aim))) &&
+        (value.aimDistance === undefined ||
+          (value.action === 'fire' &&
+            typeof value.aimDistance === 'number' &&
+            Number.isFinite(value.aimDistance) &&
+            value.aimDistance >= 0 &&
+            value.aimDistance <= 100)) &&
         (value.presentationId === undefined ||
           (typeof value.presentationId === 'number' &&
             Number.isSafeInteger(value.presentationId) &&
@@ -438,6 +445,18 @@ const RELATIONSHIP_CHOICES = new Set([
 
 function validIdentifier(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 256;
+}
+
+function isUnitAim(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.x === 'number' &&
+    typeof value.y === 'number' &&
+    Number.isFinite(value.x) &&
+    Number.isFinite(value.y) &&
+    Math.hypot(value.x, value.y) > 0 &&
+    Math.hypot(value.x, value.y) <= 1.000001
+  );
 }
 
 function isCardinalDirection(value: unknown): boolean {

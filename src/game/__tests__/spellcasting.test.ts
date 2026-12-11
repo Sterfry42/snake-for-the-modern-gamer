@@ -66,6 +66,25 @@ describe('arcane spell verbs', () => {
     ).toBe(false);
   });
 
+  it('targets a boss body with Magic Missile and applies the shared health scale', () => {
+    const game = makeGame();
+    const { x, y, roomId } = localHead(game);
+    const head = game.getSnakeBody()[0]!;
+    game.spawnInsultedAngelBoss();
+    const boss = game.getBosses(roomId).find((entry) => entry.kind === 'angel')!;
+    boss.body = [
+      { x: head.x + 1, y: head.y },
+      { x: head.x + 2, y: head.y },
+    ];
+    const before = boss.health;
+    expect(game.castMagicMissile()).toEqual({ hit: true, defeated: null });
+    expect(boss.health).toBe(before - 10);
+    expect(game.castArcanePulseBlast()).toEqual({ affected: 1, defeated: 0 });
+    expect(boss.health).toBe(before - 20);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(y).toBeGreaterThanOrEqual(0);
+  });
+
   it('firebolt hits an enemy in the facing lane or flies as a bullet', () => {
     const game = makeGame();
     game.forceDirection(1, 0);

@@ -441,6 +441,25 @@ describe('AnimalManager', () => {
       expect(manager.getAnimalsInRoom('0,0,0')).toHaveLength(0);
     });
 
+    it('damages only the selected identity when animals overlap', () => {
+      const rabbit: AnimalInstance = {
+        id: 'first',
+        type: 'rabbit',
+        roomId: '0,0,0',
+        position: { x: 10, y: 10 },
+        direction: { x: 1, y: 0 },
+        moveCooldown: 0,
+        isTamed: false,
+        flashTicks: 0,
+        currentHearts: 2,
+      };
+      manager['animals'].set('0,0,0', [rabbit, { ...rabbit, id: 'second' }]);
+      expect(manager.damageAnimalTarget('0,0,0', 'second', 2).defeated?.id).toBe('second');
+      expect(manager.getAnimalsInRoom('0,0,0')).toEqual([rabbit]);
+      expect(manager.damageAnimalTarget('0,0,0', 'first', NaN).hit).toBe(false);
+      expect(manager.getAnimalsInRoom('0,0,0')).toEqual([rabbit]);
+    });
+
     it('keeps other animals when one is defeated', () => {
       const rabbit: AnimalInstance = {
         id: 'test-rabbit',

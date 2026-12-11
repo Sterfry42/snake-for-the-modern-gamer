@@ -17,6 +17,18 @@ import type { RoomSnapshot } from '../world/types.js';
 import { getBiomeDefinition, getBiomeEnemySpawnChance } from '../world/biomes.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { isSolidTile } from '../world/tiles.js';
+import {
+  normalizedAim,
+  projectileCell,
+  resolveProjectileRoomCell,
+  traceProjectileCells,
+} from './projectileGeometry.js';
+import {
+  firearmDirections,
+  firearmFlight,
+  getAdvancedFirearm,
+  type FirearmDefinition,
+} from './firearmCatalog.js';
 
 export interface EnemyInstance {
   id: string;
@@ -34,7 +46,19 @@ export interface EnemyInstance {
   arcaneRole?: 'wizard' | 'ordinary';
   carriedPotion?: 'potion-shield' | 'potion-speed-boost' | null;
   arcaneTome?: boolean;
-  arcaneAction?: { kind: 'firebolt' | 'drink'; ticks: number; direction?: Vector2Like };
+  arcaneAction?: {
+    kind: 'firebolt' | 'drink';
+    ticks: number;
+    direction?: Vector2Like;
+    actorShot?: BulletInstance['actorShot'];
+  };
+  firearmId?: string | null;
+  firearmAction?: {
+    direction: Vector2Like;
+    ticks: number;
+    duration: number;
+    actorShot?: BulletInstance['actorShot'];
+  };
   potionTicks?: number;
   potionEffect?: 'shield' | 'speed';
   lastKnownPlayerPosition?: Vector2Like;
@@ -61,17 +85,34 @@ export interface BulletInstance {
   direction: Vector2Like;
   owner: 'enemy' | 'player';
   ownerPlayerId?: string;
+  /** Faction fire has its own authority and never awards player damage credit. */
+  actorShot?: { sourceActorId: string; targetActorId?: string };
   magic?: 'firebolt';
+  flight?: {
+    speed: number;
+    remaining: number;
+    damage: number;
+    blastRadius?: number;
+    visual?: FirearmDefinition['visual'];
+    piercing?: boolean;
+    lob?: boolean;
+    fuseTicks?: number;
+    hitIds?: string[];
+  };
   style?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'goblin' | 'player';
+}
+
+/** Ordinary wilderness enemies and explicitly identified hostile bandits share behavior. */
+function isBanditEnemy(enemy: EnemyInstance): boolean {
+  return (
+    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
+    (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')))
+  );
 }
 
 /** Stable loadouts do not reroll on room entry or save restore. */
 export function withBanditArcana(enemy: EnemyInstance): EnemyInstance {
-  if (enemy.arcaneRole) return enemy;
-  const bandit =
-    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
-    (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')));
-  if (!bandit) return enemy;
+  if (enemy.arcaneRole || !isBanditEnemy(enemy)) return enemy;
   const key = enemy.actorId ?? enemy.id;
   const wizard = stableStringHashPositive(key + ':wizard') % 100 < 8;
   const potion = stableStringHashPositive(key + ':potion') % 100 < 13;
@@ -85,6 +126,14 @@ export function withBanditArcana(enemy: EnemyInstance): EnemyInstance {
         : 'potion-speed-boost'
       : null,
   };
+}
+
+/** Stable, deliberately uncommon weapons. Wizards keep their existing spell attacks. */
+export function getBanditFirearm(enemy: EnemyInstance): FirearmDefinition | undefined {
+  if (!isBanditEnemy(enemy) || withBanditArcana(enemy).arcaneRole === 'wizard') return undefined;
+  if (enemy.firearmId !== undefined) return getAdvancedFirearm(enemy.firearmId);
+  const roll = stableStringHashPositive((enemy.actorId ?? enemy.id) + ':firearm') % 100;
+  return getAdvancedFirearm(roll < 12 ? 'weapon-shotgun' : roll < 16 ? 'weapon-sniper' : undefined);
 }
 
 export interface DuelBossDisplay {
@@ -107,12 +156,37 @@ interface EnemyStepParams {
   currentRoomId: string;
   snakeDirection: Vector2Like;
   currentPlayerId?: string;
+  factionHandledEnemyIds?: ReadonlySet<string>;
   otherPlayers?: readonly { id: string; roomId: string; body: readonly Vector2Like[] }[];
-  onOtherPlayerBulletHit?: (playerId: string, style: BulletInstance['style']) => void;
+  onOtherPlayerBulletHit?: (
+    playerId: string,
+    style: BulletInstance['style'],
+    amount: number,
+  ) => void;
+  onPlayerProjectileContact?: (
+    bullet: BulletInstance,
+    position: Vector2Like,
+    hitIds?: Set<string>,
+  ) => boolean;
+  onActorProjectileContact?: (
+    bullet: BulletInstance,
+    position: Vector2Like,
+    hitIds?: Set<string>,
+  ) => boolean;
+  onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
+  onPlayerProjectileDefeat?: (
+    enemy: EnemyInstance,
+    ownerPlayerId?: string,
+    bullet?: BulletInstance,
+  ) => void;
+  onPlayerProjectileWound?: (enemy: EnemyInstance) => void;
+  isProjectileBlocked?: (room: RoomSnapshot, position: Vector2Like) => boolean;
+  getCachedProjectileRoom?: (roomId: string) => RoomSnapshot | undefined;
 }
 
 interface EnemyStepResult {
   bulletHits: number;
+  bulletDamage?: number;
   meleeHits?: number;
   hitStyle?: BulletInstance['style'];
   defeatedEnemies?: EnemyInstance[];
@@ -701,6 +775,7 @@ export class EnemyManager {
     const meleeStep = this.stepEnemies(params);
     return {
       bulletHits: bulletStep.bulletHits,
+      bulletDamage: bulletStep.bulletDamage,
       meleeHits: meleeStep.meleeHits,
       hitStyle: bulletStep.hitStyle ?? meleeStep.hitStyle,
       defeatedEnemies: bulletStep.defeatedEnemies,
@@ -710,37 +785,56 @@ export class EnemyManager {
   stepBullets(params: EnemyStepParams): EnemyStepResult {
     const { getRoom, snake, currentRoomId } = params;
     let bulletHits = 0;
+    let bulletDamage = 0;
     let hitStyle: BulletInstance['style'] | undefined;
     const defeatedEnemies: EnemyInstance[] = [];
 
-    for (const [roomId, bullets] of this.bullets) {
-      const room = getRoom(roomId);
-      const nextBullets: BulletInstance[] = [];
+    const pending = [...this.bullets.entries()];
+    this.bullets.clear();
+    for (const [originRoomId, bullets] of pending) {
+      const originRoom = getRoom(originRoomId);
 
-      for (const bullet of bullets) {
+      bulletLoop: for (const bullet of bullets) {
+        const flight = bullet.flight;
+        const distance = flight ? Math.min(flight.speed, flight.remaining) : 1;
         const nextPosition = {
-          x: bullet.position.x + bullet.direction.x,
-          y: bullet.position.y + bullet.direction.y,
+          x: bullet.position.x + bullet.direction.x * distance,
+          y: bullet.position.y + bullet.direction.y * distance,
         };
-
-        if (
-          nextPosition.x < 0 ||
-          nextPosition.x >= this.grid.cols ||
-          nextPosition.y < 0 ||
-          nextPosition.y >= this.grid.rows
-        ) {
-          continue;
-        }
-
-        if (
-          room.layout[nextPosition.y]?.[nextPosition.x] === '#' ||
-          room.layout[nextPosition.y]?.[nextPosition.x] === '%'
-        ) {
-          continue;
-        }
-
-        const bulletGlobal = localToGlobal(roomId, nextPosition, this.grid);
-        {
+        const cells = flight ? traceProjectileCells(bullet.position, nextPosition) : [nextPosition];
+        const amount = flight?.damage ?? 1;
+        const hitIds = flight?.piercing ? new Set(flight.hitIds ?? []) : undefined;
+        const resolveCell = (point: Vector2Like) =>
+          resolveProjectileRoomCell(
+            originRoomId,
+            originRoom,
+            point,
+            this.grid,
+            flight ? params.getCachedProjectileRoom : undefined,
+          );
+        const blast = (roomId: string, position: Vector2Like): void => {
+          if (flight?.blastRadius) params.onProjectileBlast?.({ ...bullet, roomId }, position);
+        };
+        let lastValid = { roomId: originRoomId, cell: projectileCell(bullet.position) };
+        for (const point of cells) {
+          const resolved = resolveCell(point);
+          if (!resolved) {
+            blast(lastValid.roomId, lastValid.cell);
+            continue bulletLoop;
+          }
+          const { roomId, room, cell } = resolved;
+          if (
+            !flight?.lob &&
+            (room.layout[cell.y]?.[cell.x] === '#' ||
+              room.layout[cell.y]?.[cell.x] === '%' ||
+              (flight && params.isProjectileBlocked?.(room, cell)))
+          ) {
+            blast(roomId, cell);
+            continue bulletLoop;
+          }
+          lastValid = { roomId, cell };
+          if (flight?.lob) continue;
+          const bulletGlobal = localToGlobal(roomId, cell, this.grid);
           const otherPlayer = params.otherPlayers?.find(
             (player) =>
               player.id !== bullet.ownerPlayerId &&
@@ -750,7 +844,13 @@ export class EnemyManager {
               ),
           );
           if (otherPlayer) {
-            params.onOtherPlayerBulletHit?.(otherPlayer.id, bullet.style);
+            const key = `player:${otherPlayer.id}`;
+            if (!hitIds?.has(key)) {
+              hitIds?.add(key);
+              if (flight?.blastRadius) blast(roomId, cell);
+              else params.onOtherPlayerBulletHit?.(otherPlayer.id, bullet.style, amount);
+            }
+            if (!flight?.piercing) continue bulletLoop;
             continue;
           }
           if (
@@ -760,36 +860,205 @@ export class EnemyManager {
             roomId === currentRoomId &&
             snake.some((segment) => segment.x === bulletGlobal.x && segment.y === bulletGlobal.y)
           ) {
-            bulletHits += 1;
-            hitStyle ??= bullet.style;
+            const key = `player:${params.currentPlayerId ?? 'local'}`;
+            if (!hitIds?.has(key)) {
+              hitIds?.add(key);
+              if (flight?.blastRadius) blast(roomId, cell);
+              else {
+                bulletHits += 1;
+                bulletDamage = Math.max(bulletDamage, amount);
+                hitStyle ??= bullet.style;
+              }
+            }
+            if (!flight?.piercing) continue bulletLoop;
             continue;
           }
-        }
-        if (bullet.owner === 'player') {
-          const enemies = this.enemies.get(roomId) ?? [];
-          const hitEnemy = enemies.find(
-            (enemy) => enemy.position.x === nextPosition.x && enemy.position.y === nextPosition.y,
-          );
-          if (hitEnemy) {
-            const defeated = this.damageEnemyById(roomId, hitEnemy.id, 1);
-            if (defeated) {
-              defeatedEnemies.push(defeated);
+          if (bullet.actorShot) {
+            if (params.onActorProjectileContact?.({ ...bullet, roomId }, cell, hitIds)) {
+              if (flight?.blastRadius) blast(roomId, cell);
+              if (!flight?.piercing) continue bulletLoop;
             }
             continue;
           }
+          if (bullet.owner === 'player') {
+            const enemies = this.enemies.get(roomId) ?? [];
+            const hitEnemy = enemies.find((enemy) =>
+              (enemy.body?.length ? enemy.body : [enemy.position]).some(
+                (part) => part.x === cell.x && part.y === cell.y,
+              ),
+            );
+            if (hitEnemy) {
+              const key = hitEnemy.actorId ? `actor:${hitEnemy.actorId}` : `enemy:${hitEnemy.id}`;
+              if (hitIds?.has(key)) continue;
+              hitIds?.add(key);
+              if (flight?.blastRadius) blast(roomId, cell);
+              else {
+                const defeated = this.damageEnemyById(roomId, hitEnemy.id, amount);
+                if (defeated) {
+                  if (params.onPlayerProjectileDefeat)
+                    params.onPlayerProjectileDefeat(defeated, bullet.ownerPlayerId, bullet);
+                  else defeatedEnemies.push(defeated);
+                } else {
+                  params.onPlayerProjectileWound?.(hitEnemy);
+                }
+              }
+              if (!flight?.piercing) continue bulletLoop;
+              continue;
+            }
+            if (params.onPlayerProjectileContact?.({ ...bullet, roomId }, cell, hitIds)) {
+              blast(roomId, cell);
+              if (!flight?.piercing) continue bulletLoop;
+            }
+          }
         }
-
-        nextBullets.push({ ...bullet, position: nextPosition });
-      }
-
-      if (nextBullets.length > 0) {
-        this.bullets.set(roomId, nextBullets);
-      } else {
-        this.bullets.delete(roomId);
+        const destination = resolveCell(projectileCell(nextPosition));
+        if (!destination) {
+          blast(lastValid.roomId, lastValid.cell);
+          continue;
+        }
+        if (flight && flight.remaining <= distance) {
+          blast(destination.roomId, destination.cell);
+          continue;
+        }
+        const next: BulletInstance = {
+          ...bullet,
+          roomId: destination.roomId,
+          position: {
+            x: nextPosition.x - destination.dx * this.grid.cols,
+            y: nextPosition.y - destination.dy * this.grid.rows,
+          },
+          ...(flight
+            ? {
+                flight: {
+                  ...flight,
+                  remaining: flight.remaining - distance,
+                  hitIds: hitIds ? [...hitIds] : undefined,
+                },
+              }
+            : {}),
+        };
+        const retained = this.bullets.get(next.roomId) ?? [];
+        retained.push(next);
+        this.bullets.set(next.roomId, retained);
       }
     }
 
-    return { bulletHits, hitStyle, defeatedEnemies };
+    return { bulletHits, bulletDamage, hitStyle, defeatedEnemies };
+  }
+
+  /** Advance a committed attack or drink without consulting a new target. */
+  advanceCommittedEnemyAction(enemy: EnemyInstance, room: RoomSnapshot): EnemyInstance | undefined {
+    const firearmAction = enemy.firearmAction;
+    const firearm = firearmAction ? getBanditFirearm(enemy) : undefined;
+    if (firearm && firearmAction) {
+      if (firearmAction.ticks > 1) {
+        return { ...enemy, firearmAction: { ...firearmAction, ticks: firearmAction.ticks - 1 } };
+      }
+      const bullets = this.bullets.get(room.id) ?? [];
+      for (const direction of firearmDirections(
+        firearm,
+        firearmAction.direction,
+        firearmAction.direction,
+      )) {
+        bullets.push({
+          id: `bullet-${this.idCounter++}`,
+          roomId: room.id,
+          position: { ...enemy.position },
+          direction,
+          owner: 'enemy',
+          style: enemy.encounterKind === 'npc-hostile' ? 'npc-hostile' : 'enemy',
+          flight: firearmFlight(firearm),
+          ...(firearmAction.actorShot ? { actorShot: firearmAction.actorShot } : {}),
+        });
+      }
+      this.bullets.set(room.id, bullets);
+      return {
+        ...enemy,
+        firearmAction: undefined,
+        flashTicks: 2,
+        fireCooldown: firearm.aim === 'free' ? 20 : 12,
+      };
+    }
+    const action = enemy.arcaneAction;
+    if (!action) return undefined;
+    if (action.ticks > 1) {
+      return { ...enemy, arcaneAction: { ...action, ticks: action.ticks - 1 } };
+    }
+    if (action.kind === 'drink' && enemy.carriedPotion) {
+      return {
+        ...enemy,
+        arcaneAction: undefined,
+        carriedPotion: null,
+        potionEffect: enemy.carriedPotion === 'potion-shield' ? 'shield' : 'speed',
+        potionTicks: enemy.carriedPotion === 'potion-shield' ? 70 : 90,
+      };
+    }
+    if (action.kind === 'firebolt' && action.direction) {
+      const direction = action.direction;
+      const x = enemy.position.x + direction.x;
+      const y = enemy.position.y + direction.y;
+      if (
+        x >= 0 &&
+        y >= 0 &&
+        x < this.grid.cols &&
+        y < this.grid.rows &&
+        room.layout[y]?.[x] !== '#' &&
+        room.layout[y]?.[x] !== '%'
+      ) {
+        const bullets = this.bullets.get(room.id) ?? [];
+        bullets.push({
+          id: `bullet-${this.idCounter++}`,
+          roomId: room.id,
+          position: { ...enemy.position },
+          direction,
+          owner: 'enemy',
+          style: 'enemy',
+          magic: 'firebolt',
+          ...(action.actorShot ? { actorShot: action.actorShot } : {}),
+        });
+        this.bullets.set(room.id, bullets);
+      }
+      return { ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 };
+    }
+    return undefined;
+  }
+
+  /** Specializations share the ordinary shell telegraph and its committed aim. */
+  beginFactionEnemyAction(
+    enemy: EnemyInstance,
+    room: RoomSnapshot,
+    target: Vector2Like,
+    actorShot: NonNullable<BulletInstance['actorShot']>,
+  ): EnemyInstance | undefined {
+    const distance = manhattanDistance(enemy.position, target);
+    if (distance <= 1) return undefined;
+    if (enemy.carriedPotion) {
+      return { ...enemy, arcaneAction: { kind: 'drink', ticks: 3 } };
+    }
+    if (enemy.fireCooldown > 0) return undefined;
+    const firearm = getBanditFirearm(enemy);
+    if (firearm) {
+      const heading = this.getFirearmHeading(firearm, enemy.position, target, room);
+      if (!heading) return undefined;
+      const duration = firearm.aim === 'free' ? 6 : 4;
+      return {
+        ...enemy,
+        firearmId: firearm.id,
+        aimDirection: heading,
+        firearmAction: { direction: heading, ticks: duration, duration, actorShot },
+      };
+    }
+    if (enemy.arcaneRole === 'wizard') {
+      const shot = this.tryCreateShot(enemy, target, room);
+      if (shot) {
+        return {
+          ...enemy,
+          aimDirection: shot.direction,
+          arcaneAction: { kind: 'firebolt', ticks: 4, direction: shot.direction, actorShot },
+        };
+      }
+    }
+    return undefined;
   }
 
   stepEnemies(params: EnemyStepParams): EnemyStepResult {
@@ -814,7 +1083,13 @@ export class EnemyManager {
     occupied.add(`${headLocal.x},${headLocal.y}`);
 
     for (let enemy of roomEnemies) {
+      if (params.factionHandledEnemyIds?.has(enemy.id)) {
+        nextEnemies.push(enemy);
+        continue;
+      }
       enemy = withBanditArcana(enemy);
+      const firearm = getBanditFirearm(enemy);
+      if (firearm && enemy.firearmId === undefined) enemy = { ...enemy, firearmId: firearm.id };
       if ((enemy.potionTicks ?? 0) > 0) enemy = { ...enemy, potionTicks: enemy.potionTicks! - 1 };
       if (this.farm?.carrying?.(enemy.id)) {
         occupied.delete(`${enemy.position.x},${enemy.position.y}`);
@@ -916,8 +1191,7 @@ export class EnemyManager {
       let aimDirection = enemy.aimDirection;
       let flashTicks = Math.max(0, enemy.flashTicks - 1);
 
-      const bandit = enemy.id.toLowerCase().includes('bandit');
-      const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
+      const bandit = isBanditEnemy(enemy);
       const track =
         bandit || enemy.arcaneRole !== undefined
           ? trackActorTarget(
@@ -929,54 +1203,21 @@ export class EnemyManager {
               (cell) => Boolean(this.farm?.isSolid(room, cell.x, cell.y)),
             )
           : undefined;
+      const cropTarget =
+        bandit && !track?.lastKnown
+          ? this.farm?.target(room.id, enemy.position, 'steal')
+          : undefined;
       if (track) {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
         if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
       }
-      if (enemy.arcaneAction) {
-        const action = enemy.arcaneAction;
-        if (action.ticks > 1) {
-          nextEnemies.push({ ...enemy, arcaneAction: { ...action, ticks: action.ticks - 1 } });
-          continue;
-        }
-        if (action.kind === 'drink' && enemy.carriedPotion) {
-          nextEnemies.push({
-            ...enemy,
-            arcaneAction: undefined,
-            carriedPotion: null,
-            potionEffect: enemy.carriedPotion === 'potion-shield' ? 'shield' : 'speed',
-            potionTicks: enemy.carriedPotion === 'potion-shield' ? 70 : 90,
-          });
-          continue;
-        }
-        if (action.kind === 'firebolt' && action.direction) {
-          const direction = action.direction;
-          const x = enemy.position.x + direction.x,
-            y = enemy.position.y + direction.y;
-          if (
-            x >= 0 &&
-            y >= 0 &&
-            x < this.grid.cols &&
-            y < this.grid.rows &&
-            room.layout[y]?.[x] !== '#' &&
-            room.layout[y]?.[x] !== '%'
-          ) {
-            const bullets = this.bullets.get(currentRoomId) ?? [];
-            bullets.push({
-              id: `bullet-${this.idCounter++}`,
-              roomId: currentRoomId,
-              position: { ...enemy.position },
-              direction,
-              owner: 'enemy',
-              style: 'enemy',
-              magic: 'firebolt',
-            });
-            this.bullets.set(currentRoomId, bullets);
-          }
-          nextEnemies.push({ ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 });
-          continue;
-        }
-        enemy = { ...enemy, arcaneAction: undefined };
+      const committed = this.advanceCommittedEnemyAction(enemy, room);
+      if (committed) {
+        nextEnemies.push(committed);
+        continue;
+      }
+      if (enemy.firearmAction || enemy.arcaneAction) {
+        enemy = { ...enemy, firearmAction: undefined, arcaneAction: undefined };
       }
       const visible = track?.visible === true;
       if (
@@ -989,7 +1230,7 @@ export class EnemyManager {
         continue;
       }
       const snakeCharging =
-        (!bandit || track?.visible === true) &&
+        (!bandit || (track?.visible === true && snake.length >= 6)) &&
         this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
@@ -1031,13 +1272,31 @@ export class EnemyManager {
                     : (snakeCharging ? 7 : 5) + Math.floor(this.rng() * 5);
       }
 
+      const adjacentToHead =
+        Math.abs(position.x - headLocal.x) + Math.abs(position.y - headLocal.y) === 1;
       if (
         nextCooldown <= 0 &&
         !snakeCharging &&
+        !(adjacentToHead && canHumanoidSlash(enemy.encounterKind)) &&
         enemy.encounterKind !== 'shark' &&
         ((!bandit && enemy.arcaneRole !== 'wizard') || track?.visible)
       ) {
-        const shot = this.tryCreateShot({ ...enemy, position }, headLocal, room);
+        if (firearm) {
+          const heading = this.getFirearmHeading(firearm, position, headLocal, room);
+          if (heading) {
+            const duration = firearm.aim === 'free' ? 6 : 4;
+            nextEnemies.push({
+              ...enemy,
+              position,
+              moveCooldown,
+              aimDirection: heading,
+              firearmAction: { direction: heading, ticks: duration, duration },
+            });
+            occupied.add(`${position.x},${position.y}`);
+            continue;
+          }
+        }
+        const shot = firearm ? null : this.tryCreateShot({ ...enemy, position }, headLocal, room);
         if (shot && enemy.arcaneRole === 'wizard') {
           nextEnemies.push({
             ...enemy,
@@ -1075,8 +1334,6 @@ export class EnemyManager {
       }
 
       const trackedAim = this.resolveAimDirection(position, headLocal) ?? aimDirection;
-      const adjacentToHead =
-        Math.abs(position.x - headLocal.x) + Math.abs(position.y - headLocal.y) === 1;
       if (adjacentToHead && canHumanoidSlash(enemy.encounterKind) && nextCooldown <= 0) {
         meleeHits += 1;
         meleeHitStyle =
@@ -1235,6 +1492,79 @@ export class EnemyManager {
     this.bullets.set(roomId, bullets);
   }
 
+  fireAdvancedProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    ownerPlayerId: string,
+  ): boolean {
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'player',
+      ownerPlayerId,
+      style: 'player',
+    });
+  }
+
+  fireNpcProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    sourceActorId?: string,
+  ): boolean {
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'enemy',
+      style: 'npc-hostile',
+      ...(sourceActorId ? { actorShot: { sourceActorId } } : {}),
+    });
+  }
+
+  fireActorProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    sourceActorId: string,
+    targetActorId: string,
+  ): boolean {
+    if (sourceActorId === targetActorId) return false;
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'enemy',
+      style: 'npc-hostile',
+      actorShot: { sourceActorId, targetActorId },
+    });
+  }
+
+  private enqueueAdvancedProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    ownership: Pick<BulletInstance, 'owner' | 'ownerPlayerId' | 'style' | 'actorShot'>,
+  ): boolean {
+    const aim = normalizedAim(direction);
+    if (
+      !aim ||
+      !Number.isFinite(flight.remaining) ||
+      !Number.isFinite(flight.speed) ||
+      flight.remaining <= 0 ||
+      flight.speed <= 0
+    )
+      return false;
+    const bullets = this.bullets.get(roomId) ?? [];
+    bullets.push({
+      id: `bullet-${this.idCounter++}`,
+      roomId,
+      position: { ...origin },
+      direction: aim,
+      ...ownership,
+      flight: { ...flight },
+    });
+    this.bullets.set(roomId, bullets);
+    return true;
+  }
+
   firePlayerBullet(
     roomId: string,
     origin: Vector2Like,
@@ -1277,14 +1607,31 @@ export class EnemyManager {
     damage = 1,
   ): { hit: boolean; defeated?: EnemyInstance } {
     const local = globalToLocal(roomId, worldPosition, this.grid);
-    const target = (this.enemies.get(roomId) ?? []).find(
-      (enemy) => enemy.position.x === local.x && enemy.position.y === local.y,
+    const target = (this.enemies.get(roomId) ?? []).find((enemy) =>
+      (enemy.body?.length ? enemy.body : [enemy.position]).some(
+        (part) => part.x === local.x && part.y === local.y,
+      ),
     );
     if (!target) {
       return { hit: false };
     }
-    const defeated = this.damageEnemyById(roomId, target.id, damage);
-    return { hit: true, defeated };
+    return this.damageEnemyTarget(roomId, target.id, damage);
+  }
+
+  /** Damage a selected identity rather than accidentally choosing a co-located enemy. */
+  damageEnemyTarget(
+    roomId: string,
+    enemyId: string,
+    damage: number,
+  ): { hit: boolean; defeated?: EnemyInstance } {
+    if (
+      !Number.isFinite(damage) ||
+      damage <= 0 ||
+      !this.getEnemiesInRoom(roomId).some((enemy) => enemy.id === enemyId)
+    ) {
+      return { hit: false };
+    }
+    return { hit: true, defeated: this.damageEnemyById(roomId, enemyId, damage) };
   }
 
   isEnemyChilled(enemyId: string): boolean {
@@ -1311,11 +1658,10 @@ export class EnemyManager {
     }
     let chilled = 0;
     const next = enemies.map((enemy) => {
-      const distance =
-        Math.abs(enemy.position.x - origin.x) + Math.abs(enemy.position.y - origin.y);
-      if (distance > radiusClamped) {
-        return enemy;
-      }
+      const inRange = (enemy.body?.length ? enemy.body : [enemy.position]).some(
+        (part) => Math.abs(part.x - origin.x) + Math.abs(part.y - origin.y) <= radiusClamped,
+      );
+      if (!inRange) return enemy;
       chilled += 1;
       return {
         ...enemy,
@@ -1394,6 +1740,36 @@ export class EnemyManager {
       }
     }
     return false;
+  }
+
+  private getFirearmHeading(
+    firearm: FirearmDefinition,
+    from: Vector2Like,
+    target: Vector2Like,
+    room: RoomSnapshot,
+  ): Vector2Like | undefined {
+    const delta = { x: target.x - from.x, y: target.y - from.y };
+    const distance = Math.hypot(delta.x, delta.y);
+    if (distance <= 0 || distance > firearm.range) return undefined;
+    const aim = normalizedAim(delta);
+    if (!aim) return undefined;
+    const cardinal =
+      Math.abs(delta.x) >= Math.abs(delta.y)
+        ? { x: Math.sign(delta.x), y: 0 }
+        : { x: 0, y: Math.sign(delta.y) };
+    const heading = firearm.aim === 'free' ? aim : cardinal;
+    if (firearm.aim === 'cardinal' && heading.x * aim.x + heading.y * aim.y < Math.cos(0.46))
+      return undefined;
+    if (
+      traceProjectileCells(from, target).some(
+        (cell) =>
+          room.layout[cell.y]?.[cell.x] === '#' ||
+          room.layout[cell.y]?.[cell.x] === '%' ||
+          this.farm?.isSolid(room, cell.x, cell.y),
+      )
+    )
+      return undefined;
+    return heading;
   }
 
   private tryCreateShot(

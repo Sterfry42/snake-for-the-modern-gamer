@@ -26,6 +26,7 @@ import {
 } from '../spriteRecipes/snakeRecipe.js';
 import { vegetationSpriteRecipe } from '../spriteRecipes/vegetationRecipe.js';
 import type { RenderSpriteVisual } from './worldRenderScene.js';
+import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 export interface NpcVisualDescriptor {
   textureKey?: string;
@@ -55,6 +56,7 @@ export interface WorldVisualAssetResolver {
 
 export class WorldVisualAssets implements WorldVisualAssetResolver {
   private readonly spriteFactory: RuntimeSpriteFactory;
+  private furnitureTextures?: Record<FurnitureSpriteVariant, string>;
 
   constructor(private readonly scene: Phaser.Scene) {
     this.spriteFactory = new RuntimeSpriteFactory(scene);
@@ -184,15 +186,19 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
   }
 
   getFurnitureTexture(variant: FurnitureSpriteVariant): RenderSpriteVisual {
-    const keys = this.spriteFactory.ensureRecipe(furnitureSpriteRecipe, 64, {
-      couch: { fill: '#8f5a67', accent: '#ffc0cb', outline: '#2d1b22' },
-      kitchen: { fill: '#d8d1c2', accent: '#6ab7ff', outline: '#33302a' },
-      bed: { fill: '#5f7fb8', accent: '#f5e6ca', outline: '#1d2940' },
-      plant: { fill: '#3fa34d', accent: '#a3d977', outline: '#1f3d24' },
-      lamp: { fill: '#ffe08a', accent: '#9d6b34', outline: '#3d2a12' },
-      garden: { fill: '#7a5430', accent: '#68c06a', outline: '#3f2e1d' },
-      gardenReady: { fill: '#7a5430', accent: '#f04444', outline: '#3f2e1d' },
-    });
+    const keys = (this.furnitureTextures ??= this.spriteFactory.ensureRecipe(
+      furnitureSpriteRecipe,
+      64,
+      {
+        couch: { fill: '#8f5a67', accent: '#ffc0cb', outline: '#2d1b22' },
+        kitchen: { fill: '#d8d1c2', accent: '#6ab7ff', outline: '#33302a' },
+        bed: { fill: '#5f7fb8', accent: '#f5e6ca', outline: '#1d2940' },
+        plant: { fill: '#3fa34d', accent: '#a3d977', outline: '#1f3d24' },
+        lamp: { fill: '#ffe08a', accent: '#9d6b34', outline: '#3d2a12' },
+        garden: { fill: '#7a5430', accent: '#68c06a', outline: '#3f2e1d' },
+        gardenReady: { fill: '#7a5430', accent: '#f04444', outline: '#3f2e1d' },
+      },
+    ));
     const key = keys[variant];
     return { defaultTextureKey: key, firstPersonTextureKey: key };
   }
@@ -276,6 +282,8 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
   }
 
   private projectilePalette(projectile: BulletInstance) {
+    const appearance = advancedProjectileAppearance(projectile);
+    if (appearance) return this.bulletPalette(appearance.fill, appearance.outline);
     switch (projectile.style) {
       case 'player':
         return this.bulletPalette('#ffe0a3', '#7a4d1d');

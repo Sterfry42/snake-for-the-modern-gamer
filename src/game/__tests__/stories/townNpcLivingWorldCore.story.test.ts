@@ -1610,7 +1610,7 @@ describe('Town NPC living-world core stories', () => {
     const scenario = weaponScenario('town-life-073-weapon-prop');
     scenario.enterRoom(scenario.currentRoom().id, { x: 20, y: 12 });
     scenario.game.chooseActorAttackAgainstPlayer('town-life-weapon-guard');
-    expect(getActorActivityProp(scenario.actor('town-life-weapon-guard'))?.kind).toBe('bow');
+    expect(getActorActivityProp(scenario.actor('town-life-weapon-guard'))?.kind).toBe('firearm');
     scenario.enterRoom(scenario.currentRoom().id, { x: 13, y: 12 });
 
     scenario.game.chooseActorAttackAgainstPlayer('town-life-weapon-guard');
