@@ -8,6 +8,9 @@ import { tryPlaceWildernessCamp } from '../../../world/wildernessCamp.js';
 import { tryPlaceLavenderFarm } from '../../../world/lavenderFarm.js';
 import { tryPlaceCheeseShop } from '../../../world/cheeseShop.js';
 import { tryPlaceKoiPond } from '../../../world/koiPond.js';
+import { tryPlaceTenguCamp } from '../../../world/tenguCamp.js';
+import { tryPlaceGoblinCamp } from '../../../world/goblinCamp.js';
+import { generateCave } from '../../../caves/caveGenerator.js';
 import type { RoomSnapshot } from '../../../world/types.js';
 import {
   STRUCTURE_PROP_PATTERNS,
@@ -15,7 +18,7 @@ import {
   drawStructureProp,
 } from '../../spriteRecipes/structurePropArt.js';
 import { furnitureVariantForTile } from '../../spriteRecipes/furnitureRecipe.js';
-import { roomDecorationAt, structureBarrierMaterial } from '../roomDecoration.js';
+import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from '../roomDecoration.js';
 import { resolveRenderTile } from '../tileVisualResolver.js';
 
 const grid = defaultGameConfig.grid;
@@ -141,6 +144,105 @@ describe('semantic structure decorations', () => {
       expect(roomDecorationAt(room, x, 0)).toBeUndefined();
     }
     expect(structureBarrierMaterial(room, 0, 0)).toBeUndefined();
+  });
+
+  it('restores every generated faction tent and only the authored fire locations', () => {
+    const goblinLayout = blank();
+    const goblin = tryPlaceGoblinCamp(goblinLayout, grid, createRng('goblin-decorations'))!;
+    expect(goblin).not.toBeNull();
+    const goblinRoom = roomWith(goblinLayout, { goblinCamp: goblin });
+    for (const tent of goblin.tents) {
+      expect(roomDecorationAt(goblinRoom, tent.x + 1, tent.y)?.variant).toBe('goblinTent');
+    }
+    for (const fire of goblin.fires) {
+      expect(roomDecorationAt(goblinRoom, fire.x, fire.y)?.variant).toBe('campfire');
+    }
+
+    const tenguLayout = blank();
+    const tengu = tryPlaceTenguCamp(tenguLayout, grid, createRng('tengu-decorations'))!;
+    expect(tengu).not.toBeNull();
+    const tenguRoom = roomWith(tenguLayout, { tenguCamp: tengu });
+    const cells = decorations(tenguRoom);
+    expect(cells.filter((cell) => cell.decoration?.variant === 'tenguTent')).toHaveLength(3);
+    expect(cells.filter((cell) => cell.decoration?.variant === 'campfire')).toHaveLength(2);
+    expect(cells.filter((cell) => cell.tile === 'M').every((cell) => cell.decoration !== undefined)).toBe(true);
+  });
+
+  it('suppresses the rollercoaster entrance couch but not nearby real furniture', () => {
+    const layout = blank();
+    layout[4][4] = 'C';
+    layout[4][5] = 'C';
+    const room = roomWith(layout, {
+      rollercoasterStation: {
+        entranceX: 4, entranceY: 4, stationId: 'coaster-test', used: false,
+        destinations: [], trackSegments: [], stationName: 'Test coaster', theme: 'thunder-ridge',
+      },
+    });
+    expect(roomDecorationAt(room, 4, 4)?.variant).toBeNull();
+    expect(roomDecorationAt(room, 5, 4)).toBeUndefined();
+    expect(furnitureVariantForTile('C')).toBe('couch');
+  });
+
+  it('changes the decoration cache key when metadata changes but not when inventory changes', () => {
+    const layout = blank();
+    const mc = tryPlaceSnakeMcDonalds(layout, grid, createRng('cache-decorations'))!;
+    const room = roomWith(layout, { snakeMcDonalds: mc });
+    const before = roomDecorationSignature(room);
+    room.apple = { x: 2, y: 2 };
+    expect(roomDecorationSignature(room)).toBe(before);
+    room.snakeMcDonalds = { ...mc, toilet: { x: mc.toilet.x - 1, y: mc.toilet.y } };
+    expect(roomDecorationSignature(room)).not.toBe(before);
+    expect(roomDecorationSignature(roomWith(blank()))).toBe('');
+  });
+
+  it('keeps restaurant counters solid and material marks inside their existing outlines', () => {
+    const layout = blank();
+    const mc = tryPlaceSnakeMcDonalds(layout, grid, createRng('barrier-decorations'))!;
+    const room = roomWith(layout, { snakeMcDonalds: mc });
+    const x = mc.bounds.left + 2;
+    const y = mc.bounds.top + 3;
+    expect(isSolidTile(room.layout[y][x])).toBe(true);
+    expect(structureBarrierMaterial(room, x, y)).toBe('counter');
+    expect(roomDecorationAt(room, x, y)).toBeUndefined();
+    expect(resolveRenderTile(room, '#', x, y).occludesVision).toBe(true);
+    for (const material of ['brick', 'metal', 'counter'] as const) {
+      for (const size of [8, 12, 24, 48]) {
+        expect(structureBarrierMarks(material, size).every((mark) =>
+          mark.x >= 2 && mark.y >= 2 &&
+          mark.x + mark.width < size && mark.y + mark.height < size &&
+          mark.alpha <= 0.16,
+        )).toBe(true);
+      }
+    }
+  });
+
+  it('preserves constructed-wall occlusion when the underlying tile has a prop', () => {
+    const layout = blank();
+    const mc = tryPlaceSnakeMcDonalds(layout, grid, createRng('wall-over-prop'))!;
+    const room = roomWith(layout, { snakeMcDonalds: mc });
+    const { x, y } = mc.toilet;
+    const tile = resolveRenderTile(room, '#', x, y);
+    expect(tile.occludesVision).toBe(true);
+    expect(tile.wall).toBeDefined();
+  });
+
+  it('uses real cave generation for fossil and shrine landmarks', () => {
+    const args = {
+      caveId: 'cave:decoration-test',
+      parentRoomId: '10,10,0',
+      worldSeed: 'decoration-test',
+      returnPosition: { x: 2, y: 2 },
+      grid,
+    };
+    const fossil = generateCave({ ...args, templateId: 'fossilDigSite' }).room;
+    const cells = decorations(fossil);
+    expect(cells.filter((cell) => cell.decoration?.variant === 'fossil')).toHaveLength(2);
+    expect(cells.filter((cell) => cell.decoration?.variant === 'toolbox')).toHaveLength(1);
+    const shrine = generateCave({ ...args, templateId: 'shrineOfBadProbability' }).room;
+    expect(decorations(shrine).some((cell) =>
+      cell.decoration?.variant === 'altar' || cell.decoration?.variant === 'torii',
+    )).toBe(true);
+    expect(shrine.layout[shrine.cave!.exit.y][shrine.cave!.exit.x]).toBe(fossil.layout[fossil.cave!.exit.y][fossil.cave!.exit.x]);
   });
 
   it('keeps every prop motif inside its single-cell footprint', () => {
