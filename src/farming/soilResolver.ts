@@ -1,6 +1,7 @@
 import type { RoomSnapshot } from '../world/types.js';
 import { getBiomeDefinition } from '../world/biomes.js';
 import type { SoilSubstrate } from './farmingTypes.js';
+import { isTownGardenPlot } from '../world/townPlanning.js';
 
 export function isWildernessRoom(room: RoomSnapshot): boolean {
   const coordinate = /^-?\d+,-?\d+,0$/.test(room.id);
@@ -70,7 +71,7 @@ export function resolveSoilSubstrate(
     )
   )
     return undefined;
-  if ((room.town || room.townPerimeter) && !vegetation?.variant.startsWith('grass-') && !cultivated)
+  if ((room.town || room.townPerimeter) && !vegetation?.variant.startsWith('grass-') && !cultivated && !isTownGardenPlot(room, x, y))
     return undefined;
   const biome = getBiomeDefinition(room.biomeId);
   if (biome.family === 'ocean' || biome.family === 'cave') return undefined;

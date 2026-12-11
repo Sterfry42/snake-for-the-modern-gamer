@@ -338,6 +338,7 @@ import {
   isBlockingTownTile,
   getTownDistrictForRoom,
   isTownBuildingExterior,
+  isTownGuildLocation,
   reduceWantedViaGuild,
   resolveGuildJob,
   townGateFootprintCells,
@@ -8116,8 +8117,7 @@ export class SnakeGame implements QuestRuntime {
       );
       return;
     }
-    const district = town.districtByRoomId[room.id];
-    const thiefDistrict = district === 'backAlley' || district === 'guildHideout';
+    const thiefDistrict = isTownGuildLocation(town, room.id);
     if (!thiefDistrict || !town.thievesGuild || town.thievesGuild.karma >= -20) {
       return;
     }
@@ -8220,7 +8220,8 @@ export class SnakeGame implements QuestRuntime {
     const thieves = hostileResidents.filter((resident) => isTownCriminalRole(resident.role));
     const fallback = hostileResidents.filter((resident) => !isTownShopRole(resident.role));
     const selected =
-      currentDistrict === 'backAlley' || currentDistrict === 'guildHideout'
+      currentDistrict === 'backAlley' || currentDistrict === 'guildHideout' ||
+      (reason === 'hostile-thieves-guild-standing' && isTownGuildLocation(town, room.id))
         ? thieves.length > 0
           ? thieves
           : fallback
@@ -8322,9 +8323,7 @@ export class SnakeGame implements QuestRuntime {
     if (!town) {
       return { ok: false, message: 'No guild hides in this room.' };
     }
-    const district = town.districtByRoomId[room.id];
-    if (district !== 'backAlley' && district !== 'guildHideout' &&
-      !town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === room.id)) {
+    if (!isTownGuildLocation(town, room.id)) {
       return { ok: false, town, message: 'The guild grate is somewhere seedier than here.' };
     }
     const status = this.getCurrentTownGuildInitiationStatus();
@@ -9340,6 +9339,7 @@ export class SnakeGame implements QuestRuntime {
       for (const roomId of this.farming.roomIds()) {
         const room = this.world.getRoom(roomId);
         this.farming.tendVillage(room, this.atmosphere.getState().season, true);
+        this.farming.tendTownGarden(room, this.atmosphere.getState().season, true);
         processFarmDawn({
           room,
           construction: this.construction,
@@ -13444,12 +13444,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
-    if (
-      this.runtimeMode === 'authority' &&
-      includeRelationships &&
-      room.village?.archetype === 'farming'
-    )
-      this.farming.tendVillage(room, this.atmosphere.getState().season);
+    if (this.runtimeMode === 'authority' && includeRelationships) {
+      if (room.village?.archetype === 'farming')
+        this.farming.tendVillage(room, this.atmosphere.getState().season);
+      if (room.town?.modularPlan)
+        this.farming.tendTownGarden(room, this.atmosphere.getState().season);
+    }
     const roomNumber = this.getRoomsVisitedCount();
     const mutationsBefore = this.actors.registry.getMutationCount();
     this.actors.ensureActorsFromRoomContent({

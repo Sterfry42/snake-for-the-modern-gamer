@@ -34,6 +34,7 @@ const MODULAR_SHAPES: Record<ModularTownLayoutId, readonly [number, number]> = {
   'modular-tall': [2, 3],
   'modular-large-wide': [4, 2],
   'modular-large-tall': [2, 4],
+  'modular-courtyard': [3, 3],
 };
 
 export function isModularTownLayout(
@@ -48,7 +49,8 @@ export function modularTownLayoutForSeed(seed: number): ModularTownLayoutId {
   if (roll < 35) return 'modular-square';
   if (roll < 60) return 'modular-cross';
   if (roll < 90) return turn ? 'modular-wide' : 'modular-tall';
-  return turn ? 'modular-large-wide' : 'modular-large-tall';
+  if (roll < 96) return turn ? 'modular-large-wide' : 'modular-large-tall';
+  return 'modular-courtyard';
 }
 
 function modularFootprint(layout: ModularTownLayoutId, seed: number): HumanTownFootprint {
@@ -75,6 +77,23 @@ function modularFootprint(layout: ModularTownLayoutId, seed: number): HumanTownF
   offsets.forEach((offset, index) => {
     districts[`${offset.dx},${offset.dy}`] = districtOrder[index] ?? 'square';
   });
+  // Rotate the program with the seed instead of fixing the market to the north.
+  // The courtyard's middle is a real public district, not a wilderness hole.
+  if (layout === 'modular-courtyard') {
+    districts['2,2'] = 'square';
+    const market = offsets.find((offset) => districts[`${offset.dx},${offset.dy}`] === 'marketStreet');
+    if (market) districts[`${market.dx},${market.dy}`] = 'townCenter';
+    const edge = offsets.find((offset) => districts[`${offset.dx},${offset.dy}`] === 'square' && (offset.dx !== 2 || offset.dy !== 2));
+    if (edge) districts[`${edge.dx},${edge.dy}`] = 'marketStreet';
+  }
+  if (positiveMod(Math.floor(seed / 4), 2)) {
+    const entries = Object.entries(districts);
+    for (const key of Object.keys(districts)) delete districts[key];
+    for (const [key, district] of entries) {
+      const [dx = 0, dy = 0] = key.split(',').map(Number);
+      districts[`${width + 1 - dx},${dy}`] = district;
+    }
+  }
   const entranceSide = rotateSide('west', positiveMod(seed, 4));
   const exitSide = rotateSide(entranceSide, 2);
   const footprint: HumanTownFootprint = {
@@ -512,9 +531,13 @@ export class MultiRoomStructureResolver {
 
   private isValidTownPlacement(placement: MultiRoomStructurePlacement): boolean {
     if (this.grid.cols < 32 || this.grid.rows < 22) return false;
-    const districts = Object.keys(getHumanTownDistricts(placement));
+    const footprint = getHumanTownFootprint(placement);
+    const districts = Object.keys(footprint.districts);
     if (placement.anchor.z === 0) {
-      for (const key of districts) {
+      const requiredOffsets = isModularTownLayout(placement.layoutId)
+        ? [...districts, ...[footprint.entranceOffset, ...footprint.exitOffsets].map(({ dx, dy }) => `${dx},${dy}`)]
+        : districts;
+      for (const key of requiredOffsets) {
         const [dx = 0, dy = 0] = key.split(',').map(Number);
         const roomX = placement.anchor.x + dx;
         const roomY = placement.anchor.y + dy;

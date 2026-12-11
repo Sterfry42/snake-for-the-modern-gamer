@@ -986,7 +986,8 @@ function interiorWorkRoomIdForResident(
   residentId: string,
 ): string | undefined {
   const building = (town.buildings ?? []).find(
-    (entry) => entry.enterable && entry.templateId && entry.ownerResidentId === residentId,
+    (entry) => entry.enterable && entry.templateId && entry.ownerResidentId === residentId &&
+      (!town.modularPlan || entry.kind !== 'residentialHome'),
   );
   if (!building?.templateId) {
     return undefined;
@@ -1010,7 +1011,8 @@ function serviceInteriorRoomIdForResident(
   resident: TownResident,
 ): string | undefined {
   const buildingKind =
-    resident.role === 'bartender' || resident.role === 'cardDealer'
+    resident.role === 'bartender' || resident.role === 'cardDealer' ||
+    (town.modularPlan && resident.role === 'questGiver')
       ? 'tavern'
       : resident.role === 'innkeeper'
         ? 'inn'

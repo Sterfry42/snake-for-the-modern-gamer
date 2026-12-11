@@ -18,7 +18,7 @@ describe('modular settlement planning', () => {
       counts.add(Object.keys(footprint.districts).length);
       expect(Object.values(footprint.districts)).not.toContain('backAlley');
     }
-    expect([...counts].sort()).toEqual([4, 5, 6, 8]);
+    expect([...counts].sort()).toEqual([4, 5, 6, 8, 9]);
   });
 
   it('plans real lots, services, guilds, landmarks and reachable entrances deterministically', () => {
@@ -44,6 +44,14 @@ describe('modular settlement planning', () => {
       for (const kind of ['townHall', 'generalStore', 'tavern', 'guildAccess']) expect(inventory).toContain(kind);
       expect(inventory.filter((kind) => kind === 'residentialHome').length).toBeGreaterThanOrEqual(2);
       expect(town.residents.some((resident) => resident.role === 'beggar')).toBe(true);
+      const gateGuardIds = new Set(town.gates.flatMap((gate) => [gate.insideGuardResidentId, gate.outsideGuardResidentId]));
+      expect(town.residents.filter((resident) => !gateGuardIds.has(resident.id) && resident.role !== 'beggar')
+        .every((resident) => resident.homeRoomId?.startsWith('layer:townInterior:'))).toBe(true);
+      if (ids.length === 9) {
+        expect(town.modularPlan?.courtyardRoomId).toBeTruthy();
+        expect(town.buildings.some((building) => building.roomId === town.modularPlan?.courtyardRoomId)).toBe(false);
+      }
+      expect(town.guildJobs.every((job) => ids.includes(job.targetRoomId))).toBe(true);
       expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(true);
       expect(town.modularPlan?.board?.roomId).toBe(town.buildings.find((building) => building.kind === 'townHall')?.roomId);
       for (const [kind, role] of [['mapper', 'mapper'], ['wizardShop', 'wizard'], ['potionMaker', 'potionMaker'], ['butcherShop', 'butcher']] as const) {

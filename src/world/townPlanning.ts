@@ -27,6 +27,7 @@ export interface ModularTownPlan {
   rows: number;
   landmark?: TownLandmark;
   center: { x: number; y: number };
+  courtyardRoomId?: string;
   board?: { roomId: string; x: number; y: number };
   features: TownOutdoorFeature[];
 }
@@ -98,6 +99,9 @@ function townCenter(town: TownStructure, grid: GridConfig): { x: number; y: numb
 function selectLandmark(town: TownStructure, plan: ModularTownPlan): TownLandmark | undefined {
   const rng = createRng(`${town.id}:landmark:v1`);
   const roll = rng();
+  if (plan.courtyardRoomId) {
+    return { kind: roll < 0.5 ? 'park' : 'ruins', ...plan.center, radiusX: 11, radiusY: 8 };
+  }
   if (roll >= 0.35) return undefined;
   const coords = town.physicalRoomIds.flatMap((id) => {
     const coord = parseCoordinateRoomId(id);
@@ -140,6 +144,17 @@ function intersectsLandmark(plan: ModularTownPlan, roomId: string, bounds: RoomA
   return false;
 }
 
+/** The authored municipal allotment is ordinary soil; its paths and other lots are not. */
+export function isTownGardenPlot(room: Pick<import('./types.js').RoomSnapshot, 'id' | 'town' | 'layout' | 'layer'>, x: number, y: number): boolean {
+  if (room.layer || room.layout[y]?.[x] !== '.') return false;
+  return Boolean(room.town?.modularPlan?.features.some(({ kind, roomId, bounds }) =>
+    kind === 'garden' && roomId === room.id &&
+    x > bounds.left && x < bounds.left + bounds.width - 1 &&
+    y > bounds.top && y < bounds.top + bounds.height - 1 &&
+    (y - bounds.top) % 2 === 1,
+  ));
+}
+
 /** Reuse existing gameplay building templates; placement owns only geometry and selection. */
 export function planModularTown(town: TownStructure, grid: GridConfig): {
   plan: ModularTownPlan; buildings: TownBuilding[];
@@ -147,6 +162,10 @@ export function planModularTown(town: TownStructure, grid: GridConfig): {
   const plan: ModularTownPlan = {
     version: 1, cols: grid.cols, rows: grid.rows, center: townCenter(town, grid), features: [],
   };
+  if (town.physicalRoomIds.length === 9) {
+    const id = `${Math.floor(plan.center.x / grid.cols)},${Math.floor(plan.center.y / grid.rows)},${parseCoordinateRoomId(town.physicalRoomIds[0]!)?.z ?? 0}`;
+    if (town.physicalRoomIds.includes(id)) plan.courtyardRoomId = id;
+  }
   plan.landmark = selectLandmark(town, plan);
   const rng = createRng(`${town.id}:lots:v1`);
   const tier = town.physicalRoomIds.length >= 8 ? 2 : town.physicalRoomIds.length >= 5 ? 1 : 0;
@@ -156,6 +175,7 @@ export function planModularTown(town: TownStructure, grid: GridConfig): {
   // Leave the centre axes and five-deep seam runups clear. Every door
   // faces a three-or-more-tile public aisle; no independent room RNG.
   for (const roomId of town.physicalRoomIds) {
+    if (roomId === plan.courtyardRoomId) continue;
     const district = town.districtByRoomId[roomId] ?? 'square';
     for (const facesSouth of [true, false]) {
       for (const left of [2, cx + 3]) {

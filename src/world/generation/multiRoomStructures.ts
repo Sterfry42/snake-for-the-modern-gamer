@@ -11,7 +11,8 @@ export type ModularTownLayoutId =
   | 'modular-wide'
   | 'modular-tall'
   | 'modular-large-wide'
-  | 'modular-large-tall';
+  | 'modular-large-tall'
+  | 'modular-courtyard';
 
 export interface MultiRoomStructurePlacement {
   id: string;

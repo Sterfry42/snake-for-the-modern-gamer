@@ -7,6 +7,7 @@ import type { BiomeId } from '../world/biomes.js';
 import { CROPS, getCrop } from './cropCatalog.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isVillageFarmPlot } from '../world/village.js';
+import { isTownGardenPlot } from '../world/townPlanning.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type {
   FarmCell,
@@ -166,6 +167,40 @@ export class FarmingState {
         cell.fertility = Math.max(cell.fertility, 65);
         cell.weeds = 0;
         this.touch(room.id, cell);
+      }
+    }
+  }
+
+  /** Authored community allotments use ordinary crop state and public bed permissions. */
+  tendTownGarden(room: RoomSnapshot, season: AtmosphereState['season'], dawn = false): void {
+    const features = room.town?.modularPlan?.features.filter(
+      (feature) => feature.kind === 'garden' && feature.roomId === room.id,
+    );
+    if (!features?.length || room.layer) return;
+    const seasonal = CROPS.filter((crop) => !crop.contraband && !crop.specialty && crop.seasons.includes(season));
+    if (!seasonal.length) return;
+    for (const { bounds } of features) {
+      for (let y = bounds.top; y < bounds.top + bounds.height; y += 1) {
+        for (let x = bounds.left; x < bounds.left + bounds.width; x += 1) {
+          if (!isTownGardenPlot(room, x, y)) continue;
+          const existing = this.get(room.id, x, y);
+          if (existing && !dawn) continue;
+          const cell = existing ?? this.till(room.id, room.biomeId, x, y, 'loam');
+          if (!cell) continue;
+          this.designate(room.id, x, y);
+          if (!cell.crop || cell.crop.stage === 'withered') {
+            const hash = stableStringHashUnsigned(`${room.id}:${y}:community-crop`);
+            const crop = this.plant(cell, seasonal[hash % seasonal.length]!.id, `town:${room.town?.id}`);
+            if (!existing) {
+              crop.progress = (x + hash) % 3 === 0 ? 0.65 : 1;
+              crop.stage = stageFor(crop);
+            }
+          }
+          cell.moisture = Math.max(cell.moisture, 65);
+          cell.fertility = Math.max(cell.fertility, 60);
+          cell.weeds = 0;
+          this.touch(room.id, cell);
+        }
       }
     }
   }

@@ -965,7 +965,9 @@ export function createPhysicalHumanTown(args: {
       !removedRoles.has(resident.role) || owners.has(resident.id),
     ).map((resident) => {
       const building = owners.get(resident.id);
-      return building ? { ...resident, workRoomId: building.roomId } : resident;
+      return building && building.kind !== 'residentialHome'
+        ? { ...resident, workRoomId: building.roomId }
+        : resident;
     });
     const beggarId = `${town.id}:resident:beggar`;
     town.residents.push({
@@ -998,18 +1000,36 @@ export function createPhysicalHumanTown(args: {
       [gate.insideGuardResidentId, gate.outsideGuardResidentId].filter(Boolean),
     ));
     const homeIds = new Set(homes.map((home) => home.ownerResidentId));
+    const guild = town.buildings.find((building) => building.kind === 'guildAccess');
+    const market = town.buildings.find((building) => building.kind === 'generalStore');
+    const garden = town.modularPlan.features.find((feature) => feature.kind === 'garden');
+    const stalls = town.modularPlan.features.find((feature) => feature.kind === 'stalls');
     let nextHome = 0;
+    let nextCivilian = 0;
     town.residents = town.residents.map((resident) => {
-      if (gateGuards.has(resident.id) || homeIds.has(resident.id) || resident.role === 'beggar') return resident;
+      if (gateGuards.has(resident.id) || resident.role === 'beggar') return resident;
       if (['bartender', 'cardDealer', 'questGiver'].includes(resident.role) && lodging?.templateId) {
         return { ...resident, homeRoomId: createTownLayerId(town.id, lodging.templateId),
           workRoomId: lodging.roomId };
       }
-      // The residence remains owned by its original household; other workers
-      // use the exterior home district until explicit shared bedrooms exist.
-      const home = homes[nextHome++ % homes.length];
-      return home ? { ...resident, homeRoomId: home.roomId } : resident;
+      const home = homes[nextHome % homes.length];
+      const homeRoomId = homeIds.has(resident.id) ? resident.homeRoomId :
+        home?.templateId ? createTownLayerId(town.id, home.templateId, home.id) : resident.homeRoomId;
+      if (!homeIds.has(resident.id)) nextHome += 1;
+      let workRoomId = resident.workRoomId;
+      if (resident.role === 'thief' && guild) workRoomId = guild.roomId;
+      if (resident.role === 'resident') {
+        const workSites = [garden?.roomId, stalls?.roomId, market?.roomId, ...homes.map((entry) => entry.roomId)]
+          .filter((id): id is string => Boolean(id));
+        workRoomId = workSites[nextCivilian++ % workSites.length] ?? workRoomId;
+      }
+      return { ...resident, homeRoomId, workRoomId };
     });
+    town.guildJobs = town.guildJobs.map((job) => ({
+      ...job,
+      targetRoomId: (job.kind === 'pickpocket' ? market?.roomId :
+        job.kind === 'houseJob' ? homes[0]?.roomId : guild?.roomId) ?? town.entranceRoomId,
+    }));
   }
   town.shopkeeper = selectPrimaryTownMerchant(town.residents, town.shopkeeper);
   return town;
@@ -1334,6 +1354,12 @@ export function townShopKindForResidentRole(role: string): TownShopKind | undefi
 
 export function townDistrictDisplayName(kind: TownDistrictKind): string {
   return DISTRICT_DISPLAY_NAMES[kind];
+}
+
+export function isTownGuildLocation(town: TownStructure, roomId: string): boolean {
+  const district = town.districtByRoomId[roomId];
+  return district === 'backAlley' || district === 'guildHideout' ||
+    town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === roomId);
 }
 
 export function getTownDistrictForRoom(
@@ -2296,7 +2322,10 @@ export function createTownDistrictRoom(args: {
       for (let y = top; y < top + height; y += 1) {
         for (let x = left; x < left + width; x += 1) {
           if (layout[y]?.[x] !== '.') continue;
-          if (feature.kind === 'garden') setTile(layout, x, y, (x + y) % 2 === 0 ? 'P' : '.');
+          if (feature.kind === 'garden') {
+            const border = x === left || x === left + width - 1 || y === top || y === top + height - 1;
+            if (border && (x + y) % 3 === 0) setTile(layout, x, y, 'P');
+          }
           else if (feature.kind === 'graveyard') setTile(layout, x, y, (x - left) % 3 === 1 && (y - top) % 2 === 0 ? 'M' : '.');
           else if (feature.kind === 'stalls') setTile(layout, x, y, (x - left) % 3 === 1 && y === top + 1 ? 'S' : '.');
           else if (feature.kind === 'detention') {
@@ -2677,7 +2706,8 @@ export function createTownDistrictRoom(args: {
 
   const interiorOwnerIds = new Set(
     town.buildings
-      .filter((building) => building.enterable && building.ownerResidentId)
+      .filter((building) => building.enterable && building.ownerResidentId &&
+        (!town.modularPlan || building.kind !== 'residentialHome'))
       .map((building) => building.ownerResidentId),
   );
   const residents = town.residents.filter(
