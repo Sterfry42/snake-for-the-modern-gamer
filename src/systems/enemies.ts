@@ -82,7 +82,7 @@ export interface BulletInstance {
   owner: 'enemy' | 'player';
   ownerPlayerId?: string;
   /** Faction fire has its own authority and never awards player damage credit. */
-  actorShot?: { sourceActorId: string; targetActorId: string };
+  actorShot?: { sourceActorId: string; targetActorId?: string };
   magic?: 'firebolt';
   flight?: {
     speed: number;
@@ -880,11 +880,9 @@ export class EnemyManager {
             continue;
           }
           if (bullet.actorShot) {
-            if (
-              params.onActorProjectileContact?.({ ...bullet, roomId }, cell, hitIds) &&
-              !flight?.piercing
-            ) {
-              continue bulletLoop;
+            if (params.onActorProjectileContact?.({ ...bullet, roomId }, cell, hitIds)) {
+              if (flight?.blastRadius) blast(roomId, cell);
+              if (!flight?.piercing) continue bulletLoop;
             }
             continue;
           }
@@ -951,8 +949,8 @@ export class EnemyManager {
 
   /** Advance a committed attack or drink without consulting a new target. */
   advanceCommittedEnemyAction(enemy: EnemyInstance, room: RoomSnapshot): EnemyInstance | undefined {
-    const firearm = getBanditFirearm(enemy);
     const firearmAction = enemy.firearmAction;
+    const firearm = firearmAction ? getBanditFirearm(enemy) : undefined;
     if (firearm && firearmAction) {
       if (firearmAction.ticks > 1) {
         return { ...enemy, firearmAction: { ...firearmAction, ticks: firearmAction.ticks - 1 } };
@@ -1215,7 +1213,9 @@ export class EnemyManager {
         nextEnemies.push(committed);
         continue;
       }
-      enemy = { ...enemy, firearmAction: undefined, arcaneAction: undefined };
+      if (enemy.firearmAction || enemy.arcaneAction) {
+        enemy = { ...enemy, firearmAction: undefined, arcaneAction: undefined };
+      }
       const visible = track?.visible === true;
       if (
         enemy.carriedPotion &&
@@ -1508,11 +1508,12 @@ export class EnemyManager {
     origin: Vector2Like,
     direction: Vector2Like,
     flight: NonNullable<BulletInstance['flight']>,
+    sourceActorId?: string,
   ): boolean {
-    if (flight.blastRadius || flight.lob || flight.piercing) return false;
     return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
       owner: 'enemy',
       style: 'npc-hostile',
+      ...(sourceActorId ? { actorShot: { sourceActorId } } : {}),
     });
   }
 
@@ -1524,7 +1525,7 @@ export class EnemyManager {
     sourceActorId: string,
     targetActorId: string,
   ): boolean {
-    if (sourceActorId === targetActorId || flight.blastRadius || flight.lob) return false;
+    if (sourceActorId === targetActorId) return false;
     return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
       owner: 'enemy',
       style: 'npc-hostile',

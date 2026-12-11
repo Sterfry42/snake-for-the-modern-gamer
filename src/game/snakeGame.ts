@@ -794,6 +794,8 @@ export interface BombInstance {
   radius: number;
   damage: number;
   ownerPlayerId?: string;
+  attribution?: 'player' | 'world';
+  sourceActorId?: string;
 }
 
 const BOMB_FUSE_TICKS = 30;
@@ -6779,13 +6781,16 @@ export class SnakeGame implements QuestRuntime {
         bomb.damage,
         undefined,
         'bomb',
+        bomb.attribution,
       );
       this.damageBombedNpcActors(bomb);
     });
     const blastCells = room.layout.flatMap((row, y) =>
       [...row].flatMap((_, x) => (this.isWithinBombRadius({ x, y }, bomb) ? [{ x, y }] : [])),
     );
-    this.damageVehiclesAt(bomb.roomId, blastCells, bomb.damage, undefined, new Set(), true);
+    this.damageVehiclesAt(
+      bomb.roomId, blastCells, bomb.damage, undefined, new Set(), true, bomb.attribution,
+    );
     const playerDied = this.damagePlayerFromBomb(bomb);
     for (const player of this.getPlayers()) {
       if (
@@ -6871,6 +6876,7 @@ export class SnakeGame implements QuestRuntime {
         target: { kind: 'enemy', id: enemy.id, roomId: bomb.roomId, position: enemy.position },
         hearts: bomb.damage,
         source: 'bomb',
+        attribution: bomb.attribution,
       });
     }
   }
@@ -6878,8 +6884,18 @@ export class SnakeGame implements QuestRuntime {
   private damageBombedNpcActors(bomb: BombInstance): void {
     const room = this.world.getRoom(bomb.roomId);
     const shells = new Set(
-      this.enemies.getEnemiesInRoom(room.id).map((enemy) => enemy.actorId),
+      this.enemies.getEnemiesInRoom(room.id).map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
     );
+    if (bomb.attribution === 'world') {
+      const source = bomb.sourceActorId ? this.actors.getActor(bomb.sourceActorId) : undefined;
+      for (const actor of this.actors.getActorsInRoom(room.id)) {
+        if (shells.has(actor.id) || !actor.presence?.materialized ||
+          !this.shouldMaterializeActorInRoom(actor, room.id) ||
+          !this.isWithinBombRadius(actor.presence.position, bomb)) continue;
+        this.applyActorCombatDamage(source, actor, room.id, bomb.damage);
+      }
+      return;
+    }
     const candidates = this.collectDamageableNpcCandidates(room);
     const seen = new Set<string>();
     for (const candidate of candidates) {
@@ -6901,6 +6917,7 @@ export class SnakeGame implements QuestRuntime {
         target: { kind: 'animal', id: animal.id, roomId: bomb.roomId, position: animal.position },
         hearts: bomb.damage,
         source: 'bomb',
+        attribution: bomb.attribution,
       });
     }
   }
@@ -12429,7 +12446,7 @@ export class SnakeGame implements QuestRuntime {
     const weapon = actor.combat?.weapons?.find((entry) => {
       const definition = getAdvancedFirearm(entry.id);
       return entry.kind === 'firearm' &&
-        !definition?.blastRadius && !definition?.piercing && !definition?.lob &&
+        !definition?.blastRadius && !definition?.lob &&
         (direction.x !== 0 || direction.y !== 0) &&
         (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
         this.canLawSee(room, origin, target, entry.range);
@@ -12443,7 +12460,7 @@ export class SnakeGame implements QuestRuntime {
     const directions = definition ? firearmDirections(definition, direction, direction) : [direction];
     let fired = false;
     for (const heading of directions)
-      if (this.enemies.fireNpcProjectile(room.id, origin, heading, flight)) fired = true;
+      if (this.enemies.fireNpcProjectile(room.id, origin, heading, flight, actor.id)) fired = true;
     if (!fired) return false;
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
@@ -16284,7 +16301,6 @@ export class SnakeGame implements QuestRuntime {
     const shot = bullet.actorShot;
     if (!shot) return false;
     const source = this.actors.getActor(shot.sourceActorId);
-    if (!source) return false;
     let cells = occupancy.get(bullet.roomId);
     if (!cells) {
       cells = this.getFactionProjectileOccupancy(bullet.roomId);
@@ -16292,16 +16308,18 @@ export class SnakeGame implements QuestRuntime {
     }
     const occupants = cells.get(vectorKey(position)) ?? [];
     // Prefer the intended target on an overlapping tile, but allow accidental crossfire.
-    const ids = occupants.includes(shot.targetActorId)
-      ? [shot.targetActorId, ...occupants.filter((id) => id !== shot.targetActorId)]
+    const targetId = shot.targetActorId;
+    const ids = targetId && occupants.includes(targetId)
+      ? [targetId, ...occupants.filter((id) => id !== targetId)]
       : occupants;
     let contacted = false;
     for (const id of ids) {
       const key = `actor:${id}`;
-      if (id === source.id || hitIds?.has(key)) continue;
+      if (id === shot.sourceActorId || hitIds?.has(key)) continue;
       const target = this.actors.getActor(id);
       if (!target || target.health?.state === 'dead' || target.currentRoomId !== bullet.roomId)
         continue;
+      if (bullet.flight?.blastRadius) return true;
       if (
         this.applyActorCombatDamage(source, target, bullet.roomId, bullet.flight?.damage ?? 1, 'firearm')
       ) {
@@ -16310,12 +16328,35 @@ export class SnakeGame implements QuestRuntime {
         if (!bullet.flight?.piercing) return true;
       }
     }
-    return contacted;
+    // Non-Actor shells and world targets also intercept NPC fire.
+    const enemy = this.enemies.getEnemiesInRoom(bullet.roomId).find((candidate) => {
+      const actorId = candidate.actorId ?? actorIdForEnemy(bullet.roomId, candidate.id);
+      if (actorId === shot.sourceActorId || this.actors.getActor(actorId)) return false;
+      return (candidate.body?.length ? candidate.body : [candidate.position]).some(
+        (part) => part.x === position.x && part.y === position.y,
+      );
+    });
+    if (enemy) {
+      const key = `enemy:${enemy.id}`;
+      if (bullet.flight?.blastRadius) return true;
+      if (!hitIds?.has(key)) {
+        hitIds?.add(key);
+        this.applyCombatDamage({
+          target: { kind: 'enemy', id: enemy.id, roomId: bullet.roomId, position },
+          hearts: bullet.flight?.damage ?? 1,
+          source: 'gun',
+          attribution: 'world',
+        });
+      }
+      if (!bullet.flight?.piercing) return true;
+      contacted = true;
+    }
+    return this.resolveProjectileWorldContact(bullet, position, hitIds) || contacted;
   }
 
   /** Keep durable Actor health and its materialized combat representations in agreement. */
   private applyActorCombatDamage(
-    source: Actor,
+    source: Actor | undefined,
     target: Actor,
     roomId: string,
     damage: number,
@@ -16350,7 +16391,7 @@ export class SnakeGame implements QuestRuntime {
       speech:
         nextCurrent <= 0
           ? actor.speech
-          : this.createActorSpeech('Help!', 'reactive', source.id, 2_000),
+          : this.createActorSpeech('Help!', 'reactive', source?.id, 2_000),
     }));
     if (shell) shell.currentHearts = nextCurrent;
     if (nextCurrent <= 0) {
@@ -16361,8 +16402,9 @@ export class SnakeGame implements QuestRuntime {
       }
       const body = this.getNpcBodiesInRoom(roomId).find((entry) => entry.actorId === target.id);
       if (body) this.removeNpcBody(body.relationshipId);
-      const latestSource = this.actors.getActor(source.id);
+      const latestSource = source ? this.actors.getActor(source.id) : undefined;
       if (
+        source &&
         latestSource?.health?.state !== 'dead' &&
         latestSource?.goal?.kind === 'attackActor' &&
         latestSource.goal.targetActorId === target.id
@@ -16376,12 +16418,12 @@ export class SnakeGame implements QuestRuntime {
       this.actors.emitWorldEvent({
         type: 'enemy-defeated',
         roomId,
-        sourceActorId: source.id,
+        sourceActorId: source?.id,
         targetActorIds: [target.id],
         severity: 42,
         loudness: 20,
         tags: ['combat', 'actor-vs-actor', 'faction', ...(weaponKind ? [weaponKind] : [])],
-        summary: `${source.displayName} defeated ${target.displayName}.`,
+        summary: `${source?.displayName ?? 'A world hazard'} defeated ${target.displayName}.`,
         createdAtRoomNumber: nowRoom,
       });
     }
@@ -19663,6 +19705,7 @@ export class SnakeGame implements QuestRuntime {
     excludeId?: string,
     alreadyDamaged = new Set<string>(),
     deferExplosion = false,
+    attribution: 'player' | 'world' = 'player',
   ): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0;
     const hits = new Set(cells.map(vectorKey));
@@ -19686,6 +19729,7 @@ export class SnakeGame implements QuestRuntime {
         hearts: amount,
         source: 'bomb',
         deferExplosion,
+        attribution,
       });
       if (hit.hit) count += 1;
     }
@@ -19712,6 +19756,7 @@ export class SnakeGame implements QuestRuntime {
     car: ParkedCar,
     amount: number,
     deferExplosion = false,
+    attribution: 'player' | 'world' = 'player',
   ): void {
     const playerDriver = this.getPlayers().find((player) => this.getPlayerVehicle(player) === car);
     if (playerDriver) {
@@ -19732,7 +19777,7 @@ export class SnakeGame implements QuestRuntime {
     this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
     if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
-    this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion);
+    this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion, attribution);
   }
 
   private isCombatProjectileBlocked(room: RoomSnapshot, position: Vector2Like): boolean {
@@ -20415,7 +20460,13 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  explodeCar(roomId: string, position: Vector2Like, radius = 2, defer = false): void {
+  explodeCar(
+    roomId: string,
+    position: Vector2Like,
+    radius = 2,
+    defer = false,
+    attribution: 'player' | 'world' = 'world',
+  ): void {
     const bomb: BombInstance = {
       id: `bomb-${this.bombIdCounter++}`,
       roomId,
@@ -20423,6 +20474,8 @@ export class SnakeGame implements QuestRuntime {
       fuseTicks: defer ? 1 : 0,
       radius,
       damage: CAR_IMPACT_DAMAGE_HEARTS,
+      attribution,
+      ownerPlayerId: attribution === 'player' ? this.localPlayerId : undefined,
     };
     if (defer) {
       // Secondary vehicle explosions go through the next bomb clock, not recursive damage.
@@ -24025,6 +24078,8 @@ export class SnakeGame implements QuestRuntime {
       radius: flight.blastRadius,
       damage: flight.damage,
       ownerPlayerId: bullet.ownerPlayerId,
+      attribution: bullet.owner === 'enemy' ? 'world' : 'player',
+      sourceActorId: bullet.actorShot?.sourceActorId,
     });
     this.bombs.set(bullet.roomId, bombs);
   }
@@ -24039,6 +24094,7 @@ export class SnakeGame implements QuestRuntime {
     const world = this.localToWorld(roomId, position);
     const damage = bullet.flight?.damage ?? 1;
     const blast = Boolean(bullet.flight?.blastRadius);
+    const attribution = bullet.owner === 'player' ? 'player' : 'world';
     if (this.bosses.getBossAtPosition(world, roomId)) {
       if (!blast)
         this.damageBossesMatching(
@@ -24051,6 +24107,8 @@ export class SnakeGame implements QuestRuntime {
             hitIds?.add(key);
             return true;
           },
+          'gun',
+          attribution,
         );
       return true;
     }
@@ -24069,6 +24127,7 @@ export class SnakeGame implements QuestRuntime {
             target: { kind: 'vehicle', id: car.id, roomId: vehicleRoom, position },
             hearts: damage,
             source: 'gun',
+            attribution,
           });
         }
       }
@@ -24085,10 +24144,12 @@ export class SnakeGame implements QuestRuntime {
           target: { kind: 'animal', id: animal.id, roomId, position },
           hearts: damage,
           source: 'gun',
+          attribution,
         });
       }
       return true;
     }
+    if (attribution === 'world') return false;
     const room = this.world.getRoom(roomId);
     const npc = this.collectDamageableNpcCandidates(room).find((candidate) => {
       const cell = this.getRelationshipNpcBodyPosition(candidate.profile, candidate.position, roomId);
@@ -24131,6 +24192,7 @@ export class SnakeGame implements QuestRuntime {
     hearts: number,
     canHit: (id: string) => boolean = () => true,
     source: CombatDamageSource = 'gun',
+    attribution: 'player' | 'world' = 'player',
   ): string[] {
     const defeated: string[] = [];
     const room = this.world.getRoom(roomId);
@@ -24147,6 +24209,7 @@ export class SnakeGame implements QuestRuntime {
         target: { kind: 'boss', id: boss.id, roomId, position: this.worldToLocal(roomId, boss.body[0]!) },
         hearts,
         source,
+        attribution,
       });
       if (hit.defeated) defeated.push(boss.id);
     }
@@ -25479,7 +25542,7 @@ export class SnakeGame implements QuestRuntime {
       );
       if (!vehicle) return { hit: false, defeated: false };
       const defeated = vehicle.car.health <= hearts;
-      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion);
+      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion, attribution);
       return { hit: true, defeated };
     }
     if (target.kind === 'boss') {
@@ -25487,7 +25550,10 @@ export class SnakeGame implements QuestRuntime {
       if (!boss || boss.health <= 0) return { hit: false, defeated: false };
       const hit = this.bosses.damageBoss(boss.id, hearts * BOSS_HEALTH_PER_HEART);
       if (hit.applied > 0 && (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey')) {
-        const score = hit.defeated ? this.resolvePhaseBossDefeat(boss.id, boss.kind) : 0;
+        const score = hit.defeated && attribution === 'player'
+          ? this.resolvePhaseBossDefeat(boss.id, boss.kind)
+          : 0;
+        if (hit.defeated && attribution === 'world') this.bosses.deleteBoss(boss.id);
         const callback = boss.kind === 'jason-statham'
           ? this.jasonDamageCallback : this.freakTurkeyDamageCallback;
         callback?.(boss.id, hit.defeated, score);

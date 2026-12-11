@@ -170,6 +170,37 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
   });
 
+  it('queues a faction rocket blast at the intercepted cell with its original owner', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    expect(
+      manager.fireActorProjectile(
+        room.id,
+        { x: 2, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 3, remaining: 8, damage: 4, blastRadius: 3 },
+        'bandit',
+        'guard',
+      ),
+    ).toBe(true);
+    const blasts: string[] = [];
+    manager.stepBullets({
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      onActorProjectileContact: (_, cell) => cell.x === 4,
+      onProjectileBlast: (bullet, cell) => {
+        expect(bullet.owner).toBe('enemy');
+        expect(bullet.actorShot?.sourceActorId).toBe('bandit');
+        expect(bullet.ownerPlayerId).toBeUndefined();
+        blasts.push(`${cell.x},${cell.y}`);
+      },
+    });
+    expect(blasts).toEqual(['4,5']);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
   it('preserves faction ownership when a projectile crosses a cached room seam', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
