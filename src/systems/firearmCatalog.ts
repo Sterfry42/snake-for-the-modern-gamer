@@ -71,7 +71,7 @@ export const ADVANCED_FIREARMS: readonly FirearmDefinition[] = [
     description: 'A cardinal beam that pierces bodies but not walls.',
     aim: 'cardinal',
     spread: [0],
-    speed: 24,
+    speed: 12,
     range: 24,
     damage: 2,
     piercing: true,

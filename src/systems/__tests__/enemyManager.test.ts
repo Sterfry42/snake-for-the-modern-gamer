@@ -184,6 +184,26 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(second.id)).toHaveLength(0);
   });
 
+  it('reports actual advanced hit damage without stacking simultaneous classic hits', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    for (const damage of [1, 3, 1]) {
+      manager.fireAdvancedProjectile(
+        room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
+        { speed: 6, remaining: 6, damage }, 'shooter',
+      );
+    }
+    const result = manager.stepBullets({
+      getRoom: () => room,
+      snake: [{ x: 4, y: 5 }],
+      currentRoomId: room.id,
+      currentPlayerId: 'target',
+      snakeDirection: { x: 1, y: 0 },
+    });
+    expect(result.bulletHits).toBe(3);
+    expect(result.bulletDamage).toBe(3);
+  });
+
   it('pierces distinct enemy bodies once but stops at walls', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

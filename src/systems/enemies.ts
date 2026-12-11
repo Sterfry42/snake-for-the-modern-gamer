@@ -1532,11 +1532,10 @@ export class EnemyManager {
     }
     let chilled = 0;
     const next = enemies.map((enemy) => {
-      const distance =
-        Math.abs(enemy.position.x - origin.x) + Math.abs(enemy.position.y - origin.y);
-      if (distance > radiusClamped) {
-        return enemy;
-      }
+      const inRange = (enemy.body?.length ? enemy.body : [enemy.position]).some(
+        (part) => Math.abs(part.x - origin.x) + Math.abs(part.y - origin.y) <= radiusClamped,
+      );
+      if (!inRange) return enemy;
       chilled += 1;
       return {
         ...enemy,

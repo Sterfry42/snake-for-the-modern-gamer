@@ -150,6 +150,7 @@ import { BossManager, type BossEvent } from '../systems/boss.js';
 import {
   BOSS_HEALTH_PER_HEART,
   type CombatTarget,
+  type CombatDamageSource,
   type CombatDamageRequest,
   type CombatDamageResult,
 } from '../systems/combatDamage.js';
@@ -6766,6 +6767,8 @@ export class SnakeGame implements QuestRuntime {
         bomb.roomId,
         (position) => this.isWithinBombRadius(position, bomb),
         bomb.damage,
+        undefined,
+        'bomb',
       );
       this.damageBombedNpcActors(bomb);
     });
@@ -9406,7 +9409,7 @@ export class SnakeGame implements QuestRuntime {
     for (const loot of this.farming.takeLoot(actorId))
       this.inventory.addItem(loot.itemId, loot.count);
   }
-  private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false): void {
+  private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false, awardLoot = true): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
     if (!eaten && this.isHostileHumanoidEnemy(enemy) && !this.actors.getActor(actorId)) {
       this.actors.registry.ensureEnemyActor({
@@ -9430,6 +9433,7 @@ export class SnakeGame implements QuestRuntime {
         : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
       flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
+    if (!awardLoot) return;
     this.recoverFarmLoot(enemy.id);
     const arcana = withBanditArcana(enemy);
     if (arcana.carriedPotion) this.addItem(arcana.carriedPotion, 1);
@@ -23533,18 +23537,19 @@ export class SnakeGame implements QuestRuntime {
     profile: RelationshipCandidateProfile,
     position: Vector2Like,
     damage: number,
-    source: 'shot' | 'blast',
+    source: 'shot' | 'blast' | 'impact',
     roomId = this.snake.currentRoomId,
-  ): void {
+  ): CombatDamageResult {
     this.turnVisibleNpcHostileFromShot(profile, position, source, roomId);
     const enemy = this.enemies.getEnemiesInRoom(roomId).find(
       (entry) => entry.id === `npc-hostile:${profile.id}` ||
         (profile.actorId !== undefined && entry.actorId === profile.actorId),
     );
-    if (enemy) this.applyCombatDamage({
+    if (!enemy) return { hit: false, defeated: false };
+    return this.applyCombatDamage({
       target: { kind: 'enemy', id: enemy.id, roomId, position },
       hearts: damage,
-      source: source === 'shot' ? 'gun' : 'bomb',
+      source: source === 'shot' ? 'gun' : source === 'impact' ? 'car' : 'bomb',
     });
   }
 
@@ -23554,6 +23559,7 @@ export class SnakeGame implements QuestRuntime {
     matches: (position: Vector2Like) => boolean,
     hearts: number,
     canHit: (id: string) => boolean = () => true,
+    source: CombatDamageSource = 'gun',
   ): string[] {
     const defeated: string[] = [];
     const room = this.world.getRoom(roomId);
@@ -23569,7 +23575,7 @@ export class SnakeGame implements QuestRuntime {
       const hit = this.applyCombatDamage({
         target: { kind: 'boss', id: boss.id, roomId, position: this.worldToLocal(roomId, boss.body[0]!) },
         hearts,
-        source: 'gun',
+        source,
       });
       if (hit.defeated) defeated.push(boss.id);
     }
@@ -23613,6 +23619,7 @@ export class SnakeGame implements QuestRuntime {
         (position) => hitKeys.has(`${position.x},${position.y}`),
         CAR_IMPACT_DAMAGE_HEARTS,
         (id) => canHit(`boss:${id}`),
+        'car',
       ),
     );
     const shells = new Set(this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.actorId));
@@ -23625,7 +23632,7 @@ export class SnakeGame implements QuestRuntime {
       if (options.driverPlayerId === null) {
         const hit = this.enemies.damageEnemyTarget(roomId, enemy.id, CAR_IMPACT_DAMAGE_HEARTS);
         if (hit.defeated) {
-          this.markEnemyActorDefeated(hit.defeated);
+          this.markEnemyActorDefeated(hit.defeated, false, false);
           result.defeated.push(enemy.id);
         } else if (hit.hit) this.syncActorFromHostileEnemy(enemy);
       } else {
@@ -23653,10 +23660,27 @@ export class SnakeGame implements QuestRuntime {
       if (!hitKeys.has(`${position.x},${position.y}`)) continue;
       if (!canHit(`npc:${id}`)) continue;
       result.npcsHit += 1;
-      for (let i = 0; i < CAR_IMPACT_DAMAGE_HEARTS; i += 1) {
-        this.damageVisibleNpcActor(candidate.profile, position);
+      if (options.driverPlayerId === null) {
+        // Unowned traffic damages the actual actor without inventing a player assault or loot.
+        const actorId = candidate.profile.actorId ?? this.ensureRelationshipActorForProfile(candidate.profile);
+        const actor = this.actors.getActor(actorId);
+        if (actor) {
+          const max = Math.max(1, actor.health?.max ?? 3);
+          const current = Math.max(0, (actor.health?.current ?? max) - CAR_IMPACT_DAMAGE_HEARTS);
+          this.actors.registry.update(actorId, (entry) => ({
+            ...entry,
+            health: { current, max, state: current <= 0 ? 'dead' : 'wounded' },
+            hostility: current <= 0 ? 'dead' : entry.hostility,
+            flags: current <= 0 ? { ...entry.flags, dead: true } : entry.flags,
+          }));
+          if (current <= 0) result.defeated.push(actorId);
+        }
+      } else {
+        const hit = this.damageNpcFromProjectile(
+          candidate.profile, position, CAR_IMPACT_DAMAGE_HEARTS, 'impact', roomId,
+        );
+        if (hit.defeated) result.defeated.push(id);
       }
-      if (options.driverPlayerId !== null) this.angerNpc(roomId, 'shot');
     }
     return result;
   }
@@ -23812,7 +23836,7 @@ export class SnakeGame implements QuestRuntime {
   private turnVisibleNpcHostileFromShot(
     profile: RelationshipCandidateProfile,
     position: Vector2Like,
-    source: 'shot' | 'blast' = 'shot',
+    source: 'shot' | 'blast' | 'impact' = 'shot',
     roomId = this.snake.currentRoomId,
   ): void {
     const state = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
@@ -23820,7 +23844,7 @@ export class SnakeGame implements QuestRuntime {
     this.actors.setPlayerHostility(
       actorId,
       'hostile',
-      source === 'shot' ? 'player-shot-actor' : 'player-blast-actor',
+      source === 'shot' ? 'player-shot-actor' : source === 'impact' ? 'player-car-impact' : 'player-blast-actor',
       this.getRoomsVisitedCount(),
     );
     this.actors.registry.update(actorId, (actor) => ({
@@ -23856,7 +23880,9 @@ export class SnakeGame implements QuestRuntime {
       summary:
         source === 'shot'
           ? `${profile.displayName} was shot at.`
-          : `${profile.displayName} was caught in an explosion.`,
+          : source === 'impact'
+            ? `${profile.displayName} was hit by a vehicle.`
+            : `${profile.displayName} was caught in an explosion.`,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
       data: { relationshipId: state.id },
     });
