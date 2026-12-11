@@ -1,3 +1,4 @@
+import { roomDecorationAt } from './roomDecoration.js';
 import type { ComputerLocation } from '../../computers/computerWorld.js';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { AnimalInstance } from '../../animals/types.js';
@@ -174,7 +175,7 @@ function buildRenderRoom(
   const tiles = room.layout.flatMap((row, y) =>
     [...row].map((tile, x) => {
       const effectiveTile = solidStructureCells.get(`${x},${y}`) ?? tile;
-      return resolveRenderTile(room, effectiveTile, x + placement.offsetX, y + placement.offsetY);
+      return resolveRenderTile(room, effectiveTile, x + placement.offsetX, y + placement.offsetY, x, y);
     }),
   );
   return {
@@ -561,7 +562,8 @@ function pushFurnitureSprites(
   for (let y = 0; y < room.layout.length; y += 1) {
     const row = room.layout[y] ?? '';
     for (let x = 0; x < row.length; x += 1) {
-      const variant = furnitureVariantForTile(row[x] ?? '');
+      const decoration = roomDecorationAt(room, x, y);
+      const variant = decoration ? decoration.variant : furnitureVariantForTile(row[x] ?? '');
       if (!variant) continue;
       pushSprite(sprites, {
         id: `furniture:${room.id}:${variant}:${x},${y}`,
