@@ -353,3 +353,29 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
   ];
   return fields.some((field) => field !== undefined) ? JSON.stringify(fields) : '';
 }
+
+/** Identical inset material marks in the runtime and developer atlas. */
+export function structureBarrierMarks(
+  material: NonNullable<ReturnType<typeof structureBarrierMaterial>>,
+  cell: number,
+): ReadonlyArray<{ x: number; y: number; width: number; height: number; color: number; alpha: number }> {
+  const inset = Math.max(2, Math.round(cell * 0.125));
+  const half = Math.floor(cell / 2);
+  const mark = (x: number, y: number, width: number, height: number, color = 0xffffff, alpha = 0.12) =>
+    ({ x, y, width: Math.max(1, width), height: Math.max(1, height), color, alpha });
+  if (cell < 8) return [];
+  if (material === 'brick') return [
+    mark(inset, half, cell - inset * 2, 1),
+    mark(Math.floor(cell * 0.35), inset, 1, half - inset),
+    mark(Math.floor(cell * 0.65), half, 1, half - inset),
+  ];
+  if (material === 'counter') return [
+    mark(inset, inset, cell - inset * 2, Math.max(1, half - inset), 0xf2d2a2, 0.16),
+    mark(inset, half, cell - inset * 2, 1, 0xffffff, 0.16),
+  ];
+  return [
+    mark(inset, inset, cell - inset * 2, 1),
+    mark(inset, cell - inset - 2, 2, 2),
+    mark(cell - inset - 2, cell - inset - 2, 2, 2),
+  ];
+}
