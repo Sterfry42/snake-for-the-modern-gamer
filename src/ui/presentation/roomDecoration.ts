@@ -184,10 +184,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (near({ x: cx, y: cy }, x, y, 4))
       return prop(x === cx && y === cy ? 'hotSpring' : null, 0x69a5ab);
   }
-  if (room.archetypeId === 'tatami-dojo' && tile === 'E')
-    return prop(null, (x + Math.floor(y / 2)) % 2 === 0 ? 0xb6aa77 : 0xaca16e);
-
-  if (room.cave?.templateId === 'fossilDigSite' && tile === '.') {
+   if (room.cave?.templateId === 'fossilDigSite' && tile === '.') {
     const cx = Math.floor((room.layout[0]?.length ?? 0) / 2);
     if (x === cx - 5 && y === 7 || x === cx + 5 && y === 11) return prop('fossil', DIRT);
     if (x === cx - 6 && y === 13) return prop('toolbox', DIRT);
@@ -316,6 +313,8 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (dx === -2 && dy === 1) return prop('table');
     if (dx === 2 && dy === 1) return prop('candle');
   }
+  if (room.archetypeId === 'tatami-dojo' && tile === 'E')
+    return prop(null, (x + Math.floor(y / 2)) % 2 === 0 ? 0xb6aa77 : 0xaca16e);
   return undefined;
 }
 
@@ -349,7 +348,10 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
     room.questGiver && [room.questGiver.x, room.questGiver.y],
     room.rollercoasterStation && [room.rollercoasterStation.entranceX, room.rollercoasterStation.entranceY],
     room.mosaicCoast?.tapasBar?.tableCells, room.temperatureReliefs, room.layer?.templateId,
-    room.cave?.templateId, room.archetypeId, town,
+    room.cave?.templateId,
+    room.archetypeId === 'tatami-dojo' || room.archetypeId === 'onsen-village' ? room.archetypeId : undefined,
+    room.bulletTrainStation && [room.bulletTrainStation.entranceX, room.bulletTrainStation.entranceY, room.bulletTrainStation.decorations],
+    town,
   ];
   return fields.some((field) => field !== undefined) ? JSON.stringify(fields) : '';
 }
