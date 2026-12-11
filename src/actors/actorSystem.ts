@@ -15,7 +15,12 @@ import type {
 import type { EnemyInstance } from '../systems/enemies.js';
 import { stableStringHash32 } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { townResidentPresences, type TownResident, type TownStructure } from '../world/town.js';
+import {
+  townResidentPresences,
+  townBuildingLayerId,
+  type TownResident,
+  type TownStructure,
+} from '../world/town.js';
 import type { TownResidentRole } from '../world/townRoles.js';
 import { ActorRegistry } from './actorRegistry.js';
 import { createWildernessActors } from './wildernessActors.js';
@@ -986,14 +991,16 @@ function interiorWorkRoomIdForResident(
   residentId: string,
 ): string | undefined {
   const building = (town.buildings ?? []).find(
-    (entry) => entry.enterable && entry.templateId && entry.ownerResidentId === residentId,
+    (entry) =>
+      entry.enterable &&
+      entry.templateId &&
+      entry.ownerResidentId === residentId &&
+      (!town.modularPlan || entry.kind !== 'residentialHome'),
   );
   if (!building?.templateId) {
     return undefined;
   }
-  return building.kind === 'residentialHome'
-    ? `layer:townInterior:${town.id}:${building.id}:${building.templateId}`
-    : `layer:townInterior:${town.id}:${building.templateId}`;
+  return townBuildingLayerId(building);
 }
 
 function interiorPresenceRoomIdForResident(
@@ -1010,7 +1017,9 @@ function serviceInteriorRoomIdForResident(
   resident: TownResident,
 ): string | undefined {
   const buildingKind =
-    resident.role === 'bartender' || resident.role === 'cardDealer'
+    resident.role === 'bartender' ||
+    resident.role === 'cardDealer' ||
+    (town.modularPlan && resident.role === 'questGiver')
       ? 'tavern'
       : resident.role === 'innkeeper'
         ? 'inn'
@@ -1021,7 +1030,7 @@ function serviceInteriorRoomIdForResident(
     return undefined;
   }
   const building = town.buildings.find((entry) => entry.kind === buildingKind && entry.templateId);
-  return building?.templateId ? `layer:townInterior:${town.id}:${building.templateId}` : undefined;
+  return building ? townBuildingLayerId(building) : undefined;
 }
 
 function logicalRoomIdForTownResident(
@@ -1053,7 +1062,7 @@ function initialTownResidentPosition(
   if (presence) {
     return { x: presence.x, y: presence.y };
   }
-  if (roomId.startsWith('layer:')) {
+  if (roomId.startsWith('layer:') || town.modularPlan) {
     return undefined;
   }
   return { x: resident.x, y: resident.y };

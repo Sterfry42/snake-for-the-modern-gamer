@@ -23,6 +23,16 @@ export function tryPlaceGarage(
   const bounds = placeRectWithFallback(layout, grid, width, height, rng, options);
   if (!bounds) return null;
 
+  return placeGarageAt(layout, bounds, rng);
+}
+
+/** Stamp an already-reserved 12×8 lot without a second placement roll. */
+export function placeGarageAt(
+  layout: string[][],
+  bounds: StructureBounds,
+  rng: RandomGenerator,
+): GarageStructure {
+  const { width, height } = bounds;
   stampGarage(layout, bounds);
   const mechanic = {
     id: `garage-mechanic-${bounds.left}-${bounds.top}`,

@@ -24,6 +24,7 @@ export function renderTownAtlas(rooms: readonly RoomSnapshot[]): string {
   const maxY = Math.max(...ys);
   const byId = new Map(coordinateRooms.map((entry) => [entry.room.id, entry.room]));
   const roomHeight = coordinateRooms[0]?.room.layout.length ?? 0;
+  const z = coordinateRooms[0]?.coord[2] ?? 0;
   const emptyRow = ''.padEnd(roomWidth(rooms), ' ');
   const emptyRoom = Array.from({ length: roomHeight }, () => emptyRow);
   const atlas: string[] = [];
@@ -32,7 +33,7 @@ export function renderTownAtlas(rooms: readonly RoomSnapshot[]): string {
     for (let row = 0; row < roomHeight; row += 1) {
       const chunks: string[] = [];
       for (let x = minX; x <= maxX; x += 1) {
-        const room = byId.get(`${x},${y},0`);
+        const room = byId.get(`${x},${y},${z}`);
         chunks.push(room?.layout[row] ?? emptyRoom[row] ?? '');
       }
       atlas.push(chunks.join('  '));

@@ -877,3 +877,9 @@ Local death recovery restores the authoritative alive/lifecycle state after succ
 - **Riverside derby:** Six anglers can gather on wide natural banks. Speak to one to accept a three-minute quest; spare rods, real local catches, simulated rival standings, and the environment clock reuse the fishing and quest systems. First place awards 250 score. The initial implementation supports one entry per run.
 
 - **Police air support:** At five regional response stars a police helicopter shares the last confirmed pursuit position; at six it fires ordinary dodgeable enemy bullets. It flies independently of the road network, respects canopy/building concealment, cannot be boarded or collide with ground traffic, and is dismissed with the pursuit. Uses the existing vehicle simulation, road-traffic projection, and helicopter renderer.
+
+
+- **Modular Town Planning `[World / Settlement Generation]`:** Terrain generation version 3 selects compact, cross, rectangular and rare large footprints. `townPlanning.ts` reserves town-wide landmarks, canonical building lots and outdoor feature placements; `createTownDistrictRoom` projects the selected real buildings into room tiles. Use actual building IDs and room IDs rather than assuming all towns have every merchant or a dedicated back alley. Legacy generation versions retain the original fixed layouts. [Planner](../../src/world/townPlanning.ts) · [Footprint resolver](../../src/world/generation/townStructureResolver.ts)
+
+
+- Modular town extensions: use `getHumanTownConnections` for canonical gate/seam geometry in game and atlas; `isTownGuildLocation` for relocated guild access; `isTownGardenPlot` and `FarmingState.tendTownGarden` for authored public crop lots. Shared residential layer IDs are the actor schedule's home destination, not new work posts. Stall vendors use ordinary actor shop services. The developer `structure-atlas.html` offers stitched forced-site town previews using runtime templates.

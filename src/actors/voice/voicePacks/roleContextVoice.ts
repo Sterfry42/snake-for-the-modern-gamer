@@ -2,6 +2,26 @@ import type { ActorVoiceEntry } from '../voiceTypes.js';
 
 export const ROLE_CONTEXT_TALK_VOICE: readonly ActorVoiceEntry[] = [
   {
+    id: 'role-talk-beggar-street',
+    bucket: 'talk',
+    topic: 'talk.generic',
+    text: 'A warm meal and a dry doorstep. Funny how expensive the little things get.',
+    priority: 115,
+    roles: ['beggar'],
+    tags: ['poverty', 'town', 'role-context'],
+    source: 'fallback',
+  },
+  {
+    id: 'role-talk-beggar-town',
+    bucket: 'talk',
+    topic: 'talk.local.town',
+    text: 'You can learn more about {{town}} from the doorstep of a tavern than the mayor learns in a week.',
+    priority: 118,
+    roles: ['beggar'],
+    tags: ['town', 'role-context'],
+    source: 'fallback',
+  },
+  {
     id: 'role-talk-guard-wanted-lawful',
     bucket: 'talk',
     topic: 'talk.player.wanted',

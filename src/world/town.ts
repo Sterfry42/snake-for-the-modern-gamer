@@ -20,6 +20,14 @@ import {
   type TownResidentRole,
 } from './townRoles.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
+import {
+  planModularTown,
+  townLandmarkTile,
+  townPlazaTile,
+  isTownGardenPlot,
+  type ModularTownPlan,
+} from './townPlanning.js';
+import { placeGarageAt } from './garage.js';
 
 export type WantedLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -333,6 +341,7 @@ export interface TownStructure {
   residentPresences?: TownResidentPresence[];
   shopkeeper: TownResident;
   stampConflicts?: TownStampConflict[];
+  modularPlan?: ModularTownPlan;
 }
 
 export interface TownStampConflict {
@@ -755,6 +764,7 @@ export function createPhysicalHumanTown(args: {
   entranceGateSide?: TownGateSide;
   exitGateSides?: TownGateSide[];
   reserveMarketNorthRunup?: boolean;
+  modularGrid?: GridConfig;
 }): TownStructure {
   const rng = createRng(`physical-human-town:${args.townId}:${args.seed}`);
   const town = generateHumanTown({
@@ -781,7 +791,9 @@ export function createPhysicalHumanTown(args: {
   town.laws = town.laws.map((law) => ({ ...law, townId: args.townId }));
   town.notices = town.notices.map((notice) => ({ ...notice, townId: args.townId }));
   const roomFor = (district: TownDistrictKind): string => {
-    const candidates = districtPhysicalCandidates(district);
+    const candidates = districtPhysicalCandidates(
+      args.modularGrid && district === 'backAlley' ? 'residentialStreet' : district,
+    );
     return (
       Object.entries(args.districtRoomIds).find(([, kind]) => candidates.includes(kind))?.[0] ??
       args.entranceRoomId
@@ -949,6 +961,55 @@ export function createPhysicalHumanTown(args: {
   }));
   assignTownGateGuards(town, rng);
   town.buildings = createTownBuildings(town, roomFor, args.reserveMarketNorthRunup ?? false);
+  if (args.modularGrid) {
+    const result = planModularTown(town, args.modularGrid);
+    town.modularPlan = result.plan;
+    town.buildings = result.buildings;
+    const owners = new Map(
+      town.buildings.flatMap((building) =>
+        building.ownerResidentId ? [[building.ownerResidentId, building] as const] : [],
+      ),
+    );
+    const removedRoles = new Set(['butcher', 'potionMaker', 'mapper', 'wizard']);
+    town.residents = town.residents
+      .filter((resident) => !removedRoles.has(resident.role) || owners.has(resident.id))
+      .map((resident) => {
+        const building = owners.get(resident.id);
+        return building && building.kind !== 'residentialHome'
+          ? { ...resident, workRoomId: building.roomId }
+          : resident;
+      });
+    for (const feature of town.modularPlan.features.filter((entry) => entry.kind === 'stalls')) {
+      const id = `${town.id}:resident:stall:${feature.roomId}`;
+      town.residents.push({
+        ...createHumanoidIdentity(pickNpcName('merchant', rng), pick(PORTRAITS, rng)),
+        id,
+        actorId: actorIdForTownResident(town.id, id, 'shopkeeper'),
+        x: 0,
+        y: 0,
+        role: 'shopkeeper',
+        townId: town.id,
+        factionId: 'human-town',
+        workRoomId: feature.roomId,
+        homeRoomId: roomFor('residentialStreet'),
+      });
+    }
+    const beggarId = `${town.id}:resident:beggar`;
+    town.residents.push({
+      ...createHumanoidIdentity(pickNpcName('wanderer', rng), pick(PORTRAITS, rng)),
+      id: beggarId,
+      actorId: actorIdForTownResident(town.id, beggarId, 'beggar'),
+      x: 0,
+      y: 0,
+      role: 'beggar',
+      townId: town.id,
+      factionId: 'human-town',
+      homeRoomId: roomFor('townCenter'),
+      workRoomId:
+        town.buildings.find((building) => building.kind === 'tavern')?.roomId ??
+        roomFor('townCenter'),
+    });
+  }
   const residentialHomeByOwner = new Map(
     town.buildings
       .filter((building) => building.kind === 'residentialHome' && building.ownerResidentId)
@@ -963,6 +1024,63 @@ export function createPhysicalHumanTown(args: {
         }
       : resident;
   });
+  if (town.modularPlan) {
+    const homes = town.buildings.filter((building) => building.kind === 'residentialHome');
+    const lodging = town.buildings.find((building) => building.kind === 'tavern');
+    const gateGuards = new Set(
+      town.gates.flatMap((gate) =>
+        [gate.insideGuardResidentId, gate.outsideGuardResidentId].filter(Boolean),
+      ),
+    );
+    const homeIds = new Set(homes.map((home) => home.ownerResidentId));
+    const guild = town.buildings.find((building) => building.kind === 'guildAccess');
+    const market = town.buildings.find((building) => building.kind === 'generalStore');
+    const garden = town.modularPlan.features.find((feature) => feature.kind === 'garden');
+    const stalls = town.modularPlan.features.find((feature) => feature.kind === 'stalls');
+    let nextHome = 0;
+    let nextCivilian = 0;
+    town.residents = town.residents.map((resident) => {
+      if (gateGuards.has(resident.id) || resident.role === 'beggar') return resident;
+      if (
+        ['bartender', 'cardDealer', 'questGiver'].includes(resident.role) &&
+        lodging?.templateId
+      ) {
+        return {
+          ...resident,
+          homeRoomId: createTownLayerId(town.id, lodging.templateId),
+          workRoomId: lodging.roomId,
+        };
+      }
+      const home = homes[nextHome % homes.length];
+      const homeRoomId = homeIds.has(resident.id)
+        ? resident.homeRoomId
+        : home?.templateId
+          ? createTownLayerId(town.id, home.templateId, home.id)
+          : resident.homeRoomId;
+      if (!homeIds.has(resident.id)) nextHome += 1;
+      let workRoomId = resident.workRoomId;
+      if (resident.role === 'thief' && guild) workRoomId = guild.roomId;
+      if (resident.role === 'resident') {
+        const workSites = [
+          garden?.roomId,
+          stalls?.roomId,
+          market?.roomId,
+          ...homes.map((entry) => entry.roomId),
+        ].filter((id): id is string => Boolean(id));
+        workRoomId = workSites[nextCivilian++ % workSites.length] ?? workRoomId;
+      }
+      return { ...resident, homeRoomId, workRoomId };
+    });
+    town.guildJobs = town.guildJobs.map((job) => ({
+      ...job,
+      targetRoomId:
+        (job.kind === 'pickpocket'
+          ? market?.roomId
+          : job.kind === 'houseJob'
+            ? homes[0]?.roomId
+            : guild?.roomId) ?? town.entranceRoomId,
+    }));
+  }
   town.shopkeeper = selectPrimaryTownMerchant(town.residents, town.shopkeeper);
   return town;
 }
@@ -1288,6 +1406,40 @@ export function townDistrictDisplayName(kind: TownDistrictKind): string {
   return DISTRICT_DISPLAY_NAMES[kind];
 }
 
+export function isTownGuildLocation(town: TownStructure, roomId: string): boolean {
+  const district = town.districtByRoomId[roomId];
+  return (
+    district === 'backAlley' ||
+    district === 'guildHideout' ||
+    town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === roomId)
+  );
+}
+
+/** Public points of interest in an already-discovered room; never reveal hidden guilds. */
+export function townPublicPointsOfInterest(room: RoomSnapshot): string[] {
+  const town = room.town;
+  if (!town || room.layer || !town.physicalRoomIds.includes(room.id)) return [];
+  const buildings = town.buildings.filter(
+    (building) =>
+      building.roomId === room.id &&
+      building.enterable &&
+      building.publicAccess &&
+      !building.hidden &&
+      building.kind !== 'residentialHome',
+  );
+  const labels = buildings.map((building) => building.shortLabel ?? building.displayName);
+  for (const feature of town.modularPlan?.features ?? []) {
+    if (feature.roomId !== room.id) continue;
+    if (feature.kind === 'stalls') labels.push('Market stalls');
+    else if (feature.kind === 'garden') labels.push('Community garden');
+    else if (feature.kind === 'graveyard') labels.push('Graveyard');
+    else if (feature.kind === 'garage') labels.push('Garage');
+    else if (feature.kind === 'detention') labels.push('Guard holding area');
+  }
+  if (town.modularPlan?.courtyardRoomId === room.id) labels.push('Public courtyard');
+  return [...new Set(labels)];
+}
+
 export function getTownDistrictForRoom(
   town: TownStructure,
   roomId: string,
@@ -1479,6 +1631,18 @@ export function cloneTown(town: TownStructure): TownStructure {
     residentPresences: town.residentPresences?.map((presence) => ({ ...presence })),
     shopkeeper: { ...town.shopkeeper },
     stampConflicts: town.stampConflicts?.map((conflict) => ({ ...conflict })),
+    modularPlan: town.modularPlan
+      ? {
+          ...town.modularPlan,
+          center: { ...town.modularPlan.center },
+          board: town.modularPlan.board ? { ...town.modularPlan.board } : undefined,
+          landmark: town.modularPlan.landmark ? { ...town.modularPlan.landmark } : undefined,
+          features: town.modularPlan.features.map((feature) => ({
+            ...feature,
+            bounds: { ...feature.bounds },
+          })),
+        }
+      : undefined,
     safeArea: { ...town.safeArea },
     center: { ...town.center },
   };
@@ -1879,7 +2043,9 @@ function createTownLayerEntrance(args: {
   const uniqueLayerKey = building?.kind === 'residentialHome' ? building.id : undefined;
   return {
     id: `town:${args.townId}:${args.key}`,
-    layerId: createTownLayerId(args.townId, args.templateId, uniqueLayerKey),
+    layerId:
+      (building && townBuildingLayerId(building)) ??
+      createTownLayerId(args.townId, args.templateId, uniqueLayerKey),
     parentRoomId: args.parentRoomId,
     x: args.x,
     y: args.y,
@@ -1911,7 +2077,24 @@ function createTownLayerId(
     : `layer:townInterior:${townId}:${templateId}`;
 }
 
-function returnPositionForBuildingDoor(building: TownBuilding): { x: number; y: number } {
+/** One identity contract for authored interiors, including unique private homes. */
+export function townBuildingLayerId(building: TownBuilding): string | undefined {
+  if (!building.templateId || !building.enterable) return undefined;
+  return createTownLayerId(
+    building.townId,
+    building.templateId,
+    building.kind === 'residentialHome' ? building.id : undefined,
+  );
+}
+
+export function townBuildingForLayer(
+  town: TownStructure,
+  layerId: string,
+): TownBuilding | undefined {
+  return town.buildings.find((building) => townBuildingLayerId(building) === layerId);
+}
+
+export function returnPositionForBuildingDoor(building: TownBuilding): { x: number; y: number } {
   const { door, bounds } = building;
   const right = bounds.left + bounds.width - 1;
   const bottom = bounds.top + bounds.height - 1;
@@ -2195,6 +2378,7 @@ export function createTownDistrictRoom(args: {
   const center = { x: Math.floor(args.grid.cols / 2), y: Math.floor(args.grid.rows / 2) };
   const town = cloneTownForRoom(args.town, args.roomId, args.districtKind);
   const layerEntrances: LayerEntrance[] = [];
+  let garage: RoomSnapshot['garage'];
   const district = args.districtKind;
   town.safeArea = { left: 1, top: 1, width: args.grid.cols - 2, height: args.grid.rows - 2 };
   town.center = center;
@@ -2217,316 +2401,412 @@ export function createTownDistrictRoom(args: {
   });
   drawTownWalls(layout, wallOpenSides, externalWallSides);
 
-  switch (normalizePhysicalDistrictKind(district)) {
-    case 'townCenter':
-      {
-        const tavern = townBuildingFor(town, 'tavern', 'townCenter');
-        const townHall = townBuildingFor(town, 'townHall', 'townCenter');
-        drawConnectedRoad(layout, openSides);
-        fillRect(layout, center.x - 4, center.y - 3, 9, 7, 'E');
-        fillRect(layout, center.x - 1, center.y - 1, 3, 3, 'P');
-        setTile(layout, center.x, center.y, 'M');
-        setTile(layout, center.x + 7, center.y - 3, 'D');
-        if (tavern) {
-          drawBuildingShell(layout, 4, 4, 11, 7, {
-            x: tavern.door.x,
-            y: tavern.door.y,
-            tile: townDoorTile(tavern.doorKind),
-          });
-          fillRect(layout, 5, 5, 9, 2, 'S');
-          setTile(layout, 7, 8, 'R');
-          setTile(layout, 11, 8, 'R');
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'tavern',
-              key: 'tavern-door',
-              label: 'Tavern door',
+  if (town.modularPlan) {
+    drawRoad(layout, true);
+    drawRoad(layout, false);
+    // Reapply the perimeter after roads; only real gate openings are carved.
+    drawTownWalls(layout, wallOpenSides, externalWallSides);
+    for (const side of openSides) carveDoor(layout, side);
+    for (let y = 0; y < args.grid.rows; y += 1) {
+      for (let x = 0; x < args.grid.cols; x += 1) {
+        if (layout[y]?.[x] === '#' || layout[y]?.[x] === 'E') continue;
+        const tile = townLandmarkTile(town.modularPlan, args.roomId, x, y);
+        if (tile) setTile(layout, x, y, tile);
+        else if (townPlazaTile(town.modularPlan, args.roomId, x, y)) setTile(layout, x, y, 'E');
+      }
+    }
+    for (const feature of town.modularPlan.features.filter(
+      (entry) => entry.roomId === args.roomId,
+    )) {
+      const { left, top, width, height } = feature.bounds;
+      if (feature.kind === 'garage') {
+        garage = placeGarageAt(layout, feature.bounds, createRng(`${town.id}:garage-art:v1`));
+        continue;
+      }
+      for (let y = top; y < top + height; y += 1) {
+        for (let x = left; x < left + width; x += 1) {
+          if (layout[y]?.[x] !== '.') continue;
+          if (feature.kind === 'garden') {
+            const border =
+              x === left || x === left + width - 1 || y === top || y === top + height - 1;
+            if (border && (x + y) % 3 === 0) setTile(layout, x, y, 'P');
+          } else if (feature.kind === 'graveyard')
+            setTile(layout, x, y, (x - left) % 3 === 1 && (y - top) % 2 === 0 ? 'M' : '.');
+          else if (feature.kind === 'stalls')
+            setTile(layout, x, y, (x - left) % 3 === 1 && y === top + 1 ? 'S' : '.');
+          else if (feature.kind === 'detention') {
+            const edge =
+              y === top || y === top + height - 1 || x === left || x === left + width - 1;
+            const gateY = feature.facesSouth ? top + height - 1 : top;
+            const gate = y === gateY && Math.abs(x - (left + Math.floor(width / 2))) <= 1;
+            setTile(layout, x, y, edge && !gate ? '#' : 'E');
+          }
+        }
+      }
+    }
+    for (const building of town.buildings.filter(
+      (entry) => entry.roomId === args.roomId && entry.templateId,
+    )) {
+      if (!building.templateId) continue;
+      const { left, top, width, height } = building.bounds;
+      if (building.kind !== 'guildAccess') {
+        drawBuildingShell(layout, left, top, width, height, {
+          ...building.door,
+          tile: townDoorTile(building.doorKind),
+        });
+        // Exterior glyphs are contextual art, not functional interior furniture.
+        const signX = Math.min(left + width - 2, Math.max(left + 1, building.door.x));
+        const signY = building.door.y === top ? top + 1 : top + height - 2;
+        if (building.kind !== 'residentialHome') setTile(layout, signX, signY, 'M');
+      }
+      const key =
+        building.kind === 'tavern'
+          ? 'tavern-door'
+          : building.kind === 'townHall'
+            ? 'town-hall-door'
+            : building.kind === 'generalStore'
+              ? 'general-store-door'
+              : building.kind === 'butcherShop'
+                ? 'butcher-door'
+                : building.kind === 'potionMaker'
+                  ? 'potion-maker-door'
+                  : building.kind === 'mapper'
+                    ? 'mapper-door'
+                    : building.kind === 'wizardShop'
+                      ? 'wizard-shop-door'
+                      : (building.id.split(':').pop() ?? building.id);
+      const entrance = createTownLayerEntrance({
+        townId: town.id,
+        parentRoomId: args.roomId,
+        templateId: building.templateId,
+        key,
+        label: building.displayName,
+        ...building.door,
+        building,
+        discovered: building.kind === 'guildAccess' ? town.discoveredGuild : true,
+      });
+      addTownLayerEntrance(
+        layout,
+        layerEntrances,
+        building.kind === 'guildAccess'
+          ? { ...entrance, locked: !town.discoveredGuild, tile: town.discoveredGuild ? 'U' : 'u' }
+          : entrance,
+        context,
+      );
+    }
+    const board = town.modularPlan.board;
+    if (board?.roomId === args.roomId) setTile(layout, board.x, board.y, 'D');
+  } else
+    switch (normalizePhysicalDistrictKind(district)) {
+      case 'townCenter':
+        {
+          const tavern = townBuildingFor(town, 'tavern', 'townCenter');
+          const townHall = townBuildingFor(town, 'townHall', 'townCenter');
+          drawConnectedRoad(layout, openSides);
+          fillRect(layout, center.x - 4, center.y - 3, 9, 7, 'E');
+          fillRect(layout, center.x - 1, center.y - 1, 3, 3, 'P');
+          setTile(layout, center.x, center.y, 'M');
+          setTile(layout, center.x + 7, center.y - 3, 'D');
+          if (tavern) {
+            drawBuildingShell(layout, 4, 4, 11, 7, {
               x: tavern.door.x,
               y: tavern.door.y,
-              building: tavern,
-            }),
-            context,
-          );
-        }
-        if (townHall) {
-          drawBuildingShell(layout, 21, 4, 8, 7, {
-            x: townHall.door.x,
-            y: townHall.door.y,
-            tile: townDoorTile(townHall.doorKind),
-          });
-          fillRect(layout, 22, 5, 6, 2, 'S');
-          setTile(layout, 24, 8, 'M');
-          setTile(layout, 26, 8, 'P');
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'townHall',
-              key: 'town-hall-door',
-              label: 'Town Hall door',
+              tile: townDoorTile(tavern.doorKind),
+            });
+            fillRect(layout, 5, 5, 9, 2, 'S');
+            setTile(layout, 7, 8, 'R');
+            setTile(layout, 11, 8, 'R');
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'tavern',
+                key: 'tavern-door',
+                label: 'Tavern door',
+                x: tavern.door.x,
+                y: tavern.door.y,
+                building: tavern,
+              }),
+              context,
+            );
+          }
+          if (townHall) {
+            drawBuildingShell(layout, 21, 4, 8, 7, {
               x: townHall.door.x,
               y: townHall.door.y,
-              building: townHall,
-            }),
-            context,
-          );
+              tile: townDoorTile(townHall.doorKind),
+            });
+            fillRect(layout, 22, 5, 6, 2, 'S');
+            setTile(layout, 24, 8, 'M');
+            setTile(layout, 26, 8, 'P');
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'townHall',
+                key: 'town-hall-door',
+                label: 'Town Hall door',
+                x: townHall.door.x,
+                y: townHall.door.y,
+                building: townHall,
+              }),
+              context,
+            );
+          }
+          setTile(layout, args.grid.cols - 8, 7, 'D');
+          setTile(layout, center.x + 5, center.y - 4, 'P');
+          setTile(layout, center.x - 5, center.y + 4, 'P');
         }
-        setTile(layout, args.grid.cols - 8, 7, 'D');
-        setTile(layout, center.x + 5, center.y - 4, 'P');
-        setTile(layout, center.x - 5, center.y + 4, 'P');
-      }
-      break;
-    case 'marketStreet':
-      {
-        const generalStore = townBuildingFor(town, 'generalStore', 'marketStreet');
-        const butcher = townBuildingFor(town, 'butcherShop', 'marketStreet');
-        const potionMaker = townBuildingFor(town, 'potionMaker', 'marketStreet');
-        const mapper = townBuildingFor(town, 'mapper', 'marketStreet');
-        const wizardShop = townBuildingFor(town, 'wizardShop', 'marketStreet');
-        drawConnectedRoad(layout, openSides);
-        const storeBounds = generalStore?.bounds ?? { left: 3, top: 4, width: 8, height: 6 };
-        drawBuildingShell(
-          layout,
-          storeBounds.left,
-          storeBounds.top,
-          storeBounds.width,
-          storeBounds.height,
-          {
-            x: generalStore?.door.x ?? 6,
-            y: generalStore?.door.y ?? 9,
-            tile: townDoorTile(generalStore?.doorKind),
-          },
-        );
-        if (generalStore) {
+        break;
+      case 'marketStreet':
+        {
+          const generalStore = townBuildingFor(town, 'generalStore', 'marketStreet');
+          const butcher = townBuildingFor(town, 'butcherShop', 'marketStreet');
+          const potionMaker = townBuildingFor(town, 'potionMaker', 'marketStreet');
+          const mapper = townBuildingFor(town, 'mapper', 'marketStreet');
+          const wizardShop = townBuildingFor(town, 'wizardShop', 'marketStreet');
+          drawConnectedRoad(layout, openSides);
+          const storeBounds = generalStore?.bounds ?? { left: 3, top: 4, width: 8, height: 6 };
+          drawBuildingShell(
+            layout,
+            storeBounds.left,
+            storeBounds.top,
+            storeBounds.width,
+            storeBounds.height,
+            {
+              x: generalStore?.door.x ?? 6,
+              y: generalStore?.door.y ?? 9,
+              tile: townDoorTile(generalStore?.doorKind),
+            },
+          );
+          if (generalStore) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'generalStore',
+                key: 'general-store-door',
+                label: 'General Store door',
+                x: generalStore.door.x,
+                y: generalStore.door.y,
+                building: generalStore,
+              }),
+              context,
+            );
+          }
+          setTile(layout, 5, 6, 'M');
+          setTile(layout, 8, 6, 'A');
+          drawBuildingShell(layout, center.x - 4, 3, 9, 6, {
+            x: butcher?.door.x ?? center.x,
+            y: butcher?.door.y ?? 8,
+            tile: townDoorTile(butcher?.doorKind),
+          });
+          if (butcher) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'butcherShop',
+                key: 'butcher-door',
+                label: 'Butcher shop door',
+                x: butcher.door.x,
+                y: butcher.door.y,
+                building: butcher,
+              }),
+              context,
+            );
+          }
+          setTile(layout, center.x - 2, 5, 'F');
+          setTile(layout, center.x + 2, 5, 'A');
+          drawBuildingShell(layout, args.grid.cols - 11, 4, 8, 6, {
+            x: potionMaker?.door.x ?? args.grid.cols - 7,
+            y: potionMaker?.door.y ?? 9,
+            tile: townDoorTile(potionMaker?.doorKind),
+          });
+          if (potionMaker) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'potionMaker',
+                key: 'potion-maker-door',
+                label: 'Potion maker door',
+                x: potionMaker.door.x,
+                y: potionMaker.door.y,
+                building: potionMaker,
+              }),
+              context,
+            );
+          }
+          setTile(layout, args.grid.cols - 9, 6, 'P');
+          setTile(layout, args.grid.cols - 6, 6, 'P');
+          drawBuildingShell(layout, 3, 18, 8, 5, {
+            x: mapper?.door.x ?? 7,
+            y: mapper?.door.y ?? 22,
+            tile: townDoorTile(mapper?.doorKind),
+          });
+          if (mapper) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'mapper',
+                key: 'mapper-door',
+                label: 'Mapper door',
+                x: mapper.door.x,
+                y: mapper.door.y,
+                building: mapper,
+              }),
+              context,
+            );
+          }
+          setTile(layout, 6, 20, 'M');
+          setTile(layout, 8, 20, 'S');
+          drawBuildingShell(layout, args.grid.cols - 11, 18, 8, 5, {
+            x: wizardShop?.door.x ?? args.grid.cols - 7,
+            y: wizardShop?.door.y ?? 22,
+            tile: townDoorTile(wizardShop?.doorKind),
+          });
+          if (wizardShop) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'wizardShop',
+                key: 'wizard-shop-door',
+                label: 'Wizard shop door',
+                x: wizardShop.door.x,
+                y: wizardShop.door.y,
+                building: wizardShop,
+              }),
+              context,
+            );
+          }
+          setTile(layout, args.grid.cols - 9, 20, 'P');
+          setTile(layout, args.grid.cols - 6, 20, 'M');
+          for (let x = 5; x < args.grid.cols - 5; x += 6) {
+            fillRect(layout, x, center.y + 4, 4, 2, 'S');
+            setTile(layout, x + 1, center.y + 5, x % 2 === 0 ? 'M' : 'A');
+          }
+          setTile(layout, center.x + 2, center.y - 2, 'P');
+          setTile(layout, center.x - 2, center.y + 2, 'P');
+        }
+        break;
+      case 'residentialStreet':
+        {
+          const homes = town.buildings.filter(
+            (building) => building.kind === 'residentialHome' && building.roomId === args.roomId,
+          );
+          drawConnectedRoad(layout, openSides);
+          drawFenceRun(layout, { x: 2, y: 3 }, { x: 13, y: 3 });
+          drawFenceRun(layout, { x: args.grid.cols - 14, y: 3 }, { x: args.grid.cols - 3, y: 3 });
+          const homeAt = (index: number): TownBuilding | undefined => homes[index];
+          drawBuildingShell(layout, 3, 5, 7, 5, {
+            x: homeAt(0)?.door.x ?? 6,
+            y: homeAt(0)?.door.y ?? 9,
+            tile: townDoorTile(homeAt(0)?.doorKind),
+          });
+          drawBuildingShell(layout, 12, 4, 6, 6, {
+            x: homeAt(1)?.door.x ?? 15,
+            y: homeAt(1)?.door.y ?? 9,
+            tile: townDoorTile(homeAt(1)?.doorKind),
+          });
+          drawBuildingShell(layout, args.grid.cols - 9, 4, 6, 6, {
+            x: homeAt(2)?.door.x ?? args.grid.cols - 6,
+            y: homeAt(2)?.door.y ?? 9,
+            tile: townDoorTile(homeAt(2)?.doorKind),
+          });
+          for (const home of homes) {
+            addTownLayerEntrance(
+              layout,
+              layerEntrances,
+              createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'residentialHome',
+                key: home.id.split(':').pop() ?? home.id,
+                label: 'Town home door',
+                x: home.door.x,
+                y: home.door.y,
+                building: home,
+              }),
+              context,
+            );
+          }
+          drawFenceRun(layout, { x: 3, y: center.y + 5 }, { x: 12, y: center.y + 5 });
+          drawFenceRun(
+            layout,
+            { x: args.grid.cols - 13, y: center.y + 5 },
+            { x: args.grid.cols - 4, y: center.y + 5 },
+          );
+          setTile(layout, 5, center.y + 3, 'P');
+          setTile(layout, args.grid.cols - 6, center.y + 3, 'P');
+        }
+        break;
+      case 'backAlley':
+        {
+          const guildGrate = townBuildingFor(town, 'guildAccess', 'backAlley');
+          fillRect(layout, 3, 3, args.grid.cols - 6, args.grid.rows - 6, '.');
+          drawTownWalls(layout, wallOpenSides, externalWallSides);
+          fillRect(layout, 4, 4, args.grid.cols - 8, 2, '#');
+          fillRect(layout, 4, args.grid.rows - 6, args.grid.cols - 8, 2, '#');
+          fillRect(layout, 5, 7, 8, 4, 'S');
+          fillRect(layout, args.grid.cols - 13, 7, 8, 4, 'S');
+          fillRect(layout, 8, center.y - 1, args.grid.cols - 16, 2, 'E');
+          fillRect(layout, center.x - 8, center.y - 5, 16, 2, 'A');
+          fillRect(layout, center.x + 5, center.y + 2, 5, 3, 'A');
+          setTile(layout, center.x + 7, center.y + 1, 'M');
           addTownLayerEntrance(
             layout,
             layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'generalStore',
-              key: 'general-store-door',
-              label: 'General Store door',
-              x: generalStore.door.x,
-              y: generalStore.door.y,
-              building: generalStore,
-            }),
-            context,
-          );
-        }
-        setTile(layout, 5, 6, 'M');
-        setTile(layout, 8, 6, 'A');
-        drawBuildingShell(layout, center.x - 4, 3, 9, 6, {
-          x: butcher?.door.x ?? center.x,
-          y: butcher?.door.y ?? 8,
-          tile: townDoorTile(butcher?.doorKind),
-        });
-        if (butcher) {
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'butcherShop',
-              key: 'butcher-door',
-              label: 'Butcher shop door',
-              x: butcher.door.x,
-              y: butcher.door.y,
-              building: butcher,
-            }),
-            context,
-          );
-        }
-        setTile(layout, center.x - 2, 5, 'F');
-        setTile(layout, center.x + 2, 5, 'A');
-        drawBuildingShell(layout, args.grid.cols - 11, 4, 8, 6, {
-          x: potionMaker?.door.x ?? args.grid.cols - 7,
-          y: potionMaker?.door.y ?? 9,
-          tile: townDoorTile(potionMaker?.doorKind),
-        });
-        if (potionMaker) {
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'potionMaker',
-              key: 'potion-maker-door',
-              label: 'Potion maker door',
-              x: potionMaker.door.x,
-              y: potionMaker.door.y,
-              building: potionMaker,
-            }),
-            context,
-          );
-        }
-        setTile(layout, args.grid.cols - 9, 6, 'P');
-        setTile(layout, args.grid.cols - 6, 6, 'P');
-        drawBuildingShell(layout, 3, 18, 8, 5, {
-          x: mapper?.door.x ?? 7,
-          y: mapper?.door.y ?? 22,
-          tile: townDoorTile(mapper?.doorKind),
-        });
-        if (mapper) {
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'mapper',
-              key: 'mapper-door',
-              label: 'Mapper door',
-              x: mapper.door.x,
-              y: mapper.door.y,
-              building: mapper,
-            }),
-            context,
-          );
-        }
-        setTile(layout, 6, 20, 'M');
-        setTile(layout, 8, 20, 'S');
-        drawBuildingShell(layout, args.grid.cols - 11, 18, 8, 5, {
-          x: wizardShop?.door.x ?? args.grid.cols - 7,
-          y: wizardShop?.door.y ?? 22,
-          tile: townDoorTile(wizardShop?.doorKind),
-        });
-        if (wizardShop) {
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'wizardShop',
-              key: 'wizard-shop-door',
-              label: 'Wizard shop door',
-              x: wizardShop.door.x,
-              y: wizardShop.door.y,
-              building: wizardShop,
-            }),
-            context,
-          );
-        }
-        setTile(layout, args.grid.cols - 9, 20, 'P');
-        setTile(layout, args.grid.cols - 6, 20, 'M');
-        for (let x = 5; x < args.grid.cols - 5; x += 6) {
-          fillRect(layout, x, center.y + 4, 4, 2, 'S');
-          setTile(layout, x + 1, center.y + 5, x % 2 === 0 ? 'M' : 'A');
-        }
-        setTile(layout, center.x + 2, center.y - 2, 'P');
-        setTile(layout, center.x - 2, center.y + 2, 'P');
-      }
-      break;
-    case 'residentialStreet':
-      {
-        const homes = town.buildings.filter(
-          (building) => building.kind === 'residentialHome' && building.roomId === args.roomId,
-        );
-        drawConnectedRoad(layout, openSides);
-        drawFenceRun(layout, { x: 2, y: 3 }, { x: 13, y: 3 });
-        drawFenceRun(layout, { x: args.grid.cols - 14, y: 3 }, { x: args.grid.cols - 3, y: 3 });
-        const homeAt = (index: number): TownBuilding | undefined => homes[index];
-        drawBuildingShell(layout, 3, 5, 7, 5, {
-          x: homeAt(0)?.door.x ?? 6,
-          y: homeAt(0)?.door.y ?? 9,
-          tile: townDoorTile(homeAt(0)?.doorKind),
-        });
-        drawBuildingShell(layout, 12, 4, 6, 6, {
-          x: homeAt(1)?.door.x ?? 15,
-          y: homeAt(1)?.door.y ?? 9,
-          tile: townDoorTile(homeAt(1)?.doorKind),
-        });
-        drawBuildingShell(layout, args.grid.cols - 9, 4, 6, 6, {
-          x: homeAt(2)?.door.x ?? args.grid.cols - 6,
-          y: homeAt(2)?.door.y ?? 9,
-          tile: townDoorTile(homeAt(2)?.doorKind),
-        });
-        for (const home of homes) {
-          addTownLayerEntrance(
-            layout,
-            layerEntrances,
-            createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'residentialHome',
-              key: home.id.split(':').pop() ?? home.id,
-              label: 'Town home door',
-              x: home.door.x,
-              y: home.door.y,
-              building: home,
-            }),
-            context,
-          );
-        }
-        drawFenceRun(layout, { x: 3, y: center.y + 5 }, { x: 12, y: center.y + 5 });
-        drawFenceRun(
-          layout,
-          { x: args.grid.cols - 13, y: center.y + 5 },
-          { x: args.grid.cols - 4, y: center.y + 5 },
-        );
-        setTile(layout, 5, center.y + 3, 'P');
-        setTile(layout, args.grid.cols - 6, center.y + 3, 'P');
-      }
-      break;
-    case 'backAlley':
-      {
-        const guildGrate = townBuildingFor(town, 'guildAccess', 'backAlley');
-        fillRect(layout, 3, 3, args.grid.cols - 6, args.grid.rows - 6, '.');
-        drawTownWalls(layout, wallOpenSides, externalWallSides);
-        fillRect(layout, 4, 4, args.grid.cols - 8, 2, '#');
-        fillRect(layout, 4, args.grid.rows - 6, args.grid.cols - 8, 2, '#');
-        fillRect(layout, 5, 7, 8, 4, 'S');
-        fillRect(layout, args.grid.cols - 13, 7, 8, 4, 'S');
-        fillRect(layout, 8, center.y - 1, args.grid.cols - 16, 2, 'E');
-        fillRect(layout, center.x - 8, center.y - 5, 16, 2, 'A');
-        fillRect(layout, center.x + 5, center.y + 2, 5, 3, 'A');
-        setTile(layout, center.x + 7, center.y + 1, 'M');
-        addTownLayerEntrance(
-          layout,
-          layerEntrances,
-          {
-            ...createTownLayerEntrance({
-              townId: town.id,
-              parentRoomId: args.roomId,
-              templateId: 'thievesGuild',
-              key: 'guild-grate',
-              label: 'Thieves Guild grate',
-              x: guildGrate?.door.x ?? center.x - 5,
-              y: guildGrate?.door.y ?? center.y,
-              building: guildGrate,
+            {
+              ...createTownLayerEntrance({
+                townId: town.id,
+                parentRoomId: args.roomId,
+                templateId: 'thievesGuild',
+                key: 'guild-grate',
+                label: 'Thieves Guild grate',
+                x: guildGrate?.door.x ?? center.x - 5,
+                y: guildGrate?.door.y ?? center.y,
+                building: guildGrate,
+                discovered: town.discoveredGuild,
+              }),
+              layerId: `layer:townInterior:${town.id}:thievesGuild`,
               discovered: town.discoveredGuild,
-            }),
-            layerId: `layer:townInterior:${town.id}:thievesGuild`,
-            discovered: town.discoveredGuild,
-            locked: !town.discoveredGuild,
-            tile: town.discoveredGuild ? 'U' : 'u',
-          },
-          context,
-        );
-        setTile(layout, center.x + 5, center.y, 'S');
-        setTile(layout, center.x - 8, center.y - 2, 'P');
-      }
-      break;
-    case 'guildHideout':
-      fillRect(layout, 3, 3, args.grid.cols - 6, args.grid.rows - 6, 'W');
-      drawTownWalls(layout, wallOpenSides, externalWallSides);
-      fillRect(layout, center.x - 9, center.y - 4, 18, 8, 'E');
-      fillRect(layout, center.x - 8, center.y - 3, 6, 2, 'A');
-      fillRect(layout, center.x + 3, center.y - 3, 6, 2, 'S');
-      setTile(layout, center.x - 6, center.y + 1, 'P');
-      setTile(layout, center.x, center.y, 'E');
-      setTile(layout, center.x + 4, center.y + 2, 'A');
-      break;
-  }
+              locked: !town.discoveredGuild,
+              tile: town.discoveredGuild ? 'U' : 'u',
+            },
+            context,
+          );
+          setTile(layout, center.x + 5, center.y, 'S');
+          setTile(layout, center.x - 8, center.y - 2, 'P');
+        }
+        break;
+      case 'guildHideout':
+        fillRect(layout, 3, 3, args.grid.cols - 6, args.grid.rows - 6, 'W');
+        drawTownWalls(layout, wallOpenSides, externalWallSides);
+        fillRect(layout, center.x - 9, center.y - 4, 18, 8, 'E');
+        fillRect(layout, center.x - 8, center.y - 3, 6, 2, 'A');
+        fillRect(layout, center.x + 3, center.y - 3, 6, 2, 'S');
+        setTile(layout, center.x - 6, center.y + 1, 'P');
+        setTile(layout, center.x, center.y, 'E');
+        setTile(layout, center.x + 4, center.y + 2, 'A');
+        break;
+    }
 
   const gatePresences: TownResidentPresence[] = [];
   for (const gate of town.gates.filter((entry) => entry.townRoomId === args.roomId)) {
@@ -2559,7 +2839,12 @@ export function createTownDistrictRoom(args: {
 
   const interiorOwnerIds = new Set(
     town.buildings
-      .filter((building) => building.enterable && building.ownerResidentId)
+      .filter(
+        (building) =>
+          building.enterable &&
+          building.ownerResidentId &&
+          (!town.modularPlan || building.kind !== 'residentialHome'),
+      )
       .map((building) => building.ownerResidentId),
   );
   const residents = town.residents.filter(
@@ -2567,10 +2852,12 @@ export function createTownDistrictRoom(args: {
       !gatePresences.some((presence) => presence.residentId === resident.id) &&
       !interiorOwnerIds.has(resident.id) &&
       !['bartender', 'cardDealer'].includes(resident.role) &&
-      normalizeDistrictKind(
-        (resident.workRoomId ? town.districtByRoomId[resident.workRoomId] : undefined) ??
-          (resident.workRoomId?.split(':').pop() as TownDistrictKind | undefined),
-      ) === normalizeDistrictKind(district),
+      (town.modularPlan
+        ? resident.workRoomId === args.roomId
+        : normalizeDistrictKind(
+            (resident.workRoomId ? town.districtByRoomId[resident.workRoomId] : undefined) ??
+              (resident.workRoomId?.split(':').pop() as TownDistrictKind | undefined),
+          ) === normalizeDistrictKind(district)),
   );
   const residentPositions =
     district === 'gate' || district === 'townExit'
@@ -2594,14 +2881,62 @@ export function createTownDistrictRoom(args: {
           { x: center.x + 8, y: center.y - 4 },
         ];
   const residentPresences: TownResidentPresence[] = [];
+  const usedPositions = new Set(gatePresences.map((presence) => vectorKey(presence)));
+  const gardenRoom = { id: args.roomId, town, layout: rowsToStrings(layout) };
+  const validSpawn = (x: number, y: number) =>
+    (layout[y]?.[x] === '.' || layout[y]?.[x] === 'E') &&
+    !usedPositions.has(vectorKey({ x, y })) &&
+    !isTownGardenPlot(gardenRoom, x, y) &&
+    !town.modularPlan?.features.some(
+      (feature) =>
+        feature.roomId === args.roomId &&
+        (feature.kind === 'garage' || feature.kind === 'detention') &&
+        x >= feature.bounds.left &&
+        x < feature.bounds.left + feature.bounds.width &&
+        y >= feature.bounds.top &&
+        y < feature.bounds.top + feature.bounds.height,
+    ) &&
+    !town.buildings.some(
+      (building) =>
+        building.roomId === args.roomId &&
+        x >= building.bounds.left &&
+        x < building.bounds.left + building.bounds.width &&
+        y >= building.bounds.top &&
+        y < building.bounds.top + building.bounds.height,
+    );
   town.residents = town.residents.map((resident) => {
     const index = residents.findIndex((entry) => entry.id === resident.id);
     if (index < 0) {
       return resident;
     }
-    const position = residentPositions[index % residentPositions.length] ?? center;
-    const x = Math.max(2, Math.min(args.grid.cols - 3, position.x));
-    const y = Math.max(2, Math.min(args.grid.rows - 3, position.y));
+    const stall = town.modularPlan?.features.find(
+      (feature) => feature.kind === 'stalls' && feature.roomId === args.roomId,
+    );
+    const tavern = town.buildings.find(
+      (building) => building.kind === 'tavern' && building.roomId === args.roomId,
+    );
+    const position =
+      resident.role === 'shopkeeper' && stall && town.modularPlan
+        ? { x: stall.bounds.left + 2, y: stall.bounds.top + 2 }
+        : resident.role === 'beggar' && tavern && town.modularPlan
+          ? { x: tavern.door.x + 2, y: returnPositionForBuildingDoor(tavern).y }
+          : (residentPositions[index % residentPositions.length] ?? center);
+    let x = Math.max(2, Math.min(args.grid.cols - 3, position.x));
+    let y = Math.max(2, Math.min(args.grid.rows - 3, position.y));
+    if (town.modularPlan && !validSpawn(x, y)) {
+      const alternative = Array.from({ length: args.grid.rows - 4 }, (_, row) =>
+        Array.from({ length: args.grid.cols - 4 }, (_, col) => ({ x: col + 2, y: row + 2 })),
+      )
+        .flat()
+        .filter((candidate) => validSpawn(candidate.x, candidate.y))
+        .sort(
+          (a, b) => Math.abs(a.x - x) + Math.abs(a.y - y) - Math.abs(b.x - x) - Math.abs(b.y - y),
+        )[0];
+      if (!alternative) return resident;
+      x = alternative.x;
+      y = alternative.y;
+    }
+    usedPositions.add(vectorKey({ x, y }));
     residentPresences.push({
       residentId: resident.id,
       roomId: args.roomId,
@@ -2628,6 +2963,7 @@ export function createTownDistrictRoom(args: {
     layout: rowsToStrings(layout),
     portals: [],
     town,
+    garage,
     layerEntrances: layerEntrances.length > 0 ? layerEntrances : undefined,
     biomeId: args.biomeId,
     biomeTitle: args.biomeTitle,

@@ -11,6 +11,8 @@ import { tryPlaceSnakeCanes } from '../../snakeCanes.js';
 import {
   createTownDistrictRoom,
   createPhysicalHumanTown,
+  cloneTown,
+  type TownStructure,
   renderTownGateSide,
   stampTownBoundaryApproach,
   stampTownBoundaryCorner,
@@ -41,6 +43,7 @@ import {
   getHumanTownEntranceRoomId,
   getHumanTownExitRoomIds,
   getHumanTownFootprint,
+  isModularTownLayout,
   type MultiRoomStructureResolver,
 } from '../townStructureResolver.js';
 import { formatRoomId } from '../multiRoomStructures.js';
@@ -64,6 +67,9 @@ type SettlementKind =
   | 'lavender-farm'
   | 'cheese-shop'
   | 'garage';
+
+const modularTownPlans = new Map<string, TownStructure>();
+const MAX_MODULAR_TOWN_PLANS = 128;
 
 const SNAKE_MC_DONALDS_CHANCE = 0.01;
 const SNAKE_CANIES_CHANCE = 0.008;
@@ -751,6 +757,7 @@ export class StructureOperations {
         const district = neighborId ? town.districtByRoomId[neighborId] : undefined;
         if (!neighborId || !district) continue;
         internal.add(side);
+        if (town.modularPlan) continue; // The canonical plan reserves all seam runups.
         const other = renderDistrict(neighborId, district);
         const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
         const laneTiles = (lane: number) =>
@@ -820,7 +827,7 @@ export class StructureOperations {
     context.molemanDigSite = undefined;
     context.lavenderFarm = undefined;
     context.cheeseShop = undefined;
-    context.garage = undefined;
+    context.garage = room.garage;
   }
 
   private renderTownPerimeter(context: RoomGenerationContext): void {
@@ -964,6 +971,18 @@ export class StructureOperations {
     if (!placement) {
       throw new Error('Cannot create town without a structure placement.');
     }
+    const modular = isModularTownLayout(placement.layoutId);
+    const key = JSON.stringify([
+      placement.id,
+      placement.layoutId,
+      placement.townBiomeId ?? context.palette.biomeId,
+      context.grid.cols,
+      context.grid.rows,
+    ]);
+    if (modular) {
+      const cached = modularTownPlans.get(key);
+      if (cached) return cloneTown(cached);
+    }
     const districtRoomIds: Record<string, TownDistrictKind> = {};
     for (const [offset, district] of Object.entries(getHumanTownDistricts(placement))) {
       const [dx = 0, dy = 0] = offset.split(',').map(Number);
@@ -975,7 +994,7 @@ export class StructureOperations {
         })
       ] = district;
     }
-    return createPhysicalHumanTown({
+    const town = createPhysicalHumanTown({
       biomeId: placement.townBiomeId ?? context.palette.biomeId,
       seed: placement.seed,
       townId: placement.id,
@@ -985,7 +1004,15 @@ export class StructureOperations {
       entranceGateSide: getHumanTownFootprint(placement).entranceSide,
       exitGateSides: [getHumanTownFootprint(placement).exitSide],
       reserveMarketNorthRunup: this.structureResolver.usesGeography,
+      modularGrid: modular ? context.grid : undefined,
     });
+    if (!modular) return town;
+    if (modularTownPlans.size >= MAX_MODULAR_TOWN_PLANS) {
+      const first = modularTownPlans.keys().next().value;
+      if (first !== undefined) modularTownPlans.delete(first);
+    }
+    modularTownPlans.set(key, town);
+    return cloneTown(town);
   }
 
   private edgeAccessPlanForSide(side: EdgeSide, reason: 'townGate' | 'townExit', grid: GridConfig) {

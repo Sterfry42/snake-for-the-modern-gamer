@@ -5,13 +5,22 @@ export type StructureRoomRole = 'inside' | 'adjacent' | 'approach';
 
 export { formatRoomId, parseRoomId, type RoomCoordinate } from '../roomAddress.js';
 
+export type ModularTownLayoutId =
+  | 'modular-square'
+  | 'modular-cross'
+  | 'modular-wide'
+  | 'modular-tall'
+  | 'modular-large-wide'
+  | 'modular-large-tall'
+  | 'modular-courtyard';
+
 export interface MultiRoomStructurePlacement {
   id: string;
   kind: 'humanTown';
   anchor: RoomCoordinate;
   seed: number;
   townBiomeId?: BiomeId;
-  layoutId?: 'compact' | 'linear-east-west' | 'linear-north-south';
+  layoutId?: 'compact' | 'linear-east-west' | 'linear-north-south' | ModularTownLayoutId;
   bounds: {
     left: number;
     top: number;

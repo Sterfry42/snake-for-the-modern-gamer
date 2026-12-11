@@ -1,6 +1,7 @@
 import { summarizeAtlasTerrain, type AtlasTerrain } from './worldMapTerrain.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { roomRoads } from '../world/townRoads.js';
+import { townPublicPointsOfInterest } from '../world/town.js';
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { formatRoomId, parseCoordinateRoomId, type RoomCoordinate } from '../world/roomAddress.js';
@@ -559,7 +560,8 @@ export class WorldMapOverlay {
       : 'Unknown region';
     const points = [
       ...(room?.terrainFormation ? [room.terrainFormation.kind.replace(/-/g, ' ')] : []),
-      ...(room?.town ? ['Town'] : []),
+      ...(room?.town ? [room.town.name, ...townPublicPointsOfInterest(room)] : []),
+      ...(room?.garage && !room.town?.modularPlan ? ['Garage'] : []),
       ...(room?.townRoad ? ['Regional road'] : []),
       ...(room?.village ? ['Village'] : []),
       ...(room?.goblinCamp ? ['Goblin camp'] : []),
