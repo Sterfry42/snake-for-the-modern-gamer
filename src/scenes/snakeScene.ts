@@ -2121,6 +2121,8 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly predictedShots = new Set<number>();
   private automaticFirePointer: Phaser.Input.Pointer | null = null;
   private automaticFireAt = 0;
+  private longshotScope: Phaser.GameObjects.Graphics | null = null;
+  private longshotScopeKey = '';
   private readonly appleBites = new AppleBitePresentation();
   private readonly remoteHold = new PlayerHoldSynchronizer();
   private remoteConnectionStatus: 'connected' | 'reconnecting' | 'closed' = 'connected';
@@ -3337,6 +3339,51 @@ export default class SnakeScene extends Phaser.Scene {
     const direction =
       Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
     this.handleActiveToolClick(direction, { x: dx, y: dy });
+  }
+
+  /** A scoped aim overlay, not a second projectile simulation or camera zoom. */
+  private updateLongshotScope(): void {
+    const pointer = this.input.activePointer;
+    const head = this.snakeGame.getSnakeBody()[0];
+    if (
+      !head ||
+      this.paused ||
+      this.titleVisible ||
+      this.deathCutscene ||
+      this.remoteDeath ||
+      this.drivingCar ||
+      this.minecraftMode ||
+      this.isModalPopupVisible() ||
+      this.villageShopPopup?.isVisible() ||
+      this.isFirstPersonPresentationActive() ||
+      this.snakeGame.getInventory().getEquipped('weapon') !== 'weapon-sniper'
+    ) {
+      this.longshotScope?.setVisible(false);
+      this.longshotScopeKey = '';
+      return;
+    }
+    const origin = this.tileToWorld(head);
+    const aim = { x: pointer.worldX - origin.x, y: pointer.worldY - origin.y };
+    const preview = this.snakeGame.previewLongshotAim(aim);
+    const cell = this.grid.cell;
+    const key = [this.currentRoomId, origin.x, origin.y, preview.blocked,
+      ...preview.cells.map((entry) => `${entry.x},${entry.y}`)].join(':');
+    if (key === this.longshotScopeKey) return;
+    this.longshotScopeKey = key;
+    const graphics = this.longshotScope ?? (this.longshotScope = this.add.graphics().setDepth(29));
+    graphics.clear().setVisible(true);
+    if (!preview.cells.length) return;
+    const tint = preview.blocked ? 0xf5b35b : 0xbce7ff;
+    graphics.fillStyle(tint, 0.42);
+    for (const entry of preview.cells) {
+      const point = this.tileToWorldLocalInRoom(entry);
+      graphics.fillCircle(point.x, point.y, Math.max(1, cell * 0.065));
+    }
+    const end = this.tileToWorldLocalInRoom(preview.cells[preview.cells.length - 1]!);
+    graphics.lineStyle(1.5, tint, 0.85);
+    graphics.strokeCircle(end.x, end.y, cell * 0.34);
+    graphics.lineBetween(end.x - cell * 0.48, end.y, end.x + cell * 0.48, end.y);
+    graphics.lineBetween(end.x, end.y - cell * 0.48, end.x, end.y + cell * 0.48);
   }
 
   private openPhone(): boolean {
@@ -7410,6 +7457,9 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleShutdown(): void {
+    this.longshotScope?.destroy();
+    this.longshotScope = null;
+    this.longshotScopeKey = '';
     this.aircraftGraphics?.destroy();
     this.aircraftGraphics = null;
     this.surveyScale = 1;
@@ -11929,6 +11979,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.titleVisible) {
       this.graphics?.clear();
       this.aircraftGraphics?.clear();
+      this.longshotScope?.setVisible(false);
+      this.longshotScopeKey = '';
       this.questHud?.setVisible(false);
       this.bossHud?.hide();
       this.questHint?.setVisible(false);
@@ -11980,6 +12032,7 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.updateSimulation(delta);
     this.updateAutomaticFire();
+    this.updateLongshotScope();
     this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
       const phone = this.ensurePhoneOverlay();

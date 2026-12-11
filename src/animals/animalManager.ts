@@ -736,18 +736,22 @@ export class AnimalManager {
     position: Vector2Like,
     damage: number,
   ): { hit: boolean; defeated?: AnimalInstance } {
-    const roomAnimals = this.animals.get(roomId) ?? [];
-    if (roomAnimals.length === 0) {
-      return { hit: false };
-    }
-
-    const target = roomAnimals.find(
-      (a) => a.position.x === position.x && a.position.y === position.y,
+    const target = this.getAnimalsInRoom(roomId).find(
+      (animal) => animal.position.x === position.x && animal.position.y === position.y,
     );
+    return target ? this.damageAnimalTarget(roomId, target.id, damage) : { hit: false };
+  }
 
-    if (!target) {
-      return { hit: false };
-    }
+  /** Identity-based damage avoids striking the wrong animal when footprints overlap. */
+  damageAnimalTarget(
+    roomId: string,
+    animalId: string,
+    damage: number,
+  ): { hit: boolean; defeated?: AnimalInstance } {
+    if (!Number.isFinite(damage) || damage <= 0) return { hit: false };
+    const roomAnimals = this.animals.get(roomId) ?? [];
+    const target = roomAnimals.find((animal) => animal.id === animalId);
+    if (!target) return { hit: false };
 
     const currentHearts = target.currentHearts ?? 1;
     const nextHearts = Math.max(0, currentHearts - damage);

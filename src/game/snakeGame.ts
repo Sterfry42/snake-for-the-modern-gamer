@@ -155,6 +155,7 @@ import {
   type CombatDamageResult,
 } from '../systems/combatDamage.js';
 import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { normalizedAim, traceProjectileCells } from '../systems/projectileGeometry.js';
 import { PLAYER_SABRE } from '../systems/meleeCatalog.js';
 import {
   EnemyManager,
@@ -6896,7 +6897,11 @@ export class SnakeGame implements QuestRuntime {
       .getAnimalsInRoom(bomb.roomId)
       .filter((animal) => this.isWithinBombRadius(animal.position, bomb));
     for (const animal of targets) {
-      this.damageHuntedAnimalAt(bomb.roomId, animal.position, bomb.damage);
+      this.applyCombatDamage({
+        target: { kind: 'animal', id: animal.id, roomId: bomb.roomId, position: animal.position },
+        hearts: bomb.damage,
+        source: 'bomb',
+      });
     }
   }
 
@@ -19628,8 +19633,18 @@ export class SnakeGame implements QuestRuntime {
     for (const target of targets) {
       if (alreadyDamaged.has(target.car.id) || target.car.health <= 0) continue;
       alreadyDamaged.add(target.car.id);
-      this.damageVehicle(target.roomId, target.car, amount, deferExplosion);
-      count += 1;
+      const hit = this.applyCombatDamage({
+        target: {
+          kind: 'vehicle',
+          id: target.car.id,
+          roomId: target.roomId,
+          position: target.cells[0]!,
+        },
+        hearts: amount,
+        source: 'bomb',
+        deferExplosion,
+      });
+      if (hit.hit) count += 1;
     }
     return count;
   }
@@ -23617,6 +23632,27 @@ export class SnakeGame implements QuestRuntime {
     return placed;
   }
 
+  /** Presentation-only Longshot preview uses the same swept cells as actual projectiles. */
+  previewLongshotAim(direction: Vector2Like): { cells: Vector2Like[]; blocked: boolean } {
+    const weapon = getAdvancedFirearm(this.inventory.getEquipped('weapon'));
+    const head = this.snake.bodySegments[0];
+    const aim = normalizedAim(direction);
+    if (weapon?.id !== 'weapon-sniper' || !head || !aim) return { cells: [], blocked: false };
+    const room = this.getCurrentRoom();
+    const origin = this.worldToLocalInRoom(room.id, head);
+    const cells: Vector2Like[] = [];
+    for (const cell of traceProjectileCells(origin, {
+      x: origin.x + aim.x * weapon.range,
+      y: origin.y + aim.y * weapon.range,
+    })) {
+      if (!this.isInRoomBounds(room, cell)) break;
+      if (this.isActorVisionBlocked(room, cell) || isBlockingTownTile(room.layout[cell.y]![cell.x]!))
+        return { cells, blocked: true };
+      cells.push(cell);
+    }
+    return { cells, blocked: false };
+  }
+
   hasAdvancedFirearmEquipped(): boolean {
     return Boolean(getAdvancedFirearm(this.inventory.getEquipped('weapon')));
   }
@@ -23887,7 +23923,12 @@ export class SnakeGame implements QuestRuntime {
       if (result?.status === 'dead') player.alive = false;
     }
     for (const animal of this.animals.getAnimalsInRoom(room.id)) {
-      if (matches(animal.position)) this.damageHuntedAnimalAt(room.id, animal.position, damage);
+      if (matches(animal.position))
+        this.applyCombatDamage({
+          target: { kind: 'animal', id: animal.id, roomId: room.id, position: animal.position },
+          hearts: damage,
+          source: 'melee',
+        });
     }
     const seen = new Set<string>();
     for (const candidate of this.collectDamageableNpcCandidates(room)) {
@@ -23975,7 +24016,11 @@ export class SnakeGame implements QuestRuntime {
           const key = `vehicle:${car.id}`;
           if (hitIds?.has(key)) continue;
           hitIds?.add(key);
-          this.damageVehicle(vehicleRoom, car, damage);
+          this.applyCombatDamage({
+            target: { kind: 'vehicle', id: car.id, roomId: vehicleRoom, position },
+            hearts: damage,
+            source: 'gun',
+          });
         }
       }
       return true;
@@ -23987,7 +24032,11 @@ export class SnakeGame implements QuestRuntime {
       const key = `animal:${animal.id}`;
       if (!blast && !hitIds?.has(key)) {
         hitIds?.add(key);
-        this.damageHuntedAnimalAt(roomId, position, damage);
+        this.applyCombatDamage({
+          target: { kind: 'animal', id: animal.id, roomId, position },
+          hearts: damage,
+          source: 'gun',
+        });
       }
       return true;
     }
@@ -24003,21 +24052,6 @@ export class SnakeGame implements QuestRuntime {
       this.damageVisibleNpcFromCombat(npc.profile, position, damage, 'shot', roomId);
     }
     return true;
-  }
-
-  /** The hunting reward belongs to the animal defeat, regardless of the attack verb. */
-  private damageHuntedAnimalAt(roomId: string, position: Vector2Like, damage: number): void {
-    const hit = this.animals.damageAnimal(roomId, position, damage);
-    if (!hit.defeated) return;
-    const def = AnimalRegistry.getDefinition(hit.defeated.type);
-    this.awardHuntedAnimal({
-      animalId: hit.defeated.id,
-      actorId: hit.defeated.actorId,
-      animalType: hit.defeated.type,
-      animalName: def.name,
-      position: hit.defeated.position,
-      drops: def.drops,
-    });
   }
 
   private damageVisibleNpcFromCombat(
@@ -24117,29 +24151,29 @@ export class SnakeGame implements QuestRuntime {
       )) continue;
       if (!canHit(`enemy:${enemy.id}`)) continue;
       result.enemiesHit += 1;
-      if (options.driverPlayerId === null) {
-        const hit = this.enemies.damageEnemyTarget(roomId, enemy.id, CAR_IMPACT_DAMAGE_HEARTS);
-        if (hit.defeated) {
-          this.markEnemyActorDefeated(hit.defeated, false, false);
-          result.defeated.push(enemy.id);
-        } else if (hit.hit) this.syncActorFromHostileEnemy(enemy);
-      } else {
-        const hit = this.applyCombatDamage({
-          target: { kind: 'enemy', id: enemy.id, roomId, position: enemy.position },
-          hearts: CAR_IMPACT_DAMAGE_HEARTS,
-          source: 'car',
-        });
-        if (hit.defeated) {
-          result.defeated.push(enemy.id);
+      const hit = this.applyCombatDamage({
+        target: { kind: 'enemy', id: enemy.id, roomId, position: enemy.position },
+        hearts: CAR_IMPACT_DAMAGE_HEARTS,
+        source: 'car',
+        attribution: options.driverPlayerId === null ? 'world' : 'player',
+      });
+      if (hit.defeated) {
+        result.defeated.push(enemy.id);
+        if (options.driverPlayerId !== null)
           this.setFlag('achievement.vehicleEnemyRunOver', { enemyId: enemy.id });
-        }
       }
     }
     for (const animal of this.animals.getAnimalsInRoom(roomId)) {
       if (!hitKeys.has(`${animal.position.x},${animal.position.y}`)) continue;
       if (!canHit(`animal:${animal.id}`)) continue;
       result.animalsHit += 1;
-      this.animals.damageAnimal(roomId, animal.position, CAR_IMPACT_DAMAGE_HEARTS);
+      // Preserve traffic's no-hunting-reward behavior, including player-driven impacts.
+      this.applyCombatDamage({
+        target: { kind: 'animal', id: animal.id, roomId, position: animal.position },
+        hearts: CAR_IMPACT_DAMAGE_HEARTS,
+        source: 'car',
+        attribution: 'world',
+      });
     }
     for (const candidate of this.collectDamageableNpcCandidates(room)) {
       const id = candidate.profile.actorId ?? candidate.profile.id;
@@ -25354,10 +25388,45 @@ export class SnakeGame implements QuestRuntime {
     return targets.sort((a, b) => a.distance - b.distance);
   }
 
-  /** Single living-combatant damage adapter for explicit enemy and boss identities. */
+  /** Canonical identity-based damage for enemy, boss, animal and vehicle targets. */
   private applyCombatDamage(request: CombatDamageRequest): CombatDamageResult {
-    const { target, hearts, source } = request;
+    const { target, hearts, source, attribution = 'player' } = request;
     if (!Number.isFinite(hearts) || hearts <= 0) return { hit: false, defeated: false };
+    if (target.kind === 'animal') {
+      const hit = this.animals.damageAnimalTarget(target.roomId, target.id, hearts);
+      if (hit.defeated) {
+        const animal = hit.defeated;
+        const definition = AnimalRegistry.getDefinition(animal.type);
+        this.actors.registry.ensureAnimalActor({
+          actorId: animal.actorId ?? actorIdForAnimal(target.roomId, animal.id),
+          animalId: animal.id,
+          animalType: animal.type,
+          animalName: definition.name,
+          roomId: target.roomId,
+          currentHearts: 0,
+          maxHearts: definition.maxHearts,
+        });
+        if (attribution === 'player')
+          this.awardHuntedAnimal({
+            animalId: animal.id,
+            actorId: animal.actorId,
+            animalType: animal.type,
+            animalName: definition.name,
+            position: animal.position,
+            drops: definition.drops,
+          });
+      }
+      return { hit: hit.hit, defeated: Boolean(hit.defeated) };
+    }
+    if (target.kind === 'vehicle') {
+      const vehicle = this.getCollisionVehicles(target.roomId).find(
+        ({ car }) => car.id === target.id && car.health > 0,
+      );
+      if (!vehicle) return { hit: false, defeated: false };
+      const defeated = vehicle.car.health <= hearts;
+      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion);
+      return { hit: true, defeated };
+    }
     if (target.kind === 'boss') {
       const boss = this.bosses.getBoss(target.id);
       if (!boss || boss.health <= 0) return { hit: false, defeated: false };
@@ -25373,7 +25442,10 @@ export class SnakeGame implements QuestRuntime {
     const result = this.enemies.damageEnemyTarget(target.roomId, target.id, hearts);
     if (result.defeated) {
       const enemy = result.defeated;
-      if (source === 'gun') this.handlePlayerBulletDefeats([enemy]);
+      if (attribution === 'world') {
+        this.markEnemyActorDefeated(enemy, false, false);
+        this.noteBanditRaidDefeat(enemy, false, false);
+      } else if (source === 'gun') this.handlePlayerBulletDefeats([enemy]);
       else if (source === 'spell') this.handleSpellDefeats([enemy]);
       else {
         this.markEnemyActorDefeated(enemy);

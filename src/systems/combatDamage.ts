@@ -2,7 +2,7 @@ import type { Vector2Like } from '../core/math.js';
 
 /** Identity, not a tile, owns damage. Body footprints are for discovery only. */
 export interface CombatTarget {
-  kind: 'enemy' | 'boss';
+  kind: 'enemy' | 'boss' | 'animal' | 'vehicle';
   id: string;
   roomId: string;
   position: Vector2Like;
@@ -14,6 +14,9 @@ export interface CombatDamageRequest {
   target: CombatTarget;
   hearts: number;
   source: CombatDamageSource;
+  /** World impacts must not grant player loot, crimes, or kill credit. */
+  attribution?: 'player' | 'world';
+  deferExplosion?: boolean;
 }
 
 export interface CombatDamageResult {

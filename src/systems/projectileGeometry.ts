@@ -13,6 +13,7 @@ export function normalizedAim(direction: Vector2Like): Vector2Like | undefined {
 
 /** Sweep every crossed tile, including both sides of an exact corner. */
 export function traceProjectileCells(from: Vector2Like, to: Vector2Like): Vector2Like[] {
+  if (![from.x, from.y, to.x, to.y].every(Number.isFinite)) return [];
   const start = projectileCell(from);
   const end = projectileCell(to);
   const dx = to.x - from.x;
