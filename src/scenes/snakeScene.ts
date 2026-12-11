@@ -14143,6 +14143,9 @@ export default class SnakeScene extends Phaser.Scene {
         ghostly,
         direction,
         characterMode: this.snakeGame.getCharacterMode(),
+        equippedWeaponId: this.drivingCar
+          ? undefined
+          : this.snakeGame.getInventory().getEquipped('weapon'),
         snakeRenderStyle: activeSnakeTheme.id === 'retro-grid' ? 'retro-grid' : 'sprite',
         otherPlayers: Object.values(snapshot.players)
           .filter(

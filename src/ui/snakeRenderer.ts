@@ -63,6 +63,11 @@ import {
 import type { EnemyInstance, BulletInstance } from '../systems/enemies.js';
 import { firearmDirections, getAdvancedFirearm } from '../systems/firearmCatalog.js';
 import { traceProjectileCells } from '../systems/projectileGeometry.js';
+import {
+  heldWeaponRecipe,
+  heldWeaponVariant,
+  type HeldWeaponVariant,
+} from './spriteRecipes/heldWeaponRecipe.js';
 import { advancedProjectileAppearance } from './presentation/projectileAppearance.js';
 import type { AnimalInstance } from '../animals/types.js';
 import type { BombInstance, FootballInstance } from '../game/snakeGame.js';
@@ -153,6 +158,7 @@ interface SnakeRenderOptions {
   ghostly?: boolean;
   direction?: Vector2Like;
   snakeRenderStyle?: 'sprite' | 'retro-grid';
+  equippedWeaponId?: string | null;
   characterMode?: 'snake' | 'raccoon';
   hiddenAppleTile?: Vector2Like;
   otherPlayers?: readonly {
@@ -285,6 +291,8 @@ export class SnakeRenderer {
   private readonly snakeSprites: Phaser.GameObjects.Image[] = [];
   private readonly snakeLayer: Phaser.GameObjects.Container;
   private readonly hatSprite: Phaser.GameObjects.Image;
+  private readonly heldWeaponSprite: Phaser.GameObjects.Image;
+  private readonly heldWeaponTextureKeys: Record<HeldWeaponVariant, string>;
   private wallGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
@@ -418,6 +426,11 @@ export class SnakeRenderer {
       .setDepth(SNAKE_LAYER_DEPTH + 1)
       .setVisible(false)
       .setOrigin(0.5, 0.5);
+    this.heldWeaponTextureKeys = this.spriteFactory.ensureRecipe(heldWeaponRecipe, 32, null);
+    this.heldWeaponSprite = this.scene.add
+      .image(0, 0, this.heldWeaponTextureKeys.revolver)
+      .setDepth(SNAKE_LAYER_DEPTH + 1)
+      .setVisible(false);
     this.emoticonBubbleGraphics = this.scene.add
       .graphics()
       .setDepth(SNAKE_LAYER_DEPTH + 2)
@@ -650,6 +663,26 @@ export class SnakeRenderer {
     }
     const action = opts.arcaneAction;
     const headPosition = snakeBody[0];
+    const weapon = heldWeaponVariant(opts.equippedWeaponId);
+    this.heldWeaponSprite.setVisible(false);
+    if (weapon && headPosition && !opts.renderRooms && !opts.ghostly) {
+      const head = this.getRenderTilePosition(headPosition, currentRoomId, room, roomPlacements);
+      if (head) {
+        const position = this.getPresentationTilePosition('snake:0') ?? head;
+        const facing = opts.direction ?? { x: 1, y: 0 };
+        const offset = { x: -facing.y * this.grid.cell * 0.34, y: facing.x * this.grid.cell * 0.34 };
+        this.heldWeaponSprite
+          .setTexture(this.heldWeaponTextureKeys[weapon])
+          .setPosition(
+            this.scaledPx((position.x + 0.5) * this.grid.cell + offset.x),
+            this.scaledPx((position.y + 0.5) * this.grid.cell + offset.y),
+          )
+          .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
+          .setRotation(Math.atan2(facing.y, facing.x))
+          .setVisible(true);
+        this.registerRetainedPresentationTarget('snake:0', this.heldWeaponSprite, offset);
+      }
+    }
     if (action && (action.roomId !== currentRoomId || opts.renderRooms || !headPosition)) {
       this.lastArcaneSequence = action.sequence;
       this.arcanePresentationStart = Number.NEGATIVE_INFINITY;
@@ -726,6 +759,7 @@ export class SnakeRenderer {
     });
     this.snakeLayer.setVisible(false);
     this.hatSprite.setVisible(false);
+    this.heldWeaponSprite.setVisible(false);
     this.emoticonBubbleGraphics.clear();
     this.emoticonBubbleText.setVisible(false);
     this.furnitureSprites.forEach((sprite) => sprite.setVisible(false));
