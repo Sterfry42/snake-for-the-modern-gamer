@@ -49,17 +49,8 @@ export function tryPlaceKoiPond(
 
   for (const tile of waterTiles) setTile(layout, tile.x, tile.y, '~');
 
-  const koiCount = Math.min(3, Math.max(1, Math.floor(waterTiles.length / 3)));
-  const usedKeys = new Set(waterTiles.map((tile) => vectorKey(tile)));
-  for (let i = 0; i < koiCount; i += 1) {
-    const shuffled = [...waterTiles].sort(() => rng() - 0.5);
-    for (const tile of shuffled) {
-      if (!usedKeys.has(vectorKey(tile))) {
-        setTile(layout, tile.x, tile.y, 'K');
-        break;
-      }
-    }
-  }
+  // Koi are decorative sprites projected from waterTiles, not kitchen glyphs.
+  // Keeping every pond cell liquid preserves swimming and fishing behavior.
 
   for (let y = pond.top - 1; y <= pond.top + footprintHeight; y += 1) {
     for (let x = pond.left - 1; x <= pond.left + footprintWidth; x += 1) {
