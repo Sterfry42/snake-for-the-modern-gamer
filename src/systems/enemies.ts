@@ -65,13 +65,17 @@ export interface BulletInstance {
   style?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'goblin' | 'player';
 }
 
+/** Ordinary wilderness enemies and explicitly identified hostile bandits share behavior. */
+function isBanditEnemy(enemy: EnemyInstance): boolean {
+  return (
+    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
+    (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')))
+  );
+}
+
 /** Stable loadouts do not reroll on room entry or save restore. */
 export function withBanditArcana(enemy: EnemyInstance): EnemyInstance {
-  if (enemy.arcaneRole) return enemy;
-  const bandit =
-    (enemy.encounterKind === 'enemy' && (!enemy.name || /bandit|raider/i.test(enemy.name))) ||
-    (enemy.encounterKind === 'npc-hostile' && /bandit|raider/i.test(enemy.id + (enemy.name ?? '')));
-  if (!bandit) return enemy;
+  if (enemy.arcaneRole || !isBanditEnemy(enemy)) return enemy;
   const key = enemy.actorId ?? enemy.id;
   const wizard = stableStringHashPositive(key + ':wizard') % 100 < 8;
   const potion = stableStringHashPositive(key + ':potion') % 100 < 13;
@@ -916,8 +920,7 @@ export class EnemyManager {
       let aimDirection = enemy.aimDirection;
       let flashTicks = Math.max(0, enemy.flashTicks - 1);
 
-      const bandit = enemy.id.toLowerCase().includes('bandit');
-      const cropTarget = bandit ? this.farm?.target(room.id, enemy.position, 'steal') : undefined;
+      const bandit = isBanditEnemy(enemy);
       const track =
         bandit || enemy.arcaneRole !== undefined
           ? trackActorTarget(
@@ -928,6 +931,10 @@ export class EnemyManager {
               encounterSightRadius(this.grid.cols),
               (cell) => Boolean(this.farm?.isSolid(room, cell.x, cell.y)),
             )
+          : undefined;
+      const cropTarget =
+        bandit && !track?.lastKnown
+          ? this.farm?.target(room.id, enemy.position, 'steal')
           : undefined;
       if (track) {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
@@ -989,7 +996,7 @@ export class EnemyManager {
         continue;
       }
       const snakeCharging =
-        (!bandit || track?.visible === true) &&
+        (!bandit || (track?.visible === true && snake.length >= 6)) &&
         this.isSnakeChargingEnemy(enemy.position, headLocal, snakeDirection);
 
       occupied.delete(`${enemy.position.x},${enemy.position.y}`);
