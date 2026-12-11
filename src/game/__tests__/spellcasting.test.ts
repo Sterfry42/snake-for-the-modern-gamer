@@ -66,6 +66,25 @@ describe('arcane spell verbs', () => {
     ).toBe(false);
   });
 
+  it('targets a boss body with Magic Missile and applies the shared health scale', () => {
+    const game = makeGame();
+    const { x, y, roomId } = localHead(game);
+    const head = game.getSnakeBody()[0]!;
+    game.spawnInsultedAngelBoss();
+    const boss = game.getBosses(roomId).find((entry) => entry.kind === 'angel')!;
+    boss.body = [
+      { x: head.x + 1, y: head.y },
+      { x: head.x + 2, y: head.y },
+    ];
+    const before = boss.health;
+    expect(game.castMagicMissile()).toEqual({ hit: true, defeated: null });
+    expect(boss.health).toBe(before - 10);
+    expect(game.castArcanePulseBlast()).toEqual({ affected: 1, defeated: 0 });
+    expect(boss.health).toBe(before - 20);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(y).toBeGreaterThanOrEqual(0);
+  });
+
   it('firebolt hits an enemy in the facing lane or flies as a bullet', () => {
     const game = makeGame();
     game.forceDirection(1, 0);
@@ -86,6 +105,27 @@ describe('arcane spell verbs', () => {
     expect(lane.fired).toBe(true);
     expect(lane.directHit).toBe(false);
     expect(harness(game).enemies.getBulletsInRoom(roomId).length).toBeGreaterThan(0);
+  });
+
+  it('emits a fresh Firebolt presentation sequence after a new run', () => {
+    const game = new SnakeGame(
+      { ...defaultGameConfig, rng: { seed: 'arcane-presentation-reset' } },
+      new QuestRegistry(),
+    );
+    const cast = () => {
+      const room = game.getCurrentRoom();
+      room.layout = room.layout.map((row) => '.'.repeat(row.length));
+      game.placeSnakeBodyAtLocal(room.id, { x: 4, y: 4 }, { x: 1, y: 0 });
+      expect(game.castFirebolt().fired).toBe(true);
+    };
+    cast();
+    const first = game.getFlag<{ sequence: number }>('ui.arcaneAction');
+    expect(first).toMatchObject({ kind: 'firebolt', roomId: game.getCurrentRoom().id });
+    game.reset({ preserveRunSeed: true });
+    expect(game.getFlag('ui.arcaneAction')).toBeUndefined();
+    cast();
+    const second = game.getFlag<{ sequence: number }>('ui.arcaneAction');
+    expect(second!.sequence).toBeGreaterThan(first!.sequence);
   });
 
   it('magic missile homes onto the nearest enemy in range and reports no target otherwise', () => {

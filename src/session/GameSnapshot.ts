@@ -19,6 +19,7 @@ export interface HostedCheckpointSummary {
 }
 
 export function isViewportNpc(actor: Actor): boolean {
+  if (actor.remains && actor.presence?.materialized) return true;
   return Boolean(
     actor.presence?.materialized &&
     actor.health?.state !== 'dead' &&
@@ -118,6 +119,7 @@ export interface PlayerSnapshot {
   movementGrid?: import('../config/gameConfig.js').GridConfig;
   directionQueue?: import('../systems/snakeDirectionQueue.js').SnakeDirectionQueue;
   activeEmoticon?: string | null;
+  equippedWeaponId?: string | null;
   appearance?: import('../players/playerTypes.js').PlayerAppearance;
 }
 

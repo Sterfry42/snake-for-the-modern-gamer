@@ -1,3 +1,5 @@
+import { animalThreatColor, enemyThreatColor } from './entityThreat.js';
+import { enemyVisualIdentity, ensureActorWorldTextures } from './actorWorldVisuals.js';
 import type Phaser from 'phaser';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { Vector2Like } from '../../core/math.js';
@@ -24,6 +26,7 @@ import {
 } from '../spriteRecipes/snakeRecipe.js';
 import { vegetationSpriteRecipe } from '../spriteRecipes/vegetationRecipe.js';
 import type { RenderSpriteVisual } from './worldRenderScene.js';
+import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 export interface NpcVisualDescriptor {
   textureKey?: string;
@@ -53,6 +56,7 @@ export interface WorldVisualAssetResolver {
 
 export class WorldVisualAssets implements WorldVisualAssetResolver {
   private readonly spriteFactory: RuntimeSpriteFactory;
+  private furnitureTextures?: Record<FurnitureSpriteVariant, string>;
 
   constructor(private readonly scene: Phaser.Scene) {
     this.spriteFactory = new RuntimeSpriteFactory(scene);
@@ -93,7 +97,18 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
       const variant = segmentIndex === 0 ? this.headVariant(enemy.aimDirection) : 'body-horizontal';
       return { defaultTextureKey: keys[variant], firstPersonTextureKey: keys[variant] };
     }
+    const identity = enemyVisualIdentity(enemy);
+    if (identity) {
+      const keys = ensureActorWorldTextures(
+        this.spriteFactory,
+        identity,
+        64,
+        enemyThreatColor(enemy),
+      );
+      return { defaultTextureKey: keys.idle, firstPersonTextureKey: keys.idle };
+    }
     const keys = this.spriteFactory.ensureRecipe(enemySpriteRecipe, 64, {
+      threatColor: enemyThreatColor(enemy),
       bodyColor: enemy.encounterKind === 'goblin' ? '#4f8a32' : '#a82d3d',
       accentColor: '#f28482',
       outlineColor: '#2b1116',
@@ -151,6 +166,7 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
       outlineColor: '#4a3422',
       eyeColor: '#101820',
       flashColor: '#ffffff',
+      threatColor: animalThreatColor(animal),
     });
     const variant = `${animal.type}-down` as AnimalSpriteVariant;
     const key = keys[variant] ?? keys['rabbit-down'];
@@ -170,15 +186,19 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
   }
 
   getFurnitureTexture(variant: FurnitureSpriteVariant): RenderSpriteVisual {
-    const keys = this.spriteFactory.ensureRecipe(furnitureSpriteRecipe, 64, {
-      couch: { fill: '#8f5a67', accent: '#ffc0cb', outline: '#2d1b22' },
-      kitchen: { fill: '#d8d1c2', accent: '#6ab7ff', outline: '#33302a' },
-      bed: { fill: '#5f7fb8', accent: '#f5e6ca', outline: '#1d2940' },
-      plant: { fill: '#3fa34d', accent: '#a3d977', outline: '#1f3d24' },
-      lamp: { fill: '#ffe08a', accent: '#9d6b34', outline: '#3d2a12' },
-      garden: { fill: '#7a5430', accent: '#68c06a', outline: '#3f2e1d' },
-      gardenReady: { fill: '#7a5430', accent: '#f04444', outline: '#3f2e1d' },
-    });
+    const keys = (this.furnitureTextures ??= this.spriteFactory.ensureRecipe(
+      furnitureSpriteRecipe,
+      64,
+      {
+        couch: { fill: '#8f5a67', accent: '#ffc0cb', outline: '#2d1b22' },
+        kitchen: { fill: '#d8d1c2', accent: '#6ab7ff', outline: '#33302a' },
+        bed: { fill: '#5f7fb8', accent: '#f5e6ca', outline: '#1d2940' },
+        plant: { fill: '#3fa34d', accent: '#a3d977', outline: '#1f3d24' },
+        lamp: { fill: '#ffe08a', accent: '#9d6b34', outline: '#3d2a12' },
+        garden: { fill: '#7a5430', accent: '#68c06a', outline: '#3f2e1d' },
+        gardenReady: { fill: '#7a5430', accent: '#f04444', outline: '#3f2e1d' },
+      },
+    ));
     const key = keys[variant];
     return { defaultTextureKey: key, firstPersonTextureKey: key };
   }
@@ -262,6 +282,8 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
   }
 
   private projectilePalette(projectile: BulletInstance) {
+    const appearance = advancedProjectileAppearance(projectile);
+    if (appearance) return this.bulletPalette(appearance.fill, appearance.outline);
     switch (projectile.style) {
       case 'player':
         return this.bulletPalette('#ffe0a3', '#7a4d1d');

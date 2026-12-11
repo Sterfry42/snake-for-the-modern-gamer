@@ -9,6 +9,16 @@ describe('resident face sprites', () => {
     eyeColor: '#fffdf5',
   };
 
+  it('covers the mouth and preserves contrasting blinking eyes for bandits', () => {
+    const palette = actorFacePalette('bandit:1', base, false, true);
+    const idle = buildActorFacePixels(palette, 'idle');
+    const blink = buildActorFacePixels(palette, 'blink');
+    expect(idle.get('2,3')).toBe('#fff1bd');
+    expect(blink.get('2,3')).toBe(palette.outlineColor);
+    expect(idle.get('3,5')).toBe(palette.robeColor);
+    expect(idle.get('4,5')).toBe(palette.robeColor);
+  });
+
   it('preserves the core face and outlines accessories across identities', () => {
     for (let i = 0; i < 100; i += 1) {
       const palette = actorFacePalette(`resident-${i}`, base, i % 2 === 0);

@@ -82,6 +82,14 @@ export function executeSceneGameplayAction(
         }
         case 'garden':
           return game.interactHouseGarden();
+        case 'arcane-shrine':
+          return game.chooseArcaneShrineInteraction(command.optionId ?? '');
+        case 'town-bounty': {
+          if (!game.isNearTownQuestBoard())
+            return { ok: false, reason: 'Move closer to the town board.' };
+          const { ok, message } = game.acceptTownQuestBoardQuest(command.optionId);
+          return { ok, message };
+        }
         case 'alchemy':
           return command.optionId
             ? game.chooseAlchemyStationInteraction(command.optionId)
@@ -187,7 +195,12 @@ export function executeSceneGameplayAction(
     }
     case 'combatAction': {
       if (command.action === 'fire') {
-        const ok = game.firePlayerShot(command.direction, command.presentationId);
+        const ok = game.firePlayerShot(
+          command.direction,
+          command.presentationId,
+          command.aim,
+          command.aimDistance,
+        );
         return ok ? { ok } : { ok, reason: 'shot-unavailable' };
       }
       const result = game.throwBombToward(command.direction);

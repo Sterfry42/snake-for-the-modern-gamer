@@ -98,9 +98,10 @@ export type SceneActionCommand = { playerId: PlayerId } & (
     }
   | {
       type: 'worldInteraction';
-      action: 'alchemy' | 'quest-target';
+      action: 'alchemy' | 'quest-target' | 'arcane-shrine';
       optionId?: string;
     }
+  | { type: 'worldInteraction'; action: 'town-bounty'; optionId: string }
   | {
       type: 'worldInteraction';
       action: 'town-door';
@@ -167,6 +168,8 @@ export type SceneActionCommand = { playerId: PlayerId } & (
       type: 'combatAction';
       action: 'fire' | 'bomb';
       direction: Vector2Like;
+      aim?: Vector2Like;
+      aimDistance?: number;
       presentationId?: number;
     }
   | { type: 'maneuverAction'; action: 'equip'; id: string }

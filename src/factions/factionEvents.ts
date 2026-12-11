@@ -237,10 +237,12 @@ export class FactionEventSystem {
     roomId?: string;
     townId?: string;
     biomeDanger: number;
+    /** Legacy caller compatibility; personal warrants do not drive bandit activity. */
     wantedLevel?: number;
+    regionalBanditPressure?: number;
     createdAt: number;
   }): FactionCurrentEvent | undefined {
-    const pressure = context.biomeDanger * 4 + (context.wantedLevel ?? 0) * 6;
+    const pressure = context.biomeDanger * 4 + (context.regionalBanditPressure ?? 0);
     if (pressure < 24) return undefined;
     const alreadyActive = this.currentEvents.some(
       (event) =>
@@ -309,12 +311,18 @@ export class FactionEventSystem {
       expiresAt: input.createdAt + 36,
       summary: input.playerHelped
         ? `The raid ended with ${input.banditsKilled} bandit${input.banditsKilled === 1 ? '' : 's'} down and everyone deciding how grateful to sound.`
-        : 'The raid ended badly enough that people are measuring silence for damage.',
+        : input.banditsKilled > 0
+          ? `The town's defenders brought down ${input.banditsKilled} bandit${input.banditsKilled === 1 ? '' : 's'} without the snake's help.`
+          : 'The raid ended badly enough that people are measuring silence for damage.',
       tags: [
         'bandit',
         'raid',
         'aftermath',
-        input.playerHelped ? 'player-helped' : 'unresolved',
+        input.playerHelped
+          ? 'player-helped'
+          : input.banditsKilled > 0
+            ? 'defenders-held'
+            : 'unresolved',
         input.banditsEaten > 0 ? 'eaten' : 'defeated',
       ],
       flags: {

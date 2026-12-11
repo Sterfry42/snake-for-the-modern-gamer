@@ -86,11 +86,11 @@ export const QUEST_STRINGS_EN: QuestStringsType = {
   },
   'honey-collector': {
     label: 'Sweet Tooth',
-    description: 'Collect 3 honey from bears',
+    description: 'Collect 3 honey from hunted animals',
   },
   'hunt-rabbit': {
-    label: 'Rabbit Run',
-    description: 'Hunt 3 rabbits and collect raw meat',
+    label: 'Meat for the Kitchen',
+    description: 'Collect 3 raw meat from hunted animals',
   },
   'loot-and-power': {
     label: 'Loot & Power',

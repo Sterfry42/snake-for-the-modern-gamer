@@ -1,3 +1,4 @@
+import { drawThreatRing } from './threatRingRecipe.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { drawPixels, fillPixel } from './spriteGeometry.js';
 
@@ -10,6 +11,7 @@ export interface MolemanSpritePalette {
   helmetColor: string;
   outlineColor: string;
   eyeColor: string;
+  threatColor?: string;
 }
 
 const VARIANTS: readonly MolemanSpriteVariant[] = ['idle', 'blink', 'dig'];
@@ -89,6 +91,7 @@ export const molemanSpriteRecipe: RuntimeSpriteRecipe<MolemanSpriteVariant, Mole
         palette.helmetColor,
         palette.outlineColor,
         palette.eyeColor,
+        palette.threatColor ?? '',
       ].join('-');
     },
     draw(context, variant, size, palette): void {
@@ -114,5 +117,6 @@ export const molemanSpriteRecipe: RuntimeSpriteRecipe<MolemanSpriteVariant, Mole
       fillPixel(context, 3, 3, pixelSize, palette.outlineColor);
       fillPixel(context, 4, 3, pixelSize, palette.outlineColor);
       context.restore();
+      if (palette.threatColor) drawThreatRing(context, size, palette.threatColor);
     },
   };

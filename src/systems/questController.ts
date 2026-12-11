@@ -3,6 +3,7 @@
  */
 import type { Quest, QuestRuntime } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
+import { BOUNTY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
 
 export interface QuestGiverRequest {
   quest: Quest | null;
@@ -112,16 +113,23 @@ export class QuestController {
     this.offeredByRoomId = undefined;
   }
 
-  acceptOffered(runtime: QuestRuntime): Quest | null {
+  acceptOffered(runtime: QuestRuntime, requiredProgression = false): Quest | null {
     if (!this.offered) {
       return null;
     }
     // Do not record acceptance and award a baseline for a quest we cannot track.
     // Keep the offer pending so it can be accepted after a slot opens.
-    if (this.active.length >= this.maxActiveQuests) {
+    if (!requiredProgression && this.active.length >= this.maxActiveQuests) {
       return null;
     }
     const quest = this.offered;
+    if (
+      !isQuestInCirculation(quest.id) ||
+      !this.canOfferFromGiver(quest, runtime, this.offeredByRoomId)
+    ) {
+      this.rejectOffered();
+      return null;
+    }
     this.offered = null;
     const giverRoomId = this.offeredByRoomId;
     this.offeredByRoomId = undefined;
@@ -133,11 +141,11 @@ export class QuestController {
     if (quest.isCompleted(runtime)) {
       if (!this.completed.includes(quest.id)) {
         this.completed.push(quest.id);
-        quest.onReward(runtime);
+        this.rewardQuest(quest, runtime);
       }
       return quest;
     }
-    if (this.active.length < this.maxActiveQuests) {
+    if (requiredProgression || this.active.length < this.maxActiveQuests) {
       this.active.push(quest);
     }
     return quest;
@@ -150,7 +158,7 @@ export class QuestController {
 
   offerSpecificQuestById(id: string, runtime: QuestRuntime, giverRoomId?: string): Quest | null {
     const quest = this.registry.getById(id);
-    if (!quest) {
+    if (!quest || !isQuestInCirculation(id)) {
       return null;
     }
     if (!this.canOfferFromGiver(quest, runtime, giverRoomId)) {
@@ -162,18 +170,56 @@ export class QuestController {
     if (this.active.some((activeQuest) => activeQuest.id === quest.id)) {
       return quest;
     }
-    if (this.offered?.id === quest.id) {
+    if (this.offered?.id === quest.id && this.offeredByRoomId === giverRoomId) {
       return quest;
     }
-    if (quest.isCompleted(runtime)) {
-      return null;
-    }
+    // A historical/current-state objective may already be satisfied. Accept it
+    // normally so the player receives recognition and the reward exactly once.
     this.offered = quest;
     this.offeredByRoomId = giverRoomId;
     if (giverRoomId) {
       this.giverAssignments.set(giverRoomId, quest.id);
     }
     return quest;
+  }
+
+  /** Board contracts may recur, but ordinary quests remain one-shot. The current
+   * cycle owns the original ID and baseline; completed cycles have a durable tally. */
+  getBoardBounties(runtime: QuestRuntime, worldDay: number): Quest[] {
+    return this.registry.getAll().filter((quest) => {
+      if (!BOUNTY_QUEST_IDS.has(quest.id) || !isQuestInCirculation(quest.id)) return false;
+      if (this.active.some((entry) => entry.id === quest.id) || this.offered?.id === quest.id)
+        return false;
+      if (!this.accepted.includes(quest.id)) return true;
+      if (!this.completed.includes(quest.id)) return false;
+      const day = runtime.getFlag<number>('quest.bounty.lastDay.' + quest.id);
+      return day === undefined || worldDay > day;
+    });
+  }
+
+  acceptBoardBounty(id: string, runtime: QuestRuntime, worldDay: number): Quest | null {
+    if (this.active.length >= this.maxActiveQuests) return null;
+    const quest = this.getBoardBounties(runtime, worldDay).find((entry) => entry.id === id);
+    if (!quest) return null;
+    // Do not erase completion history until a new cycle can actually be accepted.
+    if (this.completed.includes(id)) {
+      const key = 'quest.bounty.count.' + id;
+      if (runtime.getFlag<number>(key) === undefined) runtime.setFlag(key, 1);
+      this.completed = this.completed.filter((entry) => entry !== id);
+      this.accepted = this.accepted.filter((entry) => entry !== id);
+    }
+    this.offered = quest;
+    this.offeredByRoomId = undefined;
+    runtime.setFlag('quest.bounty.lastDay.' + id, worldDay);
+    return this.acceptOffered(runtime);
+  }
+
+  private rewardQuest(quest: Quest, runtime: QuestRuntime): void {
+    quest.onReward(runtime);
+    if (BOUNTY_QUEST_IDS.has(quest.id)) {
+      const key = 'quest.bounty.count.' + quest.id;
+      runtime.setFlag(key, (runtime.getFlag<number>(key) ?? 0) + 1);
+    }
   }
 
   getOfferableQuests(runtime: QuestRuntime, giverRoomId?: string): Quest[] {
@@ -199,17 +245,26 @@ export class QuestController {
     return null;
   }
 
-  getQuestForGiver(roomId: string, runtime: QuestRuntime): QuestGiverRequest {
+  getQuestForGiver(
+    roomId: string,
+    runtime: QuestRuntime,
+    eligible: (quest: Quest) => boolean = () => true,
+  ): QuestGiverRequest {
     let assignedId = this.giverAssignments.get(roomId);
     let quest = assignedId ? (this.registry.getById(assignedId) ?? null) : null;
-    if (quest && !this.canOfferFromGiver(quest, runtime, roomId)) {
+    if (
+      quest &&
+      (!eligible(quest) ||
+        !isQuestInCirculation(quest.id) ||
+        !this.canOfferFromGiver(quest, runtime, roomId))
+    ) {
       this.giverAssignments.delete(roomId);
       assignedId = undefined;
       quest = null;
     }
 
     if (!quest) {
-      quest = this.pickEligibleQuest(runtime, roomId);
+      quest = this.pickEligibleQuest(runtime, roomId, eligible);
       if (!quest) {
         return { quest: null, state: 'none' };
       }
@@ -245,13 +300,10 @@ export class QuestController {
       }
     }
 
-    if (completedNow.length === 0) {
-      return [];
-    }
-
-    this.active = stillActive;
+    this.active = stillActive.filter((quest) => !this.completed.includes(quest.id));
+    if (completedNow.length === 0) return [];
     for (const quest of completedNow) {
-      quest.onReward(runtime);
+      this.rewardQuest(quest, runtime);
     }
 
     return completedNow;
@@ -267,7 +319,7 @@ export class QuestController {
     }
     this.active = this.active.filter((activeQuest) => activeQuest.id !== id);
     this.completed.push(id);
-    quest.onReward(runtime);
+    this.rewardQuest(quest, runtime);
     return quest;
   }
 
@@ -297,7 +349,7 @@ export class QuestController {
       this.active.push(quest);
       if (quest.isCompleted(runtime)) {
         this.completed.push(quest.id);
-        quest.onReward(runtime);
+        this.rewardQuest(quest, runtime);
       }
     }
   }
@@ -310,7 +362,7 @@ export class QuestController {
           break;
         }
         const quest = this.registry.getById(id);
-        if (!quest) {
+        if (!quest || !isQuestInCirculation(id)) {
           continue;
         }
         if (this.active.some((q) => q.id === quest.id) || this.completed.includes(quest.id)) {
@@ -324,7 +376,7 @@ export class QuestController {
         remaining -= 1;
         if (quest.isCompleted(runtime)) {
           this.completed.push(quest.id);
-          quest.onReward(runtime);
+          this.rewardQuest(quest, runtime);
         }
       }
     }
@@ -344,11 +396,18 @@ export class QuestController {
     }
     return this.registry
       .getAvailable(exclude)
-      .filter((quest) => this.canOfferFromGiver(quest, runtime, giverRoomId));
+      .filter(
+        (quest) =>
+          isQuestInCirculation(quest.id) && this.canOfferFromGiver(quest, runtime, giverRoomId),
+      );
   }
 
-  private pickEligibleQuest(runtime?: QuestRuntime, giverRoomId?: string): Quest | null {
-    const available = this.collectEligibleQuests(runtime, giverRoomId);
+  private pickEligibleQuest(
+    runtime?: QuestRuntime,
+    giverRoomId?: string,
+    eligible: (quest: Quest) => boolean = () => true,
+  ): Quest | null {
+    const available = this.collectEligibleQuests(runtime, giverRoomId).filter(eligible);
     if (available.length === 0) {
       return null;
     }

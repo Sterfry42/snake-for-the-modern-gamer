@@ -1,3 +1,4 @@
+import { roomDecorationAt } from './roomDecoration.js';
 import { darkenColor } from '../../config/palette.js';
 import type { RoomSnapshot } from '../../world/types.js';
 import { isSolidTile } from '../../world/tiles.js';
@@ -8,8 +9,14 @@ export function resolveRenderTile(
   tile: string | undefined,
   x: number,
   y: number,
+  localX = x,
+  localY = y,
 ): RenderTile {
-  const floor = resolveFloorVisual(room, tile, x, y);
+  const decoration = isSolidTile(tile) ? undefined : roomDecorationAt(room, localX, localY);
+  const floor =
+    decoration?.floor !== undefined
+      ? { color: decoration.floor }
+      : resolveFloorVisual(room, tile, x, y);
   const wall = resolveWallVisual(room, tile, x, y);
   return {
     x,
@@ -49,7 +56,7 @@ export function resolveFloorVisual(
   if (tile === 'X') {
     return { color: 0x241a30 };
   }
-  if ('WETCKBPLZ'.includes(tile ?? '')) {
+  if (tile && 'WETCKBPLZ'.includes(tile)) {
     return { color: shiftColor(0x6b4a2f, variation) };
   }
   if (tile === 'S') {
@@ -61,7 +68,7 @@ export function resolveFloorVisual(
   if (tile === 'D' || tile === 'N' || tile === 'U' || tile === 'Y') {
     return { color: 0x7f5635 };
   }
-  if ('dthjuxoMRFP'.includes(tile ?? '')) {
+  if (tile && 'dthjuxoMRFP'.includes(tile)) {
     return { color: 0x5d4636 };
   }
   if (tile === 'G') {

@@ -1,4 +1,11 @@
 import {
+  frontierFollowerOrders,
+  frontierTravelGroups,
+  reserveFrontierSlot,
+  type FrontierFormationOrder,
+} from '../actors/frontierFormation.js';
+import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
+import {
   PHONE_STATE_FLAG,
   normalizePhoneState,
   deliveryDueHour,
@@ -140,7 +147,27 @@ import {
 import { ManeuverController } from '../maneuvers/maneuverController.js';
 import type { ManeuverId, ManeuverUseResult } from '../maneuvers/maneuverTypes.js';
 import { BossManager, type BossEvent } from '../systems/boss.js';
-import { EnemyManager, type BulletInstance, type EnemyInstance } from '../systems/enemies.js';
+import {
+  BOSS_HEALTH_PER_HEART,
+  type CombatTarget,
+  type CombatDamageSource,
+  type CombatDamageRequest,
+  type CombatDamageResult,
+} from '../systems/combatDamage.js';
+import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import {
+  normalizedAim,
+  resolveProjectileRoomCell,
+  traceProjectileCells,
+} from '../systems/projectileGeometry.js';
+import { PLAYER_SABRE } from '../systems/meleeCatalog.js';
+import {
+  EnemyManager,
+  withBanditArcana,
+  getBanditFirearm,
+  type BulletInstance,
+  type EnemyInstance,
+} from '../systems/enemies.js';
 import { AnimalManager } from '../animals/animalManager.js';
 import type { HuntedAnimalResult } from '../animals/animalManager.js';
 import { rollAnimalDrops } from '../animals/animalDrops.js';
@@ -184,6 +211,29 @@ import {
 } from '../fishing/fishingDerby.js';
 import type { QuestGiverRequest } from '../systems/questController.js';
 import type { Quest } from '../quests/quest.js';
+import {
+  FARM_HELP_ID,
+  FARM_HELP_FLAG,
+  type FarmHelpState,
+} from '../quests/definitions/farmHelpingHand.js';
+import { counterQuestSubtasks } from '../quests/questPresentation.js';
+import {
+  FARM_HARVEST_ID,
+  FARM_ORDER_ID,
+  FARM_ORDER_FLAG,
+  MAPPED_TREASURE_ID,
+  MAPPED_TREASURE_FLAG,
+  planCropDelivery,
+  type FarmOrder,
+  type MappedTreasure,
+} from '../quests/definitions/worldWorkQuests.js';
+import {
+  BOUNTY_QUEST_IDS,
+  PROFESSION_QUESTS,
+  PROFESSION_QUEST_IDS,
+  CONTEXT_ONLY_QUEST_IDS,
+  isQuestInCirculation,
+} from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
 import {
   clearSavedGameData,
@@ -291,6 +341,7 @@ import {
   cloneTown,
   discoverThievesGuild,
   isBlockingTownTile,
+  getTownDistrictForRoom,
   isTownBuildingExterior,
   reduceWantedViaGuild,
   resolveGuildJob,
@@ -605,6 +656,7 @@ interface BanditRaidRuntimeState {
   banditEnemyIds: string[];
   banditsKilled: number;
   banditsEaten: number;
+  banditsDefeatedByNpc?: number;
   startedAtRoom: number;
   aftermathRecorded?: boolean;
 }
@@ -745,6 +797,9 @@ export interface BombInstance {
   fuseTicks: number;
   radius: number;
   damage: number;
+  ownerPlayerId?: string;
+  attribution?: 'player' | 'world';
+  sourceActorId?: string;
 }
 
 const BOMB_FUSE_TICKS = 30;
@@ -942,7 +997,12 @@ export interface InnServiceView {
 export type ActorInteractionDispatchResult =
   | {
       ok: true;
-      action: 'road-first-aid' | 'road-restitution';
+      action:
+        | 'road-first-aid'
+        | 'road-restitution'
+        | 'loot-remains'
+        | 'eat-remains'
+        | 'bury-remains';
       actorId: string;
       message: string;
     }
@@ -2363,6 +2423,7 @@ export class SnakeGame implements QuestRuntime {
           alive: player.alive,
           isLocal: player.id === localPlayerId,
           appearance: player.cosmetics?.appearance,
+          equippedWeaponId: player.inventory?.getEquipped('weapon') ?? null,
         },
       ]),
     );
@@ -2413,7 +2474,7 @@ export class SnakeGame implements QuestRuntime {
             footballs: this.getFootballs(roomId),
             bombs: this.getBombs(roomId),
             animals: this.getAnimals(roomId),
-            npcs: this.actors.getActorsInRoom(roomId).filter(isViewportNpc),
+            npcs: this.actors.registry.getByRoom(roomId, true).filter(isViewportNpc),
           },
         },
       },
@@ -2690,7 +2751,11 @@ export class SnakeGame implements QuestRuntime {
         claim: this.getRoomClaim(),
         claims: this.getRoomClaims(),
       })),
-      actors: measure('actors', () => this.getActorsInCurrentRoom()),
+      actors: measure('actors', () =>
+        (roomIds ?? [this.snake.currentRoomId]).flatMap((id) =>
+          this.actors.registry.getByRoom(id, true),
+        ),
+      ),
       town: measure('town', () => this.getCurrentTown()),
       cars: [
         ...this.getCars().map(projectCar),
@@ -3353,6 +3418,8 @@ export class SnakeGame implements QuestRuntime {
         }
       }
 
+      if (consumption.changed)
+        this.setFlag('applesEaten', Number(this.getFlag<number>('applesEaten') ?? 0) + 1);
       appleRewards = consumption.rewards;
       appleWorldPosition = consumption.worldPosition ?? null;
       appleStateChanged = appleStateChanged || consumption.changed;
@@ -3526,6 +3593,7 @@ export class SnakeGame implements QuestRuntime {
     // Treasure pickup: collect and grant a random item
     if (currentHead) {
       const room = this.world.getRoom(this.snake.currentRoomId);
+      if (this.ensureMappedTreasure(room)) roomsChanged.add(room.id);
       const local = this.worldToLocal(this.snake.currentRoomId, currentHead);
       const localX = local.x;
       const localY = local.y;
@@ -3562,6 +3630,15 @@ export class SnakeGame implements QuestRuntime {
           roomsChanged.add(this.snake.currentRoomId);
           const treasureCount = Number(this.getFlag<number>('treasurePicked') ?? 0);
           this.setFlag('treasurePicked', treasureCount + 1);
+          const mapped = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
+          if (
+            mapped &&
+            mapped.roomId === room.id &&
+            !mapped.collected &&
+            this.getActiveQuests().some((quest) => quest.id === MAPPED_TREASURE_ID)
+          ) {
+            this.setFlag(MAPPED_TREASURE_FLAG, { ...mapped, collected: true });
+          }
           // Notify UI for juice + hint
           this.setFlag('loot.itemPicked', {
             head: currentHead,
@@ -3643,7 +3720,7 @@ export class SnakeGame implements QuestRuntime {
           method: 'eaten',
         });
         if (enemyEat.enemy) {
-          this.markEnemyActorDefeated(enemyEat.enemy);
+          this.markEnemyActorDefeated(enemyEat.enemy, true);
           this.noteBanditRaidDefeat(enemyEat.enemy, true);
         }
         const eatenName = enemyEat.enemy?.name;
@@ -3893,6 +3970,8 @@ export class SnakeGame implements QuestRuntime {
 
     const questsCompleted = this.questController.handleCompletions(this);
     for (const quest of questsCompleted) {
+      if (BOUNTY_QUEST_IDS.has(quest.id))
+        this.setFlag('quest.bounty.lastDay.' + quest.id, this.atmosphere.getState().worldDay);
       this.emitWorldEvent({
         type: 'quest-completed',
         roomId: this.snake.currentRoomId,
@@ -4033,7 +4112,11 @@ export class SnakeGame implements QuestRuntime {
   }
 
   bulletClockStep(): StepResult | null {
-    const otherHits = new Map<string, { count: number; style: BulletInstance['style'] }>();
+    const otherHits = new Map<
+      string,
+      { count: number; damage: number; style: BulletInstance['style'] }
+    >();
+    const factionOccupancy = new Map<string, Map<string, string[]>>();
     const bulletStep = this.enemies.stepBullets({
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       snake: this.getPhysicalSnakeBody(),
@@ -4052,33 +4135,56 @@ export class SnakeGame implements QuestRuntime {
           roomId: player.snake.currentRoomId,
           body: player.snake.bodySegments,
         })),
-      onOtherPlayerBulletHit: (playerId, style) => {
+      onOtherPlayerBulletHit: (playerId, style, amount) => {
         const previous = otherHits.get(playerId);
         otherHits.set(playerId, {
           count: (previous?.count ?? 0) + 1,
+          damage: Math.max(previous?.damage ?? 0, amount),
           style: previous?.style ?? style,
         });
       },
+      onPlayerProjectileContact: (bullet, position, hitIds) =>
+        this.withProjectileOwner(bullet.ownerPlayerId, () =>
+          this.resolveProjectileWorldContact(bullet, position, hitIds),
+        ),
+      onPlayerProjectileDefeat: (enemy, ownerPlayerId, bullet) =>
+        this.withProjectileOwner(ownerPlayerId, () =>
+          bullet?.magic
+            ? this.handleSpellDefeats([enemy])
+            : this.handlePlayerBulletDefeats([enemy]),
+        ),
+      onPlayerProjectileWound: (enemy) => this.syncActorFromHostileEnemy(enemy),
+      onActorProjectileContact: (bullet, position, hitIds) =>
+        this.resolveActorProjectileContact(bullet, position, factionOccupancy, hitIds),
+      isProjectileBlocked: (room, position) => this.isCombatProjectileBlocked(room, position),
+      getCachedProjectileRoom: (roomId) => this.world.peekCachedRoom(roomId),
+      onProjectileBlast: (bullet, position) => this.queueProjectileBlast(bullet, position),
     });
     this.handlePlayerBulletDefeats(bulletStep.defeatedEnemies ?? []);
     for (const [playerId, hit] of otherHits) {
       const result = this.runForPlayer(playerId, () =>
-        this.resolveBulletClockDamage(hit.count, hit.style),
+        this.resolveBulletClockDamage(hit.count, hit.style, hit.damage),
       );
       if (result) this.pendingCombatResults.set(playerId, result);
       if (result?.status === 'dead') this.getPlayer(playerId)!.alive = false;
     }
-    return this.resolveBulletClockDamage(bulletStep.bulletHits, bulletStep.hitStyle);
+    return this.resolveBulletClockDamage(
+      bulletStep.bulletHits,
+      bulletStep.hitStyle,
+      bulletStep.bulletDamage,
+    );
   }
 
   private resolveBulletClockDamage(
     hits: number,
     style: BulletInstance['style'],
+    damage = 1,
+    hitSource?: string,
   ): StepResult | null {
     const roomsChanged = new Set<string>();
     const currentRoom = this.snake.currentRoomId;
     const appleSnapshot = this.apples.getSnapshot(currentRoom);
-    if (hits <= 0 || !this.applyBulletDamage(hits, style)) {
+    if (hits <= 0 || !this.applyBulletDamage(hits, style, damage, hitSource)) {
       return null;
     }
 
@@ -5035,6 +5141,437 @@ export class SnakeGame implements QuestRuntime {
     return this.cavesRuntime.claimDwellerReward();
   }
 
+  private tickFrontierRemains(roomId: string): void {
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const actors = this.actors.registry.getByRoom(roomId, true);
+    const living = actors.filter((actor) => !actor.remains && actor.health?.state !== 'dead');
+    if (this.enemies.getEnemiesInRoom(roomId).length > 0) return;
+    for (const actor of actors) {
+      const remains = actor.remains;
+      if (remains?.kind !== 'body' || !actor.presence) continue;
+      if (remains.discoveredAtMs === undefined) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          remains: { ...remains, discoveredAtMs: now },
+        }));
+        continue;
+      }
+      if (now - remains.discoveredAtMs < 15_000) continue;
+      const position = actor.presence.position;
+      const ally = living.find(
+        (candidate) =>
+          candidate.presence &&
+          candidate.goal?.kind !== 'attackActor' &&
+          candidate.goal?.kind !== 'sleep' &&
+          manhattanDistance(candidate.presence.position, position) <= 4 &&
+          ((actor.factionId && actor.factionId === candidate.factionId) ||
+            (actor.townId && actor.townId === candidate.townId) ||
+            actor.relationships.some((link) => link.actorId === candidate.id)),
+      );
+      if (!ally) continue;
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current,
+        remains: { ...remains, kind: 'grave' },
+      }));
+      this.actors.registry.update(ally.id, (current) => ({
+        ...current,
+        speech: this.createActorSpeech(`Rest well, ${actor.displayName}.`, 'reactive', actor.id),
+      }));
+    }
+  }
+
+  private frontierPartyTickMs = -1;
+
+  private seedFrontierParty(
+    id: string,
+    room: RoomSnapshot,
+    route: string[],
+    factionId: string,
+    role: 'guard' | 'fisher' | 'hunter' | 'bandit',
+    count: number,
+  ): void {
+    for (let slot = 0; slot < count; slot += 1) {
+      const actorId = `frontier-party:${id}:${slot}`;
+      if (this.actors.getActor(actorId)) continue;
+      const position = this.resolveActorMaterializationPosition(
+        room,
+        this.findTownPatrolPosition(room, slot),
+      );
+      const actor = this.actors.registry.ensureTownResidentActor({
+        actorId,
+        residentId: actorId,
+        name: `${factionId === 'goblin-camps' ? 'Goblin ' : ''}${role === 'bandit' ? 'Bandit' : role === 'guard' ? 'Patrol Guard' : role === 'hunter' ? 'Hunter' : 'Angler'} ${slot + 1}`,
+        role,
+        factionId,
+        townId: id,
+        currentRoomId: room.id,
+        homeRoomId: room.id,
+        workRoomId: room.id,
+        postPosition: position,
+        createdAtRoomNumber: this.getRoomsVisitedCount(),
+      });
+      if (actor.health?.state === 'dead') continue;
+      this.actors.registry.update(actorId, (current) => ({
+        ...current,
+        schedule: undefined,
+        hostility: role === 'bandit' ? 'hostile' : current.hostility,
+        goal: { kind: 'wander', priority: 35, roomId: room.id, reason: 'frontier-party-travel' },
+        flags: {
+          ...current.flags,
+          frontierParty: id,
+          frontierRoute: route,
+          frontierPartySlot: slot,
+          frontierDestination: room.id,
+          frontierNextDepartureAtMs: 0,
+          ...(role === 'bandit' && slot === 0 ? { frontierOutpost: room.id } : {}),
+        },
+      }));
+      this.actors.setPresence(
+        actorId,
+        createActorPresence({ roomId: room.id, position, wanderRadius: 3 }),
+        'frontier-party',
+      );
+    }
+    this.actorMaterializationDirtyRooms.add(room.id);
+  }
+
+  private seedFrontierSettlement(room: RoomSnapshot): void {
+    if (!this.isCoordinateRoomId(room.id) || room.cave || room.layer) return;
+    const settlementId =
+      room.town?.entranceRoomId === room.id
+        ? room.town.id
+        : (room.goblinCamp?.id ?? (room.village ? room.id : undefined));
+    if (!settlementId || this.getFlag(`frontier.partySeeded.${settlementId}`)) return;
+    this.setFlag(`frontier.partySeeded.${settlementId}`, true);
+    const [x, y, z] = this.parseRoomCoordinates(room.id);
+    const neighbors = CARDINAL_DIRECTIONS.map(
+      (direction) => `${x + direction.x},${y + direction.y},${z}`,
+    );
+    const route = room.town
+      ? [room.id, ...this.createTownPatrolRoute(room.town)]
+      : [room.id, ...neighbors];
+    const role = room.village && !room.town ? 'fisher' : 'guard';
+    const faction = room.goblinCamp
+      ? 'goblin-camps'
+      : role === 'guard'
+        ? 'guards'
+        : 'hearthbound-remnant';
+    this.seedFrontierParty(settlementId, room, route, faction, role, 3);
+
+    // Each settlement can generate a nearby bandit base once. The base remains a
+    // real room with a sentry; the raiding party has the settlement on its route.
+    const candidates = room.town ? this.createTownPatrolRoute(room.town) : neighbors;
+    const outpostId =
+      candidates[stableStringHashPositive(`${settlementId}:outpost`) % candidates.length];
+    if (!outpostId) return;
+    const outpost = this.world.getRoom(outpostId);
+    if (outpost.town || outpost.goblinCamp || outpost.village || outpost.cave || outpost.layer)
+      return;
+    this.seedFrontierParty(
+      `outpost:${settlementId}`,
+      outpost,
+      [outpost.id, room.id, outpost.id],
+      'bandits',
+      'bandit',
+      3,
+    );
+    const sentryId = `frontier-party:outpost:${settlementId}:0`;
+    this.actors.registry.update(sentryId, (actor) => ({
+      ...actor,
+      flags: { ...actor.flags, frontierOutpost: outpost.id, frontierParty: undefined },
+      goal: {
+        kind: 'defendArea',
+        priority: 35,
+        roomId: outpost.id,
+        targetPosition: actor.presence?.position,
+        reason: 'frontier-outpost',
+      },
+    }));
+  }
+
+  private tickFrontierParties(room: RoomSnapshot): void {
+    this.seedFrontierSettlement(room);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    this.tickFrontierBandits(room);
+    this.maybeStartFrontierSkirmish(room);
+    if (now >= this.frontierPartyTickMs && now - this.frontierPartyTickMs < 1_000) return;
+    this.frontierPartyTickMs = now;
+    const phase = this.getAtmosphereState().dayPhase;
+    const camp = phase === 'night' || phase === 'dusk';
+    const groups = new Map<string, Actor[]>();
+    for (const actor of this.actors.registry.getForWork('frontier-party')) {
+      const key = String(actor.flags.frontierParty);
+      const group = groups.get(key) ?? [];
+      group.push(actor);
+      groups.set(key, group);
+    }
+    for (const group of groups.values()) {
+      group.sort((a, b) => Number(a.flags.frontierPartySlot) - Number(b.flags.frontierPartySlot));
+      const leader = group[0];
+      if (!leader?.currentRoomId) continue;
+      const route = leader.flags.frontierRoute;
+      if (!Array.isArray(route) || route.length === 0 || route.some((id) => typeof id !== 'string'))
+        continue;
+      const destinations = route.filter((id): id is string => typeof id === 'string');
+      const oldDestination =
+        typeof leader.flags.frontierDestination === 'string'
+          ? leader.flags.frontierDestination
+          : leader.currentRoomId;
+      const gathered = group.every((actor) => actor.currentRoomId === oldDestination);
+      const partyRoom = this.world.peekCachedRoom(oldDestination);
+      const busy = group.some(
+        (actor) => actor.goal?.kind === 'attackActor' || actor.playerHostility?.state === 'hostile',
+      );
+      if (busy) continue;
+      if (
+        camp &&
+        gathered &&
+        partyRoom &&
+        !partyRoom.town &&
+        !partyRoom.village &&
+        !partyRoom.goblinCamp
+      ) {
+        const fire = leader.flags.frontierCampCenter ?? leader.flags.frontierCampfire;
+        const center =
+          fire && typeof fire === 'object' && 'x' in fire && 'y' in fire
+            ? { x: Number(fire.x), y: Number(fire.y) }
+            : this.resolveActorMaterializationPosition(
+                partyRoom,
+                this.findTownPatrolPosition(partyRoom, 4),
+              );
+        const reserved = new Set([`${center.x},${center.y}`]);
+        const armed = group.filter((actor) => actor.role === 'guard' || actor.role === 'bandit');
+        const sentry = armed.length
+          ? armed[this.getAtmosphereState().worldDay % armed.length]
+          : undefined;
+        for (const [index, actor] of group.entries()) {
+          const isSentry = actor.id === sentry?.id;
+          const offset = CARDINAL_DIRECTIONS[index % CARDINAL_DIRECTIONS.length]!;
+          const distance = isSentry ? 2 : 1;
+          const desired = { x: center.x + offset.x * distance, y: center.y + offset.y * distance };
+          const existing =
+            actor.goal?.reason === 'frontier-camp' ? actor.goal.targetPosition : undefined;
+          const position = reserveFrontierSlot(existing ?? desired, reserved, (candidate) => {
+            if (
+              actor.presence?.position.x === candidate.x &&
+              actor.presence.position.y === candidate.y
+            )
+              return true;
+            return this.isWalkableUnoccupiedActorTile(partyRoom, candidate);
+          });
+          if (!position) continue;
+          const nextKind = isSentry ? 'defendArea' : 'sleep';
+          const oldCenter = actor.flags.frontierCampCenter;
+          const oldFire = actor.flags.frontierCampfire;
+          const sameCenter =
+            oldCenter &&
+            typeof oldCenter === 'object' &&
+            'x' in oldCenter &&
+            'y' in oldCenter &&
+            oldCenter.x === center.x &&
+            oldCenter.y === center.y;
+          if (!sameCenter || (index === 0 ? !oldFire : Boolean(oldFire))) {
+            this.actors.registry.update(actor.id, (current) => ({
+              ...current,
+              flags: {
+                ...current.flags,
+                frontierCampCenter: center,
+                frontierCampfire: index === 0 ? center : undefined,
+              },
+            }));
+          }
+          if (
+            actor.goal?.reason === 'frontier-camp' &&
+            actor.goal.kind === nextKind &&
+            existing?.x === position.x &&
+            existing.y === position.y
+          )
+            continue;
+          this.actors.requestGoal(
+            actor.id,
+            {
+              kind: nextKind,
+              priority: 35,
+              roomId: oldDestination,
+              targetPosition: position,
+              reason: 'frontier-camp',
+            },
+            { replaceLowerPriority: true },
+          );
+        }
+        continue;
+      }
+      const departure = Number(leader.flags.frontierNextDepartureAtMs ?? 0);
+      const wasCamping = group.some((actor) => actor.goal?.reason === 'frontier-camp');
+      let target = oldDestination;
+      let nextDeparture = departure;
+      if (gathered && (now >= departure || wasCamping)) {
+        const index = Math.max(0, destinations.indexOf(oldDestination));
+        target = destinations[(index + 1) % destinations.length] ?? oldDestination;
+        nextDeparture = now + 20_000;
+      }
+      for (const actor of group) {
+        if (
+          actor.flags.frontierDestination === target &&
+          actor.flags.frontierNextDepartureAtMs === nextDeparture &&
+          actor.flags.frontierCampfire === undefined &&
+          actor.goal?.reason === 'frontier-party-travel'
+        )
+          continue;
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          flags: {
+            ...current.flags,
+            frontierDestination: target,
+            frontierNextDepartureAtMs: nextDeparture,
+            frontierCampfire: undefined,
+            frontierCampCenter: undefined,
+          },
+        }));
+        this.actors.requestGoal(
+          actor.id,
+          {
+            kind: actor.currentRoomId === target ? 'wander' : 'travelToRoom',
+            priority: 35,
+            roomId: target,
+            reason: 'frontier-party-travel',
+          },
+          { replaceLowerPriority: true },
+        );
+      }
+    }
+  }
+
+  private tickFrontierBandits(room: RoomSnapshot): void {
+    const head = this.getPhysicalSnakeBody()[0];
+    if (!head) return;
+    const local = this.worldToLocalInRoom(room.id, head);
+    const enemies = this.enemies.getEnemiesInRoom(room.id);
+    for (const actor of this.actors.registry.getByRoom(room.id)) {
+      if (
+        actor.role !== 'bandit' ||
+        !actor.id.startsWith('frontier-party:') ||
+        !actor.presence?.materialized ||
+        actor.health?.state === 'dead' ||
+        actor.hostility === 'dead' ||
+        actor.hostility === 'downed'
+      )
+        continue;
+      const existing = enemies.find((enemy) => enemy.actorId === actor.id);
+      if (existing) {
+        this.syncActorFromHostileEnemy(existing);
+        continue;
+      }
+      if ((actor.opinions.player?.trust ?? 0) >= 50) continue;
+      if (actor.hostility === 'neutral' || actor.hostility === undefined) {
+        this.actors.registry.update(actor.id, (current) => ({ ...current, hostility: 'hostile' }));
+      }
+      if (actor.goal?.kind === 'sleep') continue;
+      // Faction combat must not grant a bandit immunity from noticing the player.
+      const track = trackActorTarget(
+        room,
+        actor.presence.position,
+        local,
+        undefined,
+        encounterSightRadius(this.config.grid.cols),
+        (position) => this.isActorVisionBlocked(room, position),
+      );
+      if (!track.visible) continue;
+      const enemy = this.enemies.spawnHostileNpc(
+        room.id,
+        actor.presence.position,
+        actor.displayName,
+        actor.health?.max ?? 3,
+        `frontierBandit-${this.hashText(actor.id)}`,
+        actor.health?.current ?? 3,
+        actor.id,
+      );
+      enemy.lastKnownPlayerPosition = track.lastKnown;
+      this.syncActorFromHostileEnemy(enemy);
+    }
+  }
+
+  private maybeStartFrontierSkirmish(room: RoomSnapshot): void {
+    const guards = this.actors.registry
+      .getByRoom(room.id)
+      .filter(
+        (actor) =>
+          actor.role === 'guard' &&
+          typeof actor.flags.frontierParty === 'string' &&
+          actor.goal?.kind !== 'sleep' &&
+          actor.goal?.kind !== 'attackActor' &&
+          actor.playerHostility?.state !== 'hostile',
+      );
+    const humans = guards.filter((actor) => actor.factionId === 'guards');
+    const goblins = guards.filter((actor) => actor.factionId === 'goblin-camps');
+    if (!humans.length || !goblins.length) return;
+    const day = this.getAtmosphereState().worldDay;
+    const contact = `${room.id}:${day}`;
+    if (guards.some((actor) => actor.flags.frontierLastContact === contact)) return;
+    const fight =
+      stableStringHashPositive(`${contact}:patrol`) % 100 < 25 ||
+      guards.some((actor) => actor.mood.anger >= 60);
+    for (const actor of [...humans, ...goblins]) {
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current,
+        flags: { ...current.flags, frontierLastContact: contact },
+      }));
+    }
+    if (!fight) {
+      this.actors.registry.update(humans[0]!.id, (current) => ({
+        ...current,
+        speech: this.createActorSpeech(
+          'Keep to your side of the road.',
+          'reactive',
+          goblins[0]!.id,
+        ),
+      }));
+      return;
+    }
+    const event = this.factionEvents.createEvent({
+      type: 'skirmish',
+      factionIds: ['guards', 'goblin-camps'],
+      actorIds: [...humans, ...goblins].map((actor) => actor.id),
+      roomId: room.id,
+      severity: 35,
+      phase: 'active',
+      createdAt: this.getRoomsVisitedCount(),
+      summary: 'Human and goblin patrols exchanged blows despite the truce.',
+      tags: ['guard', 'goblin', 'skirmish'],
+    });
+    this.recordRumorFromFactionEvent(event);
+    for (const [side, targets] of [
+      [humans, goblins],
+      [goblins, humans],
+    ] as const) {
+      for (const [index, actor] of side.entries()) {
+        const target = targets[index % targets.length]!;
+        this.actors.setTargetThreat(
+          actor.id,
+          {
+            targetActorId: target.id,
+            source: 'faction',
+            reason: 'frontier-skirmish',
+            startedAtRoomNumber: this.getRoomsVisitedCount(),
+          },
+          'frontier-skirmish',
+        );
+        this.actors.requestGoal(
+          actor.id,
+          {
+            kind: 'attackActor',
+            priority: 90,
+            roomId: room.id,
+            targetActorId: target.id,
+            reason: 'frontier-skirmish',
+          },
+          { interrupt: true },
+        );
+      }
+    }
+    this.setFlag('factions.v2.save', this.factionEvents.save());
+  }
+
   private actorStep(deltaMs: number): {
     enemyStep: {
       meleeHits: number;
@@ -5050,7 +5587,11 @@ export class SnakeGame implements QuestRuntime {
     };
   } {
     this.tickFactionRaidGameplay();
+    this.tickFrontierRemains(this.getCurrentRoom().id);
+    this.tickFrontierParties(this.getCurrentRoom());
+    const factionHandledEnemyIds = this.tickFactionEnemyShells(this.getCurrentRoom());
     const enemyStepResult = this.enemies.stepEnemies({
+      factionHandledEnemyIds,
       farm: this.farmInteractions(),
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       snake: this.getPhysicalSnakeBody(),
@@ -5120,7 +5661,10 @@ export class SnakeGame implements QuestRuntime {
         this.applyTownRuntimeToRoom(occupiedRoom);
         this.stampQuestActorsIntoRoom(occupiedRoom);
         this.ensureActorsFromRoomContent(occupiedRoom);
+        this.tickFrontierRemains(occupiedRoom.id);
+        this.tickFrontierParties(occupiedRoom);
         this.materializeDirtyActorsForRoom(occupiedRoom);
+        this.tickFactionEnemyShells(occupiedRoom);
         this.tickNpcBodies(occupiedRoom);
       });
     }
@@ -6204,7 +6748,9 @@ export class SnakeGame implements QuestRuntime {
 
   private tickBombs(roomsChanged: Set<string>): boolean {
     let playerDied = false;
-    for (const [roomId, bombs] of Array.from(this.bombs.entries())) {
+    const pending = Array.from(this.bombs.entries());
+    this.bombs.clear();
+    for (const [roomId, bombs] of pending) {
       const remaining: BombInstance[] = [];
       for (const bomb of bombs) {
         const ticking = { ...bomb, fuseTicks: bomb.fuseTicks - 1 };
@@ -6218,9 +6764,7 @@ export class SnakeGame implements QuestRuntime {
         }
       }
       if (remaining.length > 0) {
-        this.bombs.set(roomId, remaining);
-      } else {
-        this.bombs.delete(roomId);
+        this.bombs.set(roomId, [...remaining, ...(this.bombs.get(roomId) ?? [])]);
       }
     }
     return playerDied;
@@ -6242,8 +6786,33 @@ export class SnakeGame implements QuestRuntime {
     }
 
     this.clearBombedPickups(bomb);
-    this.damageBombedEnemies(bomb);
-    this.damageBombedAnimals(bomb);
+    this.withProjectileOwner(bomb.ownerPlayerId, () => {
+      this.damageBombedEnemies(bomb);
+      this.damageBombedAnimals(bomb);
+      this.damageBossesMatching(
+        bomb.roomId,
+        (position) => this.isWithinBombRadius(position, bomb),
+        bomb.damage,
+        undefined,
+        'bomb',
+        bomb.attribution,
+      );
+      this.damageBombedNpcActors(bomb);
+    });
+    const blastCells = room.layout.flatMap((row, y) =>
+      [...row].flatMap((_, x) => (this.isWithinBombRadius({ x, y }, bomb) ? [{ x, y }] : [])),
+    );
+    this.withProjectileOwner(bomb.ownerPlayerId, () => {
+      this.damageVehiclesAt(
+        bomb.roomId,
+        blastCells,
+        bomb.damage,
+        undefined,
+        new Set(),
+        true,
+        bomb.attribution,
+      );
+    });
     const playerDied = this.damagePlayerFromBomb(bomb);
     for (const player of this.getPlayers()) {
       if (
@@ -6321,20 +6890,55 @@ export class SnakeGame implements QuestRuntime {
   private damageBombedEnemies(bomb: BombInstance): void {
     const targets = this.enemies
       .getEnemiesInRoom(bomb.roomId)
-      .filter((enemy) => this.isWithinBombRadius(enemy.position, bomb));
-    for (const enemy of targets) {
-      const hit = this.enemies.damageEnemyAt(
-        bomb.roomId,
-        this.localToWorld(bomb.roomId, enemy.position),
-        bomb.damage,
+      .filter((enemy) =>
+        (enemy.body?.length ? enemy.body : [enemy.position]).some((part) =>
+          this.isWithinBombRadius(part, bomb),
+        ),
       );
-      if (hit.defeated) {
-        this.setFlag('achievement.enemyDefeated', {
-          enemyId: hit.defeated.id,
-          method: 'bomb',
-          roomId: bomb.roomId,
-        });
+    for (const enemy of targets) {
+      this.applyCombatDamage({
+        target: { kind: 'enemy', id: enemy.id, roomId: bomb.roomId, position: enemy.position },
+        hearts: bomb.damage,
+        source: 'bomb',
+        attribution: bomb.attribution,
+      });
+    }
+  }
+
+  private damageBombedNpcActors(bomb: BombInstance): void {
+    const room = this.world.getRoom(bomb.roomId);
+    const shells = new Set(
+      this.enemies
+        .getEnemiesInRoom(room.id)
+        .map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
+    );
+    if (bomb.attribution === 'world') {
+      const source = bomb.sourceActorId ? this.actors.getActor(bomb.sourceActorId) : undefined;
+      for (const actor of this.actors.getActorsInRoom(room.id)) {
+        if (
+          shells.has(actor.id) ||
+          !actor.presence?.materialized ||
+          !this.shouldMaterializeActorInRoom(actor, room.id) ||
+          !this.isWithinBombRadius(actor.presence.position, bomb)
+        )
+          continue;
+        this.applyActorCombatDamage(source, actor, room.id, bomb.damage);
       }
+      return;
+    }
+    const candidates = this.collectDamageableNpcCandidates(room);
+    const seen = new Set<string>();
+    for (const candidate of candidates) {
+      const id = candidate.profile.actorId ?? candidate.profile.id;
+      if (seen.has(id) || shells.has(id)) continue;
+      seen.add(id);
+      const position = this.getRelationshipNpcBodyPosition(
+        candidate.profile,
+        candidate.position,
+        room.id,
+      );
+      if (!this.isWithinBombRadius(position, bomb)) continue;
+      this.damageVisibleNpcFromCombat(candidate.profile, position, bomb.damage, 'blast', room.id);
     }
   }
 
@@ -6343,18 +6947,12 @@ export class SnakeGame implements QuestRuntime {
       .getAnimalsInRoom(bomb.roomId)
       .filter((animal) => this.isWithinBombRadius(animal.position, bomb));
     for (const animal of targets) {
-      const hit = this.animals.damageAnimal(bomb.roomId, animal.position, bomb.damage);
-      if (hit.defeated) {
-        const def = AnimalRegistry.getDefinition(hit.defeated.type);
-        this.awardHuntedAnimal({
-          animalId: hit.defeated.id,
-          actorId: hit.defeated.actorId,
-          animalType: hit.defeated.type,
-          animalName: def.name,
-          position: hit.defeated.position,
-          drops: def.drops,
-        });
-      }
+      this.applyCombatDamage({
+        target: { kind: 'animal', id: animal.id, roomId: bomb.roomId, position: animal.position },
+        hearts: bomb.damage,
+        source: 'bomb',
+        attribution: bomb.attribution,
+      });
     }
   }
 
@@ -7103,16 +7701,17 @@ export class SnakeGame implements QuestRuntime {
     return room.town;
   }
 
-  applyCurrentTownCrime(
+  applyCurrentTownCrime(kind: TownCrimeKind, witnessed = true, severity = 1) {
+    return this.applyTownCrimeAt(this.snake.currentRoomId, kind, witnessed, severity);
+  }
+
+  private applyTownCrimeAt(
+    roomId: string,
     kind: TownCrimeKind,
-    witnessed = true,
-    severity = 1,
-  ): {
-    ok: boolean;
-    town?: TownStructure;
-    message: string;
-  } {
-    const current = this.world.getRoom(this.snake.currentRoomId);
+    witnessed: boolean,
+    severity: number,
+  ): { ok: boolean; town?: TownStructure; message: string } {
+    const current = this.world.getRoom(roomId);
     // Interiors can belong to a town even when their snapshot has no town copy.
     const room = current.town
       ? current
@@ -8519,6 +9118,44 @@ export class SnakeGame implements QuestRuntime {
       },
       action,
     );
+    if (result.ok && (action.action === 'plant' || action.action === 'water')) {
+      const help = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+      const plot =
+        help?.roomId === room.id
+          ? help.plots.find((entry) => entry.x === x && entry.y === y)
+          : undefined;
+      const cell = this.farming.get(room.id, x, y);
+      if (
+        help &&
+        plot &&
+        cell?.tutorialOwnerId === this.localPlayerId &&
+        cell.crop?.plantedBy === this.localPlayerId
+      ) {
+        if (action.action === 'plant') plot.planted = true;
+        if (action.action === 'water' && plot.planted) plot.watered = true;
+        this.setFlag(FARM_HELP_FLAG, { ...help, plots: help.plots.map((entry) => ({ ...entry })) });
+        if (help.plots.every((entry) => entry.planted && entry.watered)) {
+          for (const entry of help.plots) {
+            const assigned = this.farming.get(room.id, entry.x, entry.y);
+            if (assigned?.tutorialOwnerId !== this.localPlayerId) continue;
+            delete assigned.tutorialOwnerId;
+            delete assigned.tutorialPlot;
+            this.farming.touch(room.id, assigned);
+          }
+        }
+      }
+    }
+    if (
+      result.ok &&
+      action.action === 'harvest' &&
+      !villageTheft &&
+      crop?.plantedBy === this.localPlayerId
+    ) {
+      this.setFlag(
+        'farm.quest.ownHarvests',
+        Number(this.getFlag<number>('farm.quest.ownHarvests') ?? 0) + 1,
+      );
+    }
     if (result.ok && villageTheft && incidentId && previousCrop) {
       const summary = `The player stole ${previousCrop} from ${room.village?.name ?? 'the village'}.`;
       this.recordFarmIncident({
@@ -8826,16 +9463,37 @@ export class SnakeGame implements QuestRuntime {
     for (const loot of this.farming.takeLoot(actorId))
       this.inventory.addItem(loot.itemId, loot.count);
   }
-  private markEnemyActorDefeated(enemy: EnemyInstance): void {
+  private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false, awardLoot = true): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
+    if (!eaten && this.isHostileHumanoidEnemy(enemy) && !this.actors.getActor(actorId)) {
+      this.actors.registry.ensureEnemyActor({
+        actorId,
+        enemyId: enemy.id,
+        roomId: enemy.roomId,
+        name: enemy.name,
+        encounterKind: enemy.encounterKind,
+        currentHearts: 1,
+        maxHearts: enemy.maxHearts,
+        createdAtRoomNumber: this.getRoomsVisitedCount(),
+      });
+    }
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
       health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
       hostility: 'dead',
-      presence: undefined,
-      flags: { ...actor.flags, dead: true },
+      currentRoomId: enemy.roomId,
+      presence: eaten
+        ? undefined
+        : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
+      flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
+    if (!awardLoot) return;
     this.recoverFarmLoot(enemy.id);
+    const arcana = withBanditArcana(enemy);
+    if (arcana.carriedPotion) this.addItem(arcana.carriedPotion, 1);
+    if (arcana.arcaneTome) this.addItem('spell-tome-firebolt', 1);
+    const firearm = getBanditFirearm(enemy);
+    if (firearm) this.addItem(firearm.id, 1);
   }
 
   /** Every open merchant buys saleable inventory; their specialty can improve the quote. */
@@ -9124,10 +9782,19 @@ export class SnakeGame implements QuestRuntime {
     return { ok: true };
   }
 
-  canInteractWithActor(actorId: string): boolean {
+  canInteractWithActor(actorId: string, includeRemains = false): boolean {
     const actor = this.actors.getActor(actorId);
     const presence = actor?.presence;
     const head = this.worldToLocal(this.snake.currentRoomId, this.snake.head);
+    if (actor?.remains && presence) {
+      return Boolean(
+        includeRemains &&
+        this.getPlayer(this.localPlayerId)?.alive &&
+        presence.materialized &&
+        presence.roomId === this.snake.currentRoomId &&
+        manhattanDistance(head, presence.position) <= 2,
+      );
+    }
     return Boolean(
       actor &&
       presence &&
@@ -9158,6 +9825,34 @@ export class SnakeGame implements QuestRuntime {
     if (!actor) {
       return null;
     }
+    if (actor.remains) {
+      const body = actor.remains.kind === 'body';
+      return {
+        actorId,
+        title: body ? actor.displayName + ' — deceased' : 'Here lies ' + actor.displayName,
+        subtitle: actor.role,
+        moodSummary: body ? 'Motionless.' : 'Resting in peace.',
+        indicators: [],
+        size: 'small',
+        options: [
+          ...(body
+            ? [
+                {
+                  id: 'loot-remains' as const,
+                  label: 'Loot body',
+                  enabled:
+                    actor.remains.score > 0 ||
+                    Object.values(actor.remains.inventory).some((count) => count > 0),
+                  priority: 30,
+                },
+                { id: 'eat-remains' as const, label: 'Eat body', enabled: true, priority: 20 },
+                { id: 'bury-remains' as const, label: 'Bury body', enabled: true, priority: 10 },
+              ]
+            : []),
+          { id: 'leave', label: 'Leave', enabled: true, priority: 0 },
+        ],
+      };
+    }
     const room = this.world.getRoom(this.snake.currentRoomId);
     const canPickpocket = Boolean(room.town) && this.canPickpocketForCurrentTownGuild();
     const menu = buildActorInteractionMenu(actor, {
@@ -9177,6 +9872,38 @@ export class SnakeGame implements QuestRuntime {
       civic: this.getCivicInteractionContext(actor, room.town),
     });
     menu.options.push(...this.getStoryQuestActorOptions(actor));
+    if (
+      actor.role === 'questGiver' &&
+      this.isCurrentTownLargeQuestGiverActor(actor.id) &&
+      !this.getTownLargeQuestForActor(actor.id)
+    ) {
+      menu.options = menu.options.filter((option) => option.id !== 'take-quest');
+    }
+    if (actor.role !== 'questGiver' && this.getProfessionQuestForActor(actor.id)) {
+      menu.options.push({ id: 'take-quest', label: 'Take Quest', enabled: true, priority: 86 });
+    }
+    for (const instance of this.getStagedQuestInstances()) {
+      if (this.canTurnInStagedQuest(instance, actor)) {
+        const quest = this.registry.getById(instance.questId);
+        menu.options.push({
+          id: `quest:turn-in:${instance.questId}`,
+          label: `Complete: ${quest?.label ?? instance.questId}`,
+          enabled: true,
+          priority: 98,
+        });
+      }
+    }
+    if (this.isFarmOrderRecipient(actor)) {
+      const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG)!;
+      const ready = Boolean(this.farmOrderDeliveryPlan(order));
+      menu.options.push({
+        id: 'quest:farm-harvest-order:deliver',
+        label: `Deliver ${order.quantity} ${order.label}`,
+        enabled: ready,
+        reason: ready ? undefined : 'Gather the requested produce first.',
+        priority: 95,
+      });
+    }
     if (
       actor.flags.wildernessKind === 'derby' &&
       actorCanSpeakNow(actor) &&
@@ -9332,6 +10059,118 @@ export class SnakeGame implements QuestRuntime {
         reason: 'missing-actor',
       };
     }
+    if (actor.remains || ['loot-remains', 'eat-remains', 'bury-remains'].includes(actionId)) {
+      const remains = actor.remains;
+      if (!remains || remains.kind !== 'body' || !this.canInteractWithActor(actorId, true)) {
+        return {
+          ok: false,
+          action: actionId,
+          actorId,
+          message: 'Nothing to do here.',
+          reason: 'unsupported-action',
+        };
+      }
+      let message: string;
+      if (actionId === 'loot-remains') {
+        this.addScore(remains.score);
+        for (const [itemId, count] of Object.entries(remains.inventory)) {
+          if (count > 0 && getItem(itemId)) this.inventory.addItem(itemId, count);
+        }
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: { ...remains, score: 0, inventory: {} },
+        }));
+        message =
+          remains.score > 0
+            ? `Recovered ${remains.score} score and any possessions.`
+            : 'Recovered the remaining possessions.';
+      } else if (actionId === 'eat-remains') {
+        this.addScore(3);
+        this.healPlayer(1);
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: undefined,
+          presence: undefined,
+          flags: { ...current.flags, eaten: true },
+        }));
+        message = 'Waste not, want not.';
+      } else if (actionId === 'bury-remains') {
+        this.actors.registry.update(actorId, (current) => ({
+          ...current,
+          remains: { ...remains, kind: 'grave' },
+        }));
+        message = `You laid ${actor.displayName} to rest.`;
+      } else {
+        return {
+          ok: false,
+          action: actionId,
+          actorId,
+          message: 'Nothing to do here.',
+          reason: 'unsupported-action',
+        };
+      }
+      return { ok: true, action: actionId, actorId, message };
+    }
+    if (actionId.startsWith('quest:turn-in:')) {
+      const questId = actionId.slice('quest:turn-in:'.length);
+      const instance = this.getStagedQuestInstances().find((entry) => entry.questId === questId);
+      if (
+        !instance ||
+        !this.canInteractWithActor(actorId) ||
+        !this.canTurnInStagedQuest(instance, actor)
+      ) {
+        return {
+          ok: false,
+          action: actionId,
+          actorId,
+          message: 'This is not your quest recipient or the objective is unfinished.',
+          reason: 'unsupported-action',
+        };
+      }
+      const result = this.tryGetStagedQuestTurnIn(this.snake.currentRoomId, actorId, questId);
+      if (result?.quest)
+        return {
+          ok: true,
+          action: actionId as `quest:${string}`,
+          actorId,
+          message: `Thank you! Completed: ${result.quest.label}.`,
+        };
+      return {
+        ok: false,
+        action: actionId,
+        actorId,
+        message: 'That quest is no longer ready.',
+        reason: 'unsupported-action',
+      };
+    }
+    if (actionId === 'quest:farm-harvest-order:deliver') {
+      const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG);
+      const plan = order && this.farmOrderDeliveryPlan(order);
+      if (
+        !order ||
+        !plan ||
+        !this.isFarmOrderRecipient(actor) ||
+        !this.canInteractWithActor(actorId)
+      ) {
+        return {
+          ok: false,
+          action: actionId,
+          actorId,
+          message: 'The delivery is not ready or this is not your customer.',
+          reason: 'unsupported-action',
+        };
+      }
+      for (const [id, count] of plan) this.inventory.removeItem(id, count);
+      this.questController.completeQuestById(FARM_ORDER_ID, this);
+      this.setFlag('quest.staged.completedNow', { questId: FARM_ORDER_ID });
+      return {
+        ok: true,
+        action: actionId,
+        actorId,
+        message:
+          'Exactly what I needed! Here is your payment, and some compost for your next crop.',
+      };
+    }
     if (actionId === 'quest:fishing-derby:join') {
       const room = this.getCurrentRoom();
       const camp = room.wildernessCamp;
@@ -9475,6 +10314,10 @@ export class SnakeGame implements QuestRuntime {
         giverActorId: transition.action.bindGiver ? actor.id : state.giverActorId,
       };
       this.setFlag(`quest.story.${definition.id}`, next);
+      if (mustAccept && !this.getFlag('quest.giver.' + definition.id)) {
+        this.recordQuestOrigin(definition.id, actor.id);
+        this.setActiveQuestMarkerQuestId(definition.id);
+      }
       const consequence = storyQuestConsequence(definition.id, key);
       let message = consequence?.message ?? transition.action.description;
       if (consequence?.bindActor) {
@@ -11013,7 +11856,15 @@ export class SnakeGame implements QuestRuntime {
       this.markEnemyActorDefeated(enemy);
       this.setFlag('achievement.enemyDefeated', { enemyId: enemy.id, method: 'gun' });
       this.setFlag('achievement.gunKill', { targetId: enemy.id });
-      const defeatedRaidBandit = enemy.id.startsWith('npc-hostile:raidBandit-');
+      const defeatedRaidBandit = this.factionEvents
+        .getEventsForRoom(enemy.roomId, 12)
+        .some(
+          (event) =>
+            event.type === 'raid-active' &&
+            this.getFlag<BanditRaidRuntimeState>(
+              this.banditRaidFlagKey(event.id),
+            )?.banditEnemyIds.includes(enemy.id),
+        );
       if (defeatedRaidBandit) {
         this.noteBanditRaidDefeat(enemy, false);
         const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
@@ -11303,7 +12154,10 @@ export class SnakeGame implements QuestRuntime {
     return this.factionEvents.getEvents(limit);
   }
 
-  startBanditRaidForCurrentRoom(severity = 48): FactionCurrentEvent {
+  startBanditRaidForCurrentRoom(
+    severity = 48,
+    raiders: readonly Actor[] = [],
+  ): FactionCurrentEvent {
     const room = this.getCurrentRoom();
     this.ensureActorsFromRoomContent(room);
     this.materializeActorsForRoom(room);
@@ -11320,7 +12174,7 @@ export class SnakeGame implements QuestRuntime {
       tags: ['bandit', 'raid', 'active', 'danger'],
     });
     this.recordRumorFromFactionEvent(event);
-    this.spawnBanditRaidForEvent(event, room);
+    this.spawnBanditRaidForEvent(event, room, raiders);
     this.setFlag('factions.v2.save', this.factionEvents.save());
     return event;
   }
@@ -11552,7 +12406,9 @@ export class SnakeGame implements QuestRuntime {
       return null;
     }
     const room = this.world.getRoom(raid.targetRoomId);
-    const state = this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(raid.eventId)) ?? {
+    const state: BanditRaidRuntimeState = this.getFlag<BanditRaidRuntimeState>(
+      this.banditRaidFlagKey(raid.eventId),
+    ) ?? {
       eventId: raid.eventId,
       roomId: raid.targetRoomId,
       banditEnemyIds: [],
@@ -11560,18 +12416,21 @@ export class SnakeGame implements QuestRuntime {
       banditsEaten: 0,
       startedAtRoom: this.getRoomsVisitedCount(),
     };
-    const defeated = Math.max(input.casualties ?? raid.casualties, state.banditsKilled);
+    const playerDefeats = state.banditsKilled + state.banditsEaten;
+    const defeated = Math.max(
+      input.casualties ?? raid.casualties,
+      playerDefeats + (state.banditsDefeatedByNpc ?? 0),
+    );
     const aftermath = this.factionEvents.recordRaidAftermath({
       roomId: raid.targetRoomId,
       townId: raid.townId,
       createdAt: this.getRoomsVisitedCount(),
       banditsKilled: defeated,
       banditsEaten: state.banditsEaten,
-      playerHelped: defeated > 0,
+      playerHelped: playerDefeats > 0,
     });
     const nextState = {
       ...state,
-      banditsKilled: defeated,
       aftermathRecorded: true,
     } satisfies BanditRaidRuntimeState;
     const nextRaid: ApproachingBanditRaidState = {
@@ -11587,6 +12446,78 @@ export class SnakeGame implements QuestRuntime {
     this.recordRumorFromFactionEvent(aftermath);
     this.setFlag('factions.v2.save', this.factionEvents.save());
     return aftermath;
+  }
+
+  /** Law combat uses real weapons only at a combat-tier warrant and with current sight. */
+  private tryPoliceWeaponAttack(actorId: string): boolean {
+    const actor = this.actors.getActor(actorId);
+    const head = this.snake.bodySegments[0];
+    if (
+      !actor?.presence ||
+      actor.presence.roomId !== this.snake.currentRoomId ||
+      actor.health?.state === 'dead' ||
+      !head ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      this.getPlayerHealth().current <= 0
+    )
+      return false;
+    const room = this.world.getRoom(actor.presence.roomId);
+    const origin = actor.presence.position;
+    const target = this.worldToLocalInRoom(room.id, head);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const cooldown = Number(actor.flags.actorAttackCooldownUntilMs ?? 0) > now;
+    const sword = actor.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
+    if (sword && this.isTargetInsideActorSwordArc(room, actor, target)) {
+      if (!cooldown && this.isActorSwordReady(actor)) {
+        this.resolveActorSwordAttackAgainstPlayer(actor.id);
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          flags: { ...current.flags, actorAttackCooldownUntilMs: now + 2_000 },
+        }));
+      }
+      return true;
+    }
+    const direction = { x: target.x - origin.x, y: target.y - origin.y };
+    const weapon = actor.combat?.weapons?.find((entry) => {
+      const definition = getAdvancedFirearm(entry.id);
+      return (
+        entry.kind === 'firearm' &&
+        !definition?.blastRadius &&
+        !definition?.lob &&
+        (direction.x !== 0 || direction.y !== 0) &&
+        (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
+        this.canLawSee(room, origin, target, entry.range)
+      );
+    });
+    if (!weapon) return false;
+    if (cooldown) return true;
+    const definition = getAdvancedFirearm(weapon.id);
+    const flight = definition
+      ? { ...firearmFlight(definition), remaining: weapon.range, damage: weapon.damage }
+      : { speed: 2, remaining: weapon.range, damage: weapon.damage, visual: 'tracer' as const };
+    const directions = definition
+      ? firearmDirections(definition, direction, direction)
+      : [direction];
+    let fired = false;
+    for (const heading of directions)
+      if (this.enemies.fireNpcProjectile(room.id, origin, heading, flight, actor.id)) fired = true;
+    if (!fired) return false;
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current,
+      combat: current.combat ? { ...current.combat, activeWeaponId: weapon.id } : current.combat,
+      flags: {
+        ...current.flags,
+        actorAttackCooldownUntilMs:
+          now + (definition ? Math.max(1_000, definition.cooldownMs * 2) : 1_500),
+      },
+    }));
+    this.actors.setActivity(
+      actor.id,
+      { kind: 'combat-ranged', source: 'combat' },
+      'police-firearm',
+    );
+    return true;
   }
 
   chooseActorAttackAgainstPlayer(actorId: string): ActorAttackDecision | null {
@@ -11647,7 +12578,13 @@ export class SnakeGame implements QuestRuntime {
   resolveActorSwordAttackAgainstPlayer(actorId: string): ActorSwordAttackEvent | null {
     const actor = this.actors.getActor(actorId);
     const head = this.snake.bodySegments[0];
-    if (!actor?.presence || !head) {
+    if (
+      !actor?.presence ||
+      !head ||
+      actor.presence.roomId !== this.snake.currentRoomId ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne()
+    ) {
       return null;
     }
     return this.createActorSwordAttackEvent(
@@ -11665,7 +12602,14 @@ export class SnakeGame implements QuestRuntime {
     targetActorId: string,
   ): ActorSwordAttackEvent | null {
     const target = this.actors.getActor(targetActorId);
-    if (!target?.presence) {
+    const source = this.actors.getActor(actorId);
+    if (
+      !source?.presence ||
+      !target?.presence ||
+      source.presence.roomId !== target.presence.roomId ||
+      target.health?.state === 'dead' ||
+      source.id === target.id
+    ) {
       return null;
     }
     return this.createActorSwordAttackEvent(actorId, target.presence.position, {
@@ -11871,6 +12815,7 @@ export class SnakeGame implements QuestRuntime {
     const currentRoomNumber = this.getRoomsVisitedCount();
     this.rumors.tick(currentRoomNumber);
     this.factionEvents.tick(currentRoomNumber);
+    this.maybeStartAmbientSettlementRaid(room, currentRoomNumber);
     for (const event of this.factionEvents.getEventsForRoom(room.id, 8)) {
       if (
         event.type === 'raid-warning' &&
@@ -11890,43 +12835,106 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('factions.v2.save', this.factionEvents.save());
   }
 
-  private spawnBanditRaidForEvent(event: FactionCurrentEvent, room: RoomSnapshot): void {
+  /** Bounded, deterministic encounter scheduling for the occupied settlement only. */
+  private maybeStartAmbientSettlementRaid(room: RoomSnapshot, roomNumber: number): void {
+    if (
+      roomNumber < 6 ||
+      room.layer ||
+      room.cave ||
+      (!room.village && !room.goblinCamp && room.town?.entranceRoomId !== room.id)
+    ) {
+      return;
+    }
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const window = Math.floor(now / 60_000);
+    if (window < 1) return;
+    const settlementId = room.town?.id ?? room.goblinCamp?.id ?? room.id;
+    const key = `frontier.raidWindow.${settlementId}`;
+    if (this.getFlag<number>(key) === window) return;
+    this.setFlag(key, window);
+    if (now < (this.getFlag<number>('frontier.nextRaidAtMs') ?? 0)) return;
+    if (
+      this.factionEvents
+        .getEventsForRoom(room.id, 8)
+        .some((event) => event.type === 'raid-active' && event.phase === 'active')
+    ) {
+      return;
+    }
+    const danger = getBiomeDefinition(room.biomeId).dangerLevel;
+    const chance = Math.min(35, 8 + danger * 3);
+    if (stableStringHashPositive(`${settlementId}:frontier-raid:${window}`) % 100 >= chance) {
+      return;
+    }
+    this.setFlag('frontier.nextRaidAtMs', now + 180_000);
+    const raiders = this.actors.registry
+      .getByRoom(room.id)
+      .filter(
+        (actor) =>
+          actor.role === 'bandit' &&
+          typeof actor.flags.frontierParty === 'string' &&
+          actor.presence?.materialized &&
+          actor.goal?.kind !== 'sleep',
+      );
+    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4), raiders);
+  }
+
+  private spawnBanditRaidForEvent(
+    event: FactionCurrentEvent,
+    room: RoomSnapshot,
+    raiders: readonly Actor[] = [],
+  ): void {
     const raidKey = this.banditRaidFlagKey(event.id);
     const existingState = this.getFlag<BanditRaidRuntimeState>(raidKey);
     if (existingState?.banditEnemyIds.length) {
       return;
     }
     const count = event.severity >= 62 ? 4 : event.severity >= 48 ? 3 : 2;
-    const spawns = this.findBanditRaidSpawnPositions(room, count);
+    const roster = raiders.filter((actor) => actor.presence && actor.health?.state !== 'dead');
+    const spawns =
+      roster.length > 0
+        ? roster.map((actor) => actor.presence!.position)
+        : this.findBanditRaidSpawnPositions(room, count);
     if (spawns.length === 0) {
       return;
     }
     const banditEnemyIds: string[] = [];
     spawns.forEach((position, index) => {
-      const idSuffix = `raidBandit-${this.hashText(event.id)}-${index}`;
-      const actorId = `enemy:${room.id}:${idSuffix}`;
-      const enemy = this.enemies.spawnHostileNpc(
-        room.id,
-        position,
-        `Raid Bandit ${index + 1}`,
-        1,
-        idSuffix,
-        1,
-        actorId,
-      );
+      const raider = roster[index];
+      const idSuffix = raider
+        ? `frontierBandit-${this.hashText(raider.id)}`
+        : `raidBandit-${this.hashText(event.id)}-${index}`;
+      const actorId = raider?.id ?? `enemy:${room.id}:${idSuffix}`;
+      const existing = this.enemies
+        .getEnemiesInRoom(room.id)
+        .find((enemy) => enemy.actorId === actorId);
+      const enemy =
+        existing ??
+        this.enemies.spawnHostileNpc(
+          room.id,
+          position,
+          raider?.displayName ?? `Raid Bandit ${index + 1}`,
+          raider?.health?.max ?? 1,
+          idSuffix,
+          raider?.health?.current ?? 1,
+          actorId,
+        );
       enemy.fireCooldown = Math.min(enemy.fireCooldown, 1 + index);
       enemy.moveCooldown = Math.min(enemy.moveCooldown, 1);
       banditEnemyIds.push(enemy.id);
-      this.actors.registry.ensureEnemyActor({
-        actorId,
-        enemyId: enemy.id,
-        roomId: room.id,
-        name: enemy.name,
-        encounterKind: enemy.encounterKind,
-        currentHearts: enemy.currentHearts,
-        maxHearts: enemy.maxHearts,
-        createdAtRoomNumber: this.getRoomsVisitedCount(),
-      });
+      if (raider) {
+        this.syncActorFromHostileEnemy(enemy);
+      } else {
+        this.actors.registry.ensureEnemyActor({
+          actorId,
+          enemyId: enemy.id,
+          roomId: room.id,
+          name: enemy.name,
+          encounterKind: enemy.encounterKind,
+          currentHearts: enemy.currentHearts,
+          maxHearts: enemy.maxHearts,
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+        });
+      }
     });
     this.setFlag(raidKey, {
       eventId: event.id,
@@ -11938,7 +12946,7 @@ export class SnakeGame implements QuestRuntime {
     } satisfies BanditRaidRuntimeState);
     this.activateBanditRaidDefenders(event, room);
     this.setFlag('ui.questInteraction', {
-      message: `Bandits are raiding ${room.town?.name ?? room.goblinCamp?.name ?? 'this place'}.`,
+      message: `Bandits are raiding ${room.town?.name ?? room.goblinCamp?.name ?? room.village?.name ?? 'this place'}.`,
     });
     this.emitWorldEvent({
       type: 'bandit-raid-started',
@@ -11947,7 +12955,7 @@ export class SnakeGame implements QuestRuntime {
       severity: event.severity,
       loudness: 55,
       tags: ['bandit', 'raid', 'combat', 'faction'],
-      summary: `Bandits started a raid in ${room.town?.name ?? room.goblinCamp?.name ?? 'the room'}.`,
+      summary: `Bandits started a raid in ${room.town?.name ?? room.goblinCamp?.name ?? room.village?.name ?? 'the room'}.`,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
       data: { townId: room.town?.id ?? room.goblinCamp?.id, factionEventId: event.id },
     });
@@ -11967,7 +12975,7 @@ export class SnakeGame implements QuestRuntime {
       roomId: room.id,
       townId: room.town?.id ?? room.goblinCamp?.id,
       createdAt: this.getRoomsVisitedCount(),
-      banditsKilled: state.banditsKilled + state.banditsEaten,
+      banditsKilled: state.banditsKilled + state.banditsEaten + (state.banditsDefeatedByNpc ?? 0),
       banditsEaten: state.banditsEaten,
       playerHelped: state.banditsKilled + state.banditsEaten > 0,
     });
@@ -11978,14 +12986,17 @@ export class SnakeGame implements QuestRuntime {
       message:
         state.banditsEaten > 0
           ? `The raid is over. The bandits learned about emergency medicine.`
-          : `The raid is over. Everyone is deciding how grateful to sound.`,
+          : state.banditsKilled > 0
+            ? `The raid is over. Everyone is deciding how grateful to sound.`
+            : `The raid is over. The town is counting the damage.`,
     });
   }
 
-  private noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void {
-    if (!enemy.id.startsWith('npc-hostile:raidBandit-')) {
-      return;
-    }
+  private noteBanditRaidDefeat(
+    enemy: EnemyInstance,
+    eaten: boolean,
+    creditedToPlayer = true,
+  ): void {
     for (const event of this.factionEvents.getEventsForRoom(enemy.roomId, 12)) {
       if (event.type !== 'raid-active') {
         continue;
@@ -11997,8 +13008,9 @@ export class SnakeGame implements QuestRuntime {
       }
       this.setFlag(key, {
         ...state,
-        banditsKilled: state.banditsKilled + (eaten ? 0 : 1),
-        banditsEaten: state.banditsEaten + (eaten ? 1 : 0),
+        banditsKilled: state.banditsKilled + (creditedToPlayer && !eaten ? 1 : 0),
+        banditsEaten: state.banditsEaten + (creditedToPlayer && eaten ? 1 : 0),
+        banditsDefeatedByNpc: (state.banditsDefeatedByNpc ?? 0) + (creditedToPlayer ? 0 : 1),
       } satisfies BanditRaidRuntimeState);
       return;
     }
@@ -12639,8 +13651,13 @@ export class SnakeGame implements QuestRuntime {
         }
       }
     }
+    const shellActorIds = new Set(
+      this.enemies
+        .getEnemiesInRoom(room.id)
+        .map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
+    );
     for (const actor of this.actors.getActorsInRoom(room.id)) {
-      if (!this.shouldMaterializeActorInRoom(actor, room.id)) {
+      if (shellActorIds.has(actor.id) || !this.shouldMaterializeActorInRoom(actor, room.id)) {
         continue;
       }
       const candidate = candidatesByActorId.get(actor.id);
@@ -12710,6 +13727,29 @@ export class SnakeGame implements QuestRuntime {
     return this.actorMaterializationDirtyRooms.has(room.id)
       ? this.materializeActorsForRoom(room)
       : 0;
+  }
+
+  /** Include materialized roaming actors in damage, not just authored conversation bodies. */
+  private collectDamageableNpcCandidates(room: RoomSnapshot): RoomNpcBodyCandidate[] {
+    const candidates = this.collectRoomNpcBodyCandidates(room);
+    const seen = new Set(
+      candidates.map((candidate) => candidate.profile.actorId ?? candidate.profile.id),
+    );
+    for (const actor of this.actors.getActorsInRoom(room.id)) {
+      if (
+        seen.has(actor.id) ||
+        !actor.presence?.materialized ||
+        !this.shouldMaterializeActorInRoom(actor, room.id)
+      )
+        continue;
+      seen.add(actor.id);
+      candidates.push({
+        profile: this.createActorBodyProfile(actor, room.id),
+        position: actor.presence.position,
+        stationary: actor.presence.stationary ?? false,
+      });
+    }
+    return candidates;
   }
 
   private collectRoomNpcBodyCandidates(room: RoomSnapshot): RoomNpcBodyCandidate[] {
@@ -13084,14 +14124,187 @@ export class SnakeGame implements QuestRuntime {
       : { ...(fallback ?? { x: 3, y: 3 }) };
   }
 
+  /** Shell positions are authoritative while an Actor has a legacy combat body. */
+  private syncFactionShellPresence(roomId: string): void {
+    for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
+      if (!this.isHostileHumanoidEnemy(enemy) || enemy.encounterKind === 'duelist') continue;
+      const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
+      const actor = this.actors.getActor(actorId);
+      if (!actor || actor.health?.state === 'dead') continue;
+      if (
+        actor.currentRoomId === roomId &&
+        actor.presence?.roomId === roomId &&
+        actor.presence.position.x === enemy.position.x &&
+        actor.presence.position.y === enemy.position.y &&
+        actor.presence.materialized
+      )
+        continue;
+      this.actors.registry.update(actorId, (current) => ({
+        ...current,
+        currentRoomId: roomId,
+        presence: createActorPresence({
+          roomId,
+          position: enemy.position,
+          wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows),
+        }),
+      }));
+    }
+  }
+
+  /** Execute one faction attack or movement before legacy player-directed AI runs. */
+  private tickFactionEnemyShells(room: RoomSnapshot): Set<string> {
+    this.syncFactionShellPresence(room.id);
+    const handled = new Set<string>();
+    const shells = this.enemies.getEnemiesInRoom(room.id);
+    if (
+      !shells.some((enemy) => {
+        const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(room.id, enemy.id));
+        return actor?.goal?.kind === 'attackActor' && actor.goal.targetActorId;
+      })
+    )
+      return handled;
+    const occupied = new Set<string>();
+    for (const actor of this.actors.getActorsInRoom(room.id)) {
+      if (actor.presence?.roomId === room.id && actor.health?.state !== 'dead')
+        occupied.add(vectorKey(actor.presence.position));
+    }
+    for (const player of this.getPlayers()) {
+      if (!isPlayerInWorld(player) || player.snake.currentRoomId !== room.id) continue;
+      for (const segment of player.snake.bodySegments)
+        occupied.add(vectorKey(this.worldToLocalInRoom(room.id, segment)));
+    }
+    for (const animal of this.animals.getAnimalsInRoom(room.id))
+      occupied.add(vectorKey(animal.position));
+    for (const enemy of this.enemies.getEnemiesInRoom(room.id)) {
+      for (const part of enemy.body?.length ? enemy.body : [enemy.position])
+        occupied.add(vectorKey(part));
+    }
+    for (const enemy of this.enemies.getEnemiesInRoom(room.id)) {
+      if (
+        !this.isHostileHumanoidEnemy(enemy) ||
+        enemy.encounterKind === 'duelist' ||
+        enemy.body?.length ||
+        this.farming.carrying(enemy.id)
+      )
+        continue;
+      const actorId = enemy.actorId ?? actorIdForEnemy(room.id, enemy.id);
+      const actor = this.actors.getActor(actorId);
+      const targetId = actor?.goal?.kind === 'attackActor' ? actor.goal.targetActorId : undefined;
+      const target = targetId ? this.actors.getActor(targetId) : undefined;
+      if (
+        !actor ||
+        actor.health?.state === 'dead' ||
+        !target?.presence ||
+        target.presence.roomId !== room.id ||
+        target.health?.state === 'dead' ||
+        (actor.factionId && actor.factionId === target.factionId)
+      )
+        continue;
+      handled.add(enemy.id);
+      Object.assign(enemy, withBanditArcana(enemy));
+      enemy.flashTicks = Math.max(0, enemy.flashTicks - 1);
+      if ((enemy.potionTicks ?? 0) > 0) enemy.potionTicks = (enemy.potionTicks ?? 0) - 1;
+      if ((enemy.chillTicks ?? 0) > 0) {
+        enemy.chillTicks = (enemy.chillTicks ?? 0) - 1;
+        continue;
+      }
+      const committed = this.enemies.advanceCommittedEnemyAction(enemy, room);
+      if (committed) {
+        Object.assign(enemy, committed);
+        continue;
+      }
+      enemy.firearmAction = undefined;
+      enemy.arcaneAction = undefined;
+      enemy.fireCooldown = Math.max(0, enemy.fireCooldown - 1);
+      const advanced = getBanditFirearm(enemy);
+      const specialized = Boolean(advanced || enemy.arcaneRole === 'wizard');
+      if (
+        advanced &&
+        actor.combat &&
+        !actor.combat.weapons?.some((weapon) => weapon.id === advanced.id)
+      ) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          combat: current.combat
+            ? {
+                ...current.combat,
+                weapons: [
+                  {
+                    id: advanced.id,
+                    kind: 'firearm',
+                    label: advanced.name,
+                    damage: advanced.damage,
+                    range: Math.min(advanced.range, 14),
+                    cooldownRooms: Math.max(1, Math.ceil(advanced.cooldownMs / 1_000)),
+                  },
+                  ...(current.combat.weapons ?? []),
+                ],
+              }
+            : current.combat,
+        }));
+      }
+      if (this.canLawSee(room, enemy.position, target.presence.position, advanced?.range ?? 14)) {
+        const action = this.enemies.beginFactionEnemyAction(enemy, room, target.presence.position, {
+          sourceActorId: actor.id,
+          targetActorId: target.id,
+        });
+        if (action) {
+          Object.assign(enemy, action);
+          continue;
+        }
+      }
+      if (this.tryActorFactionAttack(actor.id, target.id, room.id, specialized)) continue;
+      if (enemy.potionEffect === 'speed' && (enemy.potionTicks ?? 0) > 0) {
+        if ((enemy.potionTicks ?? 0) % 3 === 0) enemy.moveCooldown -= 1;
+      }
+      if (enemy.moveCooldown > 0) {
+        enemy.moveCooldown -= 1;
+        continue;
+      }
+      const destination = target.presence.position;
+      const canStandAt = (position: Vector2Like): boolean => {
+        const tile = room.layout[position.y]?.[position.x];
+        return Boolean(
+          tile &&
+          tile !== '~' &&
+          !this.isActorVisionBlocked(room, position) &&
+          !isBlockingTownTile(tile) &&
+          !occupied.has(vectorKey(position)),
+        );
+      };
+      const goals = CARDINAL_DIRECTIONS.map((direction) => ({
+        x: destination.x + direction.x,
+        y: destination.y + direction.y,
+      })).filter(canStandAt);
+      const path = goals.length
+        ? findActorGridPath({ start: enemy.position, goals, canStandAt, maxNodes: 160 })
+        : null;
+      const next = path?.path[1];
+      enemy.moveCooldown = 3;
+      if (!next) continue;
+      occupied.delete(vectorKey(enemy.position));
+      enemy.position = { ...next };
+      occupied.add(vectorKey(next));
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current,
+        presence: createActorPresence({ roomId: room.id, position: next }),
+      }));
+    }
+    return handled;
+  }
+
   private tickNpcBodies(room: RoomSnapshot): ActorTickWorkMetrics {
     this.advanceActorConversations(room.id);
     const work: ActorTickWorkMetrics = { conversationsProcessed: 1 };
+    this.syncFactionShellPresence(room.id);
     const bodies = this.getNpcBodiesInRoom(room.id);
     if (bodies.length === 0) {
       return work;
     }
     const enemies = this.enemies.getEnemiesInRoom(room.id);
+    const enemyActorIds = new Set(
+      enemies.map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
+    );
     const threats = enemies
       .filter(
         (enemy) =>
@@ -13128,10 +14341,46 @@ export class SnakeGame implements QuestRuntime {
         blocksMovement: true,
       })),
     ]);
+    const bodyByActor = new Map(
+      bodies.flatMap((body) => (body.actorId ? [[body.actorId, body] as const] : [])),
+    );
+    const formationOrders = new Map<string, FrontierFormationOrder>();
+    const slowLeaders = new Set<string>();
+    for (const group of frontierTravelGroups(this.actors.registry.getByRoom(room.id)).values()) {
+      const lead = group[0];
+      if (!lead || group.length < 2 || !bodyByActor.has(lead.actor.id)) continue;
+      const destination = lead.actor.goal?.roomId;
+      let heading = { x: 0, y: 1 };
+      if (
+        destination &&
+        destination !== room.id &&
+        this.isCoordinateRoomId(destination) &&
+        this.isCoordinateRoomId(room.id)
+      ) {
+        const [x, y] = this.parseRoomCoordinates(room.id);
+        const [targetX, targetY] = this.parseRoomCoordinates(destination);
+        heading = { x: targetX - x, y: targetY - y };
+      }
+      const orders = frontierFollowerOrders(group, heading, (member, position) => {
+        const body = bodyByActor.get(member.id);
+        return Boolean(
+          body &&
+          this.canNpcBodyStandAt(room, body, position) &&
+          !occupancy.isOccupied(position, member.id),
+        );
+      });
+      for (const [id, order] of orders) formationOrders.set(id, order);
+      if ([...orders.values()].some((order) => order.catchUp)) slowLeaders.add(lead.actor.id);
+    }
     for (const body of bodies) {
+      if (body.actorId && enemyActorIds.has(body.actorId)) continue;
       const state = this.relationshipController.getState(body.relationshipId);
       const isHostile = state?.stage === 'hostile' || state?.stage === 'murderous';
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+      if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') {
+        this.removeNpcBody(body.relationshipId);
+        continue;
+      }
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
       const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
       const lawHead =
@@ -13272,19 +14521,33 @@ export class SnakeGame implements QuestRuntime {
         }
         continue;
       }
-      const travelTarget =
-        actor && decision.kind !== 'fleeThreat'
+      let formation =
+        actor && decision.kind !== 'fleeThreat' && actor.goal?.reason === 'frontier-party-travel'
+          ? formationOrders.get(actor.id)
+          : undefined;
+      let travelTarget =
+        formation?.target ??
+        (actor && decision.kind !== 'fleeThreat'
           ? huntingTarget
             ? this.reachableActorInteractionTile(room, actor, huntingTarget.position)
             : this.getActorLoadedTravelTarget(actor, room, trackedHead)
-          : undefined;
+          : undefined);
       if (
         actor?.goal?.kind === 'attackActor' &&
         actor.goal.targetActorId &&
-        travelTarget &&
-        manhattanDistance(body.position, travelTarget) <= 1
+        decision.kind !== 'fleeThreat' &&
+        this.tryActorFactionAttack(actor.id, actor.goal.targetActorId, room.id)
       ) {
-        this.resolveActorVsActorAttack(actor, actor.goal.targetActorId, room.id);
+        continue;
+      }
+      if (
+        actor &&
+        lawPlayer &&
+        actor.goal?.kind === 'seekPlayer' &&
+        trackedHead &&
+        lawEnforcementMode(lawLevel) === 'combat' &&
+        this.runForPlayer(lawPlayer.id, () => this.tryPoliceWeaponAttack(body.actorId ?? ''))
+      ) {
         continue;
       }
       if (
@@ -13293,15 +14556,7 @@ export class SnakeGame implements QuestRuntime {
         trackedHead &&
         manhattanDistance(body.position, trackedHead) <= 1
       ) {
-        if (lawPlayer && lawEnforcementMode(lawLevel) === 'combat') {
-          if (this.isActorSwordReady(actor)) {
-            const officerId = actor.id;
-            this.runForPlayer(lawPlayer.id, () =>
-              this.resolveActorSwordAttackAgainstPlayer(officerId),
-            );
-          }
-          continue;
-        }
+        if (lawPlayer && lawEnforcementMode(lawLevel) === 'combat') continue;
         if (lawPlayerId && !actor.speech) {
           this.actors.registry.update(actor.id, (current) => ({
             ...current,
@@ -13352,7 +14607,11 @@ export class SnakeGame implements QuestRuntime {
       }
       const travelCooldown = encounterSeeking
         ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 3))
-        : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
+        : formation?.catchUp
+          ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 2))
+          : actor && slowLeaders.has(actor.id)
+            ? ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS * 2
+            : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
       if (travelTarget && body.moveCooldown > travelCooldown) {
         body.moveCooldown = 0;
       }
@@ -13372,7 +14631,14 @@ export class SnakeGame implements QuestRuntime {
         : !isHostile && !roomDangerActive
           ? Math.max(15, decision.moveCooldown * 3)
           : decision.moveCooldown;
-      const travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      let travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      // A formation is a preference, not a wall. Fall back to the ordinary route
+      // if a slot is separated by a wall, fence or other impassable terrain.
+      if (formation && travelPath === null && actor) {
+        formation = undefined;
+        travelTarget = this.getActorLoadedTravelTarget(actor, room, trackedHead);
+        travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
+      }
       if (travelTarget && travelPath === undefined) {
         body.moveCooldown = 1;
         continue;
@@ -13406,6 +14672,7 @@ export class SnakeGame implements QuestRuntime {
         actor &&
         actor.goal?.roomId &&
         actor.goal.roomId !== room.id &&
+        !formation &&
         travelTarget &&
         this.actorReachedLoadedTransitionTarget(room, body.position, travelTarget)
       ) {
@@ -13489,38 +14756,37 @@ export class SnakeGame implements QuestRuntime {
       }))
       .filter((entry): entry is { body: NpcBodyState; actor: Actor } => Boolean(entry.actor));
     for (const entry of actorBodies) {
-      targets.set(
-        entry.actor.id,
-        actorBodies
-          .filter((candidate) => candidate.actor.id !== entry.actor.id)
-          .map((candidate) => {
-            const link = entry.actor.relationships.find(
-              (relationship) => relationship.actorId === candidate.actor.id,
-            );
-            return {
-              actorId: candidate.actor.id,
-              position: { ...candidate.body.position },
-              relationship: link?.relationship ?? 'unknown',
-              strength: link?.strength ?? 0,
-              hasRumorOpportunity: this.hasActorRumorOpportunity(entry.actor, candidate.actor),
-              knownToPlayer: link?.knownToPlayer,
-            };
-          }),
-      );
+      // Memory selection is source-specific, not pair-specific.
+      const memory = chooseShareableMemory(entry.actor);
+      const links = new Map<string, ActorSocialLink>();
+      for (const link of entry.actor.relationships) {
+        if (!links.has(link.actorId)) links.set(link.actorId, link);
+      }
+      const nearby: ActorBrainSocialTarget[] = [];
+      for (const candidate of actorBodies) {
+        if (candidate.actor.id === entry.actor.id) continue;
+        const link = links.get(candidate.actor.id);
+        nearby.push({
+          actorId: candidate.actor.id,
+          position: { ...candidate.body.position },
+          relationship: link?.relationship ?? 'unknown',
+          strength: link?.strength ?? 0,
+          hasRumorOpportunity: Boolean(
+            memory &&
+            !candidate.actor.memory.some(
+              (item) =>
+                item.summary === memory.summary &&
+                (item.source === 'heard' ||
+                  item.source === 'rumor' ||
+                  item.tags.includes('gossip')),
+            ),
+          ),
+          knownToPlayer: link?.knownToPlayer,
+        });
+      }
+      targets.set(entry.actor.id, nearby);
     }
     return targets;
-  }
-
-  private hasActorRumorOpportunity(source: Actor, target: Actor): boolean {
-    const memory = chooseShareableMemory(source);
-    if (!memory) {
-      return false;
-    }
-    return !target.memory.some(
-      (entry) =>
-        entry.summary === memory.summary &&
-        (entry.source === 'heard' || entry.source === 'rumor' || entry.tags.includes('gossip')),
-    );
   }
 
   private serverSimulationFidelity = false;
@@ -14463,10 +15729,15 @@ export class SnakeGame implements QuestRuntime {
   private createActorSwordAttackEvent(
     actorId: string,
     target: Vector2Like,
-    options: { applyDamage: boolean; playerTarget?: boolean; targetActorId?: string },
+    options: {
+      applyDamage: boolean;
+      playerTarget?: boolean;
+      targetActorId?: string;
+      combatClock?: boolean;
+    },
   ): ActorSwordAttackEvent | null {
     const actor = this.actors.getActor(actorId);
-    if (!actor?.presence || !actor.combat?.melee) {
+    if (!actor?.presence || !actor.combat?.melee || actor.health?.state === 'dead') {
       return null;
     }
     const sword = actor.combat.weapons?.find((weapon) => weapon.kind === 'sword');
@@ -14475,7 +15746,10 @@ export class SnakeGame implements QuestRuntime {
     }
     const room = this.world.getRoom(actor.presence.roomId);
     const nowRoom = this.getRoomsVisitedCount();
-    const cooldownActive = !this.isActorSwordReady(actor);
+    const cooldownActive = options.combatClock
+      ? Number(actor.flags.actorAttackCooldownUntilMs ?? 0) >
+        Number(this.getFlag<number>('timeMs') ?? 0)
+      : !this.isActorSwordReady(actor);
     const facing = this.chooseActorAttackFacing(actor.presence.position, target);
     const footprint = this.resolveActorSwordFootprint(room, actor.presence.position, facing);
     const targetKey = vectorKey(target);
@@ -14498,6 +15772,9 @@ export class SnakeGame implements QuestRuntime {
       damagedActorIds: [],
       createdAtRoomNumber: nowRoom,
     };
+    if (!options.applyDamage || cooldownActive) {
+      return event;
+    }
     this.actors.setActivity(
       actor.id,
       {
@@ -14522,11 +15799,11 @@ export class SnakeGame implements QuestRuntime {
         actorSwordAttack: event,
       },
     }));
-    if (!options.applyDamage || cooldownActive || !targetReachable) {
+    if (!targetReachable) {
       return event;
     }
     if (options.playerTarget) {
-      const damagedPlayer = this.damagePlayerIfHeadInSwordArc(room, event);
+      const damagedPlayer = this.damagePlayerIfHeadInSwordArc(room, event, sword.damage);
       const resolved = { ...event, damagedPlayer };
       this.recordActorSwordCooldown(actor.id, sword.cooldownRooms, resolved);
       return resolved;
@@ -14536,9 +15813,21 @@ export class SnakeGame implements QuestRuntime {
         actor,
         options.targetActorId,
         event,
+        sword.damage,
       );
       const resolved = { ...event, damagedActorIds };
       this.recordActorSwordCooldown(actor.id, sword.cooldownRooms, resolved);
+      if (options.combatClock) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          flags: {
+            ...current.flags,
+            actorAttackCooldownUntilMs:
+              Number(this.getFlag<number>('timeMs') ?? 0) +
+              Math.max(1_500, sword.cooldownRooms * 1_000),
+          },
+        }));
+      }
       return resolved;
     }
     return event;
@@ -14592,7 +15881,7 @@ export class SnakeGame implements QuestRuntime {
           continue;
         }
         const tile = room.layout[cell.y]?.[cell.x];
-        if (!tile || this.isSolidTile(tile) || isBlockingTownTile(tile)) {
+        if (!tile || this.isActorVisionBlocked(room, cell) || isBlockingTownTile(tile)) {
           blocked = true;
           laneBlocked = true;
           continue;
@@ -14630,36 +15919,44 @@ export class SnakeGame implements QuestRuntime {
     );
   }
 
-  private damagePlayerIfHeadInSwordArc(room: RoomSnapshot, event: ActorSwordAttackEvent): boolean {
+  private damagePlayerIfHeadInSwordArc(
+    room: RoomSnapshot,
+    event: ActorSwordAttackEvent,
+    damage: number,
+  ): boolean {
     const head = this.snake.bodySegments[0];
-    if (!head) {
+    if (
+      !head ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      this.snake.currentRoomId !== room.id ||
+      hasCollisionInvulnerability(this.snake.flags)
+    )
       return false;
-    }
     const headLocal = this.worldToLocalInRoom(room.id, head);
-    const headHit = event.cells.some((cell) => cell.x === headLocal.x && cell.y === headLocal.y);
-    if (!headHit) {
-      return false;
-    }
-    this.applySwordDamageToPlayer();
+    if (!event.cells.some((cell) => cell.x === headLocal.x && cell.y === headLocal.y)) return false;
+    const playerId = this.localPlayerId;
+    const result = this.resolveBulletClockDamage(1, 'npc-hostile', damage, 'sword');
+    if (result) this.pendingCombatResults.set(playerId, result);
+    const player = this.getPlayer(playerId);
+    if (player && result?.status === 'dead') player.alive = false;
     return true;
-  }
-
-  private applySwordDamageToPlayer(): void {
-    this.applyPlayerDamage({
-      amount: 1,
-      source: 'npc-hostile',
-      extra: { hitStyle: 'sword', hitCount: 1 },
-      hitSource: 'sword',
-    });
   }
 
   private damageHostileActorInSwordArc(
     source: Actor,
     targetActorId: string,
     event: ActorSwordAttackEvent,
+    damage: number,
   ): string[] {
     const target = this.actors.getActor(targetActorId);
-    if (!target?.presence || target.currentRoomId !== event.roomId) {
+    if (
+      !target?.presence ||
+      target.currentRoomId !== event.roomId ||
+      target.presence.roomId !== event.roomId ||
+      target.health?.state === 'dead' ||
+      target.id === source.id
+    ) {
       return [];
     }
     if (source.factionId && target.factionId === source.factionId) {
@@ -14671,44 +15968,9 @@ export class SnakeGame implements QuestRuntime {
     if (!hit) {
       return [];
     }
-    this.applyActorSwordDamage(source, target, event.roomId);
-    return [target.id];
-  }
-
-  private applyActorSwordDamage(source: Actor, target: Actor, roomId: string): void {
-    const nowRoom = this.getRoomsVisitedCount();
-    const max = Math.max(1, target.health?.max ?? 1);
-    const nextCurrent = Math.max(0, (target.health?.current ?? max) - 1);
-    this.actors.registry.update(target.id, (actor) => ({
-      ...actor,
-      health: {
-        current: nextCurrent,
-        max,
-        state: nextCurrent <= 0 ? 'dead' : 'wounded',
-      },
-      hostility: nextCurrent <= 0 ? 'dead' : actor.hostility,
-      activity:
-        nextCurrent <= 0
-          ? { kind: 'dead', source: 'combat', startedAtRoomNumber: nowRoom }
-          : actor.activity,
-    }));
-    if (nextCurrent <= 0) {
-      this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
-      this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
-        targetActorId: target.id,
-      });
-      this.actors.emitWorldEvent({
-        type: 'enemy-defeated',
-        roomId,
-        sourceActorId: source.id,
-        targetActorIds: [target.id],
-        severity: 42,
-        loudness: 20,
-        tags: ['combat', 'actor-vs-actor', 'faction', 'sword'],
-        summary: `${source.displayName} defeated ${target.displayName}.`,
-        createdAtRoomNumber: nowRoom,
-      });
-    }
+    return this.applyActorCombatDamage(source, target, event.roomId, damage, 'sword')
+      ? [target.id]
+      : [];
   }
 
   private recordActorSwordCooldown(
@@ -14738,7 +16000,17 @@ export class SnakeGame implements QuestRuntime {
     playerHeadLocal: Vector2Like | undefined,
   ): Vector2Like | undefined {
     if (actor.goal?.kind === 'attackActor' && actor.goal.targetActorId) {
-      return this.actors.getActor(actor.goal.targetActorId)?.presence?.position;
+      const target = this.actors.getActor(actor.goal.targetActorId);
+      if (
+        !target?.presence ||
+        target.currentRoomId !== room.id ||
+        target.health?.state === 'dead'
+      ) {
+        this.actors.setTargetThreat(actor.id, undefined, 'target-unavailable');
+        this.actors.resumeGoal(actor.id);
+        return undefined;
+      }
+      return target.presence.position;
     }
     if (
       actor.goal?.kind === 'seekPlayer' &&
@@ -14937,39 +16209,241 @@ export class SnakeGame implements QuestRuntime {
     return this.resolveActorMaterializationPosition(room, desired);
   }
 
-  private resolveActorVsActorAttack(source: Actor, targetActorId: string, roomId: string): void {
-    const nowRoom = this.getRoomsVisitedCount();
-    const cooldownUntil = Number(source.flags.actorAttackCooldownUntilRoom ?? 0);
-    if (cooldownUntil > nowRoom) {
-      return;
-    }
+  /** Returns true when an Actor can engage from its current position (including cooldown). */
+  tryActorFactionAttack(
+    sourceActorId: string,
+    targetActorId: string,
+    roomId: string,
+    meleeOnly = false,
+  ): boolean {
+    if (this.runtimeMode === 'client-replica') return false;
+    const source = this.actors.getActor(sourceActorId);
     const target = this.actors.getActor(targetActorId);
-    if (!target || target.currentRoomId !== roomId || target.health?.state === 'dead') {
+    if (!source?.presence || source.presence.roomId !== roomId || source.health?.state === 'dead') {
+      return false;
+    }
+    if (
+      source.goal?.kind !== 'attackActor' ||
+      source.goal.targetActorId !== targetActorId ||
+      source.id === targetActorId
+    ) {
+      return false;
+    }
+    if (
+      !target?.presence ||
+      target.currentRoomId !== roomId ||
+      target.presence.roomId !== roomId ||
+      target.health?.state === 'dead'
+    ) {
       this.actors.setTargetThreat(source.id, undefined, 'target-unavailable');
       this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-unavailable', {
         targetActorId,
       });
       this.actors.resumeGoal(source.id);
-      return;
+      return false;
     }
-    const max = Math.max(1, target.health?.max ?? 1);
-    const nextCurrent = Math.max(0, (target.health?.current ?? max) - 1);
+    if (source.factionId && source.factionId === target.factionId) return false;
+    const nowRoom = this.getRoomsVisitedCount();
+    const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
+    const cooldownActive = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > nowMs;
+    const room = this.world.getRoom(roomId);
+    const origin = source.presence.position;
+    const destination = target.presence.position;
+    const distance = manhattanDistance(origin, destination);
+    const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
+    const firearms = meleeOnly
+      ? []
+      : (source.combat?.weapons?.filter((weapon) => weapon.kind === 'firearm') ?? []);
+    if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
+      if (!cooldownActive) {
+        this.createActorSwordAttackEvent(source.id, destination, {
+          applyDamage: true,
+          targetActorId,
+          combatClock: true,
+        });
+      }
+      return true;
+    }
+    const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
+    const firearm = firearms.find((weapon) => {
+      const definition = getAdvancedFirearm(weapon.id);
+      return (
+        distance > 0 &&
+        !definition?.blastRadius &&
+        !definition?.lob &&
+        (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
+        this.canLawSee(room, origin, destination, weapon.range)
+      );
+    });
+    const definition = getAdvancedFirearm(firearm?.id);
+    if (firearm) {
+      if (cooldownActive) return true;
+      const directions = definition
+        ? firearmDirections(definition, direction, direction)
+        : [direction];
+      const flight = definition
+        ? { ...firearmFlight(definition), remaining: firearm.range, damage: firearm.damage }
+        : { speed: 2, remaining: firearm.range, damage: firearm.damage, visual: 'tracer' as const };
+      let fired = false;
+      for (const heading of directions) {
+        if (this.enemies.fireActorProjectile(roomId, origin, heading, flight, source.id, target.id))
+          fired = true;
+      }
+      if (!fired) return false;
+    } else {
+      // Unarmed creature attacks retain their existing contact behavior.
+      if (sword || firearms.length > 0 || distance > 1) return false;
+      if (cooldownActive) return true;
+    }
     this.actors.registry.update(source.id, (actor) => ({
       ...actor,
+      combat: actor.combat ? { ...actor.combat, activeWeaponId: firearm?.id } : actor.combat,
       flags: {
         ...actor.flags,
-        actorAttackCooldownUntilRoom: nowRoom + 1,
+        actorAttackCooldownUntilMs:
+          nowMs +
+          (definition
+            ? Math.max(750, definition.cooldownMs * 2)
+            : Math.max(1_500, (firearm?.cooldownRooms ?? 2) * 1_000)),
       },
     }));
     this.actors.setActivity(
       source.id,
       {
-        kind: source.combat?.ranged ? 'combat-ranged' : 'combat-melee',
+        kind: firearm ? 'combat-ranged' : 'combat-melee',
         source: 'combat',
         targetActorId,
         startedAtRoomNumber: nowRoom,
       },
       'actor-vs-actor-attack',
+    );
+    if (!firearm) this.applyActorCombatDamage(source, target, roomId, 1);
+    return true;
+  }
+
+  /** Build a room-local identity index once per bullet clock, not once per pellet/tile. */
+  private getFactionProjectileOccupancy(roomId: string): Map<string, string[]> {
+    const cells = new Map<string, string[]>();
+    const shells = new Set<string>();
+    const add = (actorId: string, position: Vector2Like): void => {
+      const key = vectorKey(position);
+      const occupants = cells.get(key) ?? [];
+      if (!occupants.includes(actorId)) occupants.push(actorId);
+      cells.set(key, occupants);
+    };
+    for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
+      const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
+      if (!this.actors.getActor(actorId)) continue;
+      shells.add(actorId);
+      for (const part of enemy.body?.length ? enemy.body : [enemy.position]) add(actorId, part);
+    }
+    for (const actor of this.actors.getActorsInRoom(roomId)) {
+      if (
+        shells.has(actor.id) ||
+        !actor.presence?.materialized ||
+        actor.presence.roomId !== roomId ||
+        actor.health?.state === 'dead' ||
+        !this.shouldMaterializeActorInRoom(actor, roomId)
+      )
+        continue;
+      add(actor.id, actor.presence.position);
+    }
+    return cells;
+  }
+
+  private resolveActorProjectileContact(
+    bullet: BulletInstance,
+    position: Vector2Like,
+    occupancy: Map<string, Map<string, string[]>>,
+    hitIds?: Set<string>,
+  ): boolean {
+    const shot = bullet.actorShot;
+    if (!shot) return false;
+    const source = this.actors.getActor(shot.sourceActorId);
+    let cells = occupancy.get(bullet.roomId);
+    if (!cells) {
+      cells = this.getFactionProjectileOccupancy(bullet.roomId);
+      occupancy.set(bullet.roomId, cells);
+    }
+    const occupants = cells.get(vectorKey(position)) ?? [];
+    // Prefer the intended target on an overlapping tile, but allow accidental crossfire.
+    const targetId = shot.targetActorId;
+    const ids =
+      targetId && occupants.includes(targetId)
+        ? [targetId, ...occupants.filter((id) => id !== targetId)]
+        : occupants;
+    let contacted = false;
+    for (const id of ids) {
+      const key = `actor:${id}`;
+      if (id === shot.sourceActorId || hitIds?.has(key)) continue;
+      const target = this.actors.getActor(id);
+      if (!target || target.health?.state === 'dead' || target.currentRoomId !== bullet.roomId)
+        continue;
+      if (bullet.flight?.blastRadius) return true;
+      if (
+        this.applyActorCombatDamage(
+          source,
+          target,
+          bullet.roomId,
+          bullet.flight?.damage ?? 1,
+          'firearm',
+        )
+      ) {
+        hitIds?.add(key);
+        contacted = true;
+        if (!bullet.flight?.piercing) return true;
+      }
+    }
+    // Non-Actor shells and world targets also intercept NPC fire.
+    const enemy = this.enemies.getEnemiesInRoom(bullet.roomId).find((candidate) => {
+      const actorId = candidate.actorId ?? actorIdForEnemy(bullet.roomId, candidate.id);
+      if (actorId === shot.sourceActorId || this.actors.getActor(actorId)) return false;
+      return (candidate.body?.length ? candidate.body : [candidate.position]).some(
+        (part) => part.x === position.x && part.y === position.y,
+      );
+    });
+    if (enemy) {
+      const key = `enemy:${enemy.id}`;
+      if (bullet.flight?.blastRadius) return true;
+      if (!hitIds?.has(key)) {
+        hitIds?.add(key);
+        this.applyCombatDamage({
+          target: { kind: 'enemy', id: enemy.id, roomId: bullet.roomId, position },
+          hearts: bullet.flight?.damage ?? 1,
+          source: 'gun',
+          attribution: 'world',
+        });
+      }
+      if (!bullet.flight?.piercing) return true;
+      contacted = true;
+    }
+    return this.resolveProjectileWorldContact(bullet, position, hitIds) || contacted;
+  }
+
+  /** Keep durable Actor health and its materialized combat representations in agreement. */
+  private applyActorCombatDamage(
+    source: Actor | undefined,
+    target: Actor,
+    roomId: string,
+    damage: number,
+    weaponKind?: 'sword' | 'firearm',
+  ): boolean {
+    if (!Number.isFinite(damage) || damage <= 0 || target.health?.state === 'dead') {
+      return false;
+    }
+    const nowRoom = this.getRoomsVisitedCount();
+    const shell = this.enemies
+      .getEnemiesInRoom(roomId)
+      .find((enemy) => (enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)) === target.id);
+    const max = Math.max(1, shell?.maxHearts ?? target.health?.max ?? 1);
+    if (shell && shell.potionEffect === 'shield' && (shell.potionTicks ?? 0) > 0) {
+      // Consume the same shield used by all other enemy damage paths.
+      this.enemies.damageEnemyTarget(roomId, shell.id, damage);
+      return true;
+    }
+    const nextCurrent = Math.max(
+      0,
+      (shell?.currentHearts ?? target.health?.current ?? max) - damage,
     );
     this.actors.registry.update(target.id, (actor) => ({
       ...actor,
@@ -14986,26 +16460,43 @@ export class SnakeGame implements QuestRuntime {
       speech:
         nextCurrent <= 0
           ? actor.speech
-          : this.createActorSpeech('Help!', 'reactive', source.id, 2_000),
+          : this.createActorSpeech('Help!', 'reactive', source?.id, 2_000),
     }));
+    if (shell) shell.currentHearts = nextCurrent;
     if (nextCurrent <= 0) {
-      this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
-      this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
-        targetActorId: target.id,
-      });
-      this.actors.resumeGoal(source.id);
+      if (shell) {
+        this.markEnemyActorDefeated(shell, false, false);
+        this.noteBanditRaidDefeat(shell, false, false);
+        this.enemies.removeEnemy(shell.id);
+      }
+      const body = this.getNpcBodiesInRoom(roomId).find((entry) => entry.actorId === target.id);
+      if (body) this.removeNpcBody(body.relationshipId);
+      const latestSource = source ? this.actors.getActor(source.id) : undefined;
+      if (
+        source &&
+        latestSource?.health?.state !== 'dead' &&
+        latestSource?.goal?.kind === 'attackActor' &&
+        latestSource.goal.targetActorId === target.id
+      ) {
+        this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
+        this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
+          targetActorId: target.id,
+        });
+        this.actors.resumeGoal(source.id);
+      }
       this.actors.emitWorldEvent({
         type: 'enemy-defeated',
         roomId,
-        sourceActorId: source.id,
+        sourceActorId: source?.id,
         targetActorIds: [target.id],
         severity: 42,
         loudness: 20,
-        tags: ['combat', 'actor-vs-actor', 'faction'],
-        summary: `${source.displayName} defeated ${target.displayName}.`,
+        tags: ['combat', 'actor-vs-actor', 'faction', ...(weaponKind ? [weaponKind] : [])],
+        summary: `${source?.displayName ?? 'A world hazard'} defeated ${target.displayName}.`,
         createdAtRoomNumber: nowRoom,
       });
     }
+    return true;
   }
 
   private canStartCasualActorConversation(roomId: string, a: Actor, b: Actor): boolean {
@@ -16211,7 +17702,8 @@ export class SnakeGame implements QuestRuntime {
     if (state.contacts.some((contact) => contact.actorId === actorId))
       return 'You already have their number.';
     const affection = this.phoneActorAffection(actor);
-    const trust = actor.opinions.player?.trust ?? actor.mood.trust;
+    const trust =
+      actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust;
     const threshold = actor.personality.includes('kind')
       ? 5
       : actor.personality.includes('paranoid')
@@ -18281,6 +19773,8 @@ export class SnakeGame implements QuestRuntime {
     amount: number,
     excludeId?: string,
     alreadyDamaged = new Set<string>(),
+    deferExplosion = false,
+    attribution: 'player' | 'world' = 'player',
   ): number {
     if (!Number.isFinite(amount) || amount <= 0) return 0;
     const hits = new Set(cells.map(vectorKey));
@@ -18290,11 +19784,25 @@ export class SnakeGame implements QuestRuntime {
         !alreadyDamaged.has(car.id) &&
         footprint.some((cell) => hits.has(vectorKey(cell))),
     );
+    let count = 0;
     for (const target of targets) {
+      if (alreadyDamaged.has(target.car.id) || target.car.health <= 0) continue;
       alreadyDamaged.add(target.car.id);
-      this.damageVehicle(target.roomId, target.car, amount);
+      const hit = this.applyCombatDamage({
+        target: {
+          kind: 'vehicle',
+          id: target.car.id,
+          roomId: target.roomId,
+          position: target.cells[0]!,
+        },
+        hearts: amount,
+        source: 'bomb',
+        deferExplosion,
+        attribution,
+      });
+      if (hit.hit) count += 1;
     }
-    return targets.length;
+    return count;
   }
 
   private queuePoliceReplacement(car: ParkedCar, officer?: Actor): void {
@@ -18312,7 +19820,13 @@ export class SnakeGame implements QuestRuntime {
     this.world.scheduleFleetReplacement(car, depot, Number(this.getFlag<number>('timeMs') ?? 0));
   }
 
-  private damageVehicle(roomId: string, car: ParkedCar, amount: number): void {
+  private damageVehicle(
+    roomId: string,
+    car: ParkedCar,
+    amount: number,
+    deferExplosion = false,
+    attribution: 'player' | 'world' = 'player',
+  ): void {
     const playerDriver = this.getPlayers().find((player) => this.getPlayerVehicle(player) === car);
     if (playerDriver) {
       car.health = Math.max(0, car.health - amount);
@@ -18331,8 +19845,20 @@ export class SnakeGame implements QuestRuntime {
     }
     this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
+    this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion, attribution);
+    // Resolve the immediate blast before placing the driver with their crash injury.
     if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
-    this.explodeCar(roomId, VehicleSimulation.center(vehicle));
+  }
+
+  private isCombatProjectileBlocked(room: RoomSnapshot, position: Vector2Like): boolean {
+    const tile = room.layout[position.y]?.[position.x];
+    return (
+      !tile ||
+      tile === '#' ||
+      tile === '%' ||
+      isBlockingTownTile(tile) ||
+      this.isActorVisionBlocked(room, position)
+    );
   }
 
   /** Grid visibility for both police and pedestrians: a nearby wall still breaks sight. */
@@ -19009,19 +20535,29 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  explodeCar(roomId: string, position: Vector2Like, radius = 2): void {
-    const roomsChanged = new Set<string>();
-    this.explodeBomb(
-      {
-        id: `car-explosion-${Date.now()}`,
-        roomId,
-        position: { x: Math.round(position.x), y: Math.round(position.y) },
-        fuseTicks: 0,
-        radius,
-        damage: CAR_IMPACT_DAMAGE_HEARTS,
-      },
-      roomsChanged,
-    );
+  explodeCar(
+    roomId: string,
+    position: Vector2Like,
+    radius = 2,
+    defer = false,
+    attribution: 'player' | 'world' = 'world',
+  ): void {
+    const bomb: BombInstance = {
+      id: `bomb-${this.bombIdCounter++}`,
+      roomId,
+      position: { x: Math.round(position.x), y: Math.round(position.y) },
+      fuseTicks: defer ? 1 : 0,
+      radius,
+      damage: CAR_IMPACT_DAMAGE_HEARTS,
+      attribution,
+      ownerPlayerId: attribution === 'player' ? this.localPlayerId : undefined,
+    };
+    if (defer) {
+      // Secondary vehicle explosions go through the next bomb clock, not recursive damage.
+      this.bombs.set(roomId, [...(this.bombs.get(roomId) ?? []), bomb]);
+      return;
+    }
+    this.explodeBomb(bomb, new Set<string>());
   }
 
   consumeAppleAtForVehicle(
@@ -19049,6 +20585,7 @@ export class SnakeGame implements QuestRuntime {
       return { eaten: false, current: this.apples.getSnapshot(roomId), roomsChanged };
     }
     roomsChanged.add(roomId);
+    this.setFlag('applesEaten', Number(this.getFlag<number>('applesEaten') ?? 0) + 1);
     if (!this.isRaccoonMode()) {
       this.addScore(Math.max(0, consumption.rewards.bonusScore));
       this.snake.grow(Math.max(0, consumption.rewards.growth));
@@ -19943,15 +21480,27 @@ export class SnakeGame implements QuestRuntime {
     return this.registry.getAll();
   }
 
+  isNearTownQuestBoard(): boolean {
+    const room = this.getCurrentRoom();
+    if (!room.town) return false;
+    const district = getTownDistrictForRoom(room.town, room.id);
+    if (district !== 'square' && district !== 'townCenter') return false;
+    const head = this.worldToLocal(room.id, this.snake.head);
+    return (
+      room.layout[head.y]?.[head.x] === 'D' ||
+      CARDINAL_DIRECTIONS.some(({ x, y }) => room.layout[head.y + y]?.[head.x + x] === 'D')
+    );
+  }
+
   getTownQuestBoardOptions(): TownQuestOption[] {
     const town = this.getCurrentTown();
     if (!town) {
       return [];
     }
     return this.questController
-      .getOfferableQuests(this)
+      .getBoardBounties(this, this.atmosphere.getState().worldDay)
       .filter((quest) => !TOWN_QUEST_EXCLUDED_IDS.has(quest.id))
-      .filter((quest) => this.getQuestScale(quest.id) === 'small')
+      .filter((quest) => BOUNTY_QUEST_IDS.has(quest.id) && this.getQuestScale(quest.id) === 'small')
       .sort(
         (a, b) =>
           this.stableQuestSortValue(`${town.id}:board:${a.id}`) -
@@ -20067,10 +21616,15 @@ export class SnakeGame implements QuestRuntime {
     if (!options.some((option) => option.id === questId)) {
       return { ok: false, message: 'That notice is no longer available.' };
     }
-    const accepted = this.questController.acceptSpecificQuestById(questId, this);
+    const accepted = this.questController.acceptBoardBounty(
+      questId,
+      this,
+      this.atmosphere.getState().worldDay,
+    );
     if (!accepted) {
-      return { ok: false, message: 'That notice has already been handled.' };
+      return { ok: false, message: 'That notice is unavailable or your journal is full.' };
     }
+    this.recordQuestOrigin(accepted.id, undefined, this.getCurrentTown()?.name + ' notice board');
     this.setActiveQuestMarkerQuestId(accepted.id);
     return { ok: true, message: `Accepted: ${accepted.label}.`, quest: accepted };
   }
@@ -20117,6 +21671,7 @@ export class SnakeGame implements QuestRuntime {
     if (!accepted) {
       return { ok: false, message: 'That job slipped away before you could accept it.' };
     }
+    this.recordQuestOrigin(accepted.id, actorId);
     this.setActiveQuestMarkerQuestId(accepted.id);
     return { ok: true, message: `Accepted: ${accepted.label}.`, quest: accepted };
   }
@@ -20139,11 +21694,7 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('quest.activeMarkerId', undefined);
       return true;
     }
-    const known = new Set([
-      ...this.questController.getAcceptedIds(),
-      ...this.questController.getActive().map((quest) => quest.id),
-      ...this.questController.getCompletedIds(),
-    ]);
+    const known = new Set(this.questController.getActive().map((quest) => quest.id));
     if (!known.has(questId)) {
       return false;
     }
@@ -20152,7 +21703,10 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getActiveQuestMarkerQuestId(): string | undefined {
-    return this.getFlag<string>('quest.activeMarkerId');
+    const tracked = this.getFlag<string>('quest.activeMarkerId');
+    return this.questController.getActive().some((quest) => quest.id === tracked)
+      ? tracked
+      : undefined;
   }
 
   getQuestObjectiveSummaries(questId: string): QuestObjectiveSummary[] {
@@ -20180,8 +21734,24 @@ export class SnakeGame implements QuestRuntime {
     return this.questController.getOffered();
   }
 
-  acceptOfferedQuest(): Quest | null {
-    return this.questController.acceptOffered(this);
+  private recordQuestOrigin(questId: string, actorId?: string, source?: string): void {
+    const actor = actorId ? this.actors.getActor(actorId) : undefined;
+    this.setFlag('quest.giver.' + questId, {
+      actorId: actor?.id,
+      name: actor?.displayName ?? source,
+      roomId: this.snake.currentRoomId,
+    });
+  }
+
+  acceptOfferedQuest(actorId?: string): Quest | null {
+    if (actorId && !this.canInteractWithActor(actorId)) return null;
+    const quest = this.questController.acceptOffered(this);
+    if (quest) {
+      this.recordQuestOrigin(quest.id, actorId);
+      if (!this.getCompletedQuestIds().includes(quest.id))
+        this.setActiveQuestMarkerQuestId(quest.id);
+    }
+    return quest;
   }
 
   rejectOfferedQuest(): void {
@@ -20267,8 +21837,136 @@ export class SnakeGame implements QuestRuntime {
     return Boolean(this.questController.acceptOffered(this));
   }
 
-  requestQuestFromGiver(roomId: string): QuestGiverRequest {
-    const turnIn = this.tryGetStagedQuestTurnIn(roomId);
+  private farmOrderDeliveryPlan(order: FarmOrder): Array<[string, number]> | null {
+    return planCropDelivery(
+      order,
+      this.inventory.getAllItems(),
+      (id) => resolveProduce(id)?.crop.id,
+    );
+  }
+
+  private isFarmOrderRecipient(actor: Actor): boolean {
+    if (
+      !this.getFlag<FarmOrder>(FARM_ORDER_FLAG) ||
+      !this.getActiveQuests().some((quest) => quest.id === FARM_ORDER_ID) ||
+      actor.hostility === 'hostile' ||
+      actor.hostility === 'dead' ||
+      !actorCanSpeakNow(actor) ||
+      actor.presence?.roomId !== this.snake.currentRoomId
+    )
+      return false;
+    const origin = this.getFlag<{ actorId?: string; roomId: string }>(
+      'quest.giver.' + FARM_ORDER_ID,
+    );
+    if (!origin) return false;
+    if (origin.actorId === actor.id) return true;
+    const original = origin.actorId ? this.actors.getActor(origin.actorId) : undefined;
+    return (
+      (!original ||
+        original.health?.state === 'dead' ||
+        original.hostility === 'dead' ||
+        original.flags.dead === true) &&
+      actor.presence.roomId === origin.roomId &&
+      this.getCurrentRoom().village?.archetype === 'farming' &&
+      (actor.role === 'resident' || actor.role === 'shopkeeper' || actor.role === 'questGiver')
+    );
+  }
+
+  getProfessionQuestForActor(actorId: string): Quest | null {
+    const actor = this.actors.getActor(actorId);
+    if (
+      !actor ||
+      actor.kind === 'animal' ||
+      actor.kind === 'enemy' ||
+      actor.hostility === 'hostile' ||
+      actor.hostility === 'dead' ||
+      !actorCanSpeakNow(actor) ||
+      actor.flags.questCrystalBound === true ||
+      actor.presence?.roomId !== this.snake.currentRoomId
+    )
+      return null;
+    const room = this.getCurrentRoom();
+    if (
+      room.village?.archetype === 'farming' &&
+      (actor.role === 'resident' || actor.role === 'shopkeeper') &&
+      !this.questController.getAcceptedIds().includes(FARM_HELP_ID) &&
+      this.farming
+        .cells(room.id)
+        .filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3 &&
+      CROPS.some(
+        (crop) =>
+          !crop.contraband &&
+          !crop.specialty &&
+          crop.seasons.includes(this.atmosphere.getState().season),
+      )
+    ) {
+      return this.registry.getById(FARM_HELP_ID) ?? null;
+    }
+    if (
+      room.village?.archetype === 'farming' &&
+      (actor.role === 'resident' || actor.role === 'shopkeeper')
+    ) {
+      const accepted = this.questController.getAcceptedIds();
+      const completed = this.questController.getCompletedIds();
+      if (completed.includes(FARM_HELP_ID) && !accepted.includes(FARM_HARVEST_ID))
+        return this.registry.getById(FARM_HARVEST_ID) ?? null;
+      if (
+        !accepted.includes(FARM_ORDER_ID) &&
+        CROPS.some(
+          (crop) =>
+            !crop.contraband &&
+            !crop.specialty &&
+            crop.seasons.includes(this.atmosphere.getState().season),
+        )
+      )
+        return this.registry.getById(FARM_ORDER_ID) ?? null;
+    }
+    if (
+      actor.species === 'moleman' &&
+      room.molemanDigSite &&
+      !this.questController.getAcceptedIds().includes('archaeology.museum-curator')
+    )
+      return this.registry.getById('archaeology.museum-curator') ?? null;
+    const candidates = PROFESSION_QUESTS[actor.role] ?? [];
+    const accepted = new Set(this.questController.getAcceptedIds());
+    const completed = new Set(this.questController.getCompletedIds());
+    // A stable actor hash makes availability differ between NPCs without rerolling
+    // each time the menu opens. Trust provides a second way to unlock work.
+    const trust =
+      actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust;
+    if (this.stableQuestSortValue(actor.id + ':profession-quest') % 100 >= 45 && trust < 10)
+      return null;
+    const eligible = candidates.filter(
+      (id) =>
+        isQuestInCirculation(id) && !accepted.has(id) && this.canOfferQuestFromGiver(id, room.id),
+    );
+    if (actor.role === 'potionMaker' || actor.role === 'wizard') {
+      const next = candidates.find((id) => !completed.has(id));
+      return next && eligible.includes(next) ? (this.registry.getById(next) ?? null) : null;
+    }
+    const id = eligible.sort(
+      (a, b) => this.stableQuestSortValue(actor.id + a) - this.stableQuestSortValue(actor.id + b),
+    )[0];
+    return id ? (this.registry.getById(id) ?? null) : null;
+  }
+
+  requestQuestFromActor(actorId: string): QuestGiverRequest {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || !this.canInteractWithActor(actorId)) return { quest: null, state: 'none' };
+    if (actor.role === 'questGiver')
+      return this.requestQuestFromGiver(this.snake.currentRoomId, actorId);
+    const candidate = this.getProfessionQuestForActor(actorId);
+    if (!candidate) return { quest: null, state: 'none' };
+    const quest = this.questController.offerSpecificQuestById(
+      candidate.id,
+      this,
+      this.snake.currentRoomId,
+    );
+    return { quest, state: quest ? 'available' : 'none' };
+  }
+
+  requestQuestFromGiver(roomId: string, actorId?: string): QuestGiverRequest {
+    const turnIn = this.tryGetStagedQuestTurnIn(roomId, actorId);
     if (turnIn) {
       return turnIn;
     }
@@ -20284,7 +21982,15 @@ export class SnakeGame implements QuestRuntime {
         state: 'active',
       };
     }
-    return this.questController.getQuestForGiver(roomId, this);
+    return this.questController.getQuestForGiver(
+      roomId,
+      this,
+      (quest) =>
+        !BOUNTY_QUEST_IDS.has(quest.id) &&
+        !PROFESSION_QUEST_IDS.has(quest.id) &&
+        !CONTEXT_ONLY_QUEST_IDS.has(quest.id) &&
+        !getStoryQuestDefinition(quest.id),
+    );
   }
 
   private getQuestScale(questId: string): 'small' | 'large' {
@@ -20309,10 +22015,20 @@ export class SnakeGame implements QuestRuntime {
     const selectedQuestId = this.getFlag<string>(key);
     const offerable = this.questController
       .getOfferableQuests(this, this.snake.currentRoomId)
-      .filter((candidate) => !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id))
+      .filter(
+        (candidate) =>
+          !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) &&
+          !CONTEXT_ONLY_QUEST_IDS.has(candidate.id) &&
+          !PROFESSION_QUEST_IDS.has(candidate.id) &&
+          !BOUNTY_QUEST_IDS.has(candidate.id),
+      )
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
-      return offerable.find((quest) => quest.id === selectedQuestId) ?? null;
+      const assigned = offerable.find((quest) => quest.id === selectedQuestId);
+      if (assigned) return assigned;
+      if (this.questController.getAcceptedIds().includes(selectedQuestId)) return null;
+      // An old save may have an assignment removed by the offer-policy overhaul.
+      this.setFlag(key, undefined);
     }
     const quest = offerable.sort(
       (a, b) =>
@@ -20354,11 +22070,46 @@ export class SnakeGame implements QuestRuntime {
       questId === 'find-my-baby' ||
       questId === 'goblin-ledger-debt' ||
       questId === 'freak-you' ||
+      questId === FARM_HELP_ID ||
+      questId === FARM_HARVEST_ID ||
+      questId === FARM_ORDER_ID ||
+      questId === MAPPED_TREASURE_ID ||
+      questId === 'starforged-heliopause' ||
       getStoryQuestDefinition(questId) !== undefined
     );
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === MAPPED_TREASURE_ID)
+      return Boolean(
+        parseCoordinateRoomId(giverRoomId) && this.findMappedTreasureRoom(giverRoomId),
+      );
+    if (questId === FARM_HARVEST_ID || questId === FARM_ORDER_ID)
+      return (
+        giverRoomId === this.snake.currentRoomId &&
+        this.getCurrentRoom().village?.archetype === 'farming' &&
+        (questId !== FARM_ORDER_ID ||
+          CROPS.some(
+            (crop) =>
+              !crop.contraband &&
+              !crop.specialty &&
+              crop.seasons.includes(this.atmosphere.getState().season),
+          ))
+      );
+    if (questId === FARM_HELP_ID)
+      return (
+        giverRoomId === this.snake.currentRoomId &&
+        this.world.peekCachedRoom(giverRoomId)?.village?.archetype === 'farming' &&
+        this.farming
+          .cells(giverRoomId)
+          .filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop).length >= 3 &&
+        CROPS.some(
+          (crop) =>
+            !crop.contraband &&
+            !crop.specialty &&
+            crop.seasons.includes(this.atmosphere.getState().season),
+        )
+      );
     if (questId === FISHING_DERBY_QUEST_ID) {
       return (
         giverRoomId === this.snake.currentRoomId &&
@@ -20387,7 +22138,89 @@ export class SnakeGame implements QuestRuntime {
     if (!giverRoomId) {
       return;
     }
-    if (quest.id === 'tax-collector-future-body') {
+    if (quest.id === MAPPED_TREASURE_ID) {
+      const target = this.findMappedTreasureRoom(giverRoomId);
+      if (target)
+        this.setFlag(MAPPED_TREASURE_FLAG, {
+          roomId: target,
+          collected: false,
+          rejectedRooms: [],
+        } satisfies MappedTreasure);
+    } else if (quest.id === FARM_ORDER_ID) {
+      const seasonal = CROPS.filter(
+        (crop) =>
+          !crop.contraband &&
+          !crop.specialty &&
+          crop.seasons.includes(this.atmosphere.getState().season),
+      );
+      const crop =
+        seasonal[this.stableQuestSortValue(giverRoomId + ':harvest-order') % seasonal.length];
+      if (crop) {
+        this.setFlag(FARM_ORDER_FLAG, {
+          cropId: crop.id,
+          label: crop.label,
+          quantity: 4,
+        } satisfies FarmOrder);
+        this.setFlag('ui.questInteraction', {
+          message: `Harvest Order: bring back 4 ${crop.label}. Any quality counts.`,
+        });
+      }
+    } else if (quest.id === 'magic-first-spell') {
+      if (
+        !(this.getFlag<string[]>('arcane.spellbook.known') ?? []).length &&
+        !this.inventory.getItemCount('spell-tome-arcane-pulse')
+      )
+        this.addItem('spell-tome-arcane-pulse', 1);
+    } else if (quest.id === 'alchemy-basics') {
+      if (!quest.isCompleted(this)) {
+        const alchemy = this.getFlag<{ knownRecipes?: string[]; placedStation?: unknown }>(
+          ALCHEMY_STATE_FLAG,
+        );
+        if (
+          !alchemy?.knownRecipes?.includes('phase') &&
+          !this.inventory.getItemCount('recipe-scroll-phase')
+        )
+          this.addItem('recipe-scroll-phase', 1);
+        if (!alchemy?.placedStation && !this.inventory.getItemCount(ALCHEMY_STATION_ITEM_ID))
+          this.addItem(ALCHEMY_STATION_ITEM_ID, 1);
+        for (const id of ['ingredient-pearl-apple', 'ingredient-quartz', 'ingredient-dew']) {
+          if (!this.inventory.getItemCount(id)) this.addItem(id, 1);
+        }
+      }
+    } else if (quest.id === FARM_HELP_ID) {
+      const crop = CROPS.find(
+        (entry) =>
+          !entry.contraband &&
+          !entry.specialty &&
+          entry.seasons.includes(this.atmosphere.getState().season),
+      );
+      const cells = this.farming
+        .cells(giverRoomId)
+        .filter((cell) => cell.tutorialPlot && !cell.tutorialOwnerId && !cell.crop)
+        .slice(0, 3);
+      if (!crop || cells.length !== 3) return;
+      for (const cell of cells) {
+        cell.tutorialOwnerId = this.localPlayerId;
+        this.farming.touch(giverRoomId, cell);
+      }
+      const state: FarmHelpState = {
+        roomId: giverRoomId,
+        seedItemId: crop.seedItemId,
+        plots: cells.map(({ x, y }) => ({ x, y })),
+      };
+      this.setFlag(FARM_HELP_FLAG, state);
+      this.inventory.addItem(crop.seedItemId, 3);
+      if (
+        !this.inventory.getItemCount('watering-can') &&
+        !this.inventory.getItemCount('garden-watering-can')
+      )
+        this.inventory.addItem('watering-can', 1);
+      this.setFlag('farm.canCharges', 8);
+      this.setFlag('ui.questInteraction', {
+        message:
+          'Plant and water the three assigned empty village plots. Seeds and water provided.',
+      });
+    } else if (quest.id === 'tax-collector-future-body') {
       this.startTaxCollectorQuest(giverRoomId);
     } else if (quest.id === 'find-my-baby') {
       this.startFindMyBabyQuest(giverRoomId);
@@ -20409,12 +22242,50 @@ export class SnakeGame implements QuestRuntime {
     if (!activeQuestId) {
       return markers;
     }
-    const filtered = markers.filter((marker) => marker.questId === activeQuestId);
-    return filtered.length > 0 ? filtered : markers;
+    return markers.filter((marker) => marker.questId === activeQuestId);
   }
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const mapped = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
+    if (
+      mapped &&
+      !mapped.collected &&
+      this.getActiveQuests().some((quest) => quest.id === MAPPED_TREASURE_ID)
+    )
+      markers.push({
+        questId: MAPPED_TREASURE_ID,
+        roomId: mapped.roomId,
+        kind: 'target',
+        label: 'Mapped treasure',
+        color: 0xffd166,
+      });
+    const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG);
+    const origin = this.getFlag<{ actorId?: string; roomId: string }>(
+      'quest.giver.' + FARM_ORDER_ID,
+    );
+    if (order && origin && this.getActiveQuests().some((quest) => quest.id === FARM_ORDER_ID)) {
+      const actor = origin.actorId ? this.actors.getActor(origin.actorId) : undefined;
+      const current = actor?.presence?.roomId;
+      const roomId = current && this.visitedRooms.has(current) ? current : origin.roomId;
+      markers.push({
+        questId: FARM_ORDER_ID,
+        roomId,
+        kind: 'turn-in',
+        label: 'Produce customer',
+        color: 0x5dd6a2,
+      });
+    }
+    const farmHelp = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+    if (farmHelp && this.getActiveQuests().some((quest) => quest.id === FARM_HELP_ID)) {
+      markers.push({
+        questId: FARM_HELP_ID,
+        roomId: farmHelp.roomId,
+        kind: 'target',
+        label: 'Village teaching fields',
+        color: 0xffd166,
+      });
+    }
     const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
     if (derby && !derby.result)
       markers.push({
@@ -20432,7 +22303,7 @@ export class SnakeGame implements QuestRuntime {
         if (instance.stage === 'return-to-giver') {
           markers.push({
             questId: instance.questId,
-            roomId: instance.giverRoomId,
+            roomId: this.stagedReturnRoom(instance),
             kind: 'turn-in',
             label: 'Tax Collector',
             color: 0x5dd6a2,
@@ -20454,7 +22325,9 @@ export class SnakeGame implements QuestRuntime {
         const carrying = instance.stage === 'carry-baby' || instance.carriedItemId === 'quest-baby';
         markers.push({
           questId: instance.questId,
-          roomId: carrying ? instance.giverRoomId : (instance.targetRoomId ?? instance.giverRoomId),
+          roomId: carrying
+            ? this.stagedReturnRoom(instance)
+            : (instance.targetRoomId ?? instance.giverRoomId),
           kind: carrying ? 'turn-in' : 'target',
           label: carrying ? 'Parent' : 'Baby',
           color: carrying ? 0x5dd6a2 : 0x9ad1ff,
@@ -20475,7 +22348,9 @@ export class SnakeGame implements QuestRuntime {
           instance.carriedItemId === 'goblin-ledger-stamp';
         markers.push({
           questId: instance.questId,
-          roomId: carrying ? instance.giverRoomId : (instance.targetRoomId ?? instance.giverRoomId),
+          roomId: carrying
+            ? this.stagedReturnRoom(instance)
+            : (instance.targetRoomId ?? instance.giverRoomId),
           kind: carrying ? 'turn-in' : 'target',
           label: carrying ? 'Goblin Clerk' : 'Ledger Stamp',
           color: carrying ? 0xb6ff6a : 0xffd166,
@@ -20486,7 +22361,7 @@ export class SnakeGame implements QuestRuntime {
           questId: instance.questId,
           roomId:
             instance.stage === 'return-to-giver'
-              ? instance.giverRoomId
+              ? this.stagedReturnRoom(instance)
               : (bossRoomId ?? instance.targetRoomId ?? instance.giverRoomId),
           kind: instance.stage === 'return-to-giver' ? 'turn-in' : 'danger',
           label: instance.stage === 'return-to-giver' ? 'Time Traveler' : 'Freak You',
@@ -20695,6 +22570,35 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getQuestSubtasks(questId: string): string[] {
+    if (questId === MAPPED_TREASURE_ID) {
+      const target = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
+      return target
+        ? [target.collected ? '[x] Recover the marked treasure' : '[ ] Recover the marked treasure']
+        : [];
+    }
+    if (questId === FARM_ORDER_ID) {
+      const order = this.getFlag<FarmOrder>(FARM_ORDER_FLAG);
+      if (!order) return [];
+      if (this.getCompletedQuestIds().includes(questId))
+        return [`[x] Delivered ${order.quantity} ${order.label}`];
+      const count = this.inventory
+        .getAllItems()
+        .reduce((sum, [id, n]) => sum + (resolveProduce(id)?.crop.id === order.cropId ? n : 0), 0);
+      return [
+        `${count >= order.quantity ? '[x]' : '[ ]'} Gather ${order.label} (${Math.min(count, order.quantity)}/${order.quantity})`,
+        '[ ] Return to the farmer and deliver produce',
+      ];
+    }
+    if (questId === FARM_HELP_ID) {
+      const state = this.getFlag<FarmHelpState>(FARM_HELP_FLAG);
+      if (!state) return [];
+      const planted = state.plots.filter((plot) => plot.planted).length;
+      const watered = state.plots.filter((plot) => plot.watered).length;
+      return [
+        `${planted === 3 ? '[x]' : '[ ]'} Plant village crops (${planted}/3)`,
+        `${watered === 3 ? '[x]' : '[ ]'} Water planted crops (${watered}/3)`,
+      ];
+    }
     if (questId === FISHING_DERBY_QUEST_ID) {
       const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
       if (!derby) return [];
@@ -20716,7 +22620,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const instance = this.getStagedQuestInstances().find((quest) => quest.questId === questId);
     if (!instance) {
-      return [];
+      return counterQuestSubtasks(questId, this);
     }
     if (instance.stage === 'failed') {
       return [`[!] Failed: ${instance.failureReason ?? 'quest failed'}`];
@@ -21199,7 +23103,13 @@ export class SnakeGame implements QuestRuntime {
   getEnemies(roomId: string) {
     if (this.replicaSnapshot)
       return [...(this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])];
-    return this.enemies.getEnemiesInRoom(roomId);
+    return this.enemies.getEnemiesInRoom(roomId).map((enemy) => {
+      if (!['enemy', 'npc-hostile', 'goblin', 'duelist'].includes(enemy.encounterKind ?? ''))
+        return enemy;
+      const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
+      const visualIdentity = actor ? actorVisualIdentity(actor) : undefined;
+      return visualIdentity ? { ...enemy, visualIdentity } : enemy;
+    });
   }
 
   getAnimals(roomId: string) {
@@ -21470,6 +23380,7 @@ export class SnakeGame implements QuestRuntime {
       fuseTicks: BOMB_FUSE_TICKS,
       radius: BOMB_RADIUS_TILES,
       damage: BOMB_DAMAGE_HEARTS,
+      ownerPlayerId: this.localPlayerId,
     };
     const bombs = this.bombs.get(roomId) ?? [];
     bombs.push(bomb);
@@ -21898,7 +23809,50 @@ export class SnakeGame implements QuestRuntime {
     return placed;
   }
 
-  firePlayerShot(direction: Vector2Like, presentationId?: number): boolean {
+  /** Presentation-only Longshot preview uses the same swept cells as actual projectiles. */
+  previewLongshotAim(direction: Vector2Like): {
+    cells: { roomId: string; position: Vector2Like }[];
+    blocked: boolean;
+  } {
+    const weapon = getAdvancedFirearm(this.inventory.getEquipped('weapon'));
+    const head = this.snake.bodySegments[0];
+    const aim = normalizedAim(direction);
+    if (weapon?.id !== 'weapon-sniper' || !head || !aim) return { cells: [], blocked: false };
+    const room = this.getCurrentRoom();
+    const origin = this.worldToLocalInRoom(room.id, head);
+    const cells: { roomId: string; position: Vector2Like }[] = [];
+    for (const point of traceProjectileCells(origin, {
+      x: origin.x + aim.x * weapon.range,
+      y: origin.y + aim.y * weapon.range,
+    })) {
+      const resolved = resolveProjectileRoomCell(room.id, room, point, this.config.grid, (id) =>
+        this.world.peekCachedRoom(id),
+      );
+      if (!resolved || this.isCombatProjectileBlocked(resolved.room, resolved.cell)) {
+        return { cells, blocked: true };
+      }
+      cells.push({ roomId: resolved.roomId, position: resolved.cell });
+    }
+    return { cells, blocked: false };
+  }
+
+  hasAdvancedFirearmEquipped(): boolean {
+    return Boolean(getAdvancedFirearm(this.inventory.getEquipped('weapon')));
+  }
+
+  hasPlayerMeleeEquipped(): boolean {
+    return this.inventory.getEquipped('weapon') === PLAYER_SABRE.id;
+  }
+
+  firePlayerShot(
+    direction: Vector2Like,
+    presentationId?: number,
+    aim?: Vector2Like,
+    aimDistance?: number,
+  ): boolean {
+    if (this.hasPlayerMeleeEquipped()) {
+      return this.swingPlayerSword(direction);
+    }
     const active = this.powerupState;
     const hasGunEquipped = Boolean(this.getFlag<boolean>('equipment.gunEnabled'));
     const hasLegacyGunPowerup = Boolean(active && active.kind === 'gun' && active.remaining > 0);
@@ -21911,12 +23865,85 @@ export class SnakeGame implements QuestRuntime {
     if (!head) {
       return false;
     }
-    const [roomX, roomY] = this.snake.currentRoomId.split(',').map(Number);
-    const localHead = {
-      x: head.x - roomX * this.config.grid.cols,
-      y: head.y - roomY * this.config.grid.rows,
-    };
+    const localHead = this.worldToLocal(this.snake.currentRoomId, head);
     const room = this.world.getRoom(this.snake.currentRoomId);
+    const firearm = hasGunEquipped
+      ? getAdvancedFirearm(this.inventory.getEquipped('weapon'))
+      : undefined;
+    if (firearm) {
+      if (!this.isLocalPlayerInWorld() || this.isAirborne()) return false;
+      const now = Number(this.getFlag<number>('timeMs') ?? 0);
+      const readyAt = Number(this.getFlag<number>('combat.firearmReadyAtMs') ?? 0);
+      if (now < readyAt) return false;
+      const directions = firearmDirections(firearm, direction, aim);
+      if (!directions.length) return false;
+      if (firearm.ammoItemId && !this.inventory.removeItem(firearm.ammoItemId, 1)) {
+        this.setFlag('ui.questInteraction', { message: 'No bombs in your pack.' });
+        return false;
+      }
+      for (const heading of directions) {
+        const flight = firearmFlight(firearm);
+        if (firearm.lob) {
+          const distance = Number.isFinite(aimDistance)
+            ? Math.max(1, Math.min(firearm.range, aimDistance!))
+            : firearm.range;
+          const target = {
+            x: Math.max(
+              0,
+              Math.min(this.config.grid.cols - 1, Math.round(localHead.x + heading.x * distance)),
+            ),
+            y: Math.max(
+              0,
+              Math.min(this.config.grid.rows - 1, Math.round(localHead.y + heading.y * distance)),
+            ),
+          };
+          const delta = { x: target.x - localHead.x, y: target.y - localHead.y };
+          const length = Math.hypot(delta.x, delta.y);
+          if (length === 0) {
+            this.queueProjectileBlast(
+              {
+                id: 'grenade-at-head',
+                roomId: room.id,
+                position: localHead,
+                direction: heading,
+                owner: 'player',
+                ownerPlayerId: this.localPlayerId,
+                flight,
+              },
+              target,
+            );
+          } else {
+            this.enemies.fireAdvancedProjectile(
+              room.id,
+              localHead,
+              delta,
+              { ...flight, remaining: length },
+              this.localPlayerId,
+            );
+          }
+        } else {
+          this.enemies.fireAdvancedProjectile(
+            room.id,
+            localHead,
+            heading,
+            flight,
+            this.localPlayerId,
+          );
+        }
+      }
+      this.setFlag('combat.firearmReadyAtMs', now + firearm.cooldownMs);
+      const heading = directions[Math.floor(directions.length / 2)]!;
+      this.setFlag('ui.playerShot', {
+        presentationId,
+        x: head.x,
+        y: head.y,
+        roomId: room.id,
+        dx: heading.x,
+        dy: heading.y,
+        style: 'bullet',
+      });
+      return true;
+    }
     if (hasFootball && !hasGunEquipped && !hasLegacyGunPowerup) {
       const football = this.spawnFootball(this.snake.currentRoomId, localHead, direction);
       if (!football) {
@@ -21936,7 +23963,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const shotNpc = this.findVisibleNpcInLineOfFire(room, localHead, direction);
     if (shotNpc) {
-      this.turnVisibleNpcHostileFromShot(shotNpc.profile, shotNpc.position);
+      this.turnVisibleNpcHostileFromCombat(shotNpc.profile, shotNpc.position);
       const fired = this.firePlayerBulletAndHandleDefeats(localHead, direction);
       if (fired) {
         this.setFlag('ui.playerShot', {
@@ -22030,6 +24057,287 @@ export class SnakeGame implements QuestRuntime {
     return fired;
   }
 
+  /** Resolve a close-range attack on the same authoritative path as an ordinary shot. */
+  private swingPlayerSword(direction: Vector2Like): boolean {
+    if (
+      this.runtimeMode === 'client-replica' ||
+      !this.isLocalPlayerInWorld() ||
+      this.getPlayerHealth().current <= 0 ||
+      this.getFlag('vehicle.active') ||
+      !Number.isInteger(direction.x) ||
+      !Number.isInteger(direction.y) ||
+      Math.abs(direction.x) + Math.abs(direction.y) !== 1
+    ) {
+      return false;
+    }
+    const head = this.snake.bodySegments[0];
+    if (!head) return false;
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    if (now < Number(this.getFlag<number>('combat.firearmReadyAtMs') ?? 0)) return false;
+
+    const room = this.world.getRoom(this.snake.currentRoomId);
+    const origin = this.worldToLocal(room.id, head);
+    const facing = this.chooseActorAttackFacing(origin, {
+      x: origin.x + direction.x,
+      y: origin.y + direction.y,
+    });
+    const { cells } = this.resolveActorSwordFootprint(room, origin, facing);
+    const hitKeys = new Set(cells.map(vectorKey));
+    const matches = (cell: Vector2Like): boolean => hitKeys.has(vectorKey(cell));
+    const modifiers = this.getSpecialGameplayModifiers();
+    const damage = Math.max(1, PLAYER_SABRE.damage + modifiers.meleeDamageBonus);
+    this.setFlag(
+      'combat.firearmReadyAtMs',
+      now + Math.round(PLAYER_SABRE.cooldownMs * modifiers.weaponCooldownScalar),
+    );
+
+    // Snapshot the shells before damage so a defeated shell cannot be struck again as an NPC.
+    const enemies = this.enemies.getEnemiesInRoom(room.id);
+    const shellIds = new Set<string>();
+    for (const enemy of enemies) {
+      if (enemy.actorId) shellIds.add(enemy.actorId);
+      const relationshipId = this.getRelationshipIdFromHostileNpc(enemy.id);
+      if (relationshipId) shellIds.add(relationshipId);
+    }
+    for (const enemy of enemies) {
+      const body = enemy.body?.length ? enemy.body : [enemy.position];
+      if (!body.some(matches)) continue;
+      this.applyCombatDamage({
+        target: { kind: 'enemy', id: enemy.id, roomId: room.id, position: enemy.position },
+        hearts: damage,
+        source: 'melee',
+      });
+    }
+    this.damageBossesMatching(room.id, matches, damage, undefined, 'melee');
+    for (const player of this.getPlayers()) {
+      if (
+        player.id === this.localPlayerId ||
+        !isPlayerInWorld(player) ||
+        player.snake.currentRoomId !== room.id ||
+        this.getPlayerVehicle(player)?.kind === 'helicopter' ||
+        !player.snake.bodySegments.some((segment) =>
+          matches(this.worldToLocalInRoom(room.id, segment)),
+        )
+      )
+        continue;
+      const result = this.runForPlayer(player.id, () =>
+        this.resolveBulletClockDamage(1, 'player', damage, 'sword'),
+      );
+      if (result) this.pendingCombatResults.set(player.id, result);
+      if (result?.status === 'dead') player.alive = false;
+    }
+    for (const animal of this.animals.getAnimalsInRoom(room.id)) {
+      if (matches(animal.position))
+        this.applyCombatDamage({
+          target: { kind: 'animal', id: animal.id, roomId: room.id, position: animal.position },
+          hearts: damage,
+          source: 'melee',
+        });
+    }
+    const seen = new Set<string>();
+    for (const candidate of this.collectDamageableNpcCandidates(room)) {
+      const id = candidate.profile.actorId ?? candidate.profile.id;
+      if (seen.has(id) || shellIds.has(id) || shellIds.has(candidate.profile.id)) continue;
+      seen.add(id);
+      const position = this.getRelationshipNpcBodyPosition(
+        candidate.profile,
+        candidate.position,
+        room.id,
+      );
+      if (matches(position)) {
+        this.damageVisibleNpcFromCombat(candidate.profile, position, damage, 'melee', room.id);
+      }
+    }
+    this.setFlag('ui.playerShot', {
+      x: head.x,
+      y: head.y,
+      roomId: room.id,
+      dx: direction.x,
+      dy: direction.y,
+      style: 'sword',
+      cells,
+    });
+    return true;
+  }
+
+  private withProjectileOwner<T>(ownerId: string | undefined, operation: () => T): T {
+    return ownerId && ownerId !== this.localPlayerId && this.getPlayer(ownerId)
+      ? this.runForPlayer(ownerId, operation)
+      : operation();
+  }
+
+  private queueProjectileBlast(bullet: BulletInstance, position: Vector2Like): void {
+    const flight = bullet.flight;
+    if (!flight?.blastRadius) return;
+    const room = this.world.getRoom(bullet.roomId);
+    if (!room.layout[position.y]?.[position.x]) return;
+    const bombs = this.bombs.get(bullet.roomId) ?? [];
+    bombs.push({
+      id: `bomb-${this.bombIdCounter++}`,
+      roomId: bullet.roomId,
+      position,
+      fuseTicks: flight.fuseTicks ?? 1,
+      radius: flight.blastRadius,
+      damage: flight.damage,
+      ownerPlayerId: bullet.ownerPlayerId,
+      attribution: bullet.owner === 'enemy' ? 'world' : 'player',
+      sourceActorId: bullet.actorShot?.sourceActorId,
+    });
+    this.bombs.set(bullet.roomId, bombs);
+  }
+
+  /** Shared world contact for moving player shots. Enemy shells are handled first by EnemyManager. */
+  private resolveProjectileWorldContact(
+    bullet: BulletInstance,
+    position: Vector2Like,
+    hitIds?: Set<string>,
+  ): boolean {
+    const roomId = bullet.roomId;
+    const world = this.localToWorld(roomId, position);
+    const damage = bullet.flight?.damage ?? 1;
+    const blast = Boolean(bullet.flight?.blastRadius);
+    const attribution = bullet.owner === 'player' ? 'player' : 'world';
+    if (this.bosses.getBossAtPosition(world, roomId)) {
+      if (!blast)
+        this.damageBossesMatching(
+          roomId,
+          (cell) => cell.x === position.x && cell.y === position.y,
+          damage,
+          (id) => {
+            const key = `boss:${id}`;
+            if (hitIds?.has(key)) return false;
+            hitIds?.add(key);
+            return true;
+          },
+          'gun',
+          attribution,
+        );
+      return true;
+    }
+    // Preserve classic revolver targeting; advanced projectiles use actual point contacts.
+    if (!bullet.flight) return false;
+    const vehicles = this.getCollisionVehicles(roomId).filter(({ cells }) =>
+      cells.some((cell) => cell.x === position.x && cell.y === position.y),
+    );
+    if (vehicles.length) {
+      if (!blast) {
+        for (const { car, roomId: vehicleRoom } of vehicles) {
+          const key = `vehicle:${car.id}`;
+          if (hitIds?.has(key)) continue;
+          hitIds?.add(key);
+          this.applyCombatDamage({
+            target: { kind: 'vehicle', id: car.id, roomId: vehicleRoom, position },
+            hearts: damage,
+            source: 'gun',
+            attribution,
+          });
+        }
+      }
+      return true;
+    }
+    const animal = this.animals
+      .getAnimalsInRoom(roomId)
+      .find(
+        (candidate) => candidate.position.x === position.x && candidate.position.y === position.y,
+      );
+    if (animal) {
+      const key = `animal:${animal.id}`;
+      if (!blast && !hitIds?.has(key)) {
+        hitIds?.add(key);
+        this.applyCombatDamage({
+          target: { kind: 'animal', id: animal.id, roomId, position },
+          hearts: damage,
+          source: 'gun',
+          attribution,
+        });
+      }
+      return true;
+    }
+    if (attribution === 'world') return false;
+    const room = this.world.getRoom(roomId);
+    const npc = this.collectDamageableNpcCandidates(room).find((candidate) => {
+      const cell = this.getRelationshipNpcBodyPosition(
+        candidate.profile,
+        candidate.position,
+        roomId,
+      );
+      return cell.x === position.x && cell.y === position.y;
+    });
+    if (!npc) return false;
+    const key = `actor:${npc.profile.actorId ?? npc.profile.id}`;
+    if (!blast && !hitIds?.has(key)) {
+      hitIds?.add(key);
+      this.damageVisibleNpcFromCombat(npc.profile, position, damage, 'shot', roomId);
+    }
+    return true;
+  }
+
+  private damageVisibleNpcFromCombat(
+    profile: RelationshipCandidateProfile,
+    position: Vector2Like,
+    damage: number,
+    source: 'shot' | 'blast' | 'impact' | 'melee',
+    roomId = this.snake.currentRoomId,
+  ): CombatDamageResult {
+    this.turnVisibleNpcHostileFromCombat(profile, position, source, roomId);
+    const enemy = this.enemies
+      .getEnemiesInRoom(roomId)
+      .find(
+        (entry) =>
+          entry.id === `npc-hostile:${profile.id}` ||
+          (profile.actorId !== undefined && entry.actorId === profile.actorId),
+      );
+    if (!enemy) return { hit: false, defeated: false };
+    return this.applyCombatDamage({
+      target: { kind: 'enemy', id: enemy.id, roomId, position },
+      hearts: damage,
+      source:
+        source === 'shot'
+          ? 'gun'
+          : source === 'impact'
+            ? 'car'
+            : source === 'melee'
+              ? 'melee'
+              : 'bomb',
+    });
+  }
+
+  /** Match the footprint once per boss, not once per occupied body segment. */
+  private damageBossesMatching(
+    roomId: string,
+    matches: (position: Vector2Like) => boolean,
+    hearts: number,
+    canHit: (id: string) => boolean = () => true,
+    source: CombatDamageSource = 'gun',
+    attribution: 'player' | 'world' = 'player',
+  ): string[] {
+    const defeated: string[] = [];
+    const room = this.world.getRoom(roomId);
+    for (const boss of this.bosses.getBossesInRoom(roomId)) {
+      if (
+        !boss.body.some((segment) => {
+          const local = this.worldToLocalInRoom(roomId, segment);
+          return Boolean(room.layout[local.y]?.[local.x]) && matches(local);
+        }) ||
+        !canHit(boss.id)
+      )
+        continue;
+      const hit = this.applyCombatDamage({
+        target: {
+          kind: 'boss',
+          id: boss.id,
+          roomId,
+          position: this.worldToLocal(roomId, boss.body[0]!),
+        },
+        hearts,
+        source,
+        attribution,
+      });
+      if (hit.defeated) defeated.push(boss.id);
+    }
+    return defeated;
+  }
+
   damageCarImpactAt(
     roomId: string,
     cells: readonly Vector2Like[],
@@ -22061,43 +24369,86 @@ export class SnakeGame implements QuestRuntime {
       options.cooldowns?.set(id, nowMs);
       return true;
     };
+    result.defeated.push(
+      ...this.damageBossesMatching(
+        roomId,
+        (position) => hitKeys.has(`${position.x},${position.y}`),
+        CAR_IMPACT_DAMAGE_HEARTS,
+        (id) => canHit(`boss:${id}`),
+        'car',
+      ),
+    );
+    const shells = new Set(this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.actorId));
     for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
-      if (!hitKeys.has(`${enemy.position.x},${enemy.position.y}`)) continue;
+      if (
+        !(enemy.body?.length ? enemy.body : [enemy.position]).some((part) =>
+          hitKeys.has(`${part.x},${part.y}`),
+        )
+      )
+        continue;
       if (!canHit(`enemy:${enemy.id}`)) continue;
       result.enemiesHit += 1;
-      const hit = this.enemies.damageEnemyAt(
-        roomId,
-        this.localToWorld(roomId, enemy.position),
-        CAR_IMPACT_DAMAGE_HEARTS,
-      );
+      const hit = this.applyCombatDamage({
+        target: { kind: 'enemy', id: enemy.id, roomId, position: enemy.position },
+        hearts: CAR_IMPACT_DAMAGE_HEARTS,
+        source: 'car',
+        attribution: options.driverPlayerId === null ? 'world' : 'player',
+      });
       if (hit.defeated) {
-        this.markEnemyActorDefeated(hit.defeated);
-        result.defeated.push(hit.defeated.id);
-        if (options.driverPlayerId !== null) {
-          this.setFlag('achievement.enemyDefeated', {
-            enemyId: hit.defeated.id,
-            method: 'car',
-            roomId,
-          });
-          this.setFlag('achievement.vehicleEnemyRunOver', { enemyId: hit.defeated.id });
-        }
+        result.defeated.push(enemy.id);
+        if (options.driverPlayerId !== null)
+          this.setFlag('achievement.vehicleEnemyRunOver', { enemyId: enemy.id });
       }
     }
     for (const animal of this.animals.getAnimalsInRoom(roomId)) {
       if (!hitKeys.has(`${animal.position.x},${animal.position.y}`)) continue;
       if (!canHit(`animal:${animal.id}`)) continue;
       result.animalsHit += 1;
-      this.animals.damageAnimal(roomId, animal.position, CAR_IMPACT_DAMAGE_HEARTS);
+      // Preserve traffic's no-hunting-reward behavior, including player-driven impacts.
+      this.applyCombatDamage({
+        target: { kind: 'animal', id: animal.id, roomId, position: animal.position },
+        hearts: CAR_IMPACT_DAMAGE_HEARTS,
+        source: 'car',
+        attribution: 'world',
+      });
     }
-    for (const candidate of this.collectRoomNpcBodyCandidates(room)) {
-      const position = this.getRelationshipNpcBodyPosition(candidate.profile, candidate.position);
+    for (const candidate of this.collectDamageableNpcCandidates(room)) {
+      const id = candidate.profile.actorId ?? candidate.profile.id;
+      if (shells.has(id)) continue;
+      const position = this.getRelationshipNpcBodyPosition(
+        candidate.profile,
+        candidate.position,
+        roomId,
+      );
       if (!hitKeys.has(`${position.x},${position.y}`)) continue;
-      if (!canHit(`npc:${candidate.profile.id}`)) continue;
+      if (!canHit(`npc:${id}`)) continue;
       result.npcsHit += 1;
-      for (let i = 0; i < CAR_IMPACT_DAMAGE_HEARTS; i += 1) {
-        this.damageVisibleNpcActor(candidate.profile, position);
+      if (options.driverPlayerId === null) {
+        // Unowned traffic damages the actual actor without inventing a player assault or loot.
+        const actorId =
+          candidate.profile.actorId ?? this.ensureRelationshipActorForProfile(candidate.profile);
+        const actor = this.actors.getActor(actorId);
+        if (actor) {
+          const max = Math.max(1, actor.health?.max ?? 3);
+          const current = Math.max(0, (actor.health?.current ?? max) - CAR_IMPACT_DAMAGE_HEARTS);
+          this.actors.registry.update(actorId, (entry) => ({
+            ...entry,
+            health: { current, max, state: current <= 0 ? 'dead' : 'wounded' },
+            hostility: current <= 0 ? 'dead' : entry.hostility,
+            flags: current <= 0 ? { ...entry.flags, dead: true } : entry.flags,
+          }));
+          if (current <= 0) result.defeated.push(actorId);
+        }
+      } else {
+        const hit = this.damageVisibleNpcFromCombat(
+          candidate.profile,
+          position,
+          CAR_IMPACT_DAMAGE_HEARTS,
+          'impact',
+          roomId,
+        );
+        if (hit.defeated) result.defeated.push(id);
       }
-      if (options.driverPlayerId !== null) this.angerNpc(roomId, 'shot');
     }
     return result;
   }
@@ -22123,6 +24474,22 @@ export class SnakeGame implements QuestRuntime {
       const result = this.runForPlayer(target.id, () => this.resolveBulletClockDamage(1, 'player'));
       if (result) this.pendingCombatResults.set(target.id, result);
       if (result?.status === 'dead') target.alive = false;
+      return true;
+    }
+    const roomId = this.snake.currentRoomId;
+    const cell = { x: localHead.x + direction.x, y: localHead.y + direction.y };
+    const tile = this.world.getRoom(roomId).layout[cell.y]?.[cell.x];
+    if (
+      tile &&
+      tile !== '#' &&
+      tile !== '%' &&
+      this.bosses.getBossAtPosition(this.localToWorld(roomId, cell), roomId)
+    ) {
+      this.damageBossesMatching(
+        roomId,
+        (position) => position.x === cell.x && position.y === cell.y,
+        1,
+      );
       return true;
     }
     const before = this.enemies.getEnemiesInRoom(this.snake.currentRoomId);
@@ -22234,16 +24601,24 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  private turnVisibleNpcHostileFromShot(
+  private turnVisibleNpcHostileFromCombat(
     profile: RelationshipCandidateProfile,
     position: Vector2Like,
+    source: 'shot' | 'blast' | 'impact' | 'melee' = 'shot',
+    roomId = this.snake.currentRoomId,
   ): void {
     const state = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
     const actorId = this.ensureRelationshipActorForProfile(profile, state);
     this.actors.setPlayerHostility(
       actorId,
       'hostile',
-      'player-shot-actor',
+      source === 'shot'
+        ? 'player-shot-actor'
+        : source === 'impact'
+          ? 'player-car-impact'
+          : source === 'melee'
+            ? 'player-melee-actor'
+            : 'player-blast-actor',
       this.getRoomsVisitedCount(),
     );
     this.actors.registry.update(actorId, (actor) => ({
@@ -22261,29 +24636,29 @@ export class SnakeGame implements QuestRuntime {
       this.getRoomsVisitedCount(),
     );
     const latest = next ?? this.relationshipController.getState(state.id) ?? state;
-    this.ensureHostileNpcCombatBody(
-      profile.homeRoomId ?? this.snake.currentRoomId,
-      latest.id,
-      latest.displayName,
-      position,
-    );
+    this.ensureHostileNpcCombatBody(roomId, latest.id, latest.displayName, position);
     if (profile.factionId === 'goblin-camps') {
       this.adjustFactionAlignment('goblin-camps', -50);
-      this.handleGoblinCampEntered(
-        this.snake.currentRoomId,
-        this.world.getRoom(this.snake.currentRoomId),
-      );
+      if (roomId === this.snake.currentRoomId)
+        this.handleGoblinCampEntered(roomId, this.world.getRoom(roomId));
     } else {
-      this.applyCurrentTownCrime('assault', true, 3);
+      this.applyTownCrimeAt(roomId, 'assault', true, 3);
     }
     this.emitWorldEvent({
       type: 'town-crime',
-      roomId: this.snake.currentRoomId,
+      roomId,
       targetActorIds: [actorId],
       severity: 52,
-      loudness: 45,
-      tags: ['crime', 'assault', 'shot', 'actorInteraction'],
-      summary: `${profile.displayName} was shot at.`,
+      loudness: source === 'melee' ? 15 : 45,
+      tags: ['crime', 'assault', source, 'actorInteraction'],
+      summary:
+        source === 'shot'
+          ? `${profile.displayName} was shot at.`
+          : source === 'impact'
+            ? `${profile.displayName} was hit by a vehicle.`
+            : source === 'melee'
+              ? `${profile.displayName} was struck with a sword.`
+              : `${profile.displayName} was caught in an explosion.`,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
       data: { relationshipId: state.id },
     });
@@ -23230,19 +25605,143 @@ export class SnakeGame implements QuestRuntime {
     return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
   }
 
-  private nearestEnemyInRange(range: number): EnemyInstance | null {
+  private hostileTargetsInRange(range: number): CombatTarget[] {
     const head = this.snake.bodySegments[0];
-    if (!head) {
-      return null;
-    }
+    if (!head) return [];
     const roomId = this.snake.currentRoomId;
-    const headLocal = this.worldToLocal(roomId, head);
-    const ranked = this.enemies
-      .getEnemiesInRoom(roomId)
-      .map((enemy) => ({ enemy, distance: this.manhattanDistance(headLocal, enemy.position) }))
-      .filter((entry) => entry.distance <= range)
-      .sort((a, b) => a.distance - b.distance);
-    return ranked[0]?.enemy ?? null;
+    const room = this.world.getRoom(roomId);
+    const origin = this.worldToLocal(roomId, head);
+    const targets: Array<CombatTarget & { distance: number }> = [];
+    const add = (kind: CombatTarget['kind'], id: string, body: readonly Vector2Like[]): void => {
+      let position: Vector2Like | undefined;
+      let distance = range + 1;
+      for (const cell of body) {
+        if (!room.layout[cell.y]?.[cell.x]) continue;
+        const nextDistance = this.manhattanDistance(origin, cell);
+        if (nextDistance < distance) {
+          distance = nextDistance;
+          position = cell;
+        }
+      }
+      if (position) targets.push({ kind, id, roomId, position, distance });
+    };
+    for (const enemy of this.enemies.getEnemiesInRoom(roomId))
+      add('enemy', enemy.id, enemy.body?.length ? enemy.body : [enemy.position]);
+    for (const boss of this.bosses.getBossesInRoom(roomId)) {
+      if (boss.health <= 0) continue;
+      add(
+        'boss',
+        boss.id,
+        boss.body.map((cell) => this.worldToLocal(roomId, cell)),
+      );
+    }
+    return targets.sort((a, b) => a.distance - b.distance);
+  }
+
+  /** Canonical identity-based damage for enemy, boss, animal and vehicle targets. */
+  private applyCombatDamage(request: CombatDamageRequest): CombatDamageResult {
+    const { target, hearts, source, attribution = 'player' } = request;
+    if (!Number.isFinite(hearts) || hearts <= 0) return { hit: false, defeated: false };
+    if (target.kind === 'animal') {
+      const hit = this.animals.damageAnimalTarget(target.roomId, target.id, hearts);
+      if (hit.defeated) {
+        const animal = hit.defeated;
+        const definition = AnimalRegistry.getDefinition(animal.type);
+        if (attribution === 'player') {
+          this.awardHuntedAnimal(
+            {
+              animalId: animal.id,
+              actorId: animal.actorId,
+              animalType: animal.type,
+              animalName: definition.name,
+              position: animal.position,
+              drops: definition.drops,
+            },
+            this.localToWorld(target.roomId, animal.position),
+            target.roomId,
+          );
+        } else {
+          this.actors.registry.ensureAnimalActor({
+            actorId: animal.actorId ?? actorIdForAnimal(target.roomId, animal.id),
+            animalId: animal.id,
+            animalType: animal.type,
+            animalName: definition.name,
+            roomId: target.roomId,
+            currentHearts: 0,
+            maxHearts: definition.maxHearts,
+          });
+        }
+      }
+      return { hit: hit.hit, defeated: Boolean(hit.defeated) };
+    }
+    if (target.kind === 'vehicle') {
+      const vehicle = this.getCollisionVehicles(target.roomId).find(
+        ({ car }) => car.id === target.id && car.health > 0,
+      );
+      if (!vehicle) return { hit: false, defeated: false };
+      const defeated = vehicle.car.health <= hearts;
+      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion, attribution);
+      return { hit: true, defeated };
+    }
+    if (target.kind === 'boss') {
+      const boss = this.bosses.getBoss(target.id);
+      if (!boss || boss.health <= 0) return { hit: false, defeated: false };
+      const hit = this.bosses.damageBoss(boss.id, hearts * BOSS_HEALTH_PER_HEART);
+      if (hit.applied > 0 && (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey')) {
+        const score =
+          hit.defeated && attribution === 'player'
+            ? this.resolvePhaseBossDefeat(boss.id, boss.kind)
+            : 0;
+        if (hit.defeated && attribution === 'world') this.bosses.deleteBoss(boss.id);
+        const callback =
+          boss.kind === 'jason-statham' ? this.jasonDamageCallback : this.freakTurkeyDamageCallback;
+        callback?.(boss.id, hit.defeated, score);
+      }
+      return { hit: hit.applied > 0, defeated: hit.defeated };
+    }
+    const result = this.enemies.damageEnemyTarget(target.roomId, target.id, hearts);
+    if (result.defeated) {
+      const enemy = result.defeated;
+      if (attribution === 'world') {
+        this.markEnemyActorDefeated(enemy, false, false);
+        this.noteBanditRaidDefeat(enemy, false, false);
+      } else if (source === 'gun') this.handlePlayerBulletDefeats([enemy]);
+      else if (source === 'spell') this.handleSpellDefeats([enemy]);
+      else {
+        this.markEnemyActorDefeated(enemy);
+        this.noteBanditRaidDefeat(enemy, false);
+        this.recordNonGunRelationshipDefeat(enemy);
+        this.setFlag('achievement.enemyDefeated', {
+          enemyId: enemy.id,
+          method: source,
+          roomId: target.roomId,
+        });
+      }
+    } else if (result.hit) {
+      const enemy = this.enemies
+        .getEnemiesInRoom(target.roomId)
+        .find((entry) => entry.id === target.id);
+      if (enemy) this.syncActorFromHostileEnemy(enemy);
+    }
+    return { hit: result.hit, defeated: Boolean(result.defeated) };
+  }
+
+  private recordNonGunRelationshipDefeat(enemy: EnemyInstance): void {
+    if (enemy.encounterKind !== 'npc-hostile') return;
+    const relationshipId = this.getRelationshipIdFromHostileNpc(enemy.id);
+    if (!relationshipId || !this.relationshipController.getState(relationshipId)) return;
+    this.removeNpcBody(relationshipId);
+    const event = this.relationshipController.recordKilledByPlayer(
+      relationshipId,
+      this.getRoomsVisitedCount(),
+      'killed',
+    );
+    this.markRelationshipActorDead(event.state, 'killed');
+    this.setFlag('ui.relationshipEvent', {
+      title: event.title,
+      message: event.message,
+      color: event.color,
+    });
   }
 
   private syncSpellTargetRoom(roomId: string): void {
@@ -23253,6 +25752,9 @@ export class SnakeGame implements QuestRuntime {
 
   private handleSpellDefeats(defeated: readonly EnemyInstance[]): void {
     for (const enemy of defeated) {
+      this.markEnemyActorDefeated(enemy);
+      this.noteBanditRaidDefeat(enemy, false);
+      this.recordNonGunRelationshipDefeat(enemy);
       this.setFlag('achievement.enemyDefeated', { enemyId: enemy.id, method: 'spell' });
       const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
       this.emitWorldEvent({
@@ -23270,30 +25772,15 @@ export class SnakeGame implements QuestRuntime {
   }
 
   castArcanePulseBlast(): { defeated: number; affected: number } {
-    const head = this.snake.bodySegments[0];
-    if (!head) {
-      return { defeated: 0, affected: 0 };
+    const targets = this.hostileTargetsInRange(ARCANE_PULSE_BLAST_RADIUS);
+    let defeated = 0;
+    let affected = 0;
+    for (const target of targets) {
+      const result = this.applyCombatDamage({ target, hearts: 1, source: 'spell' });
+      if (result.hit) affected += 1;
+      if (result.defeated) defeated += 1;
     }
-    const roomId = this.snake.currentRoomId;
-    const headLocal = this.worldToLocal(roomId, head);
-    const targets = this.enemies
-      .getEnemiesInRoom(roomId)
-      .filter(
-        (enemy) => this.manhattanDistance(headLocal, enemy.position) <= ARCANE_PULSE_BLAST_RADIUS,
-      );
-    const defeated: EnemyInstance[] = [];
-    for (const enemy of targets) {
-      const world = this.localToWorld(roomId, enemy.position);
-      const hit = this.enemies.damageEnemyAt(roomId, world, 1);
-      if (hit.defeated) {
-        defeated.push(hit.defeated);
-      }
-    }
-    this.syncSpellTargetRoom(roomId);
-    if (defeated.length > 0) {
-      this.handleSpellDefeats(defeated);
-    }
-    return { defeated: defeated.length, affected: targets.length };
+    return { defeated, affected };
   }
 
   castFirebolt(): { fired: boolean; directHit: boolean } {
@@ -23304,6 +25791,19 @@ export class SnakeGame implements QuestRuntime {
     const roomId = this.snake.currentRoomId;
     const localHead = this.worldToLocal(roomId, head);
     const direction = { ...this.snake.directionVector };
+    const adjacent = { x: localHead.x + direction.x, y: localHead.y + direction.y };
+    const room = this.world.getRoom(roomId);
+    const tile = room.layout[adjacent.y]?.[adjacent.x];
+    const boss = this.bosses.getBossAtPosition(this.localToWorld(roomId, adjacent), roomId);
+    if (boss && tile && tile !== '#' && tile !== '%') {
+      const hit = this.applyCombatDamage({
+        target: { kind: 'boss', id: boss.id, roomId, position: adjacent },
+        hearts: 1,
+        source: 'spell',
+      });
+      this.recordArcanePresentation('firebolt', undefined, direction);
+      return { fired: true, directHit: hit.hit };
+    }
     const before = this.enemies.getEnemiesInRoom(roomId);
     const beforeIds = new Set(before.map((enemy) => enemy.id));
     const directHit = before.some(
@@ -23311,10 +25811,17 @@ export class SnakeGame implements QuestRuntime {
         enemy.position.x === localHead.x + direction.x &&
         enemy.position.y === localHead.y + direction.y,
     );
-    const fired = this.enemies.firePlayerBullet(roomId, localHead, direction, this.localPlayerId);
+    const fired = this.enemies.firePlayerBullet(
+      roomId,
+      localHead,
+      direction,
+      this.localPlayerId,
+      'firebolt',
+    );
     if (!fired) {
       return { fired: false, directHit: false };
     }
+    this.recordArcanePresentation('firebolt', undefined, direction);
     this.syncSpellTargetRoom(roomId);
     const afterIds = new Set(this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.id));
     const defeated = before.filter((enemy) => beforeIds.has(enemy.id) && !afterIds.has(enemy.id));
@@ -23325,85 +25832,57 @@ export class SnakeGame implements QuestRuntime {
   }
 
   hasMagicMissileTarget(): boolean {
-    return this.nearestEnemyInRange(MAGIC_MISSILE_RANGE) !== null;
+    return this.hostileTargetsInRange(MAGIC_MISSILE_RANGE).length > 0;
   }
 
   castMagicMissile(): { hit: boolean; defeated: string | null } {
-    const target = this.nearestEnemyInRange(MAGIC_MISSILE_RANGE);
-    if (!target) {
-      return { hit: false, defeated: null };
-    }
-    const roomId = this.snake.currentRoomId;
-    const world = this.localToWorld(roomId, target.position);
-    const result = this.enemies.damageEnemyAt(roomId, world, 1);
-    this.syncSpellTargetRoom(roomId);
-    if (result.defeated) {
-      this.handleSpellDefeats([result.defeated]);
-      return { hit: true, defeated: result.defeated.id };
-    }
-    return { hit: true, defeated: null };
+    const target = this.hostileTargetsInRange(MAGIC_MISSILE_RANGE)[0];
+    if (!target) return { hit: false, defeated: null };
+    const result = this.applyCombatDamage({ target, hearts: 1, source: 'spell' });
+    return { hit: result.hit, defeated: result.defeated ? target.id : null };
   }
 
   hasLightningTarget(): boolean {
-    return this.nearestEnemyInRange(LIGHTNING_STRIKE_RANGE) !== null;
+    return this.hostileTargetsInRange(LIGHTNING_STRIKE_RANGE).length > 0;
   }
 
   castLightningStrike(): { strikes: Vector2Like[]; defeated: string[] } {
-    const roomId = this.snake.currentRoomId;
+    const targets = this.hostileTargetsInRange(LIGHTNING_STRIKE_RANGE).slice(
+      0,
+      LIGHTNING_STRIKE_CHAINS,
+    );
     const strikes: Vector2Like[] = [];
-    const defeatedEnemies: EnemyInstance[] = [];
-    for (let index = 0; index < LIGHTNING_STRIKE_CHAINS; index += 1) {
-      const target = this.nearestEnemyInRange(LIGHTNING_STRIKE_RANGE);
-      if (!target) {
-        break;
-      }
-      strikes.push({ x: target.position.x, y: target.position.y });
-      const world = this.localToWorld(roomId, target.position);
-      const result = this.enemies.damageEnemyAt(roomId, world, 2);
-      if (result.defeated) {
-        defeatedEnemies.push(result.defeated);
-      }
+    const defeated: string[] = [];
+    for (const target of targets) {
+      strikes.push(target.position);
+      if (this.applyCombatDamage({ target, hearts: 2, source: 'spell' }).defeated)
+        defeated.push(target.id);
     }
-    this.syncSpellTargetRoom(roomId);
-    if (defeatedEnemies.length > 0) {
-      this.handleSpellDefeats(defeatedEnemies);
-    }
-    return { strikes, defeated: defeatedEnemies.map((enemy) => enemy.id) };
+    return { strikes, defeated };
   }
 
   hasFrostNovaTargets(): boolean {
-    const head = this.snake.bodySegments[0];
-    if (!head) {
-      return false;
-    }
-    const roomId = this.snake.currentRoomId;
-    const headLocal = this.worldToLocal(roomId, head);
-    return this.enemies
-      .getEnemiesInRoom(roomId)
-      .some((enemy) => this.manhattanDistance(headLocal, enemy.position) <= FROST_NOVA_RADIUS);
+    return this.hostileTargetsInRange(FROST_NOVA_RADIUS).length > 0;
   }
 
   castFrostNova(): { chilled: number; affected: Vector2Like[]; defeated: string[] } {
     const head = this.snake.bodySegments[0];
-    if (!head) {
-      return { chilled: 0, affected: [], defeated: [] };
-    }
+    if (!head) return { chilled: 0, affected: [], defeated: [] };
+    const targets = this.hostileTargetsInRange(FROST_NOVA_RADIUS);
     const roomId = this.snake.currentRoomId;
-    const result = this.enemies.frostNova(
-      roomId,
-      head,
-      FROST_NOVA_RADIUS,
-      1,
-      FROST_NOVA_CHILL_TICKS,
-    );
-    this.syncSpellTargetRoom(roomId);
-    if (result.defeated.length > 0) {
-      this.handleSpellDefeats(result.defeated);
+    const affected: Vector2Like[] = [];
+    const defeated: string[] = [];
+    for (const target of targets) {
+      const hit = this.applyCombatDamage({ target, hearts: 1, source: 'spell' });
+      if (hit.hit) affected.push(target.position);
+      if (hit.defeated) defeated.push(target.id);
     }
+    // Ordinary enemies retain chill; special boss movement/phase timers are untouched.
+    this.enemies.applyChill(roomId, head, FROST_NOVA_RADIUS, FROST_NOVA_CHILL_TICKS);
     return {
-      chilled: result.chilled,
-      affected: result.affected,
-      defeated: result.defeated.map((enemy) => enemy.id),
+      chilled: targets.filter((target) => target.kind === 'enemy').length,
+      affected,
+      defeated,
     };
   }
 
@@ -23616,6 +26095,56 @@ export class SnakeGame implements QuestRuntime {
     return result;
   }
 
+  getNearbyArcaneShrine() {
+    const room = this.getCurrentRoom();
+    const shrine = room.arcaneShrine;
+    const head = this.snake.bodySegments[0];
+    if (!shrine || !head) return null;
+    const local = this.worldToLocal(room.id, head);
+    if (Math.abs(local.x - shrine.x) + Math.abs(local.y - shrine.y) > 1) return null;
+    const day = this.atmosphere.getState().worldDay;
+    const hasMana =
+      (this.getFlag<string[]>('arcane.spellbook.known') ?? []).length > 0 ||
+      (this.getFlag<number>('derived.manaMax') ?? 0) > 0;
+    return {
+      shrine,
+      canStudy: !shrine.claimed,
+      canMeditate: shrine.lastMeditationDay !== day,
+      hasMana,
+    };
+  }
+
+  chooseArcaneShrineInteraction(action: string): { ok: boolean; message: string } {
+    const view = this.getNearbyArcaneShrine();
+    if (!view) return { ok: false, message: 'No arcane shrine is within reach.' };
+    const shrine = view.shrine;
+    if (action === 'study') {
+      if (shrine.claimed)
+        return { ok: false, message: 'The inscriptions have already yielded their secret.' };
+      this.addItem(shrine.rewardItemId, 1);
+      shrine.claimed = true;
+      this.world.rememberArcaneShrine(this.snake.currentRoomId, shrine);
+      return {
+        ok: true,
+        message:
+          'The crystal reveals ' +
+          (getItem(shrine.rewardItemId)?.name ?? shrine.rewardItemId) +
+          '.',
+      };
+    }
+    if (action === 'meditate') {
+      if (!view.canMeditate)
+        return { ok: false, message: 'The shrine is dormant. Return another day.' };
+      if (!view.hasMana)
+        return { ok: false, message: 'Learn a spell or unlock Mana Bloom before meditating.' };
+      this.queueManaRestore(30);
+      shrine.lastMeditationDay = this.atmosphere.getState().worldDay;
+      this.world.rememberArcaneShrine(this.snake.currentRoomId, shrine);
+      return { ok: true, message: 'You meditate beneath the crystal. Restores up to 30 mana.' };
+    }
+    return { ok: false, message: 'Unknown shrine action.' };
+  }
+
   getNearbyAlchemyStationInteraction(): AlchemyStationInteractionView | null {
     const context = this.getNearbyAlchemyStationContext();
     if (!context) {
@@ -23814,6 +26343,22 @@ export class SnakeGame implements QuestRuntime {
     return result;
   }
 
+  private arcanePresentationSequence = 0;
+
+  private recordArcanePresentation(
+    kind: 'firebolt' | 'drink',
+    itemId?: string,
+    direction?: Vector2Like,
+  ): void {
+    this.setFlag('ui.arcaneAction', {
+      sequence: ++this.arcanePresentationSequence,
+      kind,
+      itemId,
+      direction,
+      roomId: this.snake.currentRoomId,
+    });
+  }
+
   useAlchemyPotion(potionItemId: string): PotionUseResult {
     const state = this.getAlchemyState();
     const result = useAlchemyPotion(state, { inventory: this.inventory }, potionItemId, (effect) =>
@@ -23822,6 +26367,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
       this.setFlag('potionsUsed', Number(this.getFlag<number>('potionsUsed') ?? 0) + 1);
+      this.recordArcanePresentation('drink', potionItemId);
     }
     return result;
   }
@@ -24244,6 +26790,7 @@ export class SnakeGame implements QuestRuntime {
 
     if (itemId === 'mana-potion') {
       this.queueManaRestore(MANA_POTION_RESTORE);
+      this.recordArcanePresentation('drink', itemId);
       this.inventory.removeItem(itemId, 1);
       this.setFlag('ui.itemUsed', {
         itemId,
@@ -24470,6 +27017,7 @@ export class SnakeGame implements QuestRuntime {
     if (effect.disorientTicks) {
       parts.push('You feel disoriented.');
     }
+    if (itemId === 'healing-potion') this.recordArcanePresentation('drink', itemId);
     this.setFlag('ui.itemUsed', { itemId, itemName: item.name, healed });
     return { ok: true, message: parts.join(' '), color: '#9cff9c', consume: true };
   }
@@ -24810,6 +27358,25 @@ export class SnakeGame implements QuestRuntime {
           tags: ['silent', 'sleeping'],
         };
       }
+      const work = this.getProfessionQuestForActor(actor.id);
+      if (work && this.stableQuestSortValue(actor.id + ':quest-bark') % 3 !== 0) {
+        const lines =
+          work.id === FARM_HELP_ID
+            ? ['My fields are half empty. Could use a hand planting.']
+            : [
+                'I have a little job, if you have a minute.',
+                'There is something you might be able to help me with.',
+                'Interested in a bit of work?',
+              ];
+        return {
+          id: 'actor-quest-offer:' + work.id,
+          text: lines[this.stableQuestSortValue(actor.id) % lines.length],
+          priority: 80,
+          roles: [role],
+          tags: ['quest'],
+          portraitId: actor.portraitId,
+        };
+      }
       const line = selectActorVoiceLine({
         actor,
         biomeId: room.biomeId,
@@ -24854,6 +27421,7 @@ export class SnakeGame implements QuestRuntime {
   private awardHuntedAnimal(
     huntedAnimal: HuntedAnimalResult | undefined,
     fallbackWorldPosition?: Vector2Like,
+    roomId = this.snake.currentRoomId,
   ): void {
     if (!huntedAnimal) {
       this.setFlag('ui.animalHunted', true);
@@ -24895,33 +27463,43 @@ export class SnakeGame implements QuestRuntime {
         this.syncPredationFlags();
       }
     }
+    const materialCounters: Record<string, string> = {
+      'raw-meat': 'rawMeatCollected',
+      hide: 'hideCollected',
+      honey: 'honeyCollected',
+      egg: 'eggsCollected',
+    };
     for (const drop of drops) {
       if (getItem(drop.itemId)) {
         this.inventory.addItem(drop.itemId, drop.count);
+        const counter = materialCounters[drop.itemId];
+        if (counter) this.setFlag(counter, Number(this.getFlag<number>(counter) ?? 0) + drop.count);
       }
     }
+    const huntCounter =
+      huntedAnimal.animalType === 'bear'
+        ? 'bearsHunted'
+        : huntedAnimal.animalType === 'fish'
+          ? 'fishHunted'
+          : undefined;
+    if (huntCounter) this.setFlag(huntCounter, Number(this.getFlag<number>(huntCounter) ?? 0) + 1);
 
-    const [roomX, roomY] = this.snake.currentRoomId.split(',').map(Number);
-    const worldPosition = fallbackWorldPosition ?? {
-      x: roomX * this.config.grid.cols + huntedAnimal.position.x,
-      y: roomY * this.config.grid.rows + huntedAnimal.position.y,
-    };
+    const worldPosition = fallbackWorldPosition ?? this.localToWorld(roomId, huntedAnimal.position);
     this.addScore(drops.length > 0 ? 2 : 1);
     this.setFlag('recent.animalHunted', huntedAnimal.animalType);
-    const huntedActorId =
-      huntedAnimal.actorId ?? actorIdForAnimal(this.snake.currentRoomId, huntedAnimal.animalId);
+    const huntedActorId = huntedAnimal.actorId ?? actorIdForAnimal(roomId, huntedAnimal.animalId);
     this.actors.registry.ensureAnimalActor({
       actorId: huntedActorId,
       animalId: huntedAnimal.animalId,
       animalType: huntedAnimal.animalType,
       animalName: huntedAnimal.animalName,
-      roomId: this.snake.currentRoomId,
+      roomId: roomId,
       currentHearts: 0,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
     });
     this.emitWorldEvent({
       type: 'animal-hunted',
-      roomId: this.snake.currentRoomId,
+      roomId: roomId,
       targetActorIds: [huntedActorId],
       severity: 18,
       loudness: 12,
@@ -24940,7 +27518,7 @@ export class SnakeGame implements QuestRuntime {
       drops,
       x: worldPosition.x,
       y: worldPosition.y,
-      roomId: this.snake.currentRoomId,
+      roomId: roomId,
       message:
         drops.length > 0
           ? `${huntedAnimal.animalName} hunted. Found: ${drops
@@ -24990,13 +27568,14 @@ export class SnakeGame implements QuestRuntime {
 
   isRelationshipNpcCombatHostile(profile: RelationshipCandidateProfile): boolean {
     const roomId = profile.homeRoomId ?? this.snake.currentRoomId;
-    return this.enemies
-      .getEnemiesInRoom(roomId)
-      .some(
-        (enemy) =>
-          enemy.id === `npc-hostile:${profile.id}` ||
-          (profile.actorId !== undefined && enemy.actorId === profile.actorId),
-      );
+    const enemies = this.replicaSnapshot
+      ? (this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])
+      : this.enemies.getEnemiesInRoom(roomId);
+    return enemies.some(
+      (enemy) =>
+        enemy.id === `npc-hostile:${profile.id}` ||
+        (profile.actorId !== undefined && enemy.actorId === profile.actorId),
+    );
   }
 
   private ensureRelationshipActorForProfile(
@@ -25842,6 +28421,14 @@ export class SnakeGame implements QuestRuntime {
       'recipesDiscovered',
       'potionsCrafted',
       'potionsUsed',
+      'applesEaten',
+      'rawMeatCollected',
+      'hideCollected',
+      'honeyCollected',
+      'eggsCollected',
+      'bearsHunted',
+      'fishHunted',
+      'animalsDiscovered',
       'baseball.stats',
       'achievement.hotSurvivalMs',
       'achievement.coldSurvivalMs',
@@ -25874,6 +28461,9 @@ export class SnakeGame implements QuestRuntime {
     for (const [key, value] of Object.entries(this.snake.flags)) {
       if (
         (key.startsWith('quest.baseline.') ||
+          key.startsWith('quest.giver.') ||
+          key.startsWith('quest.bounty.') ||
+          key.startsWith('quest.treasure.') ||
           key.startsWith('quest.story.') ||
           key.startsWith('quest.crystal.') ||
           key.startsWith('archaeology:') ||
@@ -25916,6 +28506,7 @@ export class SnakeGame implements QuestRuntime {
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
       roadTraffic: this.world.getRoadTrafficSaveData(),
+      arcaneShrines: this.world.getArcaneShrineSaveData(),
       atmosphere: this.atmosphere.getState(),
       special: this.specialStats.exportState(),
       levelProgression: this.levelProgression,
@@ -26206,6 +28797,7 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.world.restoreArcaneShrines(data.arcaneShrines);
       this.roadVehicleMotion.clear();
       this.policeAirFireAt.clear();
       this.world.restoreRoadTraffic(data.roadTraffic);
@@ -26493,9 +29085,10 @@ export class SnakeGame implements QuestRuntime {
       this,
       giverRoomId,
     );
-    if (offered) {
-      this.questController.acceptOffered(this);
-    }
+    // This is required relationship progression, not an optional job. Keep it
+    // registered even when the optional quest journal is at capacity.
+    if (!offered || !this.questController.acceptOffered(this, true)) return;
+    this.setActiveQuestMarkerQuestId('deep-lying-bouquet');
     const targetRoomId = this.pickObjectiveRoom(
       giverRoomId,
       7,
@@ -26622,6 +29215,11 @@ export class SnakeGame implements QuestRuntime {
       37,
       (candidate) => candidate !== giverRoomId && getBiomeForRoom(candidate).id !== 'sunken-ocean',
     );
+    if (!this.questController.acceptSpecificQuestById('starforged-heliopause', this, giverRoomId)) {
+      return { message: 'Make space in your quest journal before following the signal.' };
+    }
+    this.recordQuestOrigin('starforged-heliopause', undefined, 'Starforged Envoy');
+    this.setActiveQuestMarkerQuestId('starforged-heliopause');
     this.setFlag('starforged.envoyRoomId', giverRoomId);
     this.setStagedQuestInstances([
       ...this.getStagedQuestInstances(),
@@ -26723,6 +29321,15 @@ export class SnakeGame implements QuestRuntime {
       if (predicate(candidate)) {
         return candidate;
       }
+    }
+    // Prefer a farther valid biome to a nearby room that violates the quest's
+    // terrain restriction. Bounded search avoids generating rooms.
+    for (const candidate of this.getObjectiveRoomCandidates(
+      originRoomId,
+      maxRadius + 1,
+      maxRadius * 3,
+    )) {
+      if (predicate(candidate)) return candidate;
     }
     return this.pickOffsetRoom(originRoomId, minRadius, maxRadius, salt);
   }
@@ -26963,6 +29570,7 @@ export class SnakeGame implements QuestRuntime {
       ...current,
       stage: 'completed',
     }));
+    this.questController.completeQuestById(questId, this);
     this.setFlag('starforged.pendingFakeTitle', { at: this.getFlag<number>('timeMs') ?? 0 });
     return { message: 'The artifact accepts your hand. The room forgets which game this is.' };
   }
@@ -27147,6 +29755,56 @@ export class SnakeGame implements QuestRuntime {
     this.ensureActorsFromRoomContent(room, true);
     this.actorMaterializationDirtyRooms.add(room.id);
     this.materializeActorsForRoom(room);
+  }
+
+  private findMappedTreasureRoom(
+    origin: string,
+    excluded: readonly string[] = [],
+  ): string | undefined {
+    const coordinate = parseCoordinateRoomId(origin);
+    if (!coordinate) return undefined;
+    const surface = `${coordinate.x},${coordinate.y},0`;
+    const candidates = this.getObjectiveRoomCandidates(surface, 3, 6)
+      .filter((id) => !excluded.includes(id) && getBiomeForRoom(id).id !== 'sunken-ocean')
+      .filter((id) => {
+        const known = this.world.peekCachedRoom(id);
+        return !known || isWildernessRoom(known);
+      });
+    return candidates.sort(
+      (a, b) =>
+        this.stableQuestSortValue(origin + ':mapped:' + a) -
+        this.stableQuestSortValue(origin + ':mapped:' + b),
+    )[0];
+  }
+
+  /** Materialize a normal chest in the marked room, without clearing terrain or
+   * replacing an existing chest. If a generated room is unsuitable, update the map. */
+  private ensureMappedTreasure(room: RoomSnapshot): boolean {
+    const target = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
+    if (
+      !target ||
+      target.collected ||
+      target.roomId !== room.id ||
+      !this.getActiveQuests().some((quest) => quest.id === MAPPED_TREASURE_ID)
+    )
+      return false;
+    if (isWildernessRoom(room)) {
+      if (room.treasure) return false;
+      const position = this.findEncounterSpawn(room.id);
+      if (position) {
+        this.world.setTreasure(room.id, position);
+        return true;
+      }
+    }
+    const rejectedRooms = [...target.rejectedRooms, room.id];
+    const next = this.findMappedTreasureRoom(room.id, rejectedRooms);
+    if (next) {
+      this.setFlag(MAPPED_TREASURE_FLAG, { ...target, roomId: next, rejectedRooms });
+      this.setFlag('ui.questInteraction', {
+        message: 'The old map was inaccurate. A nearby alternate cache is now marked.',
+      });
+    }
+    return false;
   }
 
   private handleStagedQuestRoomEntered(roomId: string): void {
@@ -27432,15 +30090,74 @@ export class SnakeGame implements QuestRuntime {
     return timedOut;
   }
 
-  private tryGetStagedQuestTurnIn(roomId: string): QuestGiverRequest | null {
-    const instance = this.getStagedQuestInstances().find(
-      (quest) =>
-        quest.giverRoomId === roomId &&
-        (quest.stage === 'return-to-giver' ||
-          (quest.questId === 'green-purchase' &&
-            quest.stage === 'escape-radiation' &&
-            quest.carriedItemId === 'radioactive-substance')),
+  private stagedTurnInReady(instance: StagedQuestInstance): boolean {
+    return (
+      instance.questId !== 'deep-lying-bouquet' &&
+      this.getActiveQuests().some((quest) => quest.id === instance.questId) &&
+      (instance.stage === 'return-to-giver' ||
+        (instance.questId === 'green-purchase' &&
+          instance.stage === 'escape-radiation' &&
+          instance.carriedItemId === 'radioactive-substance'))
     );
+  }
+
+  private getStagedGiverActor(instance: StagedQuestInstance): Actor | undefined {
+    if (instance.questId === 'green-purchase' || instance.questId === 'deep-lying-bouquet')
+      return undefined;
+    const origin = this.getFlag<{ actorId?: string }>('quest.giver.' + instance.questId);
+    const actor = origin?.actorId ? this.actors.getActor(origin.actorId) : undefined;
+    return actor &&
+      !actor.remains &&
+      actor.health?.state !== 'dead' &&
+      actor.hostility !== 'dead' &&
+      actor.flags.dead !== true
+      ? actor
+      : undefined;
+  }
+
+  private stagedReturnRoom(instance: StagedQuestInstance): string {
+    const room = this.getStagedGiverActor(instance)?.presence?.roomId;
+    return room && this.visitedRooms.has(room) ? room : instance.giverRoomId;
+  }
+
+  private canTurnInStagedQuest(instance: StagedQuestInstance, actor: Actor): boolean {
+    if (
+      !this.stagedTurnInReady(instance) ||
+      actor.remains ||
+      actor.hostility === 'hostile' ||
+      actor.hostility === 'dead' ||
+      !actorCanSpeakNow(actor) ||
+      actor.presence?.roomId !== this.snake.currentRoomId
+    )
+      return false;
+    const original = this.getStagedGiverActor(instance);
+    if (original) return original.id === actor.id;
+    return (
+      actor.presence.roomId === instance.giverRoomId &&
+      (actor.role === 'questGiver' ||
+        actor.role === 'goblinClerk' ||
+        (Boolean(this.getFlag<{ actorId?: string }>('quest.giver.' + instance.questId)?.actorId) &&
+          ['resident', 'shopkeeper', 'goblinMerchant', 'civicOfficial'].includes(actor.role)))
+    );
+  }
+
+  private tryGetStagedQuestTurnIn(
+    roomId: string,
+    actorId?: string,
+    questId?: string,
+  ): QuestGiverRequest | null {
+    const actor = actorId ? this.actors.getActor(actorId) : undefined;
+    const instance = this.getStagedQuestInstances().find((entry) => {
+      if (questId && entry.questId !== questId) return false;
+      if (!this.stagedTurnInReady(entry)) return false;
+      if (actorId)
+        return Boolean(
+          actor && this.canInteractWithActor(actorId) && this.canTurnInStagedQuest(entry, actor),
+        );
+      // Legacy tile interaction still works for old saves/static quest givers.
+      const original = this.getStagedGiverActor(entry);
+      return entry.giverRoomId === roomId && (!original || this.canInteractWithActor(original.id));
+    });
     if (!instance) {
       return null;
     }
@@ -28390,7 +31107,12 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  private applyBulletDamage(hits: number, style?: BulletInstance['style']): boolean {
+  private applyBulletDamage(
+    hits: number,
+    style?: BulletInstance['style'],
+    damage = 1,
+    hitSource?: string,
+  ): boolean {
     if (!this.isLocalPlayerInWorld() || this.isAirborne() || hits <= 0) {
       return false;
     }
@@ -28401,11 +31123,11 @@ export class SnakeGame implements QuestRuntime {
       return false;
     }
     const result = this.applyPlayerDamage({
-      amount: 1,
-      source: style ?? 'bullet',
-      extra: { hitStyle: style ?? 'bullet', hitCount: hits },
+      amount: Math.max(1, damage),
+      source: hitSource ?? style ?? 'bullet',
+      extra: { hitStyle: hitSource ?? style ?? 'bullet', hitCount: hits },
       invulnTicks: 10,
-      hitSource: style,
+      hitSource: hitSource ?? style,
     });
     return result.killed;
   }

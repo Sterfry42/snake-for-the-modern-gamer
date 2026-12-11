@@ -16,6 +16,9 @@ export interface FarmCrop {
 }
 export interface FarmCell {
   annexOwnerId?: string;
+  /** Empty village teaching plot; reserved from NPC auto-planting. */
+  tutorialPlot?: boolean;
+  tutorialOwnerId?: string;
   x: number;
   y: number;
   substrate: SoilSubstrate;

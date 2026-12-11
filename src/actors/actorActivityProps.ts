@@ -3,6 +3,10 @@ import type { Actor, ActorActivityKind } from './actorTypes.js';
 export type ActorActivityPropKind =
   | 'sword'
   | 'bow'
+  | 'firearm'
+  | 'shotgun'
+  | 'rifle'
+  | 'machine-gun'
   | 'merchant-bag'
   | 'beer-mug'
   | 'cards'
@@ -41,6 +45,10 @@ const ACTIVITY_PROP_BY_KIND: Partial<Record<ActorActivityKind, ActorActivityProp
 const PROP_LABELS: Record<ActorActivityPropKind, string> = {
   sword: 'Melee combat',
   bow: 'Ranged combat',
+  firearm: 'Revolver',
+  shotgun: 'Scattergun',
+  rifle: 'Rifle',
+  'machine-gun': 'Machine gun',
   'beer-mug': 'Drinking',
   cards: 'Cards',
   'map-compass': 'Mapping',
@@ -65,7 +73,20 @@ export function getActorActivityProp(actor: Actor): ActorActivityProp | null {
   if (!activity) {
     return null;
   }
-  const kind = ACTIVITY_PROP_BY_KIND[activity];
+  const activeWeapon = actor.combat?.weapons?.find(
+    (weapon) => weapon.id === actor.combat?.activeWeaponId,
+  );
+  const firearmProp: ActorActivityPropKind | undefined =
+    activity === 'combat-ranged' && activeWeapon?.kind === 'firearm'
+      ? activeWeapon.id === 'weapon-shotgun'
+        ? 'shotgun'
+        : activeWeapon.id === 'weapon-sniper'
+          ? 'rifle'
+          : activeWeapon.id === 'weapon-machine-gun'
+            ? 'machine-gun'
+            : 'firearm'
+      : undefined;
+  const kind = firearmProp ?? ACTIVITY_PROP_BY_KIND[activity];
   if (!kind) {
     return null;
   }
@@ -75,7 +96,7 @@ export function getActorActivityProp(actor: Actor): ActorActivityProp | null {
     anchor: 'bottom-right',
     maxTileWidth: 0.5,
     maxTileHeight: 0.5,
-    label: PROP_LABELS[kind],
+    label: firearmProp && activeWeapon ? activeWeapon.label : PROP_LABELS[kind],
   };
 }
 

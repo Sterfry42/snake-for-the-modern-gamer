@@ -126,6 +126,7 @@ export interface RoomSnapshot {
   apple?: Vector2Like;
   apples?: Vector2Like[];
   treasure?: Vector2Like;
+  arcaneShrine?: import('./arcaneShrine.js').ArcaneShrine;
   powerup?: { x: number; y: number; kind: 'phase' | 'smite' | 'gun' };
   caveEntrances?: CaveEntrance[];
   layerEntrances?: LayerEntrance[];

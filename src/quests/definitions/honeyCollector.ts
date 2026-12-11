@@ -3,7 +3,7 @@ import type { QuestRuntime } from '../quest.js';
 
 class HoneyCollectorQuest extends Quest {
   constructor() {
-    super('honey-collector', 'Sweet Tooth', 'Collect 3 honey from bears');
+    super('honey-collector', 'Sweet Tooth', 'Collect 3 honey from hunted animals');
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {
@@ -16,7 +16,7 @@ class HoneyCollectorQuest extends Quest {
 
   override onReward(runtime: QuestRuntime): void {
     runtime.addScore(35);
-    runtime.addItem('honey', 2);
+    runtime.addItem('potion-phase', 1);
   }
 }
 

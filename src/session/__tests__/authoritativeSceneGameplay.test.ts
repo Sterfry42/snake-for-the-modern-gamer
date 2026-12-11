@@ -191,6 +191,60 @@ describe('normal scene commands on the headless authority', () => {
     expect(game.getCars(room.id)).toHaveLength(1);
   });
 
+  it('projects a helicopter across rooms and requires clear ground before landing', async () => {
+    const { game, room, session, alice, bob } = setup();
+    const destination = game.getRoom('1,0,0');
+    destination.layout = destination.layout.map((row) => '#'.repeat(row.length));
+    const x = game.config.grid.cols - 5;
+    game.placeSnakeBodyAtLocal(room.id, { x: x - 1, y: 12 }, { x: 1, y: 0 });
+    const helicopter = {
+      ...createParkedCar('survey-aircraft', { x, y: 12 }, Math.PI / 2),
+      kind: 'helicopter',
+    } as const;
+    game.parkCar(room.id, helicopter);
+    await session.executeCommand({ type: 'playerInteraction', mode: 'paused', playerId: bob });
+    expect(
+      await session.executeCommand({
+        type: 'vehicleAction',
+        action: 'enter',
+        carId: helicopter.id,
+        playerId: alice,
+      }),
+    ).toMatchObject({ ok: true });
+    expect(
+      await session.executeCommand({
+        type: 'vehicleAction',
+        action: 'input',
+        throttle: 1,
+        steering: 0,
+        playerId: alice,
+      }),
+    ).toMatchObject({ ok: true });
+    for (let step = 0; step < 25; step++) {
+      await session.advance(100);
+      const aircraft = game.getFlag<DrivingCarState>('vehicle.active');
+      if (aircraft?.roomId === destination.id && aircraft.x > 4) break;
+    }
+
+    const frame = session.getLocalRenderSnapshot();
+    expect(frame.viewport.centerRoomId).toBe(destination.id);
+    expect(frame.players[alice].roomId).toBe(destination.id);
+    expect(frame.players[bob].roomId).toBe(room.id);
+    expect(game.getFlag('vehicle.active')).toMatchObject({
+      kind: 'helicopter',
+      roomId: destination.id,
+      health: helicopter.health,
+    });
+    const exit = { type: 'vehicleAction', action: 'exit', playerId: alice } as const;
+    expect(await session.executeCommand(exit)).toMatchObject({ ok: false });
+    destination.layout = destination.layout.map((row) => '.'.repeat(row.length));
+    expect(await session.executeCommand(exit)).toMatchObject({ ok: true });
+    expect(game.getFlag('vehicle.active')).toBeUndefined();
+    expect(game.getCars(destination.id)).toContainEqual(
+      expect.objectContaining({ id: helicopter.id, kind: 'helicopter' }),
+    );
+  });
+
   it('allows only one connected player to take the same scheduled road car', async () => {
     const { game, room, session, alice, bob } = setup();
     const road: TownRoadSegment = {

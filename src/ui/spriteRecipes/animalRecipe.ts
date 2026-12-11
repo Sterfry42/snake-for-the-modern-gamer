@@ -1,3 +1,4 @@
+import { drawThreatRing } from './threatRingRecipe.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { createSpriteRotator, drawPixels, turnsForVariant } from './spriteGeometry.js';
 
@@ -31,6 +32,7 @@ export interface AnimalSpritePalette {
   outlineColor: string;
   eyeColor: string;
   flashColor?: string;
+  threatColor?: string;
 }
 
 const ANIMAL_SPRITE_TYPES: readonly AnimalSpriteType[] = [
@@ -224,6 +226,7 @@ export const animalSpriteRecipe: RuntimeSpriteRecipe<AnimalSpriteVariant, Animal
       palette.outlineColor,
       palette.eyeColor,
       palette.flashColor ?? '',
+      palette.threatColor ?? '',
     ].join('-');
   },
   draw(context, variant, size, palette): void {
@@ -310,6 +313,7 @@ export const animalSpriteRecipe: RuntimeSpriteRecipe<AnimalSpriteVariant, Animal
       drawPoints(EYES_FLASH, palette.flashColor ?? '#ffffff');
     }
 
+    if (palette.threatColor) drawThreatRing(context, spriteSize, palette.threatColor);
     context.restore();
   },
 };

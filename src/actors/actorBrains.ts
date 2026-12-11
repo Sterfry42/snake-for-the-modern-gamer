@@ -75,10 +75,12 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   }
 
   const shareableMemory = actor ? chooseShareableMemory(actor) : undefined;
-  const gossipTarget = chooseNearbySocialTarget(context, {
-    requireAdjacent: isAnchored,
-    preferRumorOpportunity: true,
-  });
+  const gossipTarget = shareableMemory
+    ? chooseNearbySocialTarget(context, {
+        requireAdjacent: isAnchored,
+        preferRumorOpportunity: true,
+      })
+    : undefined;
   if (shareableMemory && gossipTarget && context.random() < 0.35) {
     return {
       kind: 'shareRumor',
@@ -89,7 +91,9 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     };
   }
 
-  const socialTarget = chooseNearbySocialTarget(context, { requireAdjacent: isAnchored });
+  const socialTarget = context.roomDangerActive
+    ? undefined
+    : chooseNearbySocialTarget(context, { requireAdjacent: isAnchored });
   if (!context.roomDangerActive && socialTarget && context.random() < 0.25) {
     return {
       kind: 'approachSocialLink',
@@ -119,20 +123,23 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
 }
 
 export function chooseShareableMemory(actor: Actor): ActorMemory | undefined {
-  return [...actor.memory]
-    .reverse()
-    .find(
-      (memory) =>
-        memory.intensity >= 18 &&
-        !memory.tags.includes('conversation') &&
-        !memory.tags.includes('actor-asked-around') &&
-        (memory.source === 'rumor' ||
-          memory.source === 'heard' ||
-          memory.tags.includes('rumor') ||
-          memory.tags.includes('raid') ||
-          memory.tags.includes('crime') ||
-          memory.tags.includes('humanoid')),
-    );
+  for (let index = actor.memory.length - 1; index >= 0; index--) {
+    const memory = actor.memory[index];
+    if (
+      memory.intensity >= 18 &&
+      !memory.tags.includes('conversation') &&
+      !memory.tags.includes('actor-asked-around') &&
+      (memory.source === 'rumor' ||
+        memory.source === 'heard' ||
+        memory.tags.includes('rumor') ||
+        memory.tags.includes('raid') ||
+        memory.tags.includes('crime') ||
+        memory.tags.includes('humanoid'))
+    ) {
+      return memory;
+    }
+  }
+  return undefined;
 }
 
 function chooseNearbySocialTarget(
@@ -143,34 +150,34 @@ function chooseNearbySocialTarget(
   if (!actor || context.socialTargets.length === 0) {
     return undefined;
   }
-  const scored = context.socialTargets
-    .map((target) => ({
-      target,
-      link: actor.relationships.find((relationship) => relationship.actorId === target.actorId),
-      distance: manhattanDistance(context.body.position, target.position),
-    }))
-    .filter((entry) => entry.distance <= (options.requireAdjacent ? 1 : 5))
-    .map((entry) => {
-      const strength = entry.link?.strength ?? entry.target.strength ?? 0;
-      const relationshipBonus =
-        entry.link?.relationship === 'family' || entry.link?.relationship === 'spouse'
-          ? 25
-          : entry.link?.relationship === 'friend' || entry.link?.relationship === 'lover'
-            ? 16
-            : entry.link?.relationship === 'factionAlly'
-              ? 8
-              : 0;
-      const rumorBonus =
-        options.preferRumorOpportunity && entry.target.hasRumorOpportunity ? 35 : 0;
-      const casualBonus = entry.link ? 0 : 4;
-      return {
-        ...entry,
-        score: strength + relationshipBonus + rumorBonus + casualBonus - entry.distance * 4,
-      };
-    })
-    .filter((entry) => entry.score > 0 || (!options.preferRumorOpportunity && entry.distance <= 2))
-    .sort((a, b) => b.score - a.score || a.distance - b.distance);
-  return scored[0]?.target;
+  let best: ActorBrainSocialTarget | undefined;
+  let bestScore = -Infinity;
+  let bestDistance = Infinity;
+  for (const target of context.socialTargets) {
+    const distance = manhattanDistance(context.body.position, target.position);
+    if (distance > (options.requireAdjacent ? 1 : 5)) continue;
+    const link = actor.relationships.find(
+      (relationship) => relationship.actorId === target.actorId,
+    );
+    const strength = link?.strength ?? target.strength ?? 0;
+    const relationshipBonus =
+      link?.relationship === 'family' || link?.relationship === 'spouse'
+        ? 25
+        : link?.relationship === 'friend' || link?.relationship === 'lover'
+          ? 16
+          : link?.relationship === 'factionAlly'
+            ? 8
+            : 0;
+    const rumorBonus = options.preferRumorOpportunity && target.hasRumorOpportunity ? 35 : 0;
+    const score = strength + relationshipBonus + rumorBonus + (link ? 0 : 4) - distance * 4;
+    if (!(score > 0 || (!options.preferRumorOpportunity && distance <= 2))) continue;
+    if (score > bestScore || (score === bestScore && distance < bestDistance)) {
+      best = target;
+      bestScore = score;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 function isCombatDutyRole(role: ActorRole | undefined): boolean {
@@ -181,16 +188,23 @@ function directionsAwayFromNearest(
   position: Vector2Like,
   threats: readonly Vector2Like[],
 ): Vector2Like[] {
-  const nearest = threats
-    .map((threat) => ({ threat, distance: manhattanDistance(position, threat) }))
-    .sort((a, b) => a.distance - b.distance)[0]?.threat;
+  let nearest: Vector2Like | undefined;
+  let nearestDistance = Infinity;
+  for (const threat of threats) {
+    const distance = manhattanDistance(position, threat);
+    if (distance < nearestDistance) {
+      nearest = threat;
+      nearestDistance = distance;
+    }
+  }
   if (!nearest) {
     return [HOLD];
   }
+  const target = nearest;
   return [...CARDINAL_DIRECTIONS]
     .sort((a, b) => {
-      const aDistance = manhattanDistance({ x: position.x + a.x, y: position.y + a.y }, nearest);
-      const bDistance = manhattanDistance({ x: position.x + b.x, y: position.y + b.y }, nearest);
+      const aDistance = manhattanDistance({ x: position.x + a.x, y: position.y + a.y }, target);
+      const bDistance = manhattanDistance({ x: position.x + b.x, y: position.y + b.y }, target);
       return bDistance - aDistance;
     })
     .concat(HOLD);
