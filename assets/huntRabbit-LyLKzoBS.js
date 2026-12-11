@@ -1,0 +1,1 @@
+import{Q as t}from"./index-mKLlqI99.js";class a extends t{constructor(){super("hunt-rabbit","Meat for the Kitchen","Collect 3 raw meat from hunted animals")}isCompleted(e){return this.progressSinceAccept(e,"rawMeatCollected")>=3}baselineKeys(){return["rawMeatCollected"]}onReward(e){e.addScore(15),e.addItem("rope",1)}}const o=new a;export{o as default};

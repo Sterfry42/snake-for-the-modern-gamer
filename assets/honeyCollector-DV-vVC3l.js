@@ -1,0 +1,1 @@
+import{Q as o}from"./index-mKLlqI99.js";class t extends o{constructor(){super("honey-collector","Sweet Tooth","Collect 3 honey from hunted animals")}isCompleted(e){return this.progressSinceAccept(e,"honeyCollected")>=3}baselineKeys(){return["honeyCollected"]}onReward(e){e.addScore(35),e.addItem("potion-phase",1)}}const n=new t;export{n as default};
