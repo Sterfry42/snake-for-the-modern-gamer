@@ -155,7 +155,11 @@ import {
   type CombatDamageResult,
 } from '../systems/combatDamage.js';
 import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
-import { normalizedAim, traceProjectileCells } from '../systems/projectileGeometry.js';
+import {
+  normalizedAim,
+  resolveProjectileRoomCell,
+  traceProjectileCells,
+} from '../systems/projectileGeometry.js';
 import { PLAYER_SABRE } from '../systems/meleeCatalog.js';
 import {
   EnemyManager,
@@ -23744,22 +23748,28 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** Presentation-only Longshot preview uses the same swept cells as actual projectiles. */
-  previewLongshotAim(direction: Vector2Like): { cells: Vector2Like[]; blocked: boolean } {
+  previewLongshotAim(direction: Vector2Like): {
+    cells: { roomId: string; position: Vector2Like }[];
+    blocked: boolean;
+  } {
     const weapon = getAdvancedFirearm(this.inventory.getEquipped('weapon'));
     const head = this.snake.bodySegments[0];
     const aim = normalizedAim(direction);
     if (weapon?.id !== 'weapon-sniper' || !head || !aim) return { cells: [], blocked: false };
     const room = this.getCurrentRoom();
     const origin = this.worldToLocalInRoom(room.id, head);
-    const cells: Vector2Like[] = [];
-    for (const cell of traceProjectileCells(origin, {
+    const cells: { roomId: string; position: Vector2Like }[] = [];
+    for (const point of traceProjectileCells(origin, {
       x: origin.x + aim.x * weapon.range,
       y: origin.y + aim.y * weapon.range,
     })) {
-      if (!this.isInRoomBounds(room, cell)) break;
-      if (this.isCombatProjectileBlocked(room, cell))
+      const resolved = resolveProjectileRoomCell(
+        room.id, room, point, this.config.grid, (id) => this.world.peekCachedRoom(id),
+      );
+      if (!resolved || this.isCombatProjectileBlocked(resolved.room, resolved.cell)) {
         return { cells, blocked: true };
-      cells.push(cell);
+      }
+      cells.push({ roomId: resolved.roomId, position: resolved.cell });
     }
     return { cells, blocked: false };
   }

@@ -1,4 +1,5 @@
 import type { Vector2Like } from '../core/math.js';
+import { parseCoordinateRoomId } from '../world/roomAddress.js';
 
 /** Cell coordinates refer to tile centers; a free-aim projectile can travel between them. */
 export function projectileCell(point: Vector2Like): Vector2Like {
@@ -45,4 +46,33 @@ export function traceProjectileCells(from: Vector2Like, to: Vector2Like): Vector
     cells.push({ x, y });
   }
   return cells;
+}
+
+
+/** Resolve a swept local cell on the same layer, without generating neighboring rooms. */
+export function resolveProjectileRoomCell<T>(
+  originRoomId: string,
+  originRoom: T,
+  point: Vector2Like,
+  grid: { cols: number; rows: number },
+  getCachedRoom?: (roomId: string) => T | undefined,
+): { roomId: string; room: T; cell: Vector2Like; dx: number; dy: number } | undefined {
+  const dx = Math.floor(point.x / grid.cols);
+  const dy = Math.floor(point.y / grid.rows);
+  if (dx === 0 && dy === 0) {
+    return { roomId: originRoomId, room: originRoom, cell: point, dx, dy };
+  }
+  if (!getCachedRoom) return undefined;
+  const address = parseCoordinateRoomId(originRoomId);
+  if (!address) return undefined;
+  const roomId = `${address.x + dx},${address.y + dy},${address.z}`;
+  const room = getCachedRoom(roomId);
+  if (room === undefined) return undefined;
+  return {
+    roomId,
+    room,
+    cell: { x: point.x - dx * grid.cols, y: point.y - dy * grid.rows },
+    dx,
+    dy,
+  };
 }

@@ -17,8 +17,12 @@ import type { RoomSnapshot } from '../world/types.js';
 import { getBiomeDefinition, getBiomeEnemySpawnChance } from '../world/biomes.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { isSolidTile } from '../world/tiles.js';
-import { parseCoordinateRoomId } from '../world/roomAddress.js';
-import { normalizedAim, projectileCell, traceProjectileCells } from './projectileGeometry.js';
+import {
+  normalizedAim,
+  projectileCell,
+  resolveProjectileRoomCell,
+  traceProjectileCells,
+} from './projectileGeometry.js';
 import {
   firearmDirections,
   firearmFlight,
@@ -787,7 +791,6 @@ export class EnemyManager {
     this.bullets.clear();
     for (const [originRoomId, bullets] of pending) {
       const originRoom = getRoom(originRoomId);
-      const address = parseCoordinateRoomId(originRoomId);
 
       bulletLoop: for (const bullet of bullets) {
         const flight = bullet.flight;
@@ -799,25 +802,14 @@ export class EnemyManager {
         const cells = flight ? traceProjectileCells(bullet.position, nextPosition) : [nextPosition];
         const amount = flight?.damage ?? 1;
         const hitIds = flight?.piercing ? new Set(flight.hitIds ?? []) : undefined;
-        const resolveCell = (point: Vector2Like) => {
-          const dx = Math.floor(point.x / this.grid.cols);
-          const dy = Math.floor(point.y / this.grid.rows);
-          if (dx === 0 && dy === 0) {
-            return { roomId: originRoomId, room: originRoom, cell: point, dx, dy };
-          }
-          if (!flight || !address || !params.getCachedProjectileRoom)
-            return undefined;
-          const roomId = `${address.x + dx},${address.y + dy},${address.z}`;
-          const room = params.getCachedProjectileRoom(roomId);
-          if (!room) return undefined;
-          return {
-            roomId,
-            room,
-            cell: { x: point.x - dx * this.grid.cols, y: point.y - dy * this.grid.rows },
-            dx,
-            dy,
-          };
-        };
+        const resolveCell = (point: Vector2Like) =>
+          resolveProjectileRoomCell(
+            originRoomId,
+            originRoom,
+            point,
+            this.grid,
+            flight ? params.getCachedProjectileRoom : undefined,
+          );
         const blast = (roomId: string, position: Vector2Like): void => {
           if (flight?.blastRadius) params.onProjectileBlast?.({ ...bullet, roomId }, position);
         };

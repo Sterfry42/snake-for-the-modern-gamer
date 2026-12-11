@@ -1300,7 +1300,11 @@ export default class SnakeScene extends Phaser.Scene {
   private remoteHellEscapeRewardSeen = false;
   private deathChoicePending = false;
   private remoteCreationStage = '';
-  private binocularsViewportActive = false;
+  private surveyViewportTool: 'binoculars' | 'longshot' | null = null;
+
+  private get surveyViewportActive(): boolean {
+    return this.surveyViewportTool !== null;
+  }
   private surveyScale = 1;
   private surveyFocus: Vector2Like | null = null;
   private surveyLayer: number | null = null;
@@ -2246,7 +2250,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (
       !head ||
       this.drivingCar?.kind === 'helicopter' ||
-      this.binocularsViewportActive ||
+      this.surveyViewportActive ||
       this.surveyAnimating
     )
       return;
@@ -3124,6 +3128,7 @@ export default class SnakeScene extends Phaser.Scene {
       }
     });
 
+    this.input.mouse?.disableContextMenu();
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
       this.markPointerInputMode(pointer);
       if (this.phone?.isOpen()) return;
@@ -3135,6 +3140,16 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (this.paused || this.questPopup.isVisible()) {
+        return;
+      }
+      if (pointer.button === 2 && this.isLongshotScopeAvailable()) {
+        pointer.event.preventDefault();
+        this.surveyViewportTool = this.surveyViewportTool === 'longshot' ? null : 'longshot';
+        this.showQuestHintPopup(
+          this.surveyViewportTool === 'longshot' ? 'Longshot: scope raised.' : 'Longshot: scope lowered.',
+          '#9ad1ff',
+        );
+        this.isDirty = true;
         return;
       }
       if (pointer.button !== 0) {
@@ -3185,9 +3200,9 @@ export default class SnakeScene extends Phaser.Scene {
       if (!head) {
         return;
       }
-      const headWorld = this.tileToWorld(head);
-      const dx = pointer.worldX - headWorld.x;
-      const dy = pointer.worldY - headWorld.y;
+      const aim = this.getToolPointerAim(pointer, head);
+      if (!aim) return;
+      const { x: dx, y: dy } = aim;
       if (dx === 0 && dy === 0) {
         return;
       }
@@ -3233,7 +3248,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (tool === 'binoculars') {
-        this.binocularsViewportActive = !this.binocularsViewportActive;
+        this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
         this.isDirty = true;
         return;
       }
@@ -3296,9 +3311,9 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     if (activeTool === 'binoculars') {
-      this.binocularsViewportActive = !this.binocularsViewportActive;
+      this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
       this.showQuestHintPopup(
-        this.binocularsViewportActive ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
+        this.surveyViewportActive ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
         '#9ad1ff',
       );
       this.isDirty = true;
@@ -3341,49 +3356,117 @@ export default class SnakeScene extends Phaser.Scene {
     this.handleActiveToolClick(direction, { x: dx, y: dy });
   }
 
-  /** A scoped aim overlay, not a second projectile simulation or camera zoom. */
-  private updateLongshotScope(): void {
-    const pointer = this.input.activePointer;
-    const head = this.snakeGame.getSnakeBody()[0];
+  private isLongshotScopeAvailable(): boolean {
+    return (
+      !this.paused &&
+      !this.titleVisible &&
+      !this.deathCutscene &&
+      !this.remoteDeath &&
+      !this.drivingCar &&
+      !this.minecraftMode &&
+      !this.isModalPopupVisible() &&
+      !this.villageShopPopup?.isVisible() &&
+      this.snakeGame.getInventory().getEquipped('weapon') === 'weapon-sniper' &&
+      Boolean(parseCoordinateRoomId(this.snakeGame.getCurrentRoom().id))
+    );
+  }
+
+  private updateSurveyToolState(): void {
     if (
-      !head ||
-      this.paused ||
-      this.titleVisible ||
-      this.deathCutscene ||
-      this.remoteDeath ||
-      this.drivingCar ||
-      this.minecraftMode ||
-      this.isModalPopupVisible() ||
-      this.villageShopPopup?.isVisible() ||
-      this.isFirstPersonPresentationActive() ||
-      this.snakeGame.getInventory().getEquipped('weapon') !== 'weapon-sniper'
+      (this.surveyViewportTool === 'longshot' &&
+        (this.snakeGame.getInventory().getEquipped('weapon') !== 'weapon-sniper' ||
+          this.deathCutscene ||
+          this.remoteDeath ||
+          this.drivingCar ||
+          this.minecraftMode ||
+          !parseCoordinateRoomId(this.snakeGame.getCurrentRoom().id))) ||
+      (this.surveyViewportTool === 'binoculars' &&
+        this.snakeGame.getEquippedActiveTool() !== 'binoculars')
     ) {
+      this.surveyViewportTool = null;
+      this.isDirty = true;
+    }
+  }
+
+  /** Project combat into the exact room placement used by the survey renderer. */
+  private projectToolTile(roomId: string, local: Vector2Like): Vector2Like | undefined {
+    if (!this.surveyRooms.length) {
+      return roomId === this.currentRoomId ? this.tileToWorldLocalInRoom(local) : undefined;
+    }
+    const entry = this.surveyRooms.find((candidate) => candidate.roomId === roomId);
+    if (!entry) return undefined;
+    const cell = this.grid.cell * this.surveyScale;
+    return {
+      x: (entry.offset.x + local.x + 0.5) * cell,
+      y: (entry.offset.y + local.y + 0.5) * cell,
+    };
+  }
+
+  private getToolPointerAim(pointer: Phaser.Input.Pointer, head: Vector2Like): Vector2Like | undefined {
+    if (!this.surveyRooms.length) {
+      const origin = this.tileToWorld(head);
+      return { x: pointer.worldX - origin.x, y: pointer.worldY - origin.y };
+    }
+    const roomId = this.snakeGame.getCurrentRoom().id;
+    const address = parseCoordinateRoomId(roomId);
+    const local = {
+      x: head.x - (address?.x ?? 0) * this.grid.cols,
+      y: head.y - (address?.y ?? 0) * this.grid.rows,
+    };
+    const origin = this.projectToolTile(roomId, local);
+    if (!origin) return undefined;
+    const scale = this.surveyRooms.length ? this.surveyScale : 1;
+    return { x: (pointer.worldX - origin.x) / scale, y: (pointer.worldY - origin.y) / scale };
+  }
+
+  /** Retained range guide shares the shot's swept room traversal and the survey transform. */
+  private updateLongshotScope(): void {
+    const head = this.snakeGame.getSnakeBody()[0];
+    const scoped = this.surveyViewportTool === 'longshot';
+    const available =
+      head &&
+      !this.paused &&
+      !this.titleVisible &&
+      !this.deathCutscene &&
+      !this.remoteDeath &&
+      !this.drivingCar &&
+      !this.minecraftMode &&
+      !this.isModalPopupVisible() &&
+      !this.villageShopPopup?.isVisible() &&
+      !this.isFirstPersonPresentationActive() &&
+      this.snakeGame.getInventory().getEquipped('weapon') === 'weapon-sniper';
+    const aim = available && head ? this.getToolPointerAim(this.input.activePointer, head) : undefined;
+    if (!aim) {
       this.longshotScope?.setVisible(false);
       this.longshotScopeKey = '';
       return;
     }
-    const origin = this.tileToWorld(head);
-    const aim = { x: pointer.worldX - origin.x, y: pointer.worldY - origin.y };
     const preview = this.snakeGame.previewLongshotAim(aim);
-    const cell = this.grid.cell;
-    const key = [this.currentRoomId, origin.x, origin.y, preview.blocked,
-      ...preview.cells.map((entry) => `${entry.x},${entry.y}`)].join(':');
+    const cell = this.grid.cell * (this.surveyRooms.length ? this.surveyScale : 1);
+    const points = preview.cells.flatMap((entry) => {
+      const point = this.projectToolTile(entry.roomId, entry.position);
+      return point && point.x >= 0 && point.y >= 0 &&
+        point.x <= this.grid.cols * this.grid.cell && point.y <= this.grid.rows * this.grid.cell
+        ? [point]
+        : [];
+    });
+    const key = [scoped, cell, preview.blocked, ...points.map((point) => `${point.x},${point.y}`)].join(':');
     if (key === this.longshotScopeKey) return;
     this.longshotScopeKey = key;
     const graphics = this.longshotScope ?? (this.longshotScope = this.add.graphics().setDepth(29));
     graphics.clear().setVisible(true);
-    if (!preview.cells.length) return;
+    if (!points.length) return;
     const tint = preview.blocked ? 0xf5b35b : 0xbce7ff;
     graphics.fillStyle(tint, 0.42);
-    for (const entry of preview.cells) {
-      const point = this.tileToWorldLocalInRoom(entry);
+    for (const point of points) {
       graphics.fillCircle(point.x, point.y, Math.max(1, cell * 0.065));
     }
-    const end = this.tileToWorldLocalInRoom(preview.cells[preview.cells.length - 1]!);
+    const end = points[points.length - 1]!;
+    const radius = Math.max(4, cell * 0.34);
     graphics.lineStyle(1.5, tint, 0.85);
-    graphics.strokeCircle(end.x, end.y, cell * 0.34);
-    graphics.lineBetween(end.x - cell * 0.48, end.y, end.x + cell * 0.48, end.y);
-    graphics.lineBetween(end.x, end.y - cell * 0.48, end.x, end.y + cell * 0.48);
+    graphics.strokeCircle(end.x, end.y, radius);
+    graphics.lineBetween(end.x - radius * 1.4, end.y, end.x + radius * 1.4, end.y);
+    graphics.lineBetween(end.x, end.y - radius * 1.4, end.x, end.y + radius * 1.4);
   }
 
   private openPhone(): boolean {
@@ -3744,7 +3827,7 @@ export default class SnakeScene extends Phaser.Scene {
   private isFirstPersonControlsActive(): boolean {
     return (
       this.isFirstPersonPresentationRequested() &&
-      !this.binocularsViewportActive &&
+      !this.surveyViewportActive &&
       !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
@@ -3755,7 +3838,7 @@ export default class SnakeScene extends Phaser.Scene {
   private isFirstPersonPresentationActive(): boolean {
     return (
       this.isFirstPersonPresentationRequested() &&
-      !this.binocularsViewportActive &&
+      !this.surveyViewportActive &&
       !this.surveyAnimating &&
       !this.drivingCar &&
       !this.minecraftMode &&
@@ -7462,6 +7545,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.longshotScopeKey = '';
     this.aircraftGraphics?.destroy();
     this.aircraftGraphics = null;
+    this.surveyViewportTool = null;
     this.surveyScale = 1;
     this.surveyRooms = [];
     this.surveyFocus = null;
@@ -11733,8 +11817,8 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.setFlag('equipment.gunEnabled', totals.gunEnabled ? true : undefined);
     this.setFlag('equipment.activeTool', totals.activeTool);
-    if (totals.activeTool !== 'binoculars') {
-      this.binocularsViewportActive = false;
+    if (totals.activeTool !== 'binoculars' && this.surveyViewportTool === 'binoculars') {
+      this.surveyViewportTool = null;
     }
     if (totals.activeTool !== 'gopro') {
       if (this.highlightMode === 'countdown') {
@@ -11991,6 +12075,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.maneuverHud?.setVisible(false);
       this.thermalVignette?.setVisible(false);
       this.thermalVignetteLevel = 0;
+      this.surveyViewportTool = null;
+      this.surveyRooms = [];
       this.surveyScale = 1;
       this.surveyFocus = null;
       this.surveyAnimating = false;
@@ -12031,8 +12117,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    this.updateSurveyToolState();
     this.updateAutomaticFire();
-    this.updateLongshotScope();
     this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
       const phone = this.ensurePhoneOverlay();
@@ -12055,12 +12141,12 @@ export default class SnakeScene extends Phaser.Scene {
     const dlss5TopDownRetainedActive =
       dlss5PresentationActive &&
       !firstPersonActive &&
-      !this.binocularsViewportActive &&
+      !this.surveyViewportActive &&
       this.drivingCar?.kind !== 'helicopter' &&
       !this.surveyAnimating;
     this.juice.setWorldEffectsVisible(
       !firstPersonActive &&
-        !this.binocularsViewportActive &&
+        !this.surveyViewportActive &&
         this.drivingCar?.kind !== 'helicopter' &&
         !this.surveyAnimating,
     );
@@ -12068,7 +12154,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.prewarmDlss5PortraitsForCurrentRoom();
     }
     const surveyFrame =
-      this.binocularsViewportActive ||
+      this.surveyViewportActive ||
       this.drivingCar?.kind === 'helicopter' ||
       this.surveyAnimating ||
       this.surveyScale < 1 ||
@@ -12107,6 +12193,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.draw();
       this.isDirty = false;
     }
+    this.updateLongshotScope();
     if (dlss5TopDownRetainedActive) {
       this.updateDlss5RetainedPresentation();
     } else if (!dlss5PresentationActive) {
@@ -13940,7 +14027,7 @@ export default class SnakeScene extends Phaser.Scene {
         ? { id: visibleRoomId, room: cachedPredictedRoom, layout: cachedPredictedRoom.layout }
         : undefined);
     const binocularsView =
-      (this.binocularsViewportActive ||
+      (this.surveyViewportActive ||
         this.drivingCar?.kind === 'helicopter' ||
         this.surveyScale < 1) &&
       localPlayer
@@ -14654,8 +14741,8 @@ export default class SnakeScene extends Phaser.Scene {
     const { cols, rows } = this.grid;
     const roomCenter = { x: (center.x + 0.5) * cols, y: (center.y + 0.5) * rows };
     const aircraft = this.drivingCar?.kind === 'helicopter' ? this.drivingCar : null;
-    const surveying = this.binocularsViewportActive || Boolean(aircraft);
-    const targetScale = aircraft ? 1 / 3 : this.binocularsViewportActive ? 1 / 3 : 1;
+    const surveying = this.surveyViewportActive || Boolean(aircraft);
+    const targetScale = surveying ? 1 / 3 : 1;
     const targetFocus =
       aircraft && aircraft.roomId === centerRoomId
         ? {
