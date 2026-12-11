@@ -5,6 +5,7 @@ import {
   HOSTED_ACHIEVEMENTS_FLAG,
 } from '../session/AuthoritativeAchievements.js';
 import { isManualMovementArea, isManualMovementHoldActive } from '../world/manualMovementPolicy.js';
+import { getMinecraftControllerAction, getMinecraftKeyAction } from '../minecraft/keyActions.js';
 import { openComputerTerminal } from '../computers/computerTerminal.js';
 import { PERSONAL_COMPUTER_ITEM_ID, type ComputerLocation } from '../computers/computerWorld.js';
 import type {
@@ -586,6 +587,10 @@ interface SnakeE2EWindowApi {
   setSeed(seed: string): void;
   getSeed(): string;
   getSnakeHead(): { x: number; y: number; roomId: string } | null;
+  toggleMinecraftMode(): void;
+  grantMinecraftItem(itemId: string, count?: number): void;
+  getMinecraftItemCount(itemId: string): number;
+  tileToScreen(tileX: number, tileY: number): { x: number; y: number };
 
   getScrollPerf(): ReturnType<
     import('../ui/skillTreeOverlay.js').SkillTreeOverlay['getScrollPerf']
@@ -2793,6 +2798,20 @@ export default class SnakeScene extends Phaser.Scene {
         }
       }
 
+      // Minecraft mode claims its keys before the skill tree, ability bindings,
+      // and fishing can swallow them: Q is ability.primary (always consumed),
+      // R is ability.context, and F is the fishing rod. Keys Minecraft does not
+      // claim (pause, inventory, tabs) fall through to the shared handlers.
+      if (this.minecraftMode && !this.deathCutscene && !this.skillTree?.isOverlayVisible()) {
+        if (this.handleMinecraftKey(key, event.shiftKey, controlDirection)) {
+          // Minecraft actions run outside the action-step outcome pipeline, so
+          // present the feedback they flag right away instead of waiting for
+          // the player's next move.
+          this.presentMinecraftFeedback();
+          this.isDirty = true;
+        }
+      }
+
       if (!this.paused && this.snakeGame.getFarmTool()) {
         if (isKeyboardEventForAction(event, 'back.cancel')) {
           this.exitFarmTool();
@@ -2917,83 +2936,6 @@ export default class SnakeScene extends Phaser.Scene {
           this.showQuestHintPopup(result.message, '#ff6b6b');
         }
         return;
-      }
-
-      if (this.minecraftMode && !this.deathCutscene) {
-        if (key === 'q') {
-          this.minecraftFeature?.handleKeyboardBreak(this);
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'r') {
-          this.minecraftFeature?.handleKeyboardPlace(this);
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'e') {
-          this.minecraftFeature?.tryEatFood(this);
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'x') {
-          this.minecraftFeature?.toggleHandCraftingUI(this);
-          this.isDirty = true;
-          return;
-        }
-        if (this.minecraftFeature && this.minecraftFeature.isCreativeMode()) {
-          if (key === '[') {
-            this.minecraftFeature.cyclePaletteSlot(-1);
-            this.isDirty = true;
-            return;
-          }
-          if (key === ']') {
-            this.minecraftFeature.cyclePaletteSlot(1);
-            this.isDirty = true;
-            return;
-          }
-        }
-        // Armor equipping: F=helmet, G=chestplate, H=leggings, J=boots
-        // Shift+F/G/H/J = unequip
-        if (key === 'f') {
-          if (event.shiftKey) {
-            this.minecraftFeature?.autoUnequipArmorBySlot('chestplate', this);
-          } else {
-            this.minecraftFeature?.autoEquipArmorBySlot('helmet', this);
-          }
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'g') {
-          if (event.shiftKey) {
-            this.minecraftFeature?.autoUnequipArmorBySlot('leggings', this);
-          } else {
-            this.minecraftFeature?.autoEquipArmorBySlot('chestplate', this);
-          }
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'h') {
-          if (event.shiftKey) {
-            this.minecraftFeature?.autoUnequipArmorBySlot('boots', this);
-          } else {
-            this.minecraftFeature?.autoEquipArmorBySlot('leggings', this);
-          }
-          this.isDirty = true;
-          return;
-        }
-        if (key === 'j') {
-          if (event.shiftKey) {
-            this.minecraftFeature?.autoUnequipArmorBySlot('helmet', this);
-          } else {
-            this.minecraftFeature?.autoEquipArmorBySlot('boots', this);
-          }
-          this.isDirty = true;
-          return;
-        }
-        if (controlDirection) {
-          this.takeManualTurn(controlDirection);
-          return;
-        }
       }
 
       if (this.drivingCar) {
@@ -3141,7 +3083,9 @@ export default class SnakeScene extends Phaser.Scene {
       if (this.paused || this.questPopup.isVisible()) {
         return;
       }
-      if (pointer.button !== 0) {
+      // Minecraft mode owns right-click (block interaction, tilling, placement);
+      // every other non-primary button is ignored.
+      if (pointer.button !== 0 && !(this.minecraftMode && pointer.button === 2)) {
         return;
       }
       if (!this.sceneClient && !this.minecraftMode && !this.choicePopupVisible) {
@@ -3202,12 +3146,16 @@ export default class SnakeScene extends Phaser.Scene {
       this.handleActiveToolClick(direction, { x: dx, y: dy });
     });
 
-    // Prevent context menu in Minecraft mode
-    this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
-      this.markPointerInputMode(pointer);
-      if (this.minecraftMode && pointer.button === 2) {
-        pointer.event.preventDefault();
-      }
+    // Right-click in Minecraft mode interacts with blocks, so the browser
+    // context menu must not steal it. preventDefault on pointerdown does not
+    // stop the contextmenu event; listen for it on the canvas directly.
+    const contextMenuCanvas = this.game.canvas;
+    const suppressMinecraftContextMenu = (domEvent: Event): void => {
+      if (this.minecraftMode) domEvent.preventDefault();
+    };
+    contextMenuCanvas.addEventListener('contextmenu', suppressMinecraftContextMenu);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      contextMenuCanvas.removeEventListener('contextmenu', suppressMinecraftContextMenu);
     });
     this.input.on('wheel', (pointer: Phaser.Input.Pointer) => {
       this.markPointerInputMode(pointer);
@@ -4402,6 +4350,64 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Minecraft-mode key handling, extracted from the keydown chain so the scene
+   * can present feedback and repaint once per claimed action. Returns true when
+   * Minecraft mode owns the key; unclaimed keys fall through to the shared
+   * handlers (pause, inventory, tabs).
+   */
+  private handleMinecraftKey(
+    key: string,
+    shiftKey: boolean,
+    controlDirection: { x: number; y: number } | null,
+  ): boolean {
+    const action = getMinecraftKeyAction(key, shiftKey);
+    if (action) {
+      switch (action.kind) {
+        case 'break':
+          this.minecraftFeature?.handleKeyboardBreak(this);
+          return true;
+        case 'place':
+          this.minecraftFeature?.handleKeyboardPlace(this);
+          return true;
+        case 'eat':
+          this.minecraftFeature?.tryEatFood(this);
+          return true;
+        case 'craft':
+          this.minecraftFeature?.toggleHandCraftingUI(this);
+          return true;
+        case 'cycle-palette':
+          // Palette cycling is a creative-mode affordance.
+          if (!this.minecraftFeature?.isCreativeMode()) return false;
+          this.minecraftFeature.cyclePaletteSlot(action.direction);
+          return true;
+        case 'armor':
+          if (action.unequip) {
+            this.minecraftFeature?.autoUnequipArmorBySlot(action.slot, this);
+          } else {
+            this.minecraftFeature?.autoEquipArmorBySlot(action.slot, this);
+          }
+          return true;
+      }
+    }
+    if (controlDirection) {
+      this.takeManualTurn(controlDirection);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Minecraft interactions run outside the action-step outcome pipeline, so the
+   * flags they set (loot popups, interaction messages) would otherwise sit
+   * unread until the player's next move. Present them immediately after a
+   * Minecraft action instead of waiting for the next authoritative outcome.
+   */
+  private presentMinecraftFeedback(): void {
+    this.presentStepNotifications();
+    this.handlePredationFeedback();
+  }
+
   private markStaticRoomsDirty(roomIds: ReadonlySet<string>): void {
     for (const roomId of roomIds) {
       this.snakeRenderer.markStaticRoomDirty(roomId);
@@ -4596,6 +4602,17 @@ export default class SnakeScene extends Phaser.Scene {
         const head = this.snakeGame?.getSnakeBody?.()[0];
         if (!head || !this.snakeGame) return null;
         return { x: head.x, y: head.y, roomId: this.snakeGame.getCurrentRoom().id };
+      },
+      toggleMinecraftMode: () => this.toggleMinecraftMode(),
+      grantMinecraftItem: (itemId: string, count = 1) => {
+        this.minecraftFeature?.grantItem(itemId, count);
+      },
+      getMinecraftItemCount: (itemId: string) =>
+        this.minecraftFeature?.getInventoryCount(itemId) ?? 0,
+      tileToScreen: (tileX: number, tileY: number) => {
+        const world = this.tileToWorld({ x: tileX, y: tileY });
+        const camera = this.cameras.main;
+        return { x: world.x - camera.scrollX, y: world.y - camera.scrollY };
       },
       getScrollPerf: () => this.skillTree.getOverlay().getScrollPerf(),
       resetScrollPerf: () => this.skillTree.getOverlay().resetScrollPerf(),
@@ -12220,6 +12237,22 @@ export default class SnakeScene extends Phaser.Scene {
       }
       if (actionId === 'back.cancel') {
         this.cancelStructurePlacement();
+        return true;
+      }
+    }
+    // Minecraft mode: West breaks and North places. Those controller buttons
+    // are the ability bindings outside this mode, and right-click has no
+    // browser-safe equivalent, so the controller carries the full action set.
+    if (this.minecraftMode && !this.skillTree?.isOverlayVisible() && this.minecraftFeature) {
+      const minecraftAction = getMinecraftControllerAction(actionId);
+      if (minecraftAction === 'break') {
+        this.minecraftFeature.handleKeyboardBreak(this);
+        this.presentMinecraftFeedback();
+        return true;
+      }
+      if (minecraftAction === 'place') {
+        this.minecraftFeature.handleKeyboardPlace(this);
+        this.presentMinecraftFeedback();
         return true;
       }
     }

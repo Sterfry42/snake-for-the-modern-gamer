@@ -10,7 +10,8 @@ import type SnakeScene from '../../scenes/snakeScene.js';
  * Q used to mine the snake's head tile while the hover highlight followed the
  * mouse cursor — two different targets, so the player aimed at a block and the
  * wrong one (or nothing) broke. These tests pin Q to the cursor tile, with a
- * head-tile fallback when there is no valid hover.
+ * facing-tile fallback (the tile directly in front of the snake) when there is
+ * no valid hover — keyboard and controller players get a real target too.
  *
  * The wise old snake mines where it looks, never where its head happens to be.
  */
@@ -31,10 +32,11 @@ function createRoom(id: string): RoomSnapshot {
 
 function createBreakScene(room: RoomSnapshot, head: { x: number; y: number }) {
   return {
-    grid: { cell: 24 },
+    grid: { cell: 24, cols: 16, rows: 16 },
     snakeGame: {
       getCurrentRoom: () => room,
       getSnakeBody: () => [head],
+      getDirection: () => ({ x: 1, y: 0 }),
     },
     juice: { blockBreak: vi.fn(), blockPlace: vi.fn() },
     setFlag: vi.fn(),
@@ -75,10 +77,11 @@ describe('keyboard break targets the cursor', () => {
     expect(room.minecraftBlocks!['2,2']).toBe('dirt');
   });
 
-  it('falls back to the head tile when there is no valid hover', () => {
+  it('falls back to the tile in front of the snake when there is no valid hover', () => {
     const feature = new MinecraftFeature();
     const room = createRoom('head-fallback');
-    room.minecraftBlocks!['2,2'] = 'dirt';
+    room.minecraftBlocks!['3,2'] = 'dirt'; // directly in front (facing +x)
+    room.minecraftBlocks!['2,2'] = 'dirt'; // under the head itself
 
     const player = new MinecraftPlayer();
     const scene = createBreakScene(room, { x: 2, y: 2 });
@@ -86,6 +89,9 @@ describe('keyboard break targets the cursor', () => {
 
     feature.handleKeyboardBreak(scene as unknown as SnakeScene);
 
-    expect(room.minecraftBlocks!['2,2']).toBeUndefined();
+    // The tile in front of the snake was mined...
+    expect(room.minecraftBlocks!['3,2']).toBeUndefined();
+    // ...and the head's own tile was left untouched.
+    expect(room.minecraftBlocks!['2,2']).toBe('dirt');
   });
 });

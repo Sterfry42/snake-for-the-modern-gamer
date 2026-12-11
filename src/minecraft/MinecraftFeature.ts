@@ -134,9 +134,11 @@ export class MinecraftFeature extends Feature {
     // The day/night sky tint sits just above the opaque room floor (depth 9.99)
     // but below every obstacle layer (mobs 10, MC blocks 12, walls 15, snake 22),
     // so it washes the ground without ever hiding a real obstacle.
-    this.skyOverlay = scene.add.graphics().setDepth(9.995).setAlpha(0);
-    this.borderOverlay = scene.add.graphics().setDepth(100).setAlpha(0);
-    this.hudGraphics = scene.add.graphics().setDepth(35);
+    // Screen-space HUD pieces are pinned with scrollFactor(0) so they stay put
+    // while the camera scrolls the world underneath them.
+    this.skyOverlay = scene.add.graphics().setDepth(9.995).setAlpha(0).setScrollFactor(0);
+    this.borderOverlay = scene.add.graphics().setDepth(100).setAlpha(0).setScrollFactor(0);
+    this.hudGraphics = scene.add.graphics().setDepth(35).setScrollFactor(0);
     this.minecraftMode = false;
     this.creativeMode = false;
     this.hungerElapsedTicks = 0;
@@ -298,6 +300,7 @@ export class MinecraftFeature extends Feature {
     );
     this.controlsText.setOrigin(0, 1);
     this.controlsText.setDepth(45);
+    this.controlsText.setScrollFactor(0);
 
     // Feed the hover highlight from the live pointer every frame. The world can
     // scroll under a stationary mouse, so polling the active pointer beats a
@@ -362,7 +365,8 @@ export class MinecraftFeature extends Feature {
           stroke: '#000000',
           strokeThickness: 3,
         })
-        .setDepth(35);
+        .setDepth(35)
+        .setScrollFactor(0);
 
       this.hudText.setPosition(scene.scale.width - 120, 8).setVisible(true);
       this.hudText.setText(this.buildHUDText());
@@ -560,8 +564,6 @@ export class MinecraftFeature extends Feature {
       worldTileX,
       worldTileY,
     );
-    if (!blockType) return false;
-
     if (button === 0) {
       // Left click: check for mobs first, then harvest/break
       const mobsAtPos = this.mobManager
@@ -583,6 +585,10 @@ export class MinecraftFeature extends Feature {
         );
         return true;
       }
+
+      // Breaking and harvesting need a block to work with. Right-click, by
+      // contrast, must reach placement on empty (walkable) tiles.
+      if (!blockType) return false;
 
       // Left click: harvest crop or break block
       if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
@@ -938,6 +944,9 @@ export class MinecraftFeature extends Feature {
     const y = (scene.scale.height - height) / 2;
 
     const container = scene.add.container(x, y);
+    // The crafting UI is a modal screen-space panel: pin it so it cannot drift
+    // when the camera scrolls while it is open.
+    container.setScrollFactor(0);
 
     // Background
     const bg = scene.add.graphics();
@@ -1441,7 +1450,8 @@ export class MinecraftFeature extends Feature {
         align: 'center',
       })
       .setOrigin(0.5)
-      .setDepth(35);
+      .setDepth(35)
+      .setScrollFactor(0);
     this.paletteText
       .setPosition(scene.scale.width / 2, panelY + slotSize + 8)
       .setText(selectedBlock.toUpperCase())
@@ -1592,10 +1602,11 @@ export class MinecraftFeature extends Feature {
     }
 
     // Survival: mine the tile under the cursor (what the hover highlight shows)
-    // so Q and the mouse agree on a target; fall back to the head tile when there
-    // is no valid hover yet.
-    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x;
-    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y;
+    // so Q and the mouse agree on a target; keyboard and controller players get
+    // the tile directly in front of the snake when there is no valid hover.
+    const facing = scene.snakeGame.getDirection();
+    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x + Math.round(facing.x);
+    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y + Math.round(facing.y);
 
     const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
     if (!blockType) return false;
@@ -1696,11 +1707,19 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, head.x, head.y);
+    // Place where the player is aiming: the hovered tile when the mouse is over
+    // the world, otherwise the tile directly in front of the snake. This keeps R
+    // in agreement with Q and the mouse, and gives keyboard and controller
+    // players a real target instead of the tile under their own feet.
+    const facing = scene.snakeGame.getDirection();
+    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x + Math.round(facing.x);
+    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y + Math.round(facing.y);
+
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
 
     // Try special block interactions first
     if (blockType === 'furnace') {
-      const result = this.interactWithFurnace(scene, head.x, head.y);
+      const result = this.interactWithFurnace(scene, targetX, targetY);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1709,7 +1728,7 @@ export class MinecraftFeature extends Feature {
     }
 
     if (blockType === 'chest') {
-      const result = this.interactWithChest(scene, head.x, head.y);
+      const result = this.interactWithChest(scene, targetX, targetY);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1718,7 +1737,7 @@ export class MinecraftFeature extends Feature {
     }
 
     if (blockType === 'bed') {
-      const result = this.tryBedSleep(scene, head.x, head.y);
+      const result = this.tryBedSleep(scene, targetX, targetY);
       scene.setFlag('ui.questInteraction', { message: result });
       return true;
     }
@@ -1730,7 +1749,7 @@ export class MinecraftFeature extends Feature {
 
     // Try farming interaction
     if (blockType === 'farmland') {
-      const result = this.tryFarmInteraction(scene, head.x, head.y, room);
+      const result = this.tryFarmInteraction(scene, targetX, targetY, room);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1740,7 +1759,7 @@ export class MinecraftFeature extends Feature {
 
     // Tilling: R on dirt or grass with a shovel makes farmland.
     if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
-      const tillResult = this.tryTillFarmland(scene, head.x, head.y, blockType, room);
+      const tillResult = this.tryTillFarmland(scene, targetX, targetY, blockType, room);
       if (tillResult !== null) {
         scene.setFlag('ui.questInteraction', { message: tillResult });
         return true;
@@ -1748,11 +1767,21 @@ export class MinecraftFeature extends Feature {
     }
 
     // Place block
-    const placeResult = this.tryPlaceBlockWithSelection(scene, head.x, head.y);
+    const placeResult = this.tryPlaceBlockWithSelection(scene, targetX, targetY);
     if (!placeResult.success && placeResult.message) {
       scene.setFlag('ui.questInteraction', { message: placeResult.message });
     }
     return true;
+  }
+
+  /** Inventory count for the player, e.g. for the HUD and the dev/e2e bridge. */
+  getInventoryCount(itemId: string): number {
+    return this.player?.getItemCount(itemId) ?? 0;
+  }
+
+  /** Grant an item straight into the player inventory (dev/e2e bridge). */
+  grantItem(itemId: string, count = 1): void {
+    this.player?.addItem(itemId, count);
   }
 
   saveToScene(scene: SnakeScene): void {
