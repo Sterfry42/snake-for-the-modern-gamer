@@ -61,6 +61,9 @@ import {
   type VegetationSpriteVariant,
 } from './spriteRecipes/vegetationRecipe.js';
 import type { EnemyInstance, BulletInstance } from '../systems/enemies.js';
+import { firearmDirections, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { traceProjectileCells } from '../systems/projectileGeometry.js';
+import { advancedProjectileAppearance } from './presentation/projectileAppearance.js';
 import type { AnimalInstance } from '../animals/types.js';
 import type { BombInstance, FootballInstance } from '../game/snakeGame.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
@@ -4214,7 +4217,8 @@ export class SnakeRenderer {
 
   private drawEnemyArcaneAction(enemy: EnemyInstance, offset: Vector2Like): void {
     const action = enemy.arcaneAction;
-    if (!action && !(enemy.potionTicks && enemy.potionTicks > 0)) return;
+    const firearmAction = enemy.firearmAction;
+    if (!action && !firearmAction && !(enemy.potionTicks && enemy.potionTicks > 0)) return;
     const cell = this.grid.cell;
     const x = (offset.x + enemy.position.x + 0.5) * cell;
     const y = (offset.y + enemy.position.y + 0.5) * cell;
@@ -4230,6 +4234,34 @@ export class SnakeRenderer {
         this.roomPlacements.get(enemy.roomId)?.room,
         enemy.position,
       );
+    const weapon = getAdvancedFirearm(enemy.firearmId);
+    if (weapon && firearmAction) {
+      const progress = 1 - firearmAction.ticks / firearmAction.duration;
+      const color = weapon.aim === 'free' ? 0xff4e57 : 0xffbd68;
+      const room = this.roomPlacements.get(enemy.roomId)?.room;
+      g.lineStyle(2, color, 0.8).strokeCircle(x, y, cell * (0.42 + progress * 0.24));
+      const range = Math.min(weapon.range, Math.hypot(this.grid.cols, this.grid.rows));
+      for (const direction of firearmDirections(weapon, firearmAction.direction, firearmAction.direction)) {
+        const end = {
+          x: enemy.position.x + direction.x * range,
+          y: enemy.position.y + direction.y * range,
+        };
+        for (const tile of traceProjectileCells(enemy.position, end)) {
+          if (
+            tile.x < 0 || tile.y < 0 ||
+            tile.x >= this.grid.cols || tile.y >= this.grid.rows ||
+            room?.layout[tile.y]?.[tile.x] === '#' ||
+            room?.layout[tile.y]?.[tile.x] === '%'
+          ) break;
+          g.fillStyle(color, 0.07 + progress * 0.13).fillRect(
+            (offset.x + tile.x) * cell,
+            (offset.y + tile.y) * cell,
+            cell,
+            cell,
+          );
+        }
+      }
+    }
     if ((enemy.potionTicks ?? 0) > 0) {
       g.lineStyle(2, enemy.potionEffect === 'shield' ? 0x8fddff : 0xa9df70, 0.65).strokeCircle(
         x,
@@ -4429,6 +4461,7 @@ export class SnakeRenderer {
         this.grid.cell,
         this.paletteForBullet(bullet),
       );
+      const appearance = advancedProjectileAppearance(bullet);
       const presentationPosition = this.getPresentationTilePosition(`projectile:${bullet.id}`);
       sprite
         .setTexture(textureKeys['bullet'])
@@ -4442,7 +4475,11 @@ export class SnakeRenderer {
               this.grid.cell / 2,
           ),
         )
-        .setDisplaySize(this.scaledPx(bulletSize), this.scaledPx(bulletSize))
+        .setDisplaySize(
+          this.scaledPx(appearance ? this.grid.cell * appearance.width : bulletSize),
+          this.scaledPx(appearance ? this.grid.cell * appearance.height : bulletSize),
+        )
+        .setRotation(appearance ? Math.atan2(bullet.direction.y, bullet.direction.x) : 0)
         .setVisible(true);
       this.registerRetainedPresentationTarget(`projectile:${bullet.id}`, sprite);
     });
@@ -4908,6 +4945,17 @@ export class SnakeRenderer {
   }
 
   private paletteForBullet(bullet: BulletInstance): EnemySpritePalette {
+    const appearance = advancedProjectileAppearance(bullet);
+    if (appearance) {
+      return {
+        bodyColor: appearance.fill,
+        accentColor: appearance.fill,
+        outlineColor: appearance.outline,
+        eyeColor: '#fff8ef',
+        bulletColor: appearance.fill,
+        bulletOutlineColor: appearance.outline,
+      };
+    }
     if (bullet.magic === 'firebolt')
       return {
         bodyColor: '#ff7733',

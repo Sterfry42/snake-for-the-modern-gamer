@@ -93,6 +93,9 @@ describe('EnemyManager', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const roomId = '1,0,0';
     const enemy = manager.spawnHostileNpc(roomId, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.arcaneRole = 'ordinary';
+    enemy.carriedPotion = null;
+    enemy.firearmId = null;
     enemy.fireCooldown = 0;
     enemy.moveCooldown = 999;
     manager.stepEnemies({

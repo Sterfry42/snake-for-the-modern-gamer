@@ -3238,7 +3238,7 @@ export default class SnakeScene extends Phaser.Scene {
       let presentationId: number | undefined;
       if (head && armed && this.remoteConnectionStatus === 'connected') {
         const world = this.tileToWorld(head);
-        if (gun && !bomb) {
+        if (gun && !bomb && !this.snakeGame.hasAdvancedFirearmEquipped()) {
           presentationId = ++this.nextShotPresentationId;
           this.predictedShots.add(presentationId);
           if (this.predictedShots.size > 64) {
@@ -3246,7 +3246,7 @@ export default class SnakeScene extends Phaser.Scene {
             if (oldest !== undefined) this.predictedShots.delete(oldest);
           }
           this.juice.playerShot(world.x, world.y, direction.x, direction.y);
-        } else this.juice.attackWindup(world.x, world.y, direction.x, direction.y);
+        } else if (!gun || bomb) this.juice.attackWindup(world.x, world.y, direction.x, direction.y);
       }
       void this.submitRemote({
         type: 'combatAction',
