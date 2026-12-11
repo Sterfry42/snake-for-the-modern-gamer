@@ -78,6 +78,9 @@ export const STRUCTURE_PROP_PATTERNS = {
   documents: 'oooooo/oWhhWo/oWhhWo/oWhsWo/oWWWWo/oooooo',
   chest: 'oooooo/oWWWWo/owwWwo/owyywo/owwwwo/oooooo',
   scoreboard: 'kkkkkk/kYkYkk/kYkYkk/kkkkkk/.s..s./.s..s.',
+  window: 'oooooo/oBBBBo/oBBoBo/oBBBBo/oBBBBo/oooooo',
+  lowFence: '....../.w..w./WWWWWW/wwwwww/.w..w./......',
+  billboard: 'oooooo/ohhYho/ohbrho/ohhhho/oooooo/.s..s.',
   poolLadder: '.S..S./.SSSS./.S..S./.SSSS./.S..S./.SSSS.',
 } as const;
 
