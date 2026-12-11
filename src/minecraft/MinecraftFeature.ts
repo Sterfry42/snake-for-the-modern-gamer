@@ -65,10 +65,6 @@ export class MinecraftFeature extends Feature {
   private minecraftMode = false;
   private craftingUI: Phaser.GameObjects.Container | null = null;
   private craftingUIOpen = false;
-  // Tile under the mouse cursor, synced by updateHoveredBlock() so Q mines what
-  // the hover highlight shows instead of the snake's head tile. -1 = no valid hover.
-  private hoveredTileX = -1;
-  private hoveredTileY = -1;
   private skyOverlay: Phaser.GameObjects.Graphics | null = null;
   private hudGraphics: Phaser.GameObjects.Graphics | null = null;
   private controlsText: Phaser.GameObjects.Text | null = null;
@@ -269,10 +265,9 @@ export class MinecraftFeature extends Feature {
       height - 110,
       [
         'WASD: Move',
-        'Q: Break | R: Place | X: Craft',
+        'Q: Place | R: Break | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
-        'Right-click: Interact',
         this.creativeMode ? '[/]: Cycle blocks' : '',
       ]
         .filter(Boolean)
@@ -289,10 +284,9 @@ export class MinecraftFeature extends Feature {
     this.controlsText.setText(
       [
         'WASD: Move',
-        'Q: Break | R: Place | X: Craft',
+        'Q: Place | R: Break | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
-        'Right-click: Interact',
         this.creativeMode ? '[/]: Cycle blocks' : '',
       ]
         .filter(Boolean)
@@ -302,13 +296,12 @@ export class MinecraftFeature extends Feature {
     this.controlsText.setDepth(45);
     this.controlsText.setScrollFactor(0);
 
-    // Feed the hover highlight from the live pointer every frame. The world can
-    // scroll under a stationary mouse, so polling the active pointer beats a
-    // pointermove listener. updateHoveredBlock clamps out-of-room tiles back to
-    // no-hover, and the render layer tints the outline by breakability so the
-    // player can read "can I break this?" before wasting a swing.
-    const pointer = scene.input.activePointer;
-    this.updateHoveredBlock(pointer.worldX, pointer.worldY, scene);
+    // The highlight marks the tile directly in front of the snake — the only
+    // tile Q and R can act on. Block editing is facing-based and mouse-free,
+    // so the outline follows the head and direction every frame, and the render
+    // layer tints it by breakability so the player can read "can R break this?"
+    // before wasting a swing.
+    this.updateFacingTarget(scene);
 
     // Render minecraft layer
     this.renderLayer?.render(scene, {
@@ -407,7 +400,7 @@ export class MinecraftFeature extends Feature {
       scene.setFlag('ui.suppressHud', true);
       scene.setFlag('ui.questInteraction', {
         message:
-          'Minecraft mode: Shift+C to toggle. Shift+M for creative mode. Q to break block, R to place block. WASD to move. E to eat. F/G/H/J to equip armor. Right-click blocks to interact.',
+          'Minecraft mode: Shift+C to toggle. Shift+M for creative mode. Q places or interacts with the tile in front of you, R breaks it. WASD to move. E to eat. F/G/H/J to equip armor.',
       });
 
       // Set player spawn to current position
@@ -463,37 +456,31 @@ export class MinecraftFeature extends Feature {
     this.player?.cyclePaletteSlot(delta);
   }
 
-  updateHoveredBlock(worldX: number, worldY: number, scene: SnakeScene): void {
+  /**
+   * Points the highlight at the tile directly in front of the snake — the only
+   * tile Q (place) and R (break) can act on. A facing tile outside the room
+   * gets no highlight, matching the no-op it is.
+   */
+  updateFacingTarget(scene: SnakeScene): void {
     if (!this.renderLayer) return;
 
+    const head = scene.snakeGame.getSnakeBody()[0];
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head ? head.x + Math.round(facing.x) : -1;
+    const targetY = head ? head.y + Math.round(facing.y) : -1;
+
+    // Room-local bounds: head coordinates already carry the room offset, so
+    // subtract it before checking the tile against the room grid.
     const room = scene.snakeGame.getCurrentRoom();
     const [roomX, roomY] = parseRoomCoordinates(room.id);
-    const localX = Math.floor(
-      (worldX - roomX * scene.grid.cols * scene.grid.cell) / scene.grid.cell,
-    );
-    const localY = Math.floor(
-      (worldY - roomY * scene.grid.rows * scene.grid.cell) / scene.grid.cell,
-    );
-
-    const worldTileX = localX + roomX * scene.grid.cols;
-    const worldTileY = localY + roomY * scene.grid.rows;
-
-    // Clamp to room bounds
-    if (
-      worldTileX < 0 ||
-      worldTileY < 0 ||
-      worldTileX >= scene.grid.cols ||
-      worldTileY >= scene.grid.rows
-    ) {
-      this.hoveredTileX = -1;
-      this.hoveredTileY = -1;
+    const localX = targetX - roomX * scene.grid.cols;
+    const localY = targetY - roomY * scene.grid.rows;
+    if (localX < 0 || localY < 0 || localX >= scene.grid.cols || localY >= scene.grid.rows) {
       this.renderLayer.setHoveredBlock(-1, -1);
       return;
     }
 
-    this.hoveredTileX = worldTileX;
-    this.hoveredTileY = worldTileY;
-    this.renderLayer.setHoveredBlock(worldTileX, worldTileY);
+    this.renderLayer.setHoveredBlock(targetX, targetY);
   }
 
   autoEquipArmorBySlot(slotName: string, scene: SnakeScene): boolean {
@@ -534,6 +521,9 @@ export class MinecraftFeature extends Feature {
 
   handlePointerDown(scene: SnakeScene, worldX: number, worldY: number, button: number): boolean {
     if (!this.minecraftMode || !this.player) return false;
+    // Block editing is facing-tile-only now (Q places, R breaks); the mouse
+    // is left-click mob fighting only, so every other button is ignored.
+    if (button !== 0) return false;
 
     const room: RoomSnapshot = scene.snakeGame.getCurrentRoom();
     const [roomX, roomY] = parseRoomCoordinates(room.id);
@@ -558,170 +548,24 @@ export class MinecraftFeature extends Feature {
       return false;
     }
 
-    const blockType = getEffectiveBlock(
-      room,
-      this.chunkManager ?? undefined,
-      worldTileX,
-      worldTileY,
-    );
-    if (button === 0) {
-      // Left click: check for mobs first, then harvest/break
-      const mobsAtPos = this.mobManager
-        ?.getMobsInRoom(room.id)
-        .filter((m) => m.x === worldTileX && m.y === worldTileY);
-      if (mobsAtPos && mobsAtPos.length > 0) {
-        const mob = mobsAtPos[0];
-        const mobDef = mob.type === 'cow' ? { hostile: false } : { hostile: true };
-        if (!mobDef.hostile) {
-          scene.setFlag('ui.questInteraction', { message: "That's a friendly cow!" });
-          return true;
-        }
-        this.mobManager!.damageMob(mob.id, 5, (mobId, mx, my, mroomId) => {
-          this.handleMobDeath(mobId, mx, my, mroomId, scene);
-        });
-        scene.juice.mobHit(
-          worldTileX * scene.grid.cell + scene.grid.cell / 2,
-          worldTileY * scene.grid.cell + scene.grid.cell / 2,
-        );
+    // Left click: fight mobs standing on the clicked tile.
+    const mobsAtPos = this.mobManager
+      ?.getMobsInRoom(room.id)
+      .filter((m) => m.x === worldTileX && m.y === worldTileY);
+    if (mobsAtPos && mobsAtPos.length > 0) {
+      const mob = mobsAtPos[0];
+      const mobDef = mob.type === 'cow' ? { hostile: false } : { hostile: true };
+      if (!mobDef.hostile) {
+        scene.setFlag('ui.questInteraction', { message: "That's a friendly cow!" });
         return true;
       }
-
-      // Breaking and harvesting need a block to work with. Right-click, by
-      // contrast, must reach placement on empty (walkable) tiles.
-      if (!blockType) return false;
-
-      // Left click: harvest crop or break block
-      if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
-        const result = tryHarvestCrop(room, this.player, worldTileX, worldTileY, blockType);
-        if (result.success) {
-          scene.juice.blockBreak(
-            worldTileX * scene.grid.cell + scene.grid.cell / 2,
-            worldTileY * scene.grid.cell + scene.grid.cell / 2,
-          );
-          if (result.xp) {
-            this.player.addXp(result.xp);
-          }
-        }
-        if (result.message) {
-          scene.setFlag('ui.questInteraction', { message: result.message });
-        }
-        return true;
-      }
-
-      // Break block
-      if (this.creativeMode) {
-        const creativeResult = tryBreakBlockCreative(
-          scene,
-          worldTileX,
-          worldTileY,
-          this.chunkManager ?? undefined,
-        );
-        if (creativeResult.success) {
-          // No drops in creative mode
-        }
-        if (creativeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: creativeResult.message });
-        }
-      } else {
-        const result = tryBreakBlock(
-          scene,
-          this.player,
-          worldTileX,
-          worldTileY,
-          this.chunkManager ?? undefined,
-        );
-        if (result.success) {
-          if (result.droppedItem) {
-            const droppedItem = result.droppedItem;
-            this.player.addItem(droppedItem, result.droppedCount ?? 1);
-            scene.setFlag('loot.itemPicked', {
-              head: { x: worldTileX, y: worldTileY },
-              itemName: getMinecraftItem(droppedItem)?.name ?? droppedItem,
-              itemId: droppedItem,
-            });
-          }
-          if (isPlaceableSpecialBlock(blockType)) {
-            const key = blockCellKey(worldTileX, worldTileY, room.id);
-            if (blockType === 'furnace') this.furnaces.delete(key);
-            if (blockType === 'chest') this.chests.delete(key);
-            if (blockType === 'bed') this.beds.delete(key);
-          }
-        }
-        if (result.message) {
-          scene.setFlag('ui.questInteraction', { message: result.message });
-        }
-      }
-      return true;
-    } else if (button === 2) {
-      // Right click: place block or interact
-      // Try special block interactions first
-      if (blockType === 'furnace') {
-        const result = this.interactWithFurnace(scene, worldTileX, worldTileY);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      if (blockType === 'chest') {
-        const result = this.interactWithChest(scene, worldTileX, worldTileY);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      if (blockType === 'bed') {
-        const result = this.tryBedSleep(scene, worldTileX, worldTileY);
-        scene.setFlag('ui.questInteraction', { message: result });
-        return true;
-      }
-
-      if (blockType === 'crafting_table') {
-        this.toggleCraftingUI(scene);
-        return true;
-      }
-
-      // Try farming interaction
-      if (blockType === 'farmland') {
-        const result = this.tryFarmInteraction(scene, worldTileX, worldTileY, room);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      // Tilling: right-clicking dirt or grass with a shovel makes farmland.
-      if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
-        const tillResult = this.tryTillFarmland(scene, worldTileX, worldTileY, blockType, room);
-        if (tillResult !== null) {
-          scene.setFlag('ui.questInteraction', { message: tillResult });
-          return true;
-        }
-      }
-
-      // Place block
-      if (this.creativeMode) {
-        const blockTypeForPlace = this.getCreativeBlockType();
-        const placeResult = tryPlaceBlockCreative(
-          scene,
-          worldTileX,
-          worldTileY,
-          blockTypeForPlace,
-          this.chunkManager ?? undefined,
-        );
-        if (placeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: placeResult.message });
-        }
-      } else {
-        const placeResult = this.tryPlaceBlockWithSelection(scene, worldTileX, worldTileY);
-        if (!placeResult.success && placeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: placeResult.message });
-        }
-      }
+      this.mobManager!.damageMob(mob.id, 5, (mobId, mx, my, mroomId) => {
+        this.handleMobDeath(mobId, mx, my, mroomId, scene);
+      });
+      scene.juice.mobHit(
+        worldTileX * scene.grid.cell + scene.grid.cell / 2,
+        worldTileY * scene.grid.cell + scene.grid.cell / 2,
+      );
       return true;
     }
 
@@ -899,7 +743,7 @@ export class MinecraftFeature extends Feature {
         if (result.success) return 'Planted pumpkin!';
         return result.message ?? null;
       }
-      return 'Right-click farmland with seeds to plant.';
+      return 'Q on farmland with seeds to plant.';
     }
 
     return null;
@@ -1236,7 +1080,7 @@ export class MinecraftFeature extends Feature {
         x * scene.grid.cell + scene.grid.cell / 2,
         y * scene.grid.cell + scene.grid.cell / 2,
       );
-      return 'Tilled farmland! Right-click with seeds to plant.';
+      return 'Tilled farmland! Q on it with seeds to plant.';
     }
     return result.message ?? 'Cannot till here.';
   }
@@ -1584,12 +1428,18 @@ export class MinecraftFeature extends Feature {
     const head = scene.snakeGame.getSnakeBody()[0];
     if (!head) return false;
 
-    // In creative mode, break at head position (snake positions itself to reach blocks)
+    // R mines the tile directly in front of the snake — the same tile the
+    // highlight marks. Block editing is facing-only: the mouse no longer picks
+    // targets, and the snake never mines its own feet.
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head.x + Math.round(facing.x);
+    const targetY = head.y + Math.round(facing.y);
+
     if (this.creativeMode) {
       const creativeResult = tryBreakBlockCreative(
         scene,
-        head.x,
-        head.y,
+        targetX,
+        targetY,
         this.chunkManager ?? undefined,
       );
       if (creativeResult.success) {
@@ -1600,13 +1450,6 @@ export class MinecraftFeature extends Feature {
       }
       return true;
     }
-
-    // Survival: mine the tile under the cursor (what the hover highlight shows)
-    // so Q and the mouse agree on a target; keyboard and controller players get
-    // the tile directly in front of the snake when there is no valid hover.
-    const facing = scene.snakeGame.getDirection();
-    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x + Math.round(facing.x);
-    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y + Math.round(facing.y);
 
     const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
     if (!blockType) return false;
@@ -1691,13 +1534,19 @@ export class MinecraftFeature extends Feature {
     const head = scene.snakeGame.getSnakeBody()[0];
     if (!head) return false;
 
-    // In creative mode with keyboard place: place from palette
+    // Q places on the tile directly in front of the snake — the same tile the
+    // highlight marks. Special-block interactions (furnace, chest, bed,
+    // crafting table, farming) live here too: "use the tile in front of me."
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head.x + Math.round(facing.x);
+    const targetY = head.y + Math.round(facing.y);
+
     if (this.creativeMode) {
       const blockType = this.getCreativeBlockType();
       const placeResult = tryPlaceBlockCreative(
         scene,
-        head.x,
-        head.y,
+        targetX,
+        targetY,
         blockType,
         this.chunkManager ?? undefined,
       );
@@ -1706,14 +1555,6 @@ export class MinecraftFeature extends Feature {
       }
       return true;
     }
-
-    // Place where the player is aiming: the hovered tile when the mouse is over
-    // the world, otherwise the tile directly in front of the snake. This keeps R
-    // in agreement with Q and the mouse, and gives keyboard and controller
-    // players a real target instead of the tile under their own feet.
-    const facing = scene.snakeGame.getDirection();
-    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x + Math.round(facing.x);
-    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y + Math.round(facing.y);
 
     const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
 
@@ -1757,7 +1598,7 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    // Tilling: R on dirt or grass with a shovel makes farmland.
+    // Tilling: Q on dirt or grass with a shovel makes farmland.
     if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
       const tillResult = this.tryTillFarmland(scene, targetX, targetY, blockType, room);
       if (tillResult !== null) {

@@ -6,6 +6,10 @@
  * game claims elsewhere: Q is ability.primary (always consumed by the skill
  * tree), R is ability.context, and F is the fishing rod. The scene hands
  * Minecraft its keys before those handlers get a chance to swallow them.
+ *
+ * Block editing is facing-tile-only and mouse-free: Q places on the tile
+ * directly in front of the snake and R breaks it. The wise old snake never
+ * mines behind itself, and it never trusts a mouse.
  */
 
 export type MinecraftArmorSlot = 'helmet' | 'chestplate' | 'leggings' | 'boots';
@@ -31,9 +35,9 @@ const ARMOR_KEYS: Record<string, MinecraftArmorSlot> = {
 export function getMinecraftKeyAction(key: string, shiftKey: boolean): MinecraftKeyAction | null {
   switch (key) {
     case 'q':
-      return { kind: 'break' };
-    case 'r':
       return { kind: 'place' };
+    case 'r':
+      return { kind: 'break' };
     case 'e':
       return { kind: 'eat' };
     case 'x':
@@ -51,12 +55,13 @@ export function getMinecraftKeyAction(key: string, shiftKey: boolean): Minecraft
 }
 
 /**
- * Controller mapping for Minecraft mode: West (ability.primary) breaks and
- * North (ability.context) places. Right-click has no browser-safe equivalent,
- * so the controller and keyboard carry the full action set.
+ * Controller mapping for Minecraft mode: mirrors the keyboard — West
+ * (ability.primary, the Q binding) places and North (ability.context, the R
+ * binding) breaks. Block editing is facing-tile-only, so the controller and
+ * keyboard carry the full action set.
  */
 export function getMinecraftControllerAction(actionId: string): 'break' | 'place' | null {
-  if (actionId === 'ability.primary') return 'break';
-  if (actionId === 'ability.context') return 'place';
+  if (actionId === 'ability.primary') return 'place';
+  if (actionId === 'ability.context') return 'break';
   return null;
 }

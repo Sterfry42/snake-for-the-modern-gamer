@@ -13,9 +13,11 @@ import { getMinecraftControllerAction, getMinecraftKeyAction } from '../keyActio
  */
 
 describe('minecraft key actions', () => {
-  it('maps Q to break and R to place', () => {
-    expect(getMinecraftKeyAction('q', false)).toEqual({ kind: 'break' });
-    expect(getMinecraftKeyAction('r', false)).toEqual({ kind: 'place' });
+  it('maps Q to place and R to break', () => {
+    // Facing-tile-only editing: Q places on the tile in front of the snake,
+    // R breaks it. The mouse is no longer a block-editing target.
+    expect(getMinecraftKeyAction('q', false)).toEqual({ kind: 'place' });
+    expect(getMinecraftKeyAction('r', false)).toEqual({ kind: 'break' });
   });
 
   it('maps E to eat and X to craft', () => {
@@ -88,9 +90,10 @@ describe('minecraft key actions', () => {
 });
 
 describe('minecraft controller actions', () => {
-  it('West (ability.primary) breaks and North (ability.context) places', () => {
-    expect(getMinecraftControllerAction('ability.primary')).toBe('break');
-    expect(getMinecraftControllerAction('ability.context')).toBe('place');
+  it('West (ability.primary) places and North (ability.context) breaks', () => {
+    // The controller mirrors the keyboard: Q places, R breaks.
+    expect(getMinecraftControllerAction('ability.primary')).toBe('place');
+    expect(getMinecraftControllerAction('ability.context')).toBe('break');
   });
 
   it('ignores everything else', () => {

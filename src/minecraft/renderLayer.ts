@@ -11,9 +11,9 @@ import {
 import { getBlockBreakability } from './blockInteraction.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
 
-/** Context the feature hands the renderer so the hover highlight can tell the
- *  player, up front, whether the block under the cursor can actually be broken
- *  with the tool in hand. */
+/** Context the feature hands the renderer so the target highlight can tell the
+ *  player, up front, whether the block in front of the snake can actually be
+ *  broken with the tool in hand. */
 export interface RenderContext {
   player: MinecraftPlayer | null;
   creativeMode: boolean;
@@ -119,7 +119,7 @@ export class MinecraftRenderLayer {
         this.graphics.fillRect(x + 1, y + cellSize - 3, cellSize - 2, 2);
       }
 
-      // Highlight hovered block, tinted by whether it can actually be broken.
+      // Highlight the targeted block, tinted by whether it can actually be broken.
       if (block.x === this.hoveredBlockX && block.y === this.hoveredBlockY) {
         const hoverColor = context
           ? {

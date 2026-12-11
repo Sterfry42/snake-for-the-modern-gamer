@@ -590,7 +590,6 @@ interface SnakeE2EWindowApi {
   toggleMinecraftMode(): void;
   grantMinecraftItem(itemId: string, count?: number): void;
   getMinecraftItemCount(itemId: string): number;
-  tileToScreen(tileX: number, tileY: number): { x: number; y: number };
 
   getScrollPerf(): ReturnType<
     import('../ui/skillTreeOverlay.js').SkillTreeOverlay['getScrollPerf']
@@ -2809,6 +2808,12 @@ export default class SnakeScene extends Phaser.Scene {
           // the player's next move.
           this.presentMinecraftFeedback();
           this.isDirty = true;
+          // Minecraft owns a claimed key outright. Without this return the key
+          // falls through to the shared handlers and fires twice: WASD hit the
+          // manual-hold branch for a second step, and R (ability.context)
+          // announced "Digestive Choice is not unlocked" after placing.
+          event.preventDefault();
+          return;
         }
       }
 
@@ -3083,9 +3088,10 @@ export default class SnakeScene extends Phaser.Scene {
       if (this.paused || this.questPopup.isVisible()) {
         return;
       }
-      // Minecraft mode owns right-click (block interaction, tilling, placement);
-      // every other non-primary button is ignored.
-      if (pointer.button !== 0 && !(this.minecraftMode && pointer.button === 2)) {
+      // Minecraft block editing is keyboard-only (Q places, R breaks on the
+      // facing tile); the mouse is left-click mob fighting only, so every
+      // other button is ignored.
+      if (pointer.button !== 0) {
         return;
       }
       if (!this.sceneClient && !this.minecraftMode && !this.choicePopupVisible) {
@@ -3146,9 +3152,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.handleActiveToolClick(direction, { x: dx, y: dy });
     });
 
-    // Right-click in Minecraft mode interacts with blocks, so the browser
-    // context menu must not steal it. preventDefault on pointerdown does not
-    // stop the contextmenu event; listen for it on the canvas directly.
+    // Minecraft mode is keyboard-driven, but a stray right-click during play
+    // must not pop the browser context menu over the game. preventDefault on
+    // pointerdown does not stop the contextmenu event; listen for it on the
+    // canvas directly.
     const contextMenuCanvas = this.game.canvas;
     const suppressMinecraftContextMenu = (domEvent: Event): void => {
       if (this.minecraftMode) domEvent.preventDefault();
@@ -4401,11 +4408,17 @@ export default class SnakeScene extends Phaser.Scene {
    * Minecraft interactions run outside the action-step outcome pipeline, so the
    * flags they set (loot popups, interaction messages) would otherwise sit
    * unread until the player's next move. Present them immediately after a
-   * Minecraft action instead of waiting for the next authoritative outcome.
+   * Minecraft action — and drain them out of the game's feedback queue while
+   * there. SnakeGame queues every gameplay-feedback flag it receives and the
+   * next authoritative outcome hands that queue straight back to the screen;
+   * without the drain, the player's next move replays the same popup and
+   * jingle a second time.
    */
   private presentMinecraftFeedback(): void {
-    this.presentStepNotifications();
-    this.handlePredationFeedback();
+    const drained = this.snakeGame?.drainGameplayFeedback() ?? [];
+    if (drained.length > 0) {
+      this.presentGameplayFeedback(drained);
+    }
   }
 
   private markStaticRoomsDirty(roomIds: ReadonlySet<string>): void {
@@ -4609,11 +4622,6 @@ export default class SnakeScene extends Phaser.Scene {
       },
       getMinecraftItemCount: (itemId: string) =>
         this.minecraftFeature?.getInventoryCount(itemId) ?? 0,
-      tileToScreen: (tileX: number, tileY: number) => {
-        const world = this.tileToWorld({ x: tileX, y: tileY });
-        const camera = this.cameras.main;
-        return { x: world.x - camera.scrollX, y: world.y - camera.scrollY };
-      },
       getScrollPerf: () => this.skillTree.getOverlay().getScrollPerf(),
       resetScrollPerf: () => this.skillTree.getOverlay().resetScrollPerf(),
       setPauseTab: (tabId) => this.skillTree.getOverlay().setTab(tabId),
@@ -12240,9 +12248,10 @@ export default class SnakeScene extends Phaser.Scene {
         return true;
       }
     }
-    // Minecraft mode: West breaks and North places. Those controller buttons
-    // are the ability bindings outside this mode, and right-click has no
-    // browser-safe equivalent, so the controller carries the full action set.
+    // Minecraft mode: West places and North breaks, mirroring the keyboard.
+    // Those controller buttons are the ability bindings outside this mode, and
+    // block editing is keyboard/controller-only now, so the controller carries
+    // the full action set.
     if (this.minecraftMode && !this.skillTree?.isOverlayVisible() && this.minecraftFeature) {
       const minecraftAction = getMinecraftControllerAction(actionId);
       if (minecraftAction === 'break') {

@@ -3,18 +3,18 @@ import { expect, test, type Page } from '@playwright/test';
 /**
  * Minecraft-mode input smoke test.
  *
- * Right-click is the one interaction a browser cannot fully own — the context
- * menu tries to steal it — so this spec clicks a real right mouse button on
- * the game canvas and asserts a block actually gets placed. It also smoke-tests
- * the keys Minecraft mode claims (Q/R/E/X, palette cycling, and the armor
- * keys), which used to be swallowed by the skill tree's ability bindings
- * before Minecraft ever saw them.
+ * Block editing is facing-tile-only and keyboard-driven now: R breaks the
+ * tile in front of the snake, Q places on it. This spec proves one keypress
+ * moves the snake exactly one tile (the claimed-key fallthrough used to fire
+ * every direction twice), round-trips a dirt block through Q and R in a real
+ * browser, and smoke-tests every key Minecraft mode claims — which used to be
+ * swallowed by the skill tree's ability bindings.
  *
  * The wise old snake tests everything.
  */
 
 test.describe('minecraft mode input smoke', () => {
-  test('places blocks with right-click and survives the claimed keys', async ({ page }) => {
+  test('moves one tile per press and round-trips blocks through Q and R', async ({ page }) => {
     const errors = collectPageErrors(page);
     await page.goto('');
     await waitForE2EBridge(page);
@@ -31,18 +31,46 @@ test.describe('minecraft mode input smoke', () => {
     await page.evaluate(() => window.snakeE2E!.grantMinecraftItem('dirt', 5));
     expect(await page.evaluate(() => window.snakeE2E!.getMinecraftItemCount('dirt'))).toBe(5);
 
-    // Right-click the tile the snake is standing on: that tile is always
-    // empty and walkable, so placement must succeed and consume one dirt.
-    const head = await page.evaluate(() => window.snakeE2E!.getSnakeHead());
-    expect(head).not.toBeNull();
-    const screen = await page.evaluate(
-      (args: { hx: number; hy: number }) => window.snakeE2E!.tileToScreen(args.hx, args.hy),
-      { hx: head!.x, hy: head!.y },
-    );
-    await clickLogicalCanvasPoint(page, screen.x, screen.y, 'right');
-    await expect
-      .poll(() => page.evaluate(() => window.snakeE2E!.getMinecraftItemCount('dirt')))
-      .toBe(4);
+    // One keypress must move the snake exactly one tile. The claimed-key
+    // branch used to fall through to the manual-hold handler, so one press
+    // fired two manual turns and the snake slid two tiles. Try each direction
+    // until one is open; the first move that lands must be exactly one tile.
+    const before = await page.evaluate(() => window.snakeE2E!.getSnakeHead());
+    expect(before).not.toBeNull();
+    let movedOneTile = false;
+    for (const key of ['d', 's', 'a', 'w']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(250);
+      const after = await page.evaluate(() => window.snakeE2E!.getSnakeHead());
+      if (after && (after.x !== before.x || after.y !== before.y)) {
+        expect(Math.abs(after.x - before.x) + Math.abs(after.y - before.y)).toBe(1);
+        movedOneTile = true;
+        break;
+      }
+    }
+    expect(movedOneTile).toBe(true);
+
+    // Q places dirt on the facing tile and R breaks it back into the
+    // inventory: a full round trip through the facing-tile actions. Terrain
+    // varies, so walk a direction until the round trip lands cleanly.
+    let roundTripOk = false;
+    for (const key of ['d', 's', 'a', 'w']) {
+      await page.keyboard.press(key);
+      await page.waitForTimeout(150);
+      await page.keyboard.press('r'); // clear the facing tile
+      await page.waitForTimeout(150);
+      await page.keyboard.press('q'); // place dirt there
+      await page.waitForTimeout(150);
+      if ((await getDirtCount(page)) === 4) {
+        roundTripOk = true;
+        break;
+      }
+    }
+    expect(roundTripOk).toBe(true);
+
+    // R mines the placed block back into the inventory.
+    await page.keyboard.press('r');
+    await expect.poll(() => getDirtCount(page)).toBe(5);
 
     // The keys Minecraft mode claims must run without crashing the page.
     for (const key of ['q', 'r', 'e', 'x', '[', ']', 'f', 'g', 'h', 'j']) {
@@ -58,18 +86,8 @@ function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
-async function clickLogicalCanvasPoint(
-  page: Page,
-  x: number,
-  y: number,
-  button: 'left' | 'right' = 'left',
-): Promise<void> {
-  const canvas = page.locator('#game-shell canvas');
-  const bounds = await canvas.boundingBox();
-  if (!bounds) throw new Error('Game canvas has no visible bounds.');
-  await page.mouse.click(bounds.x + (x / 768) * bounds.width, bounds.y + (y / 576) * bounds.height, {
-    button,
-  });
+async function getDirtCount(page: Page): Promise<number> {
+  return page.evaluate(() => window.snakeE2E!.getMinecraftItemCount('dirt'));
 }
 
 async function waitForE2EBridge(page: Page): Promise<void> {
@@ -87,7 +105,6 @@ declare global {
       toggleMinecraftMode(): void;
       grantMinecraftItem(itemId: string, count?: number): void;
       getMinecraftItemCount(itemId: string): number;
-      tileToScreen(tileX: number, tileY: number): { x: number; y: number };
     };
   }
 }
