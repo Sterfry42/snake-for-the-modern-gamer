@@ -1,3 +1,4 @@
+import { roomDecorationAt } from './roomDecoration.js';
 import { darkenColor } from '../../config/palette.js';
 import type { RoomSnapshot } from '../../world/types.js';
 import { isSolidTile } from '../../world/tiles.js';
@@ -8,8 +9,11 @@ export function resolveRenderTile(
   tile: string | undefined,
   x: number,
   y: number,
+  localX = x,
+  localY = y,
 ): RenderTile {
-  const floor = resolveFloorVisual(room, tile, x, y);
+  const decoration = roomDecorationAt(room, localX, localY);
+  const floor = decoration?.floor !== undefined ? { color: decoration.floor } : resolveFloorVisual(room, tile, x, y);
   const wall = resolveWallVisual(room, tile, x, y);
   return {
     x,
