@@ -81,6 +81,12 @@ export const STRUCTURE_PROP_PATTERNS = {
   window: 'oooooo/oBBBBo/oBBoBo/oBBBBo/oBBBBo/oooooo',
   lowFence: '....../.w..w./WWWWWW/wwwwww/.w..w./......',
   billboard: 'oooooo/ohhYho/ohbrho/ohhhho/oooooo/.s..s.',
+  tapasTable: 'oooooo/oWWWWo/ohrhWo/oWyhWo/oooooo/.o..o.',
+  tapasPlate: '....../.hhhh./hrryhh/hyyghh/.hhhh./......',
+  hotSpring: '..h.../.h..h./..h.../BBBBBB/bBBbBB/BBBBBB',
+  coolWater: '.ssss./sBBBBs/sBhBBs/sBBBBs/.ssss./......',
+  brazier: '..Y.../.RyY../.RRRy./ssssss/.sSSs./..ss..',
+  altar: '..pp../.pPPp./.pppp./SSSSSS/.ssss./ssssss',
   poolLadder: '.S..S./.SSSS./.S..S./.SSSS./.S..S./.SSSS.',
 } as const;
 
