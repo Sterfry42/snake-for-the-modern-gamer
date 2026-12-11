@@ -160,7 +160,11 @@ describe('vehicle runtime', () => {
     const room = game.getCurrentRoom();
     game.spawnInsultedAngelBoss();
     const boss = game.getBosses(room.id).find((candidate) => candidate.kind === 'angel')!;
-    const cells = boss.body.map((cell) => ({ ...cell }));
+    const [roomX, roomY] = room.id.split(',').map(Number);
+    const cells = boss.body.map((cell) => ({
+      x: cell.x - roomX * defaultGameConfig.grid.cols,
+      y: cell.y - roomY * defaultGameConfig.grid.rows,
+    }));
     const original = boss.health;
     game.damageCarImpactAt(room.id, [cells[0]!]);
     const singleDamage = original - boss.health;

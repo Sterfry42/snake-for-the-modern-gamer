@@ -1485,13 +1485,27 @@ export class EnemyManager {
   ): { hit: boolean; defeated?: EnemyInstance } {
     const local = globalToLocal(roomId, worldPosition, this.grid);
     const target = (this.enemies.get(roomId) ?? []).find(
-      (enemy) => enemy.position.x === local.x && enemy.position.y === local.y,
+      (enemy) => (enemy.body?.length ? enemy.body : [enemy.position]).some(
+        (part) => part.x === local.x && part.y === local.y,
+      ),
     );
     if (!target) {
       return { hit: false };
     }
-    const defeated = this.damageEnemyById(roomId, target.id, damage);
-    return { hit: true, defeated };
+    return this.damageEnemyTarget(roomId, target.id, damage);
+  }
+
+  /** Damage a selected identity rather than accidentally choosing a co-located enemy. */
+  damageEnemyTarget(
+    roomId: string,
+    enemyId: string,
+    damage: number,
+  ): { hit: boolean; defeated?: EnemyInstance } {
+    if (!Number.isFinite(damage) || damage <= 0 ||
+      !this.getEnemiesInRoom(roomId).some((enemy) => enemy.id === enemyId)) {
+      return { hit: false };
+    }
+    return { hit: true, defeated: this.damageEnemyById(roomId, enemyId, damage) };
   }
 
   isEnemyChilled(enemyId: string): boolean {
