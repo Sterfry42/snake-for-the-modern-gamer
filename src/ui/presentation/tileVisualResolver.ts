@@ -13,7 +13,10 @@ export function resolveRenderTile(
   localY = y,
 ): RenderTile {
   const decoration = isSolidTile(tile) ? undefined : roomDecorationAt(room, localX, localY);
-  const floor = decoration?.floor !== undefined ? { color: decoration.floor } : resolveFloorVisual(room, tile, x, y);
+  const floor =
+    decoration?.floor !== undefined
+      ? { color: decoration.floor }
+      : resolveFloorVisual(room, tile, x, y);
   const wall = resolveWallVisual(room, tile, x, y);
   return {
     x,

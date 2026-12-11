@@ -75,11 +75,17 @@ function shoreCamp(
     for (let y = 0; y < 5; y += 1) layout[y][x] = '~';
   }
   let first = true;
-  const camp = tryPlaceWildernessCamp(layout, 'atlas', biome, () => {
-    if (!first) return rng();
-    first = false;
-    return kind === 'derby' ? 0.02 : 0.08;
-  }, new Set());
+  const camp = tryPlaceWildernessCamp(
+    layout,
+    'atlas',
+    biome,
+    () => {
+      if (!first) return rng();
+      first = false;
+      return kind === 'derby' ? 0.02 : 0.08;
+    },
+    new Set(),
+  );
   return camp?.kind === kind ? { wildernessCamp: camp } : null;
 }
 
@@ -99,8 +105,10 @@ const samples: Record<string, Placer> = {
   'Cheese shop': (layout, rng) => field('cheeseShop', tryPlaceCheeseShop(layout, grid, rng)),
   Garage: (layout, rng) => field('garage', tryPlaceGarage(layout, grid, rng)),
   Diner: (layout, rng) => field('allNiteDiner', tryPlaceAllNiteDiner(layout, grid, rng)),
-  'Firework stand': (layout, rng) => field('fireworkStand', tryPlaceFireworkStand(layout, grid, rng)),
-  'Jackalope lodge': (layout, rng) => field('jackalopeLodge', tryPlaceJackalopeLodge(layout, grid, rng)),
+  'Firework stand': (layout, rng) =>
+    field('fireworkStand', tryPlaceFireworkStand(layout, grid, rng)),
+  'Jackalope lodge': (layout, rng) =>
+    field('jackalopeLodge', tryPlaceJackalopeLodge(layout, grid, rng)),
   Monument: (layout, rng) => field('roadsideMonument', tryPlaceRoadsideMonument(layout, grid, rng)),
   'Dig site': (layout, rng, biome) =>
     field('molemanDigSite', tryPlaceMolemanDigSite(layout, grid, rng, { biomeId: biome })),
@@ -131,7 +139,11 @@ const background = get<HTMLSelectElement>('background');
 const atlas = get<HTMLDivElement>('atlas');
 const inspector = get<HTMLParagraphElement>('tile-inspector');
 
-const caveSamples = { 'Fossil cave': 'fossilDigSite', 'Shrine of Bad Probability': 'shrineOfBadProbability', 'Random structure cave': 'randomStructureRoom' } as const;
+const caveSamples = {
+  'Fossil cave': 'fossilDigSite',
+  'Shrine of Bad Probability': 'shrineOfBadProbability',
+  'Random structure cave': 'randomStructureRoom',
+} as const;
 for (const name of [...Object.keys(samples), ...Object.keys(caveSamples)]) {
   const option = document.createElement('option');
   option.value = name;
@@ -149,8 +161,12 @@ function generateSample(): RoomSnapshot | null {
   const template = caveSamples[name as keyof typeof caveSamples];
   if (template) {
     return generateCave({
-      caveId: 'cave:atlas', parentRoomId: '10,10,0', templateId: template,
-      grid, worldSeed: seed.value, returnPosition: { x: 2, y: 2 },
+      caveId: 'cave:atlas',
+      parentRoomId: '10,10,0',
+      templateId: template,
+      grid,
+      worldSeed: seed.value,
+      returnPosition: { x: 2, y: 2 },
     }).room;
   }
   for (let attempt = 0; attempt < 64; attempt += 1) {
@@ -198,7 +214,9 @@ function drawRoom(canvas: HTMLCanvasElement, room: RoomSnapshot, decorated: bool
       const px = x * cell;
       const py = y * cell;
       const solid = isSolidTile(tile);
-      ctx.fillStyle = color(solid ? room.wallColor : decoration?.floor ?? resolveFloorVisual(room, tile, x, y).color);
+      ctx.fillStyle = color(
+        solid ? room.wallColor : (decoration?.floor ?? resolveFloorVisual(room, tile, x, y).color),
+      );
       ctx.fillRect(px, py, cell, cell);
       ctx.strokeStyle = solid ? color(room.wallOutlineColor) : '#ffffff10';
       ctx.lineWidth = solid ? 2 : 1;
@@ -251,15 +269,25 @@ function generate(): void {
     for (let y = 0; y < currentRoom.layout.length; y += 1) {
       for (let x = 0; x < currentRoom.layout[y].length; x += 1) {
         if (isSolidTile(currentRoom.layout[y][x])) solid += 1;
-        if (roomDecorationAt(currentRoom, x, y) || structureBarrierMaterial(currentRoom, x, y)) changed += 1;
+        if (roomDecorationAt(currentRoom, x, y) || structureBarrierMaterial(currentRoom, x, y))
+          changed += 1;
       }
     }
-    status.textContent = structure.value + ' · ' + seed.value + ' · ' + changed +
-      ' contextual cells · ' + solid + ' solid cells (same on both sides)';
+    status.textContent =
+      structure.value +
+      ' · ' +
+      seed.value +
+      ' · ' +
+      changed +
+      ' contextual cells · ' +
+      solid +
+      ' solid cells (same on both sides)';
   } else {
-    status.textContent = 'No valid placement in 64 deterministic attempts. Try another seed or a fishing biome.';
+    status.textContent =
+      'No valid placement in 64 deterministic attempts. Try another seed or a fishing biome.';
   }
-  inspector.textContent = 'Select any tile in either preview to inspect its legacy glyph and resolved art.';
+  inspector.textContent =
+    'Select any tile in either preview to inspect its legacy glyph and resolved art.';
   redraw();
 }
 
@@ -291,18 +319,28 @@ for (const id of ['old', 'new']) {
   canvas.addEventListener('click', (event) => {
     if (!currentRoom) return;
     const rect = canvas.getBoundingClientRect();
-    const x = Math.floor((event.clientX - rect.left) * canvas.width / rect.width / grid.cell);
-    const y = Math.floor((event.clientY - rect.top) * canvas.height / rect.height / grid.cell);
+    const x = Math.floor(((event.clientX - rect.left) * canvas.width) / rect.width / grid.cell);
+    const y = Math.floor(((event.clientY - rect.top) * canvas.height) / rect.height / grid.cell);
     const tile = currentRoom.layout[y]?.[x];
     if (!tile) return;
     const decoration = roomDecorationAt(currentRoom, x, y);
     const before = furnitureVariantForTile(tile);
     const after = decoration ? decoration.variant : before;
     const material = structureBarrierMaterial(currentRoom, x, y);
-    inspector.textContent = '(' + x + ', ' + y + ') · glyph ' + tile +
-      ' · legacy: ' + (before ?? 'terrain') + ' · contextual: ' + (after ?? 'terrain') +
+    inspector.textContent =
+      '(' +
+      x +
+      ', ' +
+      y +
+      ') · glyph ' +
+      tile +
+      ' · legacy: ' +
+      (before ?? 'terrain') +
+      ' · contextual: ' +
+      (after ?? 'terrain') +
       (material ? ' · ' + material + ' material' : '') +
-      ' · ' + (isSolidTile(tile) ? 'solid' : tile === '~' ? 'liquid' : 'non-solid');
+      ' · ' +
+      (isSolidTile(tile) ? 'solid' : tile === '~' ? 'liquid' : 'non-solid');
   });
 }
 

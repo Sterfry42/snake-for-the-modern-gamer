@@ -1,23 +1,23 @@
 /** Transparent, native-grid pixel artwork. Six-by-six motifs inset in an eight-pixel grid. */
 const COLORS: Record<string, string> = {
-  "o": "#352c29",
-  "w": "#a77c4e",
-  "W": "#d5b37c",
-  "d": "#745235",
-  "s": "#777c77",
-  "S": "#bcc5bd",
-  "h": "#ece8d9",
-  "b": "#537b93",
-  "B": "#91c6ce",
-  "g": "#4b8246",
-  "G": "#8dbd64",
-  "r": "#b54d42",
-  "R": "#ed7950",
-  "y": "#edbd54",
-  "Y": "#fff0a2",
-  "p": "#9f72c7",
-  "P": "#d0a6ed",
-  "k": "#25282a"
+  o: '#352c29',
+  w: '#a77c4e',
+  W: '#d5b37c',
+  d: '#745235',
+  s: '#777c77',
+  S: '#bcc5bd',
+  h: '#ece8d9',
+  b: '#537b93',
+  B: '#91c6ce',
+  g: '#4b8246',
+  G: '#8dbd64',
+  r: '#b54d42',
+  R: '#ed7950',
+  y: '#edbd54',
+  Y: '#fff0a2',
+  p: '#9f72c7',
+  P: '#d0a6ed',
+  k: '#25282a',
 };
 
 export const STRUCTURE_PROP_PATTERNS = {
@@ -95,7 +95,9 @@ export const STRUCTURE_PROP_PATTERNS = {
 } as const;
 
 export type StructurePropVariant = keyof typeof STRUCTURE_PROP_PATTERNS;
-export const STRUCTURE_PROP_VARIANTS = Object.keys(STRUCTURE_PROP_PATTERNS) as StructurePropVariant[];
+export const STRUCTURE_PROP_VARIANTS = Object.keys(
+  STRUCTURE_PROP_PATTERNS,
+) as StructurePropVariant[];
 
 export function isStructurePropVariant(variant: string): variant is StructurePropVariant {
   return Object.prototype.hasOwnProperty.call(STRUCTURE_PROP_PATTERNS, variant);

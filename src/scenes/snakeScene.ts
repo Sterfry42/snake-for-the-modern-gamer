@@ -3146,7 +3146,9 @@ export default class SnakeScene extends Phaser.Scene {
         pointer.event.preventDefault();
         this.surveyViewportTool = this.surveyViewportTool === 'longshot' ? null : 'longshot';
         this.showQuestHintPopup(
-          this.surveyViewportTool === 'longshot' ? 'Longshot: scope raised.' : 'Longshot: scope lowered.',
+          this.surveyViewportTool === 'longshot'
+            ? 'Longshot: scope raised.'
+            : 'Longshot: scope lowered.',
           '#9ad1ff',
         );
         this.isDirty = true;
@@ -3176,7 +3178,10 @@ export default class SnakeScene extends Phaser.Scene {
         this.isDirty = true;
         return;
       }
-      if (!this.snakeGame.hasAdvancedFirearmEquipped() && !this.snakeGame.hasPlayerMeleeEquipped()) {
+      if (
+        !this.snakeGame.hasAdvancedFirearmEquipped() &&
+        !this.snakeGame.hasPlayerMeleeEquipped()
+      ) {
         const actor = this.snakeGame
           .getActorsInCurrentRoom()
           .find(
@@ -3216,8 +3221,12 @@ export default class SnakeScene extends Phaser.Scene {
         this.automaticFireAt = this.time.now + 160;
       }
     });
-    this.input.on('pointerup', () => { this.automaticFirePointer = null; });
-    this.input.on('pointerupoutside', () => { this.automaticFirePointer = null; });
+    this.input.on('pointerup', () => {
+      this.automaticFirePointer = null;
+    });
+    this.input.on('pointerupoutside', () => {
+      this.automaticFirePointer = null;
+    });
 
     // Prevent context menu in Minecraft mode
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -3276,7 +3285,8 @@ export default class SnakeScene extends Phaser.Scene {
             if (oldest !== undefined) this.predictedShots.delete(oldest);
           }
           this.juice.playerShot(world.x, world.y, direction.x, direction.y);
-        } else if (!gun || bomb) this.juice.attackWindup(world.x, world.y, direction.x, direction.y);
+        } else if (!gun || bomb)
+          this.juice.attackWindup(world.x, world.y, direction.x, direction.y);
       }
       void this.submitRemote({
         type: 'combatAction',
@@ -3402,7 +3412,10 @@ export default class SnakeScene extends Phaser.Scene {
     };
   }
 
-  private getToolPointerAim(pointer: Phaser.Input.Pointer, head: Vector2Like): Vector2Like | undefined {
+  private getToolPointerAim(
+    pointer: Phaser.Input.Pointer,
+    head: Vector2Like,
+  ): Vector2Like | undefined {
     if (!this.surveyRooms.length) {
       const origin = this.tileToWorld(head);
       return { x: pointer.worldX - origin.x, y: pointer.worldY - origin.y };
@@ -3435,7 +3448,8 @@ export default class SnakeScene extends Phaser.Scene {
       !this.villageShopPopup?.isVisible() &&
       !this.isFirstPersonPresentationActive() &&
       this.snakeGame.getInventory().getEquipped('weapon') === 'weapon-sniper';
-    const aim = available && head ? this.getToolPointerAim(this.input.activePointer, head) : undefined;
+    const aim =
+      available && head ? this.getToolPointerAim(this.input.activePointer, head) : undefined;
     if (!aim) {
       this.longshotScope?.setVisible(false);
       this.longshotScopeKey = '';
@@ -3445,12 +3459,20 @@ export default class SnakeScene extends Phaser.Scene {
     const cell = this.grid.cell * (this.surveyRooms.length ? this.surveyScale : 1);
     const points = preview.cells.flatMap((entry) => {
       const point = this.projectToolTile(entry.roomId, entry.position);
-      return point && point.x >= 0 && point.y >= 0 &&
-        point.x <= this.grid.cols * this.grid.cell && point.y <= this.grid.rows * this.grid.cell
+      return point &&
+        point.x >= 0 &&
+        point.y >= 0 &&
+        point.x <= this.grid.cols * this.grid.cell &&
+        point.y <= this.grid.rows * this.grid.cell
         ? [point]
         : [];
     });
-    const key = [scoped, cell, preview.blocked, ...points.map((point) => `${point.x},${point.y}`)].join(':');
+    const key = [
+      scoped,
+      cell,
+      preview.blocked,
+      ...points.map((point) => `${point.x},${point.y}`),
+    ].join(':');
     if (key === this.longshotScopeKey) return;
     this.longshotScopeKey = key;
     const graphics = this.longshotScope ?? (this.longshotScope = this.add.graphics().setDepth(29));

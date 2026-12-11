@@ -18,7 +18,12 @@ import {
   drawStructureProp,
 } from '../../spriteRecipes/structurePropArt.js';
 import { furnitureVariantForTile } from '../../spriteRecipes/furnitureRecipe.js';
-import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from '../roomDecoration.js';
+import {
+  roomDecorationAt,
+  roomDecorationSignature,
+  structureBarrierMarks,
+  structureBarrierMaterial,
+} from '../roomDecoration.js';
 import { resolveRenderTile } from '../tileVisualResolver.js';
 import { PresentationRoomCache } from '../worldPresentationBuilder.js';
 
@@ -77,9 +82,7 @@ describe('semantic structure decorations', () => {
     const room = roomWith(layout, { snakeMcDonalds: mc });
     expect(roomDecorationAt(room, mc.toilet.x, mc.toilet.y)?.variant).toBe('toilet');
     expect(roomDecorationAt(room, mc.cashier.x, mc.cashier.y)?.variant).toBeNull();
-    expect(roomDecorationAt(room, mc.bounds.left + 4, mc.bounds.top + 1)?.variant).toBe(
-      'signMc',
-    );
+    expect(roomDecorationAt(room, mc.bounds.left + 4, mc.bounds.top + 1)?.variant).toBe('signMc');
     expect(structureBarrierMaterial(room, mc.bounds.left, mc.bounds.top)).toBe('brick');
     expect(isSolidTile(room.layout[mc.bounds.top][mc.bounds.left])).toBe(true);
     expect(furnitureVariantForTile('R')).toBe('gardenReady');
@@ -166,7 +169,9 @@ describe('semantic structure decorations', () => {
     const cells = decorations(tenguRoom);
     expect(cells.filter((cell) => cell.decoration?.variant === 'tenguTent')).toHaveLength(3);
     expect(cells.filter((cell) => cell.decoration?.variant === 'campfire')).toHaveLength(2);
-    expect(cells.filter((cell) => cell.tile === 'M').every((cell) => cell.decoration !== undefined)).toBe(true);
+    expect(
+      cells.filter((cell) => cell.tile === 'M').every((cell) => cell.decoration !== undefined),
+    ).toBe(true);
   });
 
   it('suppresses the rollercoaster entrance couch but not nearby real furniture', () => {
@@ -175,8 +180,14 @@ describe('semantic structure decorations', () => {
     layout[4][5] = 'C';
     const room = roomWith(layout, {
       rollercoasterStation: {
-        entranceX: 4, entranceY: 4, stationId: 'coaster-test', used: false,
-        destinations: [], trackSegments: [], stationName: 'Test coaster', theme: 'thunder-ridge',
+        entranceX: 4,
+        entranceY: 4,
+        stationId: 'coaster-test',
+        used: false,
+        destinations: [],
+        trackSegments: [],
+        stationName: 'Test coaster',
+        theme: 'thunder-ridge',
       },
     });
     expect(roomDecorationAt(room, 4, 4)?.variant).toBeNull();
@@ -208,11 +219,16 @@ describe('semantic structure decorations', () => {
     expect(resolveRenderTile(room, '#', x, y).occludesVision).toBe(true);
     for (const material of ['brick', 'metal', 'counter'] as const) {
       for (const size of [8, 12, 24, 48]) {
-        expect(structureBarrierMarks(material, size).every((mark) =>
-          mark.x >= 2 && mark.y >= 2 &&
-          mark.x + mark.width < size && mark.y + mark.height < size &&
-          mark.alpha <= 0.16,
-        )).toBe(true);
+        expect(
+          structureBarrierMarks(material, size).every(
+            (mark) =>
+              mark.x >= 2 &&
+              mark.y >= 2 &&
+              mark.x + mark.width < size &&
+              mark.y + mark.height < size &&
+              mark.alpha <= 0.16,
+          ),
+        ).toBe(true);
       }
     }
   });
@@ -240,10 +256,14 @@ describe('semantic structure decorations', () => {
     expect(cells.filter((cell) => cell.decoration?.variant === 'fossil')).toHaveLength(2);
     expect(cells.filter((cell) => cell.decoration?.variant === 'toolbox')).toHaveLength(1);
     const shrine = generateCave({ ...args, templateId: 'shrineOfBadProbability' }).room;
-    expect(decorations(shrine).some((cell) =>
-      cell.decoration?.variant === 'altar' || cell.decoration?.variant === 'torii',
-    )).toBe(true);
-    expect(shrine.layout[shrine.cave!.exit.y][shrine.cave!.exit.x]).toBe(fossil.layout[fossil.cave!.exit.y][fossil.cave!.exit.x]);
+    expect(
+      decorations(shrine).some(
+        (cell) => cell.decoration?.variant === 'altar' || cell.decoration?.variant === 'torii',
+      ),
+    ).toBe(true);
+    expect(shrine.layout[shrine.cave!.exit.y][shrine.cave!.exit.x]).toBe(
+      fossil.layout[fossil.cave!.exit.y][fossil.cave!.exit.x],
+    );
   });
 
   it('reuses first-person furniture descriptors and invalidates them on a layout revision', () => {
@@ -252,17 +272,29 @@ describe('semantic structure decorations', () => {
     layout[4][5] = 'C';
     const room = roomWith(layout, {
       rollercoasterStation: {
-        entranceX: 4, entranceY: 4, stationId: 'coaster-cache', used: false,
-        destinations: [], trackSegments: [], stationName: 'Test coaster', theme: 'thunder-ridge',
+        entranceX: 4,
+        entranceY: 4,
+        stationId: 'coaster-cache',
+        used: false,
+        destinations: [],
+        trackSegments: [],
+        stationName: 'Test coaster',
+        theme: 'thunder-ridge',
       },
     });
     const placement = {
-      roomId: room.id, offsetX: 0, offsetY: 0, width: grid.cols, height: grid.rows,
+      roomId: room.id,
+      offsetX: 0,
+      offsetY: 0,
+      width: grid.cols,
+      height: grid.rows,
     };
     const cache = new PresentationRoomCache();
     const first = cache.get(room, placement, []);
     const furniture = cache.furnitureFor(room.id);
-    expect(furniture?.find((item) => item.x === 4 && item.y === 4)?.variant).toBe('coasterEntrance');
+    expect(furniture?.find((item) => item.x === 4 && item.y === 4)?.variant).toBe(
+      'coasterEntrance',
+    );
     expect(furniture?.find((item) => item.x === 5 && item.y === 4)?.variant).toBe('couch');
     expect(cache.get(room, placement, [])).toBe(first);
     expect(cache.furnitureFor(room.id)).toBe(furniture);
@@ -279,7 +311,11 @@ describe('semantic structure decorations', () => {
     layout[4][6] = '#';
     const room = roomWith(layout, {
       bulletTrainStation: {
-        entranceX: 4, entranceY: 4, stationId: 'train-cache', used: false, destinations: [],
+        entranceX: 4,
+        entranceY: 4,
+        stationId: 'train-cache',
+        used: false,
+        destinations: [],
         decorations: [
           { type: 'ticket-booth', x: 5, y: 4 },
           { type: 'lantern', x: 6, y: 4, color: 0xffdd77 },
@@ -288,7 +324,11 @@ describe('semantic structure decorations', () => {
       },
     });
     const placement = {
-      roomId: room.id, offsetX: 32, offsetY: 0, width: grid.cols, height: grid.rows,
+      roomId: room.id,
+      offsetX: 32,
+      offsetY: 0,
+      width: grid.cols,
+      height: grid.rows,
     };
     const cache = new PresentationRoomCache();
     cache.get(room, placement, []);
@@ -315,9 +355,7 @@ describe('semantic structure decorations', () => {
       } as unknown as CanvasRenderingContext2D;
       drawStructureProp(context, variant, 24);
       expect(draws.length).toBeGreaterThan(0);
-      expect(draws.every(([x, y, w, h]) => x > 0 && y > 0 && x + w < 24 && y + h < 24)).toBe(
-        true,
-      );
+      expect(draws.every(([x, y, w, h]) => x > 0 && y > 0 && x + w < 24 && y + h < 24)).toBe(true);
     }
   });
 });

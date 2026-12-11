@@ -20,8 +20,12 @@ function at(point: Point | undefined, x: number, y: number): boolean {
 }
 
 function inside(bounds: Bounds, x: number, y: number): boolean {
-  return x >= bounds.left && x < bounds.left + bounds.width &&
-    y >= bounds.top && y < bounds.top + bounds.height;
+  return (
+    x >= bounds.left &&
+    x < bounds.left + bounds.width &&
+    y >= bounds.top &&
+    y < bounds.top + bounds.height
+  );
 }
 
 function near(point: Point, x: number, y: number, rx: number, ry = rx): boolean {
@@ -37,12 +41,21 @@ function prop(variant: StructurePropVariant | null, floor?: number): RoomDecorat
  * Resolve their intended object using the authored structure and local position.
  * Never mutate the layout, RNG, safe-zone state or collision rules here.
  */
-export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): RoomDecoration | undefined {
+export function roomDecorationAt(
+  room: RoomSnapshot,
+  x: number,
+  y: number,
+): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
   // Transit entrances have dedicated top-down artwork; never render a couch on the coaster.
-  if (room.rollercoasterStation && tile === 'C' && x === room.rollercoasterStation.entranceX &&
-      y === room.rollercoasterStation.entranceY) return prop(null, METAL);
+  if (
+    room.rollercoasterStation &&
+    tile === 'C' &&
+    x === room.rollercoasterStation.entranceX &&
+    y === room.rollercoasterStation.entranceY
+  )
+    return prop(null, METAL);
 
   const camp = room.wildernessCamp;
   if (camp && camp.protectedCells.some((p) => at(p, x, y))) {
@@ -60,8 +73,10 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   }
 
   if (room.goblinCamp && inside(room.goblinCamp.safeArea, x, y)) {
-    if (tile === 'L' && room.goblinCamp.fires.some((p) => at(p, x, y))) return prop('campfire', DIRT);
-    if (tile === 'T' && room.goblinCamp.tents.some((p) => p.x + 1 === x && p.y === y)) return prop('goblinTent', DIRT);
+    if (tile === 'L' && room.goblinCamp.fires.some((p) => at(p, x, y)))
+      return prop('campfire', DIRT);
+    if (tile === 'T' && room.goblinCamp.tents.some((p) => p.x + 1 === x && p.y === y))
+      return prop('goblinTent', DIRT);
     if (tile === 'S') {
       const tent = room.goblinCamp.tents.find((p) => near({ x: p.x + 1, y: p.y + 1 }, x, y, 1, 1));
       if (tent) {
@@ -77,9 +92,9 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   if (room.tenguCamp) {
     const elder = room.tenguCamp.chieftain;
     if (tile === 'M') {
-      const feather = room.tenguCamp.feathers.find((p) =>
-        (x === p.x && y === p.y + 1) ||
-        (Math.abs(x - p.x) <= 1 && y >= p.y + 2 && y <= p.y + 3),
+      const feather = room.tenguCamp.feathers.find(
+        (p) =>
+          (x === p.x && y === p.y + 1) || (Math.abs(x - p.x) <= 1 && y >= p.y + 2 && y <= p.y + 3),
       );
       if (feather) {
         if (x === feather.x && y === feather.y + 1) return prop('tenguTent', STONE);
@@ -88,8 +103,11 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
         return prop(null, STONE);
       }
     }
-    if (tile === 'L' && ((x === elder.x - 1 && y === elder.y + 1) ||
-        (x === elder.x + 2 && y === elder.y + 2))) return prop('campfire', STONE);
+    if (
+      tile === 'L' &&
+      ((x === elder.x - 1 && y === elder.y + 1) || (x === elder.x + 2 && y === elder.y + 2))
+    )
+      return prop('campfire', STONE);
   }
 
   const mc = room.snakeMcDonalds;
@@ -100,8 +118,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     const lx = x - b.left;
     const ly = y - b.top;
     if (mc && at(mc.toilet, x, y) && tile === 'R') return prop('toilet', STONE);
-    if (at(restaurant.cashier, x, y) && (tile === 'C' || tile === 'V'))
-      return prop(null, STONE);
+    if (at(restaurant.cashier, x, y) && (tile === 'C' || tile === 'V')) return prop(null, STONE);
     if (ly === 1 && lx >= 2 && lx < 7 && (tile === 'M' || tile === 'V')) {
       if (lx === 4) return prop(mc ? 'signMc' : 'signCanes', STONE);
       return prop(lx === 2 || lx === 6 ? 'menuBoard' : null, STONE);
@@ -112,8 +129,14 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (tile === 'K') return prop(lx % 2 ? 'stove' : 'sink', STONE);
     if (tile === 'E') {
       const floor = mc
-        ? (ly >= 8 && lx >= 11 ? 0xb8bcb7 : (lx + ly) % 2 === 0 ? 0xb7ab96 : 0xada18e)
-        : ((lx + ly) % 2 === 0 ? 0xa88c69 : 0x9f835f);
+        ? ly >= 8 && lx >= 11
+          ? 0xb8bcb7
+          : (lx + ly) % 2 === 0
+            ? 0xb7ab96
+            : 0xada18e
+        : (lx + ly) % 2 === 0
+          ? 0xa88c69
+          : 0x9f835f;
       if (ly === 2 && lx === 5) return prop('register', floor);
       if (ly === 2 && lx === 8) return prop('fridge', floor);
       if (mc && ly === 2 && lx === 10) return prop('stove', floor);
@@ -151,7 +174,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (tile === '~' || tile === 'K') {
       const count = Math.min(3, pond.waterTiles.length);
       for (let i = 0; i < count; i += 1) {
-        if (at(pond.waterTiles[Math.floor((i + 0.5) * pond.waterTiles.length / count)], x, y))
+        if (at(pond.waterTiles[Math.floor(((i + 0.5) * pond.waterTiles.length) / count)], x, y))
           return prop('koi', tile === 'K' ? 0x2d7fb8 : undefined);
       }
       if (tile === 'K') return prop(null, 0x2d7fb8);
@@ -162,14 +185,20 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   if (motel && near(motel.center, x, y, 10, 8)) {
     if ((tile === '~' || tile === 'O') && motel.waterTiles.some((p) => at(p, x, y))) {
       // A dry pool is concrete, not a collection of legacy boat tiles.
-      return prop(at(motel.waterTiles[0], x, y) ? 'poolLadder' : null, tile === 'O' ? 0x87999c : undefined);
+      return prop(
+        at(motel.waterTiles[0], x, y) ? 'poolLadder' : null,
+        tile === 'O' ? 0x87999c : undefined,
+      );
     }
     if (tile === 'N') return prop(x === motel.clerk.x ? 'signDiner' : null, STONE);
     if (tile === 'E' && x === motel.maintenance.x + 1 && y === motel.maintenance.y)
       return prop('chair');
   }
-  if (room.billboardOracle && tile === 'N' &&
-      (room.layout[y]?.[x - 1] === '#' || room.layout[y - 1]?.[x] === '#'))
+  if (
+    room.billboardOracle &&
+    tile === 'N' &&
+    (room.layout[y]?.[x - 1] === '#' || room.layout[y - 1]?.[x] === '#')
+  )
     return prop('billboard', room.backgroundColor);
 
   const tapas = room.mosaicCoast?.tapasBar;
@@ -184,13 +213,19 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (near({ x: cx, y: cy }, x, y, 4))
       return prop(x === cx && y === cy ? 'hotSpring' : null, 0x69a5ab);
   }
-   if (room.cave?.templateId === 'fossilDigSite' && tile === '.') {
+  if (room.cave?.templateId === 'fossilDigSite' && tile === '.') {
     const cx = Math.floor((room.layout[0]?.length ?? 0) / 2);
-    if (x === cx - 5 && y === 7 || x === cx + 5 && y === 11) return prop('fossil', DIRT);
+    if ((x === cx - 5 && y === 7) || (x === cx + 5 && y === 11)) return prop('fossil', DIRT);
     if (x === cx - 6 && y === 13) return prop('toolbox', DIRT);
   }
-  if (room.cave?.templateId === 'shrineOfBadProbability' && !room.shrine && tile === 'S' &&
-      x === Math.floor((room.layout[0]?.length ?? 0) / 2) && y === 7) return prop('altar', STONE);
+  if (
+    room.cave?.templateId === 'shrineOfBadProbability' &&
+    !room.shrine &&
+    tile === 'S' &&
+    x === Math.floor((room.layout[0]?.length ?? 0) / 2) &&
+    y === 7
+  )
+    return prop('altar', STONE);
 
   if (room.garage && inside(room.garage.bounds, x, y)) {
     if (tile === 'C') return prop('toolbox', METAL);
@@ -246,8 +281,13 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     if (tile === 'L') return prop('lantern', STONE);
     if (tile === 'N') return prop('scoreboard', STONE);
   }
-  if (room.roadCrew && tile === '.' && y === room.roadCrew.ranger.y &&
-      Math.abs(x - room.roadCrew.ranger.x) === 1) return prop('cone');
+  if (
+    room.roadCrew &&
+    tile === '.' &&
+    y === room.roadCrew.ranger.y &&
+    Math.abs(x - room.roadCrew.ranger.x) === 1
+  )
+    return prop('cone');
 
   if (room.town && !room.layer) {
     const district = room.town.districtByRoomId[room.id];
@@ -255,16 +295,24 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
       const width = room.layout[y].length;
       const centerY = Math.floor(room.layout.length / 2);
       const upper = y === 3 && ((x >= 2 && x <= 13) || (x >= width - 14 && x <= width - 3));
-      const lower = y === centerY + 5 && ((x >= 3 && x <= 12) || (x >= width - 13 && x <= width - 4));
+      const lower =
+        y === centerY + 5 && ((x >= 3 && x <= 12) || (x >= width - 13 && x <= width - 4));
       if (upper || lower) return prop('lowFence', STONE);
     }
-    const building = room.town.buildings.find((b) => b.roomId === room.id && inside(b.bounds, x, y));
+    const building = room.town.buildings.find(
+      (b) => b.roomId === room.id && inside(b.bounds, x, y),
+    );
     if (building && tile === 'R') return prop('window', STONE);
     // Exterior building fill remains an abstract footprint, not rows of furniture.
     if (building && tile === 'M') {
       const signs: Partial<Record<typeof building.kind, StructurePropVariant>> = {
-        generalStore: 'crate', butcherShop: 'meat', potionMaker: 'potion',
-        mapper: 'map', wizardShop: 'book', townHall: 'documents', tavern: 'barrel',
+        generalStore: 'crate',
+        butcherShop: 'meat',
+        potionMaker: 'potion',
+        mapper: 'map',
+        wizardShop: 'book',
+        townHall: 'documents',
+        tavern: 'barrel',
       };
       const sign = signs[building.kind];
       if (sign) return prop(sign, STONE);
@@ -293,19 +341,29 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     }
     if (template === 'mapper' && (tile === 'M' || tile === 'S' || tile === 'P'))
       return prop('map', WOOD);
-    if (template === 'townHall' && (tile === 'M' || tile === 'S'))
-      return prop('documents', WOOD);
+    if (template === 'townHall' && (tile === 'M' || tile === 'S')) return prop('documents', WOOD);
     if (template === 'residentialHome' && tile === 'R') return prop('table', WOOD);
     if (template === 'residentialHome' && tile === 'S') return prop('bookshelf', WOOD);
     if (template === 'thievesGuild' && tile === 'M') return prop('chest', WOOD);
   }
   const relief = room.temperatureReliefs?.find((p) => at(p, x, y));
   if (relief && tile === '.') {
-    return prop(relief.kind === 'warm' ? 'brazier' : relief.kind === 'onsen' ? 'hotSpring' : 'coolWater');
+    return prop(
+      relief.kind === 'warm' ? 'brazier' : relief.kind === 'onsen' ? 'hotSpring' : 'coolWater',
+    );
   }
-  if (room.questGiver && !room.village && !room.town && !room.shrine && !room.roadsideMonument &&
-      !room.jackalopeLodge && !room.lavenderFarm && !room.cheeseShop &&
-      tile === 'W' && near(room.questGiver, x, y, 3, 2)) {
+  if (
+    room.questGiver &&
+    !room.village &&
+    !room.town &&
+    !room.shrine &&
+    !room.roadsideMonument &&
+    !room.jackalopeLodge &&
+    !room.lavenderFarm &&
+    !room.cheeseShop &&
+    tile === 'W' &&
+    near(room.questGiver, x, y, 3, 2)
+  ) {
     const dx = x - room.questGiver.x;
     const dy = y - room.questGiver.y;
     if (dx === -2 && dy === -2) return prop('bookshelf');
@@ -319,7 +377,11 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
 }
 
 /** Structural walls retain their authoritative full-square silhouette. */
-export function structureBarrierMaterial(room: RoomSnapshot, x: number, y: number): 'brick' | 'metal' | 'counter' | undefined {
+export function structureBarrierMaterial(
+  room: RoomSnapshot,
+  x: number,
+  y: number,
+): 'brick' | 'metal' | 'counter' | undefined {
   if (room.layout[y]?.[x] !== '#') return undefined;
   const restaurant = room.snakeMcDonalds ?? room.snakeCanes;
   if (restaurant && inside(restaurant.bounds, x, y)) {
@@ -334,23 +396,57 @@ export function structureBarrierMaterial(room: RoomSnapshot, x: number, y: numbe
 
 /** Include only authored decoration inputs, not mutable inventories, NPC mood or time. */
 export function roomDecorationSignature(room: RoomSnapshot): string {
-  const town = room.town && !room.layer ? [
-    room.town.districtByRoomId[room.id],
-    room.town.buildings.filter((b) => b.roomId === room.id).map((b) => [b.kind, b.bounds]),
-  ] : undefined;
+  const town =
+    room.town && !room.layer
+      ? [
+          room.town.districtByRoomId[room.id],
+          room.town.buildings.filter((b) => b.roomId === room.id).map((b) => [b.kind, b.bounds]),
+        ]
+      : undefined;
   const fields = [
-    room.wildernessCamp, room.goblinCamp, room.tenguCamp, room.snakeMcDonalds, room.snakeCanes,
-    room.lavenderFarm, room.cheeseShop, room.shrine, room.ramenStand, room.koiPond,
-    room.motelPool, room.billboardOracle?.signPainter, room.garage?.bounds, room.molemanDigSite?.bounds,
-    room.village && [room.village.safeArea, room.village.archetype, room.village.residents, room.village.shopkeeper],
-    room.allNiteDiner?.cook, room.fireworkStand?.vendor, room.jackalopeLodge?.elder,
-    room.roadsideMonument?.docent, room.gridironYard?.coach, room.roadCrew?.ranger,
+    room.wildernessCamp,
+    room.goblinCamp,
+    room.tenguCamp,
+    room.snakeMcDonalds,
+    room.snakeCanes,
+    room.lavenderFarm,
+    room.cheeseShop,
+    room.shrine,
+    room.ramenStand,
+    room.koiPond,
+    room.motelPool,
+    room.billboardOracle?.signPainter,
+    room.garage?.bounds,
+    room.molemanDigSite?.bounds,
+    room.village && [
+      room.village.safeArea,
+      room.village.archetype,
+      room.village.residents,
+      room.village.shopkeeper,
+    ],
+    room.allNiteDiner?.cook,
+    room.fireworkStand?.vendor,
+    room.jackalopeLodge?.elder,
+    room.roadsideMonument?.docent,
+    room.gridironYard?.coach,
+    room.roadCrew?.ranger,
     room.questGiver && [room.questGiver.x, room.questGiver.y],
-    room.rollercoasterStation && [room.rollercoasterStation.entranceX, room.rollercoasterStation.entranceY],
-    room.mosaicCoast?.tapasBar?.tableCells, room.temperatureReliefs, room.layer?.templateId,
+    room.rollercoasterStation && [
+      room.rollercoasterStation.entranceX,
+      room.rollercoasterStation.entranceY,
+    ],
+    room.mosaicCoast?.tapasBar?.tableCells,
+    room.temperatureReliefs,
+    room.layer?.templateId,
     room.cave?.templateId,
-    room.archetypeId === 'tatami-dojo' || room.archetypeId === 'onsen-village' ? room.archetypeId : undefined,
-    room.bulletTrainStation && [room.bulletTrainStation.entranceX, room.bulletTrainStation.entranceY, room.bulletTrainStation.decorations],
+    room.archetypeId === 'tatami-dojo' || room.archetypeId === 'onsen-village'
+      ? room.archetypeId
+      : undefined,
+    room.bulletTrainStation && [
+      room.bulletTrainStation.entranceX,
+      room.bulletTrainStation.entranceY,
+      room.bulletTrainStation.decorations,
+    ],
     town,
   ];
   return fields.some((field) => field !== undefined) ? JSON.stringify(fields) : '';
@@ -360,21 +456,36 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
 export function structureBarrierMarks(
   material: NonNullable<ReturnType<typeof structureBarrierMaterial>>,
   cell: number,
-): ReadonlyArray<{ x: number; y: number; width: number; height: number; color: number; alpha: number }> {
+): ReadonlyArray<{
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color: number;
+  alpha: number;
+}> {
   const inset = Math.max(2, Math.round(cell * 0.125));
   const half = Math.floor(cell / 2);
-  const mark = (x: number, y: number, width: number, height: number, color = 0xffffff, alpha = 0.12) =>
-    ({ x, y, width: Math.max(1, width), height: Math.max(1, height), color, alpha });
+  const mark = (
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    color = 0xffffff,
+    alpha = 0.12,
+  ) => ({ x, y, width: Math.max(1, width), height: Math.max(1, height), color, alpha });
   if (cell < 8) return [];
-  if (material === 'brick') return [
-    mark(inset, half, cell - inset * 2, 1),
-    mark(Math.floor(cell * 0.35), inset, 1, half - inset),
-    mark(Math.floor(cell * 0.65), half, 1, half - inset),
-  ];
-  if (material === 'counter') return [
-    mark(inset, inset, cell - inset * 2, Math.max(1, half - inset), 0xf2d2a2, 0.16),
-    mark(inset, half, cell - inset * 2, 1, 0xffffff, 0.16),
-  ];
+  if (material === 'brick')
+    return [
+      mark(inset, half, cell - inset * 2, 1),
+      mark(Math.floor(cell * 0.35), inset, 1, half - inset),
+      mark(Math.floor(cell * 0.65), half, 1, half - inset),
+    ];
+  if (material === 'counter')
+    return [
+      mark(inset, inset, cell - inset * 2, Math.max(1, half - inset), 0xf2d2a2, 0.16),
+      mark(inset, half, cell - inset * 2, 1, 0xffffff, 0.16),
+    ];
   return [
     mark(inset, inset, cell - inset * 2, 1),
     mark(inset, cell - inset - 2, 2, 2),

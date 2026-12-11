@@ -28,8 +28,12 @@ describe('projectile room geometry', () => {
   });
 
   it('does not resolve unknown rooms, legacy room exits, or non-coordinate seams', () => {
-    expect(resolveProjectileRoomCell(center.id, center, { x: 2, y: 8 }, grid, cached)).toBeUndefined();
+    expect(
+      resolveProjectileRoomCell(center.id, center, { x: 2, y: 8 }, grid, cached),
+    ).toBeUndefined();
     expect(resolveProjectileRoomCell(center.id, center, { x: 10, y: 3 }, grid)).toBeUndefined();
-    expect(resolveProjectileRoomCell('house', center, { x: 10, y: 3 }, grid, cached)).toBeUndefined();
+    expect(
+      resolveProjectileRoomCell('house', center, { x: 10, y: 3 }, grid, cached),
+    ).toBeUndefined();
   });
 });

@@ -48,7 +48,6 @@ export function traceProjectileCells(from: Vector2Like, to: Vector2Like): Vector
   return cells;
 }
 
-
 /** Resolve a swept local cell on the same layer, without generating neighboring rooms. */
 export function resolveProjectileRoomCell<T>(
   originRoomId: string,

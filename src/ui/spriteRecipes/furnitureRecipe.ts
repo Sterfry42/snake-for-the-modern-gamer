@@ -1,6 +1,11 @@
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { drawPixels } from './spriteGeometry.js';
-import { drawStructureProp, isStructurePropVariant, STRUCTURE_PROP_VARIANTS, type StructurePropVariant } from './structurePropArt.js';
+import {
+  drawStructureProp,
+  isStructurePropVariant,
+  STRUCTURE_PROP_VARIANTS,
+  type StructurePropVariant,
+} from './structurePropArt.js';
 
 export type FurnitureSpriteVariant =
   | 'couch'

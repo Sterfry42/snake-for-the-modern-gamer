@@ -154,16 +154,20 @@ describe('Actor simulation lifecycle', () => {
     });
     const occupied = new Set([
       ...game.getSnakeBody().map((cell) => `${cell.x},${cell.y}`),
-      ...registry.getByRoom(room.id).flatMap((actor) =>
-        actor.presence ? [`${actor.presence.position.x},${actor.presence.position.y}`] : [],
-      ),
+      ...registry
+        .getByRoom(room.id)
+        .flatMap((actor) =>
+          actor.presence ? [`${actor.presence.position.x},${actor.presence.position.y}`] : [],
+        ),
     ]);
     let lane: { x: number; y: number } | undefined;
     for (let y = 1; y < room.layout.length - 1 && !lane; y++) {
       const row = room.layout[y]!;
       for (let x = 1; x + 4 < row.length - 1; x++) {
         if (row.slice(x, x + 5) !== '.....') continue;
-        if (Array.from({ length: 5 }, (_, offset) => occupied.has(`${x + offset},${y}`)).some(Boolean))
+        if (
+          Array.from({ length: 5 }, (_, offset) => occupied.has(`${x + offset},${y}`)).some(Boolean)
+        )
           continue;
         lane = { x, y };
         break;
@@ -206,9 +210,10 @@ describe('Actor simulation lifecycle', () => {
     const before = game.getFlag('combat.firearmReadyAtMs');
     const bullets = game.getEnemyBullets(room.id).length;
     const preview = game.previewLongshotAim({ x: 1, y: 0 });
-    for (const cell of preview.cells) {
-      expect(room.layout[cell.y]?.[cell.x]).toBeDefined();
-      expect(['#', '%']).not.toContain(room.layout[cell.y]?.[cell.x]);
+    for (const { roomId, position } of preview.cells) {
+      const tile = game.getRoom(roomId).layout[position.y]?.[position.x];
+      expect(tile).toBeDefined();
+      expect(['#', '%']).not.toContain(tile);
     }
     expect(game.previewLongshotAim({ x: Infinity, y: 0 }).cells).toEqual([]);
     expect(game.getFlag('combat.firearmReadyAtMs')).toEqual(before);

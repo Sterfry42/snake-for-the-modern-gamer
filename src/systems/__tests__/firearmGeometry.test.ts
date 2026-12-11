@@ -22,9 +22,7 @@ describe('advanced firearm geometry', () => {
 
   it('does not cross a tile until continuous flight reaches its boundary', () => {
     expect(traceProjectileCells({ x: 0, y: 0 }, { x: 0.4, y: 0.2 })).toEqual([]);
-    expect(traceProjectileCells({ x: 0.4, y: 0.2 }, { x: 0.8, y: 0.4 })).toEqual([
-      { x: 1, y: 0 },
-    ]);
+    expect(traceProjectileCells({ x: 0.4, y: 0.2 }, { x: 0.8, y: 0.4 })).toEqual([{ x: 1, y: 0 }]);
   });
 
   it('keeps the shotgun cardinal and gives the sniper a free-angle heading', () => {

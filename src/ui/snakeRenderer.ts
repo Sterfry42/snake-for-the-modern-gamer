@@ -1,4 +1,9 @@
-import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from './presentation/roomDecoration.js';
+import {
+  roomDecorationAt,
+  roomDecorationSignature,
+  structureBarrierMarks,
+  structureBarrierMaterial,
+} from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import {
   actorWorldTextureSize,
@@ -1273,7 +1278,8 @@ export class SnakeRenderer {
       (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
       (room.layer?.templateId ?? '') +
-      '|' + roomDecorationSignature(room) +
+      '|' +
+      roomDecorationSignature(room) +
       '|' +
       paletteConfig.grid.color +
       ',' +
@@ -1441,7 +1447,9 @@ export class SnakeRenderer {
         const decoration = roomDecorationAt(room, x, y);
         const villageDressing = villageDressingAt(room.village, x, y, tile);
         if (decoration?.floor !== undefined) {
-          this.graphics.fillStyle(decoration.floor, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+          this.graphics
+            .fillStyle(decoration.floor, 1)
+            .fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
         } else if (villageDressing) {
           this.drawVillageDressingTile(rectX, rectY, villageDressing, x, y);
         } else if (tile === '.' && roadCells?.has(`${x},${y}`)) {
@@ -1973,7 +1981,9 @@ export class SnakeRenderer {
         const material = structureBarrierMaterial(room, x, y);
         if (material) {
           for (const mark of structureBarrierMarks(material, this.grid.cell)) {
-            this.wallGraphics.fillStyle(mark.color, mark.alpha).fillRect(rectX + mark.x, rectY + mark.y, mark.width, mark.height);
+            this.wallGraphics
+              .fillStyle(mark.color, mark.alpha)
+              .fillRect(rectX + mark.x, rectY + mark.y, mark.width, mark.height);
           }
         }
       }
@@ -2868,7 +2878,9 @@ export class SnakeRenderer {
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
         const decoration = roomDecorationAt(room, x, y);
-        const variant = decoration ? decoration.variant : furnitureVariantForTile(room.layout[y][x]);
+        const variant = decoration
+          ? decoration.variant
+          : furnitureVariantForTile(room.layout[y][x]);
         if (variant) {
           scenery.push({
             x,
@@ -4333,18 +4345,25 @@ export class SnakeRenderer {
       const room = this.roomPlacements.get(enemy.roomId)?.room;
       g.lineStyle(2, color, 0.8).strokeCircle(x, y, cell * (0.42 + progress * 0.24));
       const range = Math.min(weapon.range, Math.hypot(this.grid.cols, this.grid.rows));
-      for (const direction of firearmDirections(weapon, firearmAction.direction, firearmAction.direction)) {
+      for (const direction of firearmDirections(
+        weapon,
+        firearmAction.direction,
+        firearmAction.direction,
+      )) {
         const end = {
           x: enemy.position.x + direction.x * range,
           y: enemy.position.y + direction.y * range,
         };
         for (const tile of traceProjectileCells(enemy.position, end)) {
           if (
-            tile.x < 0 || tile.y < 0 ||
-            tile.x >= this.grid.cols || tile.y >= this.grid.rows ||
+            tile.x < 0 ||
+            tile.y < 0 ||
+            tile.x >= this.grid.cols ||
+            tile.y >= this.grid.rows ||
             room?.layout[tile.y]?.[tile.x] === '#' ||
             room?.layout[tile.y]?.[tile.x] === '%'
-          ) break;
+          )
+            break;
           g.fillStyle(color, 0.07 + progress * 0.13).fillRect(
             (offset.x + tile.x) * cell,
             (offset.y + tile.y) * cell,

@@ -72,7 +72,10 @@ describe('arcane spell verbs', () => {
     const head = game.getSnakeBody()[0]!;
     game.spawnInsultedAngelBoss();
     const boss = game.getBosses(roomId).find((entry) => entry.kind === 'angel')!;
-    boss.body = [{ x: head.x + 1, y: head.y }, { x: head.x + 2, y: head.y }];
+    boss.body = [
+      { x: head.x + 1, y: head.y },
+      { x: head.x + 2, y: head.y },
+    ];
     const before = boss.health;
     expect(game.castMagicMissile()).toEqual({ hit: true, defeated: null });
     expect(boss.health).toBe(before - 10);

@@ -133,9 +133,7 @@ export function getBanditFirearm(enemy: EnemyInstance): FirearmDefinition | unde
   if (!isBanditEnemy(enemy) || withBanditArcana(enemy).arcaneRole === 'wizard') return undefined;
   if (enemy.firearmId !== undefined) return getAdvancedFirearm(enemy.firearmId);
   const roll = stableStringHashPositive((enemy.actorId ?? enemy.id) + ':firearm') % 100;
-  return getAdvancedFirearm(
-    roll < 12 ? 'weapon-shotgun' : roll < 16 ? 'weapon-sniper' : undefined,
-  );
+  return getAdvancedFirearm(roll < 12 ? 'weapon-shotgun' : roll < 16 ? 'weapon-sniper' : undefined);
 }
 
 export interface DuelBossDisplay {
@@ -176,7 +174,11 @@ interface EnemyStepParams {
     hitIds?: Set<string>,
   ) => boolean;
   onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
-  onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string, bullet?: BulletInstance) => void;
+  onPlayerProjectileDefeat?: (
+    enemy: EnemyInstance,
+    ownerPlayerId?: string,
+    bullet?: BulletInstance,
+  ) => void;
   onPlayerProjectileWound?: (enemy: EnemyInstance) => void;
   isProjectileBlocked?: (room: RoomSnapshot, position: Vector2Like) => boolean;
   getCachedProjectileRoom?: (roomId: string) => RoomSnapshot | undefined;
@@ -880,11 +882,10 @@ export class EnemyManager {
           }
           if (bullet.owner === 'player') {
             const enemies = this.enemies.get(roomId) ?? [];
-            const hitEnemy = enemies.find(
-              (enemy) =>
-                (enemy.body?.length ? enemy.body : [enemy.position]).some(
-                  (part) => part.x === cell.x && part.y === cell.y,
-                ),
+            const hitEnemy = enemies.find((enemy) =>
+              (enemy.body?.length ? enemy.body : [enemy.position]).some(
+                (part) => part.x === cell.x && part.y === cell.y,
+              ),
             );
             if (hitEnemy) {
               const key = hitEnemy.actorId ? `actor:${hitEnemy.actorId}` : `enemy:${hitEnemy.id}`;
@@ -927,7 +928,13 @@ export class EnemyManager {
             y: nextPosition.y - destination.dy * this.grid.rows,
           },
           ...(flight
-            ? { flight: { ...flight, remaining: flight.remaining - distance, hitIds: hitIds ? [...hitIds] : undefined } }
+            ? {
+                flight: {
+                  ...flight,
+                  remaining: flight.remaining - distance,
+                  hitIds: hitIds ? [...hitIds] : undefined,
+                },
+              }
             : {}),
         };
         const retained = this.bullets.get(next.roomId) ?? [];
@@ -948,7 +955,11 @@ export class EnemyManager {
         return { ...enemy, firearmAction: { ...firearmAction, ticks: firearmAction.ticks - 1 } };
       }
       const bullets = this.bullets.get(room.id) ?? [];
-      for (const direction of firearmDirections(firearm, firearmAction.direction, firearmAction.direction)) {
+      for (const direction of firearmDirections(
+        firearm,
+        firearmAction.direction,
+        firearmAction.direction,
+      )) {
         bullets.push({
           id: `bullet-${this.idCounter++}`,
           roomId: room.id,
@@ -1596,8 +1607,8 @@ export class EnemyManager {
     damage = 1,
   ): { hit: boolean; defeated?: EnemyInstance } {
     const local = globalToLocal(roomId, worldPosition, this.grid);
-    const target = (this.enemies.get(roomId) ?? []).find(
-      (enemy) => (enemy.body?.length ? enemy.body : [enemy.position]).some(
+    const target = (this.enemies.get(roomId) ?? []).find((enemy) =>
+      (enemy.body?.length ? enemy.body : [enemy.position]).some(
         (part) => part.x === local.x && part.y === local.y,
       ),
     );
@@ -1613,8 +1624,11 @@ export class EnemyManager {
     enemyId: string,
     damage: number,
   ): { hit: boolean; defeated?: EnemyInstance } {
-    if (!Number.isFinite(damage) || damage <= 0 ||
-      !this.getEnemiesInRoom(roomId).some((enemy) => enemy.id === enemyId)) {
+    if (
+      !Number.isFinite(damage) ||
+      damage <= 0 ||
+      !this.getEnemiesInRoom(roomId).some((enemy) => enemy.id === enemyId)
+    ) {
       return { hit: false };
     }
     return { hit: true, defeated: this.damageEnemyById(roomId, enemyId, damage) };

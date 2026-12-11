@@ -20,7 +20,10 @@ import {
 import { resolveRenderTile } from './tileVisualResolver.js';
 import type { RenderRoom, RenderSprite, WorldRenderScene } from './worldRenderScene.js';
 import type { NpcVisualDescriptor, WorldVisualAssetResolver } from './worldVisualAssets.js';
-import { furnitureVariantForTile, type FurnitureSpriteVariant } from '../spriteRecipes/furnitureRecipe.js';
+import {
+  furnitureVariantForTile,
+  type FurnitureSpriteVariant,
+} from '../spriteRecipes/furnitureRecipe.js';
 import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 const FREAKER_RAINBOW = [0xff4fd8, 0xff7b54, 0xffd166, 0x6eff95, 0x5fd7ff, 0xb46cff] as const;
@@ -95,7 +98,11 @@ export class PresentationRoomCache {
     if (existing?.signature === signature) return existing.room;
     const rendered = buildRenderRoom(room, placement, structures);
     this.entries.delete(room.id);
-    this.entries.set(room.id, { signature, room: rendered, furniture: describeFurniture(room, structures) });
+    this.entries.set(room.id, {
+      signature,
+      room: rendered,
+      furniture: describeFurniture(room, structures),
+    });
     while (this.entries.size > 9) {
       const oldest = this.entries.keys().next().value;
       if (oldest === undefined) break;
@@ -152,7 +159,14 @@ export function buildWorldPresentationScene(
   for (const entry of options.rooms) {
     const placement = placements.get(entry.room.id);
     if (!placement) continue;
-    pushRoomSprites(sprites, entry, placement, options.grid, options.assets, options.roomCache?.furnitureFor(entry.room.room.id));
+    pushRoomSprites(
+      sprites,
+      entry,
+      placement,
+      options.grid,
+      options.assets,
+      options.roomCache?.furnitureFor(entry.room.room.id),
+    );
     for (const cell of entry.room.farm ?? []) {
       if (!cell.crop) continue;
       const position = localRenderPoint(cell, placement);
@@ -194,7 +208,14 @@ function buildRenderRoom(
   const tiles = room.layout.flatMap((row, y) =>
     [...row].map((tile, x) => {
       const effectiveTile = solidStructureCells.get(`${x},${y}`) ?? tile;
-      return resolveRenderTile(room, effectiveTile, x + placement.offsetX, y + placement.offsetY, x, y);
+      return resolveRenderTile(
+        room,
+        effectiveTile,
+        x + placement.offsetX,
+        y + placement.offsetY,
+        x,
+        y,
+      );
     }),
   );
   return {
@@ -479,7 +500,13 @@ function pushRoomItemSprites(
   furniture?: readonly FurnitureDescriptor[],
 ): void {
   const room = entry.room.room;
-  pushFurnitureSprites(sprites, room, placement, assets, furniture ?? describeFurniture(room, placedStructuresForRoom(entry.room.structures)));
+  pushFurnitureSprites(
+    sprites,
+    room,
+    placement,
+    assets,
+    furniture ?? describeFurniture(room, placedStructuresForRoom(entry.room.structures)),
+  );
   if (entry.computer?.roomId === room.id) {
     pushSprite(sprites, {
       id: entry.computer.id,
@@ -575,7 +602,10 @@ function pushRoomItemSprites(
 }
 
 /** Static props are resolved once per presentation-room cache revision. */
-function describeFurniture(room: RoomSnapshot, structures: readonly PlacedStructure[]): FurnitureDescriptor[] {
+function describeFurniture(
+  room: RoomSnapshot,
+  structures: readonly PlacedStructure[],
+): FurnitureDescriptor[] {
   const solid = new Set<string>();
   for (const structure of structures) {
     for (const cell of structure.cells) {
@@ -608,10 +638,18 @@ function describeFurniture(room: RoomSnapshot, structures: readonly PlacedStruct
       addTransit(train.entranceX, train.entranceY, 'trainEntrance');
     for (const item of train.decorations) {
       switch (item.type) {
-        case 'lantern': addTransit(item.x, item.y, 'lantern'); break;
-        case 'ticket-booth': addTransit(item.x, item.y, 'ticketBooth'); break;
-        case 'bench': addTransit(item.x, item.y, 'bench'); break;
-        case 'sign': addTransit(item.x, item.y, 'railSign'); break;
+        case 'lantern':
+          addTransit(item.x, item.y, 'lantern');
+          break;
+        case 'ticket-booth':
+          addTransit(item.x, item.y, 'ticketBooth');
+          break;
+        case 'bench':
+          addTransit(item.x, item.y, 'bench');
+          break;
+        case 'sign':
+          addTransit(item.x, item.y, 'railSign');
+          break;
       }
     }
   }

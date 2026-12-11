@@ -289,7 +289,12 @@ describe('EnemyManager', () => {
     }
     expect(state.arcaneAction).toBeUndefined();
     expect(manager.getBulletsInRoom(room.id)).toEqual([
-      expect.objectContaining({ actorShot, owner: 'enemy', magic: 'firebolt', direction: { x: 1, y: 0 } }),
+      expect.objectContaining({
+        actorShot,
+        owner: 'enemy',
+        magic: 'firebolt',
+        direction: { x: 1, y: 0 },
+      }),
     ]);
   });
 
@@ -298,10 +303,15 @@ describe('EnemyManager', () => {
     const room = makeRoom();
     const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
     enemy.carriedPotion = 'potion-shield';
-    const initial = manager.beginFactionEnemyAction(enemy, room, { x: 12, y: 5 }, {
-      sourceActorId: 'bandit',
-      targetActorId: 'guard',
-    });
+    const initial = manager.beginFactionEnemyAction(
+      enemy,
+      room,
+      { x: 12, y: 5 },
+      {
+        sourceActorId: 'bandit',
+        targetActorId: 'guard',
+      },
+    );
     expect(initial?.arcaneAction).toEqual({ kind: 'drink', ticks: 3 });
     let state = initial!;
     for (let i = 0; i < 3; i++) {
@@ -332,8 +342,14 @@ describe('EnemyManager', () => {
   it('fires a police projectile through the normal enemy hit pipeline', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
-    expect(manager.fireNpcProjectile(room.id, { x: 2, y: 5 }, { x: 1, y: 0 },
-      { speed: 3, remaining: 8, damage: 2 })).toBe(true);
+    expect(
+      manager.fireNpcProjectile(
+        room.id,
+        { x: 2, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 3, remaining: 8, damage: 2 },
+      ),
+    ).toBe(true);
     const result = manager.stepBullets({
       getRoom: () => room,
       snake: [{ x: 5, y: 5 }],
@@ -349,15 +365,25 @@ describe('EnemyManager', () => {
   it('allows a player to intercept faction crossfire without granting player kill credit', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
-    manager.fireActorProjectile(room.id, { x: 2, y: 5 }, { x: 1, y: 0 },
-      { speed: 2, remaining: 8, damage: 2 }, 'guard', 'bandit');
+    manager.fireActorProjectile(
+      room.id,
+      { x: 2, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 2, remaining: 8, damage: 2 },
+      'guard',
+      'bandit',
+    );
     const result = manager.stepBullets({
       getRoom: () => room,
       snake: [{ x: 3, y: 5 }],
       currentRoomId: room.id,
       snakeDirection: { x: 1, y: 0 },
-      onActorProjectileContact: () => { throw new Error('Player intercepted the shot'); },
-      onPlayerProjectileContact: () => { throw new Error('Not a player-owned shot'); },
+      onActorProjectileContact: () => {
+        throw new Error('Player intercepted the shot');
+      },
+      onPlayerProjectileContact: () => {
+        throw new Error('Not a player-owned shot');
+      },
     });
     expect(result.bulletHits).toBe(1);
     expect(result.bulletDamage).toBe(2);
@@ -424,14 +450,18 @@ describe('EnemyManager', () => {
       { speed: 3, remaining: 20, damage: 3 },
       'shooter',
     );
-    const rooms = new Map([[first.id, first], [second.id, second]]);
-    const step = () => manager.stepBullets({
-      getRoom: (id) => rooms.get(id)!,
-      getCachedProjectileRoom: (id) => rooms.get(id),
-      snake: [],
-      currentRoomId: first.id,
-      snakeDirection: { x: 1, y: 0 },
-    });
+    const rooms = new Map([
+      [first.id, first],
+      [second.id, second],
+    ]);
+    const step = () =>
+      manager.stepBullets({
+        getRoom: (id) => rooms.get(id)!,
+        getCachedProjectileRoom: (id) => rooms.get(id),
+        snake: [],
+        currentRoomId: first.id,
+        snakeDirection: { x: 1, y: 0 },
+      });
     step();
     expect(manager.getBulletsInRoom(first.id)).toHaveLength(0);
     expect(manager.getBulletsInRoom(second.id)[0]).toMatchObject({
@@ -449,8 +479,11 @@ describe('EnemyManager', () => {
     const room = makeRoom();
     for (const damage of [1, 3, 1]) {
       manager.fireAdvancedProjectile(
-        room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
-        { speed: 6, remaining: 6, damage }, 'shooter',
+        room.id,
+        { x: 1, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 6, remaining: 6, damage },
+        'shooter',
       );
     }
     const result = manager.stepBullets({
@@ -468,18 +501,27 @@ describe('EnemyManager', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
     const first = manager.spawnHostileNpc(room.id, { x: 3, y: 5 }, 'First', 4, 'first');
-    first.body = [{ x: 3, y: 5 }, { x: 4, y: 5 }];
+    first.body = [
+      { x: 3, y: 5 },
+      { x: 4, y: 5 },
+    ];
     const second = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Second', 4, 'second');
     const third = manager.spawnHostileNpc(room.id, { x: 9, y: 5 }, 'Third', 4, 'third');
     const rows = room.layout.map((row) => row.split(''));
     rows[5]![8] = '#';
     room.layout = rows.map((row) => row.join(''));
     manager.fireAdvancedProjectile(
-      room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
-      { speed: 12, remaining: 12, damage: 2, piercing: true }, 'shooter',
+      room.id,
+      { x: 1, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 12, remaining: 12, damage: 2, piercing: true },
+      'shooter',
     );
     manager.stepBullets({
-      getRoom: () => room, snake: [], currentRoomId: room.id, snakeDirection: { x: 1, y: 0 },
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
     });
     expect(first.currentHearts).toBe(2);
     expect(second.currentHearts).toBe(2);
@@ -493,12 +535,18 @@ describe('EnemyManager', () => {
     rows[5]![4] = '#';
     room.layout = rows.map((row) => row.join(''));
     manager.fireAdvancedProjectile(
-      room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
-      { speed: 6, remaining: 6, damage: 3, blastRadius: 3, lob: true, fuseTicks: 12 }, 'shooter',
+      room.id,
+      { x: 1, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 6, remaining: 6, damage: 3, blastRadius: 3, lob: true, fuseTicks: 12 },
+      'shooter',
     );
     const impacts: Array<{ x: number; y: number }> = [];
     manager.stepBullets({
-      getRoom: () => room, snake: [], currentRoomId: room.id, snakeDirection: { x: 1, y: 0 },
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
       onProjectileBlast: (_, position) => impacts.push(position),
     });
     expect(impacts).toEqual([{ x: 7, y: 5 }]);
@@ -567,7 +615,9 @@ describe('EnemyManager', () => {
     for (let tick = 0; tick < 4; tick += 1) step(6, 10);
     const shots = manager.getBulletsInRoom(room.id);
     expect(shots).toHaveLength(5);
-    expect(shots.every((shot) => shot.flight?.visual === 'pellet' && shot.owner === 'enemy')).toBe(true);
+    expect(shots.every((shot) => shot.flight?.visual === 'pellet' && shot.owner === 'enemy')).toBe(
+      true,
+    );
     expect(shots[2]?.direction.x).toBeCloseTo(-1);
     expect(shots[2]?.direction.y).toBeCloseTo(0);
   });

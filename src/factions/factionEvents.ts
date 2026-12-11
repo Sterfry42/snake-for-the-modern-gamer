@@ -318,7 +318,11 @@ export class FactionEventSystem {
         'bandit',
         'raid',
         'aftermath',
-        input.playerHelped ? 'player-helped' : input.banditsKilled > 0 ? 'defenders-held' : 'unresolved',
+        input.playerHelped
+          ? 'player-helped'
+          : input.banditsKilled > 0
+            ? 'defenders-held'
+            : 'unresolved',
         input.banditsEaten > 0 ? 'eaten' : 'defeated',
       ],
       flags: {
