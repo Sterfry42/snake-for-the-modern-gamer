@@ -156,7 +156,11 @@ interface EnemyStepParams {
     position: Vector2Like,
     hitIds?: Set<string>,
   ) => boolean;
-  onActorProjectileContact?: (bullet: BulletInstance, position: Vector2Like) => boolean;
+  onActorProjectileContact?: (
+    bullet: BulletInstance,
+    position: Vector2Like,
+    hitIds?: Set<string>,
+  ) => boolean;
   onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
   onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string, bullet?: BulletInstance) => void;
   onPlayerProjectileWound?: (enemy: EnemyInstance) => void;
@@ -791,7 +795,7 @@ export class EnemyManager {
           if (dx === 0 && dy === 0) {
             return { roomId: originRoomId, room: originRoom, cell: point, dx, dy };
           }
-          if (bullet.actorShot || !flight || !address || !params.getCachedProjectileRoom)
+          if (!flight || !address || !params.getCachedProjectileRoom)
             return undefined;
           const roomId = `${address.x + dx},${address.y + dy},${address.z}`;
           const room = params.getCachedProjectileRoom(roomId);
@@ -866,7 +870,12 @@ export class EnemyManager {
             continue;
           }
           if (bullet.actorShot) {
-            if (params.onActorProjectileContact?.(bullet, cell)) continue bulletLoop;
+            if (
+              params.onActorProjectileContact?.({ ...bullet, roomId }, cell, hitIds) &&
+              !flight?.piercing
+            ) {
+              continue bulletLoop;
+            }
             continue;
           }
           if (bullet.owner === 'player') {
@@ -1466,8 +1475,7 @@ export class EnemyManager {
     sourceActorId: string,
     targetActorId: string,
   ): boolean {
-    if (sourceActorId === targetActorId || flight.blastRadius || flight.lob || flight.piercing)
-      return false;
+    if (sourceActorId === targetActorId || flight.blastRadius || flight.lob) return false;
     return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
       owner: 'enemy',
       style: 'npc-hostile',

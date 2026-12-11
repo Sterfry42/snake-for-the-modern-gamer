@@ -170,6 +170,73 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
   });
 
+  it('preserves faction ownership when a projectile crosses a cached room seam', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const nextRoom = { ...makeRoom(), id: '1,0,0' };
+    const cols = defaultGameConfig.grid.cols;
+    expect(
+      manager.fireActorProjectile(
+        room.id,
+        { x: cols - 2, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 3, remaining: 8, damage: 2 },
+        'guard',
+        'bandit',
+      ),
+    ).toBe(true);
+    const contacts: string[] = [];
+    manager.stepBullets({
+      getRoom: () => room,
+      getCachedProjectileRoom: (id) => (id === nextRoom.id ? nextRoom : undefined),
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      onActorProjectileContact: (bullet, cell) => {
+        expect(bullet.actorShot?.sourceActorId).toBe('guard');
+        contacts.push(`${bullet.roomId}:${cell.x}`);
+        return false;
+      },
+    });
+    expect(contacts).toContain('1,0,0:0');
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+    expect(manager.getBulletsInRoom(nextRoom.id)[0]?.position).toEqual({ x: 1, y: 5 });
+  });
+
+  it('retains faction piercing identities across successive projectile steps', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    expect(
+      manager.fireActorProjectile(
+        room.id,
+        { x: 2, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 2, remaining: 8, damage: 2, piercing: true },
+        'guard',
+        'bandit',
+      ),
+    ).toBe(true);
+    const hits: string[] = [];
+    const step = () =>
+      manager.stepBullets({
+        getRoom: () => room,
+        snake: [],
+        currentRoomId: room.id,
+        snakeDirection: { x: 1, y: 0 },
+        onActorProjectileContact: (_, cell, hitIds) => {
+          const key = cell.x <= 5 ? 'actor:bandit' : 'actor:second';
+          if (hitIds?.has(key)) return false;
+          hitIds?.add(key);
+          hits.push(key);
+          return true;
+        },
+      });
+    step();
+    step();
+    expect(hits).toEqual(['actor:bandit', 'actor:second']);
+    expect(manager.getBulletsInRoom(room.id)[0]?.flight?.hitIds).toEqual(hits);
+  });
+
   it('does not run legacy player attacks for a shell already handled by faction combat', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

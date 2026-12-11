@@ -4142,8 +4142,8 @@ export class SnakeGame implements QuestRuntime {
           bullet?.magic ? this.handleSpellDefeats([enemy]) : this.handlePlayerBulletDefeats([enemy]),
         ),
       onPlayerProjectileWound: (enemy) => this.syncActorFromHostileEnemy(enemy),
-      onActorProjectileContact: (bullet, position) =>
-        this.resolveActorProjectileContact(bullet, position, factionOccupancy),
+      onActorProjectileContact: (bullet, position, hitIds) =>
+        this.resolveActorProjectileContact(bullet, position, factionOccupancy, hitIds),
       isProjectileBlocked: (room, position) => this.isCombatProjectileBlocked(room, position),
       getCachedProjectileRoom: (roomId) => this.world.peekCachedRoom(roomId),
       onProjectileBlast: (bullet, position) => this.queueProjectileBlast(bullet, position),
@@ -16163,7 +16163,6 @@ export class SnakeGame implements QuestRuntime {
         distance > 0 &&
         !definition?.blastRadius &&
         !definition?.lob &&
-        !definition?.piercing &&
         (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
         this.canLawSee(room, origin, destination, weapon.range)
       );
@@ -16250,6 +16249,7 @@ export class SnakeGame implements QuestRuntime {
     bullet: BulletInstance,
     position: Vector2Like,
     occupancy: Map<string, Map<string, string[]>>,
+    hitIds?: Set<string>,
   ): boolean {
     const shot = bullet.actorShot;
     if (!shot) return false;
@@ -16265,15 +16265,22 @@ export class SnakeGame implements QuestRuntime {
     const ids = occupants.includes(shot.targetActorId)
       ? [shot.targetActorId, ...occupants.filter((id) => id !== shot.targetActorId)]
       : occupants;
+    let contacted = false;
     for (const id of ids) {
-      if (id === source.id) continue;
+      const key = `actor:${id}`;
+      if (id === source.id || hitIds?.has(key)) continue;
       const target = this.actors.getActor(id);
       if (!target || target.health?.state === 'dead' || target.currentRoomId !== bullet.roomId)
         continue;
-      if (this.applyActorCombatDamage(source, target, bullet.roomId, bullet.flight?.damage ?? 1, 'firearm'))
-        return true;
+      if (
+        this.applyActorCombatDamage(source, target, bullet.roomId, bullet.flight?.damage ?? 1, 'firearm')
+      ) {
+        hitIds?.add(key);
+        contacted = true;
+        if (!bullet.flight?.piercing) return true;
+      }
     }
-    return false;
+    return contacted;
   }
 
   /** Keep durable Actor health and its materialized combat representations in agreement. */
