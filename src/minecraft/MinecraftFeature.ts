@@ -65,6 +65,10 @@ export class MinecraftFeature extends Feature {
   private minecraftMode = false;
   private craftingUI: Phaser.GameObjects.Container | null = null;
   private craftingUIOpen = false;
+  // Tile under the mouse cursor, synced by updateHoveredBlock() so Q mines what
+  // the hover highlight shows instead of the snake's head tile. -1 = no valid hover.
+  private hoveredTileX = -1;
+  private hoveredTileY = -1;
   private skyOverlay: Phaser.GameObjects.Graphics | null = null;
   private hudGraphics: Phaser.GameObjects.Graphics | null = null;
   private controlsText: Phaser.GameObjects.Text | null = null;
@@ -127,7 +131,10 @@ export class MinecraftFeature extends Feature {
     this.mobManager.init();
     this.dayNight = new DayNightCycle();
     this.lighting = new LightingSystem();
-    this.skyOverlay = scene.add.graphics().setDepth(0).setAlpha(0);
+    // The day/night sky tint sits just above the opaque room floor (depth 9.99)
+    // but below every obstacle layer (mobs 10, MC blocks 12, walls 15, snake 22),
+    // so it washes the ground without ever hiding a real obstacle.
+    this.skyOverlay = scene.add.graphics().setDepth(9.995).setAlpha(0);
     this.borderOverlay = scene.add.graphics().setDepth(100).setAlpha(0);
     this.hudGraphics = scene.add.graphics().setDepth(35);
     this.minecraftMode = false;
@@ -308,6 +315,10 @@ export class MinecraftFeature extends Feature {
 
     // Sky overlay
     if (this.dayNight && this.skyOverlay) {
+      // Object alpha is the master on/off switch; getSkyAlpha() supplies the
+      // day/night fill alpha, so the overlay must be enabled while MC mode renders
+      // (it is created at alpha 0 and zeroed again on exit).
+      this.skyOverlay.setAlpha(1);
       const alpha = this.dayNight.getSkyAlpha();
       const color = this.dayNight.getSkyColor();
       this.skyOverlay.clear();
@@ -470,10 +481,14 @@ export class MinecraftFeature extends Feature {
       worldTileX >= scene.grid.cols ||
       worldTileY >= scene.grid.rows
     ) {
+      this.hoveredTileX = -1;
+      this.hoveredTileY = -1;
       this.renderLayer.setHoveredBlock(-1, -1);
       return;
     }
 
+    this.hoveredTileX = worldTileX;
+    this.hoveredTileY = worldTileY;
     this.renderLayer.setHoveredBlock(worldTileX, worldTileY);
   }
 
@@ -547,7 +562,7 @@ export class MinecraftFeature extends Feature {
     );
     if (!blockType) return false;
 
-    if (button === 1) {
+    if (button === 0) {
       // Left click: check for mobs first, then harvest/break
       const mobsAtPos = this.mobManager
         ?.getMobsInRoom(room.id)
@@ -1576,16 +1591,22 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, head.x, head.y);
+    // Survival: mine the tile under the cursor (what the hover highlight shows)
+    // so Q and the mouse agree on a target; fall back to the head tile when there
+    // is no valid hover yet.
+    const targetX = this.hoveredTileX >= 0 ? this.hoveredTileX : head.x;
+    const targetY = this.hoveredTileY >= 0 ? this.hoveredTileY : head.y;
+
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
     if (!blockType) return false;
 
     // Harvest crops
     if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
-      const result = tryHarvestCrop(room, this.player, head.x, head.y, blockType);
+      const result = tryHarvestCrop(room, this.player, targetX, targetY, blockType);
       if (result.success) {
         scene.juice.blockBreak(
-          head.x * scene.grid.cell + scene.grid.cell / 2,
-          head.y * scene.grid.cell + scene.grid.cell / 2,
+          targetX * scene.grid.cell + scene.grid.cell / 2,
+          targetY * scene.grid.cell + scene.grid.cell / 2,
         );
         if (result.xp) {
           this.player.addXp(result.xp);
@@ -1601,8 +1622,8 @@ export class MinecraftFeature extends Feature {
     const result = tryBreakBlock(
       scene,
       this.player,
-      head.x,
-      head.y,
+      targetX,
+      targetY,
       this.chunkManager ?? undefined,
     );
     if (result.success) {
@@ -1610,14 +1631,14 @@ export class MinecraftFeature extends Feature {
         const droppedItem = result.droppedItem;
         this.player.addItem(droppedItem, result.droppedCount ?? 1);
         scene.setFlag('loot.itemPicked', {
-          head: { x: head.x, y: head.y },
+          head: { x: targetX, y: targetY },
           itemName: getMinecraftItem(droppedItem)?.name ?? droppedItem,
           itemId: droppedItem,
         });
       }
       // If breaking a furnace, chest, or bed, remove from tracking
       if (isPlaceableSpecialBlock(blockType)) {
-        const key = `${head.x},${head.y},${room.id}`;
+        const key = blockCellKey(targetX, targetY, room.id);
         if (blockType === 'furnace') this.furnaces.delete(key);
         if (blockType === 'chest') this.chests.delete(key);
         if (blockType === 'bed') this.beds.delete(key);
