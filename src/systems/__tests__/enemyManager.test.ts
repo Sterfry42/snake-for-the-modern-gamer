@@ -131,6 +131,72 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(roomId)).toHaveLength(0);
   });
 
+  it('advances faction shots through the shared clock without hitting or crediting players', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    expect(
+      manager.fireActorProjectile(
+        room.id,
+        { x: 2, y: 5 },
+        { x: 1, y: 0 },
+        { speed: 2, remaining: 8, damage: 2 },
+        'guard',
+        'bandit',
+      ),
+    ).toBe(true);
+    const contacts: string[] = [];
+    const step = () =>
+      manager.stepBullets({
+        getRoom: () => room,
+        snake: [{ x: 3, y: 5 }],
+        currentRoomId: room.id,
+        snakeDirection: { x: 1, y: 0 },
+        currentPlayerId: 'player',
+        onActorProjectileContact: (bullet, cell) => {
+          expect(bullet.actorShot).toEqual({ sourceActorId: 'guard', targetActorId: 'bandit' });
+          expect(bullet.ownerPlayerId).toBeUndefined();
+          contacts.push(`${cell.x},${cell.y}`);
+          return cell.x === 6;
+        },
+        onPlayerProjectileContact: () => {
+          throw new Error('Faction shots must not use player damage attribution');
+        },
+      });
+
+    expect(step().bulletHits).toBe(0);
+    expect(manager.getBulletsInRoom(room.id)[0]?.position).toEqual({ x: 4, y: 5 });
+    expect(step().bulletHits).toBe(0);
+    expect(contacts).toEqual(['3,5', '4,5', '5,5', '6,5']);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
+  it('stops faction fire at a wall before the target contact', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    manager.fireActorProjectile(
+      room.id,
+      { x: 2, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 4, remaining: 8, damage: 1 },
+      'guard',
+      'bandit',
+    );
+    const contacts: number[] = [];
+    manager.stepBullets({
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      isProjectileBlocked: (_, cell) => cell.x === 4,
+      onActorProjectileContact: (_, cell) => {
+        contacts.push(cell.x);
+        return false;
+      },
+    });
+    expect(contacts).toEqual([3]);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
   it('sweeps a fast projectile through an enemy instead of tunneling past it', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

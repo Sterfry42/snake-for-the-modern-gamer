@@ -71,6 +71,8 @@ export interface BulletInstance {
   direction: Vector2Like;
   owner: 'enemy' | 'player';
   ownerPlayerId?: string;
+  /** Faction fire has its own authority and never awards player damage credit. */
+  actorShot?: { sourceActorId: string; targetActorId: string };
   magic?: 'firebolt';
   flight?: {
     speed: number;
@@ -153,6 +155,7 @@ interface EnemyStepParams {
     position: Vector2Like,
     hitIds?: Set<string>,
   ) => boolean;
+  onActorProjectileContact?: (bullet: BulletInstance, position: Vector2Like) => boolean;
   onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
   onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string, bullet?: BulletInstance) => void;
   onPlayerProjectileWound?: (enemy: EnemyInstance) => void;
@@ -787,7 +790,8 @@ export class EnemyManager {
           if (dx === 0 && dy === 0) {
             return { roomId: originRoomId, room: originRoom, cell: point, dx, dy };
           }
-          if (!flight || !address || !params.getCachedProjectileRoom) return undefined;
+          if (bullet.actorShot || !flight || !address || !params.getCachedProjectileRoom)
+            return undefined;
           const roomId = `${address.x + dx},${address.y + dy},${address.z}`;
           const room = params.getCachedProjectileRoom(roomId);
           if (!room) return undefined;
@@ -821,6 +825,10 @@ export class EnemyManager {
           }
           lastValid = { roomId, cell };
           if (flight?.lob) continue;
+          if (bullet.actorShot) {
+            if (params.onActorProjectileContact?.(bullet, cell)) continue bulletLoop;
+            continue;
+          }
           const bulletGlobal = localToGlobal(roomId, cell, this.grid);
           const otherPlayer = params.otherPlayers?.find(
             (player) =>
@@ -1425,17 +1433,53 @@ export class EnemyManager {
     flight: NonNullable<BulletInstance['flight']>,
     ownerPlayerId: string,
   ): boolean {
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'player',
+      ownerPlayerId,
+      style: 'player',
+    });
+  }
+
+  fireActorProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    sourceActorId: string,
+    targetActorId: string,
+  ): boolean {
+    if (sourceActorId === targetActorId || flight.blastRadius || flight.lob || flight.piercing)
+      return false;
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'enemy',
+      style: 'npc-hostile',
+      actorShot: { sourceActorId, targetActorId },
+    });
+  }
+
+  private enqueueAdvancedProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    ownership: Pick<BulletInstance, 'owner' | 'ownerPlayerId' | 'style' | 'actorShot'>,
+  ): boolean {
     const aim = normalizedAim(direction);
-    if (!aim || flight.remaining <= 0 || flight.speed <= 0) return false;
+    if (
+      !aim ||
+      !Number.isFinite(flight.remaining) ||
+      !Number.isFinite(flight.speed) ||
+      flight.remaining <= 0 ||
+      flight.speed <= 0
+    )
+      return false;
     const bullets = this.bullets.get(roomId) ?? [];
     bullets.push({
       id: `bullet-${this.idCounter++}`,
       roomId,
       position: { ...origin },
       direction: aim,
-      owner: 'player',
-      ownerPlayerId,
-      style: 'player',
+      ...ownership,
       flight: { ...flight },
     });
     this.bullets.set(roomId, bullets);

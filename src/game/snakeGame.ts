@@ -4139,6 +4139,8 @@ export class SnakeGame implements QuestRuntime {
           bullet?.magic ? this.handleSpellDefeats([enemy]) : this.handlePlayerBulletDefeats([enemy]),
         ),
       onPlayerProjectileWound: (enemy) => this.syncActorFromHostileEnemy(enemy),
+      onActorProjectileContact: (bullet, position) =>
+        this.resolveActorProjectileContact(bullet, position),
       isProjectileBlocked: (room, position) => this.isActorVisionBlocked(room, position),
       getCachedProjectileRoom: (roomId) => this.world.peekCachedRoom(roomId),
       onProjectileBlast: (bullet, position) => this.queueProjectileBlast(bullet, position),
@@ -14201,10 +14203,9 @@ export class SnakeGame implements QuestRuntime {
       if (
         actor?.goal?.kind === 'attackActor' &&
         actor.goal.targetActorId &&
-        travelTarget &&
-        manhattanDistance(body.position, travelTarget) <= 1
+        decision.kind !== 'fleeThreat' &&
+        this.tryActorFactionAttack(actor.id, actor.goal.targetActorId, room.id)
       ) {
-        this.resolveActorVsActorAttack(actor, actor.goal.targetActorId, room.id);
         continue;
       }
       if (
@@ -15873,48 +15874,75 @@ export class SnakeGame implements QuestRuntime {
     return this.resolveActorMaterializationPosition(room, desired);
   }
 
-  private resolveActorVsActorAttack(source: Actor, targetActorId: string, roomId: string): void {
-    const nowRoom = this.getRoomsVisitedCount();
-    const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    const cooldownUntil = Number(source.flags.actorAttackCooldownUntilMs ?? 0);
-    if (cooldownUntil > nowMs) {
-      return;
-    }
+  /** Returns true when an Actor can engage from its current position (including cooldown). */
+  tryActorFactionAttack(sourceActorId: string, targetActorId: string, roomId: string): boolean {
+    if (this.runtimeMode === 'client-replica') return false;
+    const source = this.actors.getActor(sourceActorId);
     const target = this.actors.getActor(targetActorId);
+    if (!source?.presence || source.presence.roomId !== roomId || source.health?.state === 'dead') {
+      return false;
+    }
+    if (
+      source.goal?.kind !== 'attackActor' ||
+      source.goal.targetActorId !== targetActorId ||
+      source.id === targetActorId
+    ) {
+      return false;
+    }
     if (
       !target?.presence ||
       target.currentRoomId !== roomId ||
       target.presence.roomId !== roomId ||
-      target.health?.state === 'dead' ||
-      source.id === target.id
+      target.health?.state === 'dead'
     ) {
       this.actors.setTargetThreat(source.id, undefined, 'target-unavailable');
       this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-unavailable', {
         targetActorId,
       });
       this.actors.resumeGoal(source.id);
-      return;
+      return false;
     }
-    if (!source.presence || source.presence.roomId !== roomId || source.health?.state === 'dead') {
-      return;
-    }
+    if (source.factionId && source.factionId === target.factionId) return false;
+    const nowRoom = this.getRoomsVisitedCount();
+    const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
+    const cooldownActive = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > nowMs;
     const room = this.world.getRoom(roomId);
+    const origin = source.presence.position;
+    const destination = target.presence.position;
+    const distance = manhattanDistance(origin, destination);
     const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
     const firearm = source.combat?.weapons?.find((weapon) => weapon.kind === 'firearm');
-    if (sword && this.isTargetInsideActorSwordArc(room, source, target.presence.position)) {
-      this.createActorSwordAttackEvent(source.id, target.presence.position, {
-        applyDamage: true,
-        targetActorId,
-        combatClock: true,
-      });
-      return;
+    if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
+      if (!cooldownActive) {
+        this.createActorSwordAttackEvent(source.id, destination, {
+          applyDamage: true,
+          targetActorId,
+          combatClock: true,
+        });
+      }
+      return true;
     }
-    if (sword && !firearm) return;
-    if (
-      firearm &&
-      !this.canLawSee(room, source.presence.position, target.presence.position, firearm.range)
-    ) {
-      return;
+    if (firearm) {
+      if (
+        distance === 0 ||
+        !this.canLawSee(room, origin, destination, firearm.range)
+      )
+        return false;
+      if (cooldownActive) return true;
+      const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
+      const fired = this.enemies.fireActorProjectile(
+        roomId,
+        origin,
+        direction,
+        { speed: 2, remaining: firearm.range, damage: firearm.damage, visual: 'tracer' },
+        source.id,
+        target.id,
+      );
+      if (!fired) return false;
+    } else {
+      // Unarmed creature attacks retain their existing contact behavior.
+      if (sword || distance > 1) return false;
+      if (cooldownActive) return true;
     }
     this.actors.registry.update(source.id, (actor) => ({
       ...actor,
@@ -15923,20 +15951,50 @@ export class SnakeGame implements QuestRuntime {
         : actor.combat,
       flags: {
         ...actor.flags,
-        actorAttackCooldownUntilMs: nowMs + 2_000,
+        actorAttackCooldownUntilMs: nowMs + Math.max(1_500, (firearm?.cooldownRooms ?? 2) * 1_000),
       },
     }));
     this.actors.setActivity(
       source.id,
       {
-        kind: source.combat?.ranged ? 'combat-ranged' : 'combat-melee',
+        kind: firearm ? 'combat-ranged' : 'combat-melee',
         source: 'combat',
         targetActorId,
         startedAtRoomNumber: nowRoom,
       },
       'actor-vs-actor-attack',
     );
-    this.applyActorCombatDamage(source, target, roomId, firearm?.damage ?? 1);
+    if (!firearm) this.applyActorCombatDamage(source, target, roomId, 1);
+    return true;
+  }
+
+  private resolveActorProjectileContact(bullet: BulletInstance, position: Vector2Like): boolean {
+    const shot = bullet.actorShot;
+    if (!shot) return false;
+    const source = this.actors.getActor(shot.sourceActorId);
+    const target = this.actors.getActor(shot.targetActorId);
+    if (
+      !source ||
+      !target?.presence ||
+      target.health?.state === 'dead' ||
+      target.presence.roomId !== bullet.roomId ||
+      target.currentRoomId !== bullet.roomId
+    )
+      return false;
+    const shell = this.enemies
+      .getEnemiesInRoom(bullet.roomId)
+      .find((enemy) => enemy.actorId === target.id);
+    const footprint = shell?.body?.length
+      ? shell.body
+      : [shell?.position ?? target.presence.position];
+    if (!footprint.some((cell) => cell.x === position.x && cell.y === position.y)) return false;
+    return this.applyActorCombatDamage(
+      source,
+      target,
+      bullet.roomId,
+      bullet.flight?.damage ?? 1,
+      'firearm',
+    );
   }
 
   /** Keep durable Actor health and its materialized combat representations in agreement. */
@@ -15945,7 +16003,7 @@ export class SnakeGame implements QuestRuntime {
     target: Actor,
     roomId: string,
     damage: number,
-    weaponKind?: 'sword',
+    weaponKind?: 'sword' | 'firearm',
   ): boolean {
     if (!Number.isFinite(damage) || damage <= 0 || target.health?.state === 'dead') {
       return false;
@@ -15978,11 +16036,18 @@ export class SnakeGame implements QuestRuntime {
       if (shell) this.enemies.removeEnemy(shell.id);
       const body = this.getNpcBodiesInRoom(roomId).find((entry) => entry.actorId === target.id);
       if (body) this.removeNpcBody(body.relationshipId);
-      this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
-      this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
-        targetActorId: target.id,
-      });
-      this.actors.resumeGoal(source.id);
+      const latestSource = this.actors.getActor(source.id);
+      if (
+        latestSource?.health?.state !== 'dead' &&
+        latestSource?.goal?.kind === 'attackActor' &&
+        latestSource.goal.targetActorId === target.id
+      ) {
+        this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
+        this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
+          targetActorId: target.id,
+        });
+        this.actors.resumeGoal(source.id);
+      }
       this.actors.emitWorldEvent({
         type: 'enemy-defeated',
         roomId,

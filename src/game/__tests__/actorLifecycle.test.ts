@@ -134,6 +134,54 @@ describe('Actor simulation lifecycle', () => {
     );
   });
 
+  it('damages a faction target on projectile contact, not when the firearm is fired', () => {
+    const game = createGame();
+    const registry = game.getActorSystem().registry;
+    const room = game.getCurrentRoom();
+    const source = registry.ensureTownResidentActor({
+      residentId: 'ranged-source',
+      name: 'Shooter',
+      role: 'resident',
+      townId: 'eastmere',
+      currentRoomId: room.id,
+    });
+    const target = registry.ensureTownResidentActor({
+      residentId: 'ranged-target',
+      name: 'Target',
+      role: 'resident',
+      townId: 'westmere',
+      currentRoomId: room.id,
+    });
+    const y = room.layout.findIndex((row) => row.includes('.....'));
+    if (y < 0) throw new Error('Expected a clear five-tile lane in the starting room');
+    const x = room.layout[y]!.indexOf('.....');
+    registry.update(source.id, (actor) => ({
+      ...actor,
+      presence: createActorPresence({ roomId: room.id, position: { x, y } }),
+      goal: { kind: 'attackActor', priority: 100, targetActorId: target.id, roomId: room.id },
+    }));
+    registry.update(target.id, (actor) => ({
+      ...actor,
+      presence: createActorPresence({ roomId: room.id, position: { x: x + 4, y } }),
+    }));
+    const before = registry.get(target.id)?.health?.current;
+    expect(before).toBe(3);
+    expect(game.tryActorFactionAttack(source.id, target.id, room.id)).toBe(true);
+    expect(registry.get(target.id)?.health?.current).toBe(before);
+    expect(game.getEnemyBullets(room.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          actorShot: { sourceActorId: source.id, targetActorId: target.id },
+        }),
+      ]),
+    );
+    game.bulletClockStep();
+    expect(registry.get(target.id)?.health?.current).toBe(before);
+    game.bulletClockStep();
+    expect(registry.get(target.id)?.health?.current).toBe(2);
+    expect(registry.get(target.id)?.playerHostility).toEqual(target.playerHostility);
+  });
+
   it('advances exactly once per explicit Actor clock call regardless of intervening reads', async () => {
     const game = createGame();
 
