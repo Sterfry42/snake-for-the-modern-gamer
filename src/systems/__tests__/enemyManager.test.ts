@@ -152,6 +152,38 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
   });
 
+  it('moves advanced shots between cached rooms without advancing twice in one tick', () => {
+    const grid = defaultGameConfig.grid;
+    const manager = new EnemyManager(grid, () => 0.5);
+    const first = makeRoom();
+    const second = { ...makeRoom(), id: '1,0,0' };
+    manager.fireAdvancedProjectile(
+      first.id,
+      { x: grid.cols - 2, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 3, remaining: 20, damage: 3 },
+      'shooter',
+    );
+    const rooms = new Map([[first.id, first], [second.id, second]]);
+    const step = () => manager.stepBullets({
+      getRoom: (id) => rooms.get(id)!,
+      getCachedProjectileRoom: (id) => rooms.get(id),
+      snake: [],
+      currentRoomId: first.id,
+      snakeDirection: { x: 1, y: 0 },
+    });
+    step();
+    expect(manager.getBulletsInRoom(first.id)).toHaveLength(0);
+    expect(manager.getBulletsInRoom(second.id)[0]).toMatchObject({
+      roomId: second.id,
+      position: { x: 1, y: 5 },
+      flight: { remaining: 17 },
+    });
+    const enemy = manager.spawnHostileNpc(second.id, { x: 3, y: 5 }, 'Target', 3);
+    expect(step().defeatedEnemies?.map((target) => target.id)).toEqual([enemy.id]);
+    expect(manager.getBulletsInRoom(second.id)).toHaveLength(0);
+  });
+
   it('detonates a rocket at a blocking tile instead of crossing it', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
