@@ -15,7 +15,7 @@ import type {
 import type { EnemyInstance } from '../systems/enemies.js';
 import { stableStringHash32 } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { townResidentPresences, type TownResident, type TownStructure } from '../world/town.js';
+import { townResidentPresences, townBuildingLayerId, type TownResident, type TownStructure } from '../world/town.js';
 import type { TownResidentRole } from '../world/townRoles.js';
 import { ActorRegistry } from './actorRegistry.js';
 import { createWildernessActors } from './wildernessActors.js';
@@ -992,9 +992,7 @@ function interiorWorkRoomIdForResident(
   if (!building?.templateId) {
     return undefined;
   }
-  return building.kind === 'residentialHome'
-    ? `layer:townInterior:${town.id}:${building.id}:${building.templateId}`
-    : `layer:townInterior:${town.id}:${building.templateId}`;
+  return townBuildingLayerId(building);
 }
 
 function interiorPresenceRoomIdForResident(
@@ -1023,7 +1021,7 @@ function serviceInteriorRoomIdForResident(
     return undefined;
   }
   const building = town.buildings.find((entry) => entry.kind === buildingKind && entry.templateId);
-  return building?.templateId ? `layer:townInterior:${town.id}:${building.templateId}` : undefined;
+  return building ? townBuildingLayerId(building) : undefined;
 }
 
 function logicalRoomIdForTownResident(

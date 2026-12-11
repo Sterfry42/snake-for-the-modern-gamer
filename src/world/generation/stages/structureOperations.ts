@@ -11,6 +11,8 @@ import { tryPlaceSnakeCanes } from '../../snakeCanes.js';
 import {
   createTownDistrictRoom,
   createPhysicalHumanTown,
+  cloneTown,
+  type TownStructure,
   renderTownGateSide,
   stampTownBoundaryApproach,
   stampTownBoundaryCorner,
@@ -65,6 +67,9 @@ type SettlementKind =
   | 'lavender-farm'
   | 'cheese-shop'
   | 'garage';
+
+const modularTownPlans = new Map<string, TownStructure>();
+const MAX_MODULAR_TOWN_PLANS = 128;
 
 const SNAKE_MC_DONALDS_CHANCE = 0.01;
 const SNAKE_CANIES_CHANCE = 0.008;
@@ -966,6 +971,12 @@ export class StructureOperations {
     if (!placement) {
       throw new Error('Cannot create town without a structure placement.');
     }
+    const modular = isModularTownLayout(placement.layoutId);
+    const key = JSON.stringify([placement.id, placement.layoutId, placement.townBiomeId ?? context.palette.biomeId, context.grid.cols, context.grid.rows]);
+    if (modular) {
+      const cached = modularTownPlans.get(key);
+      if (cached) return cloneTown(cached);
+    }
     const districtRoomIds: Record<string, TownDistrictKind> = {};
     for (const [offset, district] of Object.entries(getHumanTownDistricts(placement))) {
       const [dx = 0, dy = 0] = offset.split(',').map(Number);
@@ -977,7 +988,7 @@ export class StructureOperations {
         })
       ] = district;
     }
-    return createPhysicalHumanTown({
+    const town = createPhysicalHumanTown({
       biomeId: placement.townBiomeId ?? context.palette.biomeId,
       seed: placement.seed,
       townId: placement.id,
@@ -987,8 +998,15 @@ export class StructureOperations {
       entranceGateSide: getHumanTownFootprint(placement).entranceSide,
       exitGateSides: [getHumanTownFootprint(placement).exitSide],
       reserveMarketNorthRunup: this.structureResolver.usesGeography,
-      modularGrid: isModularTownLayout(placement.layoutId) ? context.grid : undefined,
+      modularGrid: modular ? context.grid : undefined,
     });
+    if (!modular) return town;
+    if (modularTownPlans.size >= MAX_MODULAR_TOWN_PLANS) {
+      const first = modularTownPlans.keys().next().value;
+      if (first !== undefined) modularTownPlans.delete(first);
+    }
+    modularTownPlans.set(key, town);
+    return cloneTown(town);
   }
 
   private edgeAccessPlanForSide(side: EdgeSide, reason: 'townGate' | 'townExit', grid: GridConfig) {

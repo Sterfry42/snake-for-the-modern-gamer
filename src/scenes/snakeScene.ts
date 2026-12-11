@@ -262,6 +262,7 @@ import { purchaseHomeArcadeCabinet } from '../arcade/arcadeSnakeLogic.js';
 import {
   formatTownMood,
   getTownDistrictForRoom,
+  isTownGuildLocation,
   getTownRoom,
   type TownStructure,
 } from '../world/town.js';
@@ -17671,9 +17672,10 @@ export default class SnakeScene extends Phaser.Scene {
 
   private isNearTownGuildGrate(town: TownStructure): boolean {
     const room = this.snakeGame.getCurrentRoom();
-    const current = getTownDistrictForRoom(town, room.id);
-    if (current !== 'backAlley') {
-      return false;
+    if (!isTownGuildLocation(town, room.id) || room.layer) return false;
+    if (town.modularPlan) {
+      const door = this.snakeGame.getNearbyTownBuildingDoor();
+      return door?.doorKind === 'guildGrateClosed' || door?.doorKind === 'guildGrateOpen';
     }
     return this.isNearTownTile(['U', 'Y']);
   }

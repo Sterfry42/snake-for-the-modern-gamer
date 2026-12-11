@@ -1371,6 +1371,26 @@ export function isTownGuildLocation(town: TownStructure, roomId: string): boolea
     town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === roomId);
 }
 
+/** Public points of interest in an already-discovered room; never reveal hidden guilds. */
+export function townPublicPointsOfInterest(room: RoomSnapshot): string[] {
+  const town = room.town;
+  if (!town || room.layer || !town.physicalRoomIds.includes(room.id)) return [];
+  const buildings = town.buildings.filter((building) => building.roomId === room.id &&
+    building.enterable && building.publicAccess && !building.hidden &&
+    building.kind !== 'residentialHome');
+  const labels = buildings.map((building) => building.shortLabel ?? building.displayName);
+  for (const feature of town.modularPlan?.features ?? []) {
+    if (feature.roomId !== room.id) continue;
+    if (feature.kind === 'stalls') labels.push('Market stalls');
+    else if (feature.kind === 'garden') labels.push('Community garden');
+    else if (feature.kind === 'graveyard') labels.push('Graveyard');
+    else if (feature.kind === 'garage') labels.push('Garage');
+    else if (feature.kind === 'detention') labels.push('Guard holding area');
+  }
+  if (town.modularPlan?.courtyardRoomId === room.id) labels.push('Public courtyard');
+  return [...new Set(labels)];
+}
+
 export function getTownDistrictForRoom(
   town: TownStructure,
   roomId: string,
@@ -1969,7 +1989,7 @@ function createTownLayerEntrance(args: {
   const uniqueLayerKey = building?.kind === 'residentialHome' ? building.id : undefined;
   return {
     id: `town:${args.townId}:${args.key}`,
-    layerId: createTownLayerId(args.townId, args.templateId, uniqueLayerKey),
+    layerId: (building && townBuildingLayerId(building)) ?? createTownLayerId(args.townId, args.templateId, uniqueLayerKey),
     parentRoomId: args.parentRoomId,
     x: args.x,
     y: args.y,
@@ -2001,7 +2021,21 @@ function createTownLayerId(
     : `layer:townInterior:${townId}:${templateId}`;
 }
 
-function returnPositionForBuildingDoor(building: TownBuilding): { x: number; y: number } {
+/** One identity contract for authored interiors, including unique private homes. */
+export function townBuildingLayerId(building: TownBuilding): string | undefined {
+  if (!building.templateId || !building.enterable) return undefined;
+  return createTownLayerId(
+    building.townId,
+    building.templateId,
+    building.kind === 'residentialHome' ? building.id : undefined,
+  );
+}
+
+export function townBuildingForLayer(town: TownStructure, layerId: string): TownBuilding | undefined {
+  return town.buildings.find((building) => townBuildingLayerId(building) === layerId);
+}
+
+export function returnPositionForBuildingDoor(building: TownBuilding): { x: number; y: number } {
   const { door, bounds } = building;
   const right = bounds.left + bounds.width - 1;
   const bottom = bounds.top + bounds.height - 1;

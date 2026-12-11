@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
-import { createPhysicalHumanTown, createTownDistrictRoom } from '../town.js';
+import { createPhysicalHumanTown, createTownDistrictRoom, townBuildingForLayer, townBuildingLayerId, townPublicPointsOfInterest } from '../town.js';
 import type { TownDistrictKind } from '../town.js';
 import { getHumanTownConnections, getHumanTownEntranceRoomId, getHumanTownExitRoomIds, getHumanTownFootprint, modularTownLayoutForSeed } from '../generation/townStructureResolver.js';
 import { unreachableTargets } from '../../test/headless/townAtlas.js';
@@ -58,6 +58,12 @@ describe('modular settlement planning', () => {
         expect(town.buildings.some((building) => building.roomId === town.modularPlan?.courtyardRoomId)).toBe(false);
       }
       expect(town.guildJobs.every((job) => ids.includes(job.targetRoomId))).toBe(true);
+      for (const resident of town.residents) {
+        if (!resident.homeRoomId?.startsWith('layer:')) continue;
+        const home = townBuildingForLayer(town, resident.homeRoomId);
+        expect(home?.kind === 'residentialHome' || home?.kind === 'tavern').toBe(true);
+        expect(ids).toContain(home?.roomId);
+      }
       expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(true);
       expect(town.residents.filter((resident) => resident.id.includes(':resident:stall:')).length)
         .toBe(town.modularPlan?.features.filter((feature) => feature.kind === 'stalls').length);
@@ -75,6 +81,12 @@ describe('modular settlement planning', () => {
           connections,
         });
         expect(room.layerEntrances?.length ?? 0).toBe(town.buildings.filter((building) => building.roomId === id && building.templateId).length);
+        for (const entry of room.layerEntrances ?? []) {
+          const building = townBuildingForLayer(town, entry.layerId);
+          expect(building?.roomId).toBe(id);
+          expect(building && townBuildingLayerId(building)).toBe(entry.layerId);
+        }
+        expect(townPublicPointsOfInterest(room)).not.toContain('Thieves Guild');
         const board = town.modularPlan?.board;
         if (board?.roomId === id) expect(room.layout[board.y]?.[board.x]).toBe('D');
         const garage = town.modularPlan?.features.find((feature) => feature.kind === 'garage' && feature.roomId === id);
