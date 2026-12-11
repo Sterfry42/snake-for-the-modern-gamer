@@ -100,7 +100,9 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
       if (lx === 4) return prop(mc ? 'signMc' : 'signCanes', STONE);
       return prop(lx === 2 || lx === 6 ? 'menuBoard' : null, STONE);
     }
-    if (tile === 'T' && ly !== b.height - 2) return prop('table', STONE);
+    if (tile === 'T' && ly !== b.height - 2) {
+      return prop(canes && (ly === 6 || ly === 9) ? 'chair' : 'table', STONE);
+    }
     if (tile === 'K') return prop(lx % 2 ? 'stove' : 'sink', STONE);
     if (tile === 'E') {
       const floor = mc
@@ -148,6 +150,20 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
       if (tile === 'K') return prop(null, 0x2d7fb8);
     }
   }
+
+  const motel = room.motelPool;
+  if (motel && near(motel.center, x, y, 10, 8)) {
+    if ((tile === '~' || tile === 'O') && motel.waterTiles.some((p) => at(p, x, y))) {
+      // A dry pool is concrete, not a collection of legacy boat tiles.
+      return prop(at(motel.waterTiles[0], x, y) ? 'poolLadder' : null, tile === 'O' ? 0x87999c : undefined);
+    }
+    if (tile === 'N') return prop(x === motel.clerk.x ? 'signDiner' : null, STONE);
+    if (tile === 'E' && x === motel.maintenance.x + 1 && y === motel.maintenance.y)
+      return prop('chair');
+  }
+  if (room.billboardOracle && tile === 'N' &&
+      (room.layout[y]?.[x - 1] === '#' || room.layout[y - 1]?.[x] === '#'))
+    return prop('billboard', room.backgroundColor);
 
   if (room.garage && inside(room.garage.bounds, x, y)) {
     if (tile === 'C') return prop('toolbox', METAL);
@@ -203,6 +219,19 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
   }
   if (room.roadCrew && tile === '.' && y === room.roadCrew.ranger.y &&
       Math.abs(x - room.roadCrew.ranger.x) === 1) return prop('cone');
+
+  if (room.town && !room.layer) {
+    const district = room.town.districtByRoomId[room.id];
+    if (tile === 'P' && district === 'residentialStreet') {
+      const width = room.layout[y].length;
+      const centerY = Math.floor(room.layout.length / 2);
+      const upper = y === 3 && ((x >= 2 && x <= 13) || (x >= width - 14 && x <= width - 3));
+      const lower = y === centerY + 5 && ((x >= 3 && x <= 12) || (x >= width - 13 && x <= width - 4));
+      if (upper || lower) return prop('lowFence', STONE);
+    }
+    if (tile === 'R' && room.town.buildings.some((b) => b.roomId === room.id && inside(b.bounds, x, y)))
+      return prop('window', STONE);
+  }
 
   const template = room.layer?.templateId;
   if (template) {
