@@ -1,4 +1,5 @@
-import { roomDecorationAt } from './roomDecoration.js';
+import { roomDecorationAt, roomDecorationSignature } from './roomDecoration.js';
+import { isSolidTile } from '../../world/tiles.js';
 import type { ComputerLocation } from '../../computers/computerWorld.js';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { AnimalInstance } from '../../animals/types.js';
@@ -74,6 +75,7 @@ export class PresentationRoomCache {
       room.biomeId,
       room.backgroundColor,
       room.wallColor,
+      roomDecorationSignature(room),
       placement,
       structures,
     ]);
@@ -458,7 +460,7 @@ function pushRoomItemSprites(
   assets: WorldVisualAssetResolver,
 ): void {
   const room = entry.room.room;
-  pushFurnitureSprites(sprites, room, placement, assets);
+  pushFurnitureSprites(sprites, room, placement, assets, placedStructuresForRoom(entry.room.structures));
   if (entry.computer?.roomId === room.id) {
     pushSprite(sprites, {
       id: entry.computer.id,
@@ -558,10 +560,18 @@ function pushFurnitureSprites(
   room: RoomSnapshot,
   placement: RenderRoomPlacement,
   assets: WorldVisualAssetResolver,
+  structures: readonly PlacedStructure[],
 ): void {
+  const solid = new Set<string>();
+  for (const structure of structures) {
+    for (const cell of structure.cells) {
+      if (cell.solid) solid.add(`${cell.localX},${cell.localY}`);
+    }
+  }
   for (let y = 0; y < room.layout.length; y += 1) {
     const row = room.layout[y] ?? '';
     for (let x = 0; x < row.length; x += 1) {
+      if (isSolidTile(row[x]) || solid.has(`${x},${y}`)) continue;
       const decoration = roomDecorationAt(room, x, y);
       const variant = decoration ? decoration.variant : furnitureVariantForTile(row[x] ?? '');
       if (!variant) continue;
