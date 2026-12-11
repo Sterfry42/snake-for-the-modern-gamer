@@ -1,4 +1,4 @@
-import { roomDecorationAt, structureBarrierMaterial } from './presentation/roomDecoration.js';
+import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import {
   actorWorldTextureSize,
@@ -1243,6 +1243,7 @@ export class SnakeRenderer {
       (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
       (room.layer?.templateId ?? '') +
+      '|' + roomDecorationSignature(room) +
       '|' +
       paletteConfig.grid.color +
       ',' +
@@ -1936,21 +1937,14 @@ export class SnakeRenderer {
         } else {
           this.wallGraphics.fillStyle(room.wallColor, 1);
           this.wallGraphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
-          const material = structureBarrierMaterial(room, x, y);
-          const cell = this.grid.cell;
-          if (material === 'brick') {
-            this.wallGraphics.fillStyle(0xffffff, 0.12);
-            this.wallGraphics.fillRect(rectX + 3, rectY + Math.floor(cell / 2), cell - 6, 1);
-            this.wallGraphics.fillRect(rectX + Math.floor(cell * 0.35), rectY + 3, 1, Math.floor(cell / 2) - 3);
-            this.wallGraphics.fillRect(rectX + Math.floor(cell * 0.65), rectY + Math.floor(cell / 2), 1, Math.floor(cell / 2) - 3);
-          } else if (material === 'metal') {
-            this.wallGraphics.fillStyle(0xffffff, 0.12);
-            this.wallGraphics.fillRect(rectX + 3, rectY + 3, cell - 6, 1);
-            this.wallGraphics.fillRect(rectX + 3, rectY + cell - 5, 2, 2);
-            this.wallGraphics.fillRect(rectX + cell - 5, rectY + cell - 5, 2, 2);
-          }
           this.wallGraphics.lineStyle(2, room.wallOutlineColor, 0.85);
           this.wallGraphics.strokeRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        }
+        const material = structureBarrierMaterial(room, x, y);
+        if (material) {
+          for (const mark of structureBarrierMarks(material, this.grid.cell)) {
+            this.wallGraphics.fillStyle(mark.color, mark.alpha).fillRect(rectX + mark.x, rectY + mark.y, mark.width, mark.height);
+          }
         }
       }
     }
