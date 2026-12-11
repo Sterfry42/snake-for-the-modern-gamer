@@ -2,8 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { createPhysicalHumanTown, createTownDistrictRoom } from '../town.js';
 import type { TownDistrictKind } from '../town.js';
-import { getHumanTownFootprint, modularTownLayoutForSeed } from '../generation/townStructureResolver.js';
+import { getHumanTownConnections, getHumanTownEntranceRoomId, getHumanTownExitRoomIds, getHumanTownFootprint, modularTownLayoutForSeed } from '../generation/townStructureResolver.js';
 import { unreachableTargets } from '../../test/headless/townAtlas.js';
+import { FarmingState } from '../../farming/farmingState.js';
+import { isTownGardenPlot } from '../townPlanning.js';
+import { resolveSoilSubstrate } from '../../farming/soilResolver.js';
+import type { MultiRoomStructurePlacement } from '../generation/multiRoomStructures.js';
 
 const grid = defaultGameConfig.grid;
 
@@ -25,17 +29,19 @@ describe('modular settlement planning', () => {
     const kinds = new Set<string>();
     const landmarks = new Set<string>();
     for (let seed = 0; seed < 100; seed += 1) {
-      const footprint = getHumanTownFootprint({
+      const placement: MultiRoomStructurePlacement = {
         id: 'test', kind: 'humanTown', anchor: { x: 0, y: 0, z: 0 }, seed,
         layoutId: modularTownLayoutForSeed(seed), bounds: { left: 0, top: 0, width: 6, height: 6, z: 0 },
-      });
+      };
+      const footprint = getHumanTownFootprint(placement);
       const districts: Record<string, TownDistrictKind> = Object.fromEntries(
         Object.entries(footprint.districts).map(([id, district]) => [id + ',0', district]),
       );
       const ids = Object.keys(districts);
       const args = {
         biomeId: 'verdigris-basin' as const, seed, townId: 'modular-' + seed,
-        districtRoomIds: districts, entranceRoomId: ids[0]!, exitRoomIds: [ids[ids.length - 1]!],
+        districtRoomIds: districts, entranceRoomId: getHumanTownEntranceRoomId(placement), exitRoomIds: getHumanTownExitRoomIds(placement),
+        entranceGateSide: footprint.entranceSide, exitGateSides: [footprint.exitSide],
         modularGrid: grid,
       };
       const town = createPhysicalHumanTown(args);
@@ -53,6 +59,8 @@ describe('modular settlement planning', () => {
       }
       expect(town.guildJobs.every((job) => ids.includes(job.targetRoomId))).toBe(true);
       expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(true);
+      expect(town.residents.filter((resident) => resident.id.includes(':resident:stall:')).length)
+        .toBe(town.modularPlan?.features.filter((feature) => feature.kind === 'stalls').length);
       expect(town.modularPlan?.board?.roomId).toBe(town.buildings.find((building) => building.kind === 'townHall')?.roomId);
       for (const [kind, role] of [['mapper', 'mapper'], ['wizardShop', 'wizard'], ['potionMaker', 'potionMaker'], ['butcherShop', 'butcher']] as const) {
         expect(town.residents.some((resident) => resident.role === role)).toBe(inventory.includes(kind));
@@ -60,12 +68,7 @@ describe('modular settlement planning', () => {
       kinds.add(inventory.filter((kind) => ['mapper', 'wizardShop', 'potionMaker', 'butcherShop'].includes(kind)).sort().join(','));
       if (town.modularPlan?.landmark) landmarks.add(town.modularPlan.landmark.kind);
       for (const id of ids) {
-        const [x, y] = id.split(',').map(Number);
-        const connections = Object.fromEntries(
-          ([['north', x, y - 1], ['south', x, y + 1], ['east', x + 1, y], ['west', x - 1, y]] as const)
-            .map(([side, dx, dy]) => [side, `${dx},${dy},0`])
-            .filter(([, neighbor]) => districts[neighbor!]),
-        );
+        const connections = getHumanTownConnections(placement, id);
         const room = createTownDistrictRoom({
           town, roomId: id, districtKind: districts[id]!, grid,
           biomeId: args.biomeId, biomeTitle: 'Basin', backgroundColor: 0, wallColor: 0, wallOutlineColor: 0,
@@ -76,6 +79,19 @@ describe('modular settlement planning', () => {
         if (board?.roomId === id) expect(room.layout[board.y]?.[board.x]).toBe('D');
         const garage = town.modularPlan?.features.find((feature) => feature.kind === 'garage' && feature.roomId === id);
         if (garage) expect(room.garage?.bounds).toEqual(garage.bounds);
+        if (town.modularPlan?.features.some((feature) => feature.roomId === id && feature.kind === 'garden')) {
+          const farms = new FarmingState();
+          farms.tendTownGarden(room, 'spring');
+          expect(farms.cells(id).length).toBeGreaterThan(0);
+          for (const cell of farms.cells(id)) {
+            expect(isTownGardenPlot(room, cell.x, cell.y)).toBe(true);
+            expect(resolveSoilSubstrate(room, cell.x, cell.y)).toBeTruthy();
+            expect(farms.municipal(id, cell.x, cell.y)?.harvest).toBe(true);
+          }
+          const before = farms.save();
+          farms.tendTownGarden(room, 'spring');
+          expect(farms.save()).toEqual(before);
+        }
         expect(unreachableTargets(room, (room.layerEntrances ?? []).map((entry) => ({
           ...entry.returnPosition, label: entry.label,
         })))).toEqual([]);

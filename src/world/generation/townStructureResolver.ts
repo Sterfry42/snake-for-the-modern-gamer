@@ -283,6 +283,51 @@ export function getHumanTownExitRoomIds(placement: MultiRoomStructurePlacement):
   ];
 }
 
+/** Canonical physical room seams and gates, also used by developer previews. */
+export function getHumanTownConnections(
+  placement: MultiRoomStructurePlacement,
+  roomId: string,
+): Partial<Record<CardinalSide, string>> {
+  const coord = parseRoomId(roomId);
+  const footprint = getHumanTownFootprint(placement);
+  const connections: Partial<Record<'north' | 'south' | 'east' | 'west', string>> = {};
+  const addIfTown = (side: 'north' | 'south' | 'east' | 'west', dx: number, dy: number): void => {
+    const x = coord.x + dx;
+    const y = coord.y + dy;
+    if (
+      footprint.districts[
+        `${x - placement.anchor.x},${y - placement.anchor.y}`
+      ]
+    ) {
+      connections[side] = formatRoomId({ x, y, z: coord.z });
+    }
+  };
+  addIfTown('north', 0, -1);
+  addIfTown('south', 0, 1);
+  addIfTown('east', 1, 0);
+  addIfTown('west', -1, 0);
+
+  const districtIsEntrance = roomId === getHumanTownEntranceRoomId(placement);
+  const districtIsExit = getHumanTownExitRoomIds(placement).includes(roomId);
+  if (districtIsEntrance) {
+    const offset = offsetForSide(footprint.entranceSide);
+    connections[footprint.entranceSide] = formatRoomId({
+      x: coord.x + offset.dx,
+      y: coord.y + offset.dy,
+      z: coord.z,
+    });
+  }
+  if (districtIsExit) {
+    const offset = offsetForSide(footprint.exitSide);
+    connections[footprint.exitSide] = formatRoomId({
+      x: coord.x + offset.dx,
+      y: coord.y + offset.dy,
+      z: coord.z,
+    });
+  }
+  return connections;
+}
+
 function offsetForSide(side: CardinalSide): { dx: number; dy: number } {
   switch (side) {
     case 'north':
@@ -343,49 +388,9 @@ export class MultiRoomStructureResolver {
     return membership && membership.role !== 'inside' ? membership : null;
   }
 
-  getTownConnections(roomId: string): Partial<Record<'north' | 'south' | 'east' | 'west', string>> {
+  getTownConnections(roomId: string): Partial<Record<CardinalSide, string>> {
     const membership = this.getTownMembership(roomId);
-    if (!membership?.district) {
-      return {};
-    }
-    const coord = parseRoomId(roomId);
-    const footprint = getHumanTownFootprint(membership.placement);
-    const connections: Partial<Record<'north' | 'south' | 'east' | 'west', string>> = {};
-    const addIfTown = (side: 'north' | 'south' | 'east' | 'west', dx: number, dy: number): void => {
-      const x = coord.x + dx;
-      const y = coord.y + dy;
-      if (
-        footprint.districts[
-          `${x - membership.placement.anchor.x},${y - membership.placement.anchor.y}`
-        ]
-      ) {
-        connections[side] = formatRoomId({ x, y, z: coord.z });
-      }
-    };
-    addIfTown('north', 0, -1);
-    addIfTown('south', 0, 1);
-    addIfTown('east', 1, 0);
-    addIfTown('west', -1, 0);
-
-    const districtIsEntrance = roomId === getHumanTownEntranceRoomId(membership.placement);
-    const districtIsExit = getHumanTownExitRoomIds(membership.placement).includes(roomId);
-    if (districtIsEntrance) {
-      const offset = offsetForSide(footprint.entranceSide);
-      connections[footprint.entranceSide] = formatRoomId({
-        x: coord.x + offset.dx,
-        y: coord.y + offset.dy,
-        z: coord.z,
-      });
-    }
-    if (districtIsExit) {
-      const offset = offsetForSide(footprint.exitSide);
-      connections[footprint.exitSide] = formatRoomId({
-        x: coord.x + offset.dx,
-        y: coord.y + offset.dy,
-        z: coord.z,
-      });
-    }
-    return connections;
+    return membership?.district ? getHumanTownConnections(membership.placement, roomId) : {};
   }
 
   private resolveTown(roomId: string, margin: 0 | 1): TownRoomMembership | null {

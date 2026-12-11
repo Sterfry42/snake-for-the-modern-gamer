@@ -879,3 +879,6 @@ Local death recovery restores the authoritative alive/lifecycle state after succ
 
 
 - **Modular Town Planning `[World / Settlement Generation]`:** Terrain generation version 3 selects compact, cross, rectangular and rare large footprints. `townPlanning.ts` reserves town-wide landmarks, canonical building lots and outdoor feature placements; `createTownDistrictRoom` projects the selected real buildings into room tiles. Use actual building IDs and room IDs rather than assuming all towns have every merchant or a dedicated back alley. Legacy generation versions retain the original fixed layouts. [Planner](../../src/world/townPlanning.ts) · [Footprint resolver](../../src/world/generation/townStructureResolver.ts)
+
+
+- Modular town extensions: use `getHumanTownConnections` for canonical gate/seam geometry in game and atlas; `isTownGuildLocation` for relocated guild access; `isTownGardenPlot` and `FarmingState.tendTownGarden` for authored public crop lots. Shared residential layer IDs are the actor schedule's home destination, not new work posts. Stall vendors use ordinary actor shop services. The developer `structure-atlas.html` offers stitched forced-site town previews using runtime templates.

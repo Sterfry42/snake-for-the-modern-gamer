@@ -13537,7 +13537,7 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const schedule = actor.schedule;
-    if (!schedule) {
+    if (!schedule || (schedule.workRoomId && schedule.workRoomId !== roomId)) {
       return;
     }
     const current = schedule.workPosition;

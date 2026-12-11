@@ -38,6 +38,10 @@ import {
   structureBarrierMaterial,
 } from '../ui/presentation/roomDecoration.js';
 import { resolveFloorVisual } from '../ui/presentation/tileVisualResolver.js';
+import { createPhysicalHumanTown, createTownDistrictRoom, type TownDistrictKind } from '../world/town.js';
+import { getHumanTownConnections, getHumanTownEntranceRoomId, getHumanTownExitRoomIds, getHumanTownFootprint, modularTownLayoutForSeed } from '../world/generation/townStructureResolver.js';
+import type { MultiRoomStructurePlacement, ModularTownLayoutId } from '../world/generation/multiRoomStructures.js';
+import { hashString } from '../world/generation/worldHash.js';
 
 const grid = defaultGameConfig.grid;
 const palette = {
@@ -130,9 +134,15 @@ const filter = get<HTMLInputElement>('filter');
 const background = get<HTMLSelectElement>('background');
 const atlas = get<HTMLDivElement>('atlas');
 const inspector = get<HTMLParagraphElement>('tile-inspector');
+const townControls = get<HTMLDivElement>('town-controls');
+const townShape = get<HTMLSelectElement>('town-shape');
+const townRoom = get<HTMLSelectElement>('town-room');
+const townOverview = get<HTMLCanvasElement>('town-overview');
+const townInventory = get<HTMLParagraphElement>('town-inventory');
+let townRooms: RoomSnapshot[] = [];
 
 const caveSamples = { 'Fossil cave': 'fossilDigSite', 'Shrine of Bad Probability': 'shrineOfBadProbability', 'Random structure cave': 'randomStructureRoom' } as const;
-for (const name of [...Object.keys(samples), ...Object.keys(caveSamples)]) {
+for (const name of [...Object.keys(samples), ...Object.keys(caveSamples), 'Modular town']) {
   const option = document.createElement('option');
   option.value = name;
   option.textContent = name;
@@ -167,6 +177,39 @@ function generateSample(): RoomSnapshot | null {
     };
   }
   return null;
+}
+
+function generateTownSample(): RoomSnapshot[] {
+  const seedHash = hashString(seed.value);
+  const biome = biomeSelect.value as BiomeId;
+  const layoutId = townShape.value === 'auto'
+    ? modularTownLayoutForSeed(seedHash)
+    : townShape.value as ModularTownLayoutId;
+  const placement: MultiRoomStructurePlacement = {
+    id: `atlas-town:${seedHash}`, kind: 'humanTown', seed: seedHash, layoutId,
+    anchor: { x: 10, y: 10, z: 0 },
+    bounds: { left: 10, top: 10, width: 6, height: 6, z: 0 },
+  };
+  const footprint = getHumanTownFootprint(placement);
+  const districts: Record<string, TownDistrictKind> = Object.fromEntries(
+    Object.entries(footprint.districts).map(([offset, district]) => {
+      const [x = 0, y = 0] = offset.split(',').map(Number);
+      return [`${10 + x},${10 + y},0`, district];
+    }),
+  );
+  const town = createPhysicalHumanTown({
+    biomeId: biome, seed: seedHash, townId: placement.id, districtRoomIds: districts,
+    entranceRoomId: getHumanTownEntranceRoomId(placement),
+    exitRoomIds: getHumanTownExitRoomIds(placement),
+    entranceGateSide: footprint.entranceSide, exitGateSides: [footprint.exitSide],
+    modularGrid: grid,
+  });
+  return Object.entries(districts).map(([roomId, districtKind]) =>
+    createTownDistrictRoom({
+      town, roomId, districtKind, grid, ...createBiomePaletteFromBiome(getBiomeDefinition(biome), roomId),
+      connections: getHumanTownConnections(placement, roomId),
+    }),
+  );
 }
 
 const spriteCache = new Map<FurnitureSpriteVariant, HTMLCanvasElement>();
@@ -232,6 +275,7 @@ function drawRoom(canvas: HTMLCanvasElement, room: RoomSnapshot, decorated: bool
 let currentRoom: RoomSnapshot | null = null;
 
 function redraw(): void {
+  drawTownOverview();
   if (!currentRoom) {
     for (const id of ['old', 'new']) {
       const canvas = get<HTMLCanvasElement>(id);
@@ -243,8 +287,48 @@ function redraw(): void {
   drawRoom(get<HTMLCanvasElement>('new'), currentRoom, true);
 }
 
+function drawTownOverview(): void {
+  if (!townRooms.length) return;
+  const coords = townRooms.map((room) => room.id.split(',').map(Number));
+  const minX = Math.min(...coords.map(([x]) => x));
+  const minY = Math.min(...coords.map(([, y]) => y));
+  const width = Math.max(...coords.map(([x]) => x)) - minX + 1;
+  const height = Math.max(...coords.map(([, y]) => y)) - minY + 1;
+  const tileSize = 6;
+  const w = grid.cols * tileSize, h = grid.rows * tileSize;
+  townOverview.width = width * w;
+  townOverview.height = height * h;
+  const ctx = townOverview.getContext('2d');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  const sample = document.createElement('canvas');
+  townRooms.forEach((room, i) => {
+    const [x, y] = coords[i]!;
+    drawRoom(sample, room, true);
+    ctx.drawImage(sample, (x - minX) * w, (y - minY) * h, w, h);
+    ctx.strokeStyle = room.id === currentRoom?.id ? '#f8d87c' : '#ffffff33';
+    ctx.lineWidth = room.id === currentRoom?.id ? 3 : 1;
+    ctx.strokeRect((x - minX) * w + 1, (y - minY) * h + 1, w - 2, h - 2);
+  });
+}
+
 function generate(): void {
-  currentRoom = generateSample();
+  const isTown = structure.value === 'Modular town';
+  townControls.hidden = !isTown;
+  townRooms = isTown ? generateTownSample() : [];
+  townRoom.replaceChildren();
+  for (const room of townRooms) {
+    const option = document.createElement('option');
+    option.value = room.id;
+    option.textContent = room.id + ' · ' + room.town?.districtByRoomId[room.id];
+    townRoom.append(option);
+  }
+  const town = townRooms[0]?.town;
+  townInventory.textContent = town ? town.name + ' · ' + townRooms.length + ' rooms · ' +
+    (town.modularPlan?.landmark?.kind ?? 'plaza') + ' · ' + town.residents.length + ' residents · ' +
+    [...town.buildings.map((building) => building.shortLabel ?? building.kind),
+      ...(town.modularPlan?.features.map((feature) => feature.kind) ?? [])].join(', ') : '';
+  currentRoom = isTown ? townRooms[0] ?? null : generateSample();
   if (currentRoom) {
     let changed = 0;
     let solid = 0;
@@ -308,6 +392,26 @@ for (const id of ['old', 'new']) {
 
 get<HTMLButtonElement>('generate').addEventListener('click', generate);
 structure.addEventListener('change', generate);
+townShape.addEventListener('change', generate);
+townOverview.addEventListener('click', (event) => {
+  if (!townRooms.length) return;
+  const rect = townOverview.getBoundingClientRect();
+  const x = Math.floor((event.clientX - rect.left) * townOverview.width / rect.width / (grid.cols * 6));
+  const y = Math.floor((event.clientY - rect.top) * townOverview.height / rect.height / (grid.rows * 6));
+  const coords = townRooms.map((room) => room.id.split(',').map(Number));
+  const minX = Math.min(...coords.map(([rx]) => rx));
+  const minY = Math.min(...coords.map(([, ry]) => ry));
+  const room = townRooms.find((entry) => entry.id === `${minX + x},${minY + y},0`);
+  if (room) {
+    currentRoom = room;
+    townRoom.value = room.id;
+    redraw();
+  }
+});
+townRoom.addEventListener('change', () => {
+  currentRoom = townRooms.find((room) => room.id === townRoom.value) ?? null;
+  redraw();
+});
 biomeSelect.addEventListener('change', generate);
 collision.addEventListener('change', redraw);
 glyphs.addEventListener('change', redraw);

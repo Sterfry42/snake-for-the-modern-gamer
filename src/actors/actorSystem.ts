@@ -1055,7 +1055,7 @@ function initialTownResidentPosition(
   if (presence) {
     return { x: presence.x, y: presence.y };
   }
-  if (roomId.startsWith('layer:')) {
+  if (roomId.startsWith('layer:') || town.modularPlan) {
     return undefined;
   }
   return { x: resident.x, y: resident.y };

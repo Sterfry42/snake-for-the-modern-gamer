@@ -20,7 +20,7 @@ import {
   type TownResidentRole,
 } from './townRoles.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
-import { planModularTown, townLandmarkTile, townPlazaTile, type ModularTownPlan } from './townPlanning.js';
+import { planModularTown, townLandmarkTile, townPlazaTile, isTownGardenPlot, type ModularTownPlan } from './townPlanning.js';
 import { placeGarageAt } from './garage.js';
 
 export type WantedLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -969,6 +969,15 @@ export function createPhysicalHumanTown(args: {
         ? { ...resident, workRoomId: building.roomId }
         : resident;
     });
+    for (const feature of town.modularPlan.features.filter((entry) => entry.kind === 'stalls')) {
+      const id = `${town.id}:resident:stall:${feature.roomId}`;
+      town.residents.push({
+        ...createHumanoidIdentity(pickNpcName('merchant', rng), pick(PORTRAITS, rng)),
+        id, actorId: actorIdForTownResident(town.id, id, 'shopkeeper'),
+        x: 0, y: 0, role: 'shopkeeper', townId: town.id, factionId: 'human-town',
+        workRoomId: feature.roomId, homeRoomId: roomFor('residentialStreet'),
+      });
+    }
     const beggarId = `${town.id}:resident:beggar`;
     town.residents.push({
       ...createHumanoidIdentity(pickNpcName('wanderer', rng), pick(PORTRAITS, rng)),
@@ -2344,6 +2353,10 @@ export function createTownDistrictRoom(args: {
         drawBuildingShell(layout, left, top, width, height, {
           ...building.door, tile: townDoorTile(building.doorKind),
         });
+        // Exterior glyphs are contextual art, not functional interior furniture.
+        const signX = Math.min(left + width - 2, Math.max(left + 1, building.door.x));
+        const signY = building.door.y === top ? top + 1 : top + height - 2;
+        if (building.kind !== 'residentialHome') setTile(layout, signX, signY, 'M');
       }
       const key = building.kind === 'tavern' ? 'tavern-door'
         : building.kind === 'townHall' ? 'town-hall-door'
@@ -2744,9 +2757,11 @@ export function createTownDistrictRoom(args: {
         ];
   const residentPresences: TownResidentPresence[] = [];
   const usedPositions = new Set(gatePresences.map((presence) => vectorKey(presence)));
+  const gardenRoom = { id: args.roomId, town, layout: rowsToStrings(layout) };
   const validSpawn = (x: number, y: number) =>
     (layout[y]?.[x] === '.' || layout[y]?.[x] === 'E') &&
     !usedPositions.has(vectorKey({ x, y })) &&
+    !isTownGardenPlot(gardenRoom, x, y) &&
     !town.modularPlan?.features.some((feature) => feature.roomId === args.roomId &&
       (feature.kind === 'garage' || feature.kind === 'detention') &&
       x >= feature.bounds.left && x < feature.bounds.left + feature.bounds.width &&
@@ -2759,7 +2774,13 @@ export function createTownDistrictRoom(args: {
     if (index < 0) {
       return resident;
     }
-    const position = residentPositions[index % residentPositions.length] ?? center;
+    const stall = town.modularPlan?.features.find((feature) => feature.kind === 'stalls' && feature.roomId === args.roomId);
+    const tavern = town.buildings.find((building) => building.kind === 'tavern' && building.roomId === args.roomId);
+    const position = resident.role === 'shopkeeper' && stall && town.modularPlan
+      ? { x: stall.bounds.left + 2, y: stall.bounds.top + 2 }
+      : resident.role === 'beggar' && tavern && town.modularPlan
+        ? { x: tavern.door.x + 2, y: returnPositionForBuildingDoor(tavern).y }
+        : residentPositions[index % residentPositions.length] ?? center;
     let x = Math.max(2, Math.min(args.grid.cols - 3, position.x));
     let y = Math.max(2, Math.min(args.grid.rows - 3, position.y));
     if (town.modularPlan && !validSpawn(x, y)) {

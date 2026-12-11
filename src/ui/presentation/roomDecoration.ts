@@ -269,6 +269,7 @@ export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): Room
     }
     const building = room.town.buildings.find((b) => b.roomId === room.id && inside(b.bounds, x, y));
     if (building && tile === 'R') return prop('window', STONE);
+    if (room.town.modularPlan && building && tile === 'S') return prop(null, STONE);
     // Exterior building fill remains an abstract footprint, not rows of furniture.
     if (building && tile === 'M') {
       const signs: Partial<Record<typeof building.kind, StructurePropVariant>> = {
