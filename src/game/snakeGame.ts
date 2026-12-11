@@ -12465,7 +12465,14 @@ export class SnakeGame implements QuestRuntime {
     targetActorId: string,
   ): ActorSwordAttackEvent | null {
     const target = this.actors.getActor(targetActorId);
-    if (!target?.presence) {
+    const source = this.actors.getActor(actorId);
+    if (
+      !source?.presence ||
+      !target?.presence ||
+      source.presence.roomId !== target.presence.roomId ||
+      target.health?.state === 'dead' ||
+      source.id === target.id
+    ) {
       return null;
     }
     return this.createActorSwordAttackEvent(actorId, target.presence.position, {
@@ -15397,10 +15404,15 @@ export class SnakeGame implements QuestRuntime {
   private createActorSwordAttackEvent(
     actorId: string,
     target: Vector2Like,
-    options: { applyDamage: boolean; playerTarget?: boolean; targetActorId?: string },
+    options: {
+      applyDamage: boolean;
+      playerTarget?: boolean;
+      targetActorId?: string;
+      combatClock?: boolean;
+    },
   ): ActorSwordAttackEvent | null {
     const actor = this.actors.getActor(actorId);
-    if (!actor?.presence || !actor.combat?.melee) {
+    if (!actor?.presence || !actor.combat?.melee || actor.health?.state === 'dead') {
       return null;
     }
     const sword = actor.combat.weapons?.find((weapon) => weapon.kind === 'sword');
@@ -15409,7 +15421,10 @@ export class SnakeGame implements QuestRuntime {
     }
     const room = this.world.getRoom(actor.presence.roomId);
     const nowRoom = this.getRoomsVisitedCount();
-    const cooldownActive = !this.isActorSwordReady(actor);
+    const cooldownActive = options.combatClock
+      ? Number(actor.flags.actorAttackCooldownUntilMs ?? 0) >
+        Number(this.getFlag<number>('timeMs') ?? 0)
+      : !this.isActorSwordReady(actor);
     const facing = this.chooseActorAttackFacing(actor.presence.position, target);
     const footprint = this.resolveActorSwordFootprint(room, actor.presence.position, facing);
     const targetKey = vectorKey(target);
@@ -15432,6 +15447,9 @@ export class SnakeGame implements QuestRuntime {
       damagedActorIds: [],
       createdAtRoomNumber: nowRoom,
     };
+    if (!options.applyDamage || cooldownActive) {
+      return event;
+    }
     this.actors.setActivity(
       actor.id,
       {
@@ -15456,7 +15474,7 @@ export class SnakeGame implements QuestRuntime {
         actorSwordAttack: event,
       },
     }));
-    if (!options.applyDamage || cooldownActive || !targetReachable) {
+    if (!targetReachable) {
       return event;
     }
     if (options.playerTarget) {
@@ -15470,9 +15488,21 @@ export class SnakeGame implements QuestRuntime {
         actor,
         options.targetActorId,
         event,
+        sword.damage,
       );
       const resolved = { ...event, damagedActorIds };
       this.recordActorSwordCooldown(actor.id, sword.cooldownRooms, resolved);
+      if (options.combatClock) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          flags: {
+            ...current.flags,
+            actorAttackCooldownUntilMs:
+              Number(this.getFlag<number>('timeMs') ?? 0) +
+              Math.max(1_500, sword.cooldownRooms * 1_000),
+          },
+        }));
+      }
       return resolved;
     }
     return event;
@@ -15591,9 +15621,16 @@ export class SnakeGame implements QuestRuntime {
     source: Actor,
     targetActorId: string,
     event: ActorSwordAttackEvent,
+    damage: number,
   ): string[] {
     const target = this.actors.getActor(targetActorId);
-    if (!target?.presence || target.currentRoomId !== event.roomId) {
+    if (
+      !target?.presence ||
+      target.currentRoomId !== event.roomId ||
+      target.presence.roomId !== event.roomId ||
+      target.health?.state === 'dead' ||
+      target.id === source.id
+    ) {
       return [];
     }
     if (source.factionId && target.factionId === source.factionId) {
@@ -15605,44 +15642,9 @@ export class SnakeGame implements QuestRuntime {
     if (!hit) {
       return [];
     }
-    this.applyActorSwordDamage(source, target, event.roomId);
-    return [target.id];
-  }
-
-  private applyActorSwordDamage(source: Actor, target: Actor, roomId: string): void {
-    const nowRoom = this.getRoomsVisitedCount();
-    const max = Math.max(1, target.health?.max ?? 1);
-    const nextCurrent = Math.max(0, (target.health?.current ?? max) - 1);
-    this.actors.registry.update(target.id, (actor) => ({
-      ...actor,
-      health: {
-        current: nextCurrent,
-        max,
-        state: nextCurrent <= 0 ? 'dead' : 'wounded',
-      },
-      hostility: nextCurrent <= 0 ? 'dead' : actor.hostility,
-      activity:
-        nextCurrent <= 0
-          ? { kind: 'dead', source: 'combat', startedAtRoomNumber: nowRoom }
-          : actor.activity,
-    }));
-    if (nextCurrent <= 0) {
-      this.actors.setTargetThreat(source.id, undefined, 'target-defeated');
-      this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-defeated', {
-        targetActorId: target.id,
-      });
-      this.actors.emitWorldEvent({
-        type: 'enemy-defeated',
-        roomId,
-        sourceActorId: source.id,
-        targetActorIds: [target.id],
-        severity: 42,
-        loudness: 20,
-        tags: ['combat', 'actor-vs-actor', 'faction', 'sword'],
-        summary: `${source.displayName} defeated ${target.displayName}.`,
-        createdAtRoomNumber: nowRoom,
-      });
-    }
+    return this.applyActorCombatDamage(source, target, event.roomId, damage, 'sword')
+      ? [target.id]
+      : [];
   }
 
   private recordActorSwordCooldown(
@@ -15889,7 +15891,13 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const target = this.actors.getActor(targetActorId);
-    if (!target || target.currentRoomId !== roomId || target.health?.state === 'dead') {
+    if (
+      !target?.presence ||
+      target.currentRoomId !== roomId ||
+      target.presence.roomId !== roomId ||
+      target.health?.state === 'dead' ||
+      source.id === target.id
+    ) {
       this.actors.setTargetThreat(source.id, undefined, 'target-unavailable');
       this.actors.recordActorTelemetry('actor.combat_ended', source.id, 'target-unavailable', {
         targetActorId,
@@ -15897,10 +15905,32 @@ export class SnakeGame implements QuestRuntime {
       this.actors.resumeGoal(source.id);
       return;
     }
-    const max = Math.max(1, target.health?.max ?? 1);
-    const nextCurrent = Math.max(0, (target.health?.current ?? max) - 1);
+    if (!source.presence || source.presence.roomId !== roomId || source.health?.state === 'dead') {
+      return;
+    }
+    const room = this.world.getRoom(roomId);
+    const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
+    const firearm = source.combat?.weapons?.find((weapon) => weapon.kind === 'firearm');
+    if (sword && this.isTargetInsideActorSwordArc(room, source, target.presence.position)) {
+      this.createActorSwordAttackEvent(source.id, target.presence.position, {
+        applyDamage: true,
+        targetActorId,
+        combatClock: true,
+      });
+      return;
+    }
+    if (sword && !firearm) return;
+    if (
+      firearm &&
+      !this.canLawSee(room, source.presence.position, target.presence.position, firearm.range)
+    ) {
+      return;
+    }
     this.actors.registry.update(source.id, (actor) => ({
       ...actor,
+      combat: actor.combat
+        ? { ...actor.combat, activeWeaponId: firearm?.id }
+        : actor.combat,
       flags: {
         ...actor.flags,
         actorAttackCooldownUntilMs: nowMs + 2_000,
@@ -15916,6 +15946,23 @@ export class SnakeGame implements QuestRuntime {
       },
       'actor-vs-actor-attack',
     );
+    this.applyActorCombatDamage(source, target, roomId, firearm?.damage ?? 1);
+  }
+
+  /** Keep durable Actor health and its materialized combat representations in agreement. */
+  private applyActorCombatDamage(
+    source: Actor,
+    target: Actor,
+    roomId: string,
+    damage: number,
+    weaponKind?: 'sword',
+  ): boolean {
+    if (!Number.isFinite(damage) || damage <= 0 || target.health?.state === 'dead') {
+      return false;
+    }
+    const nowRoom = this.getRoomsVisitedCount();
+    const max = Math.max(1, target.health?.max ?? 1);
+    const nextCurrent = Math.max(0, (target.health?.current ?? max) - damage);
     this.actors.registry.update(target.id, (actor) => ({
       ...actor,
       health: {
@@ -15953,11 +16000,12 @@ export class SnakeGame implements QuestRuntime {
         targetActorIds: [target.id],
         severity: 42,
         loudness: 20,
-        tags: ['combat', 'actor-vs-actor', 'faction'],
+        tags: ['combat', 'actor-vs-actor', 'faction', ...(weaponKind ? [weaponKind] : [])],
         summary: `${source.displayName} defeated ${target.displayName}.`,
         createdAtRoomNumber: nowRoom,
       });
     }
+    return true;
   }
 
   private canStartCasualActorConversation(roomId: string, a: Actor, b: Actor): boolean {
