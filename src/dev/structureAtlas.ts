@@ -32,6 +32,7 @@ import {
 } from '../ui/spriteRecipes/structurePropArt.js';
 import {
   roomDecorationAt,
+  structureBarrierMarks,
   structureBarrierMaterial,
 } from '../ui/presentation/roomDecoration.js';
 import { resolveFloorVisual } from '../ui/presentation/tileVisualResolver.js';
@@ -176,10 +177,12 @@ function drawRoom(canvas: HTMLCanvasElement, room: RoomSnapshot, decorated: bool
       if (solid && decorated) {
         const material = structureBarrierMaterial(room, x, y);
         if (material) {
-          ctx.fillStyle = '#ffffff20';
-          ctx.fillRect(px + 3, py + (material === 'brick' ? 12 : 3), cell - 6, 1);
-          ctx.fillRect(px + 8, py + 3, 1, 9);
-          ctx.fillRect(px + 15, py + 12, 1, 9);
+          for (const mark of structureBarrierMarks(material, cell)) {
+            ctx.globalAlpha = mark.alpha;
+            ctx.fillStyle = color(mark.color);
+            ctx.fillRect(px + mark.x, py + mark.y, mark.width, mark.height);
+          }
+          ctx.globalAlpha = 1;
         }
       }
       const variant = decoration ? decoration.variant : furnitureVariantForTile(tile);
