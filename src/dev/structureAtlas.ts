@@ -1,6 +1,8 @@
 import { defaultGameConfig } from '../config/gameConfig.js';
 import { createRng, type RandomGenerator } from '../core/rng.js';
-import type { BiomeId } from '../world/biomes.js';
+import { createBiomePaletteFromBiome, getBiomeDefinition, type BiomeId } from '../world/biomes.js';
+import { generateCave } from '../caves/caveGenerator.js';
+import { FISH_DEFINITIONS } from '../fishing/fishDefinitions.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isSolidTile } from '../world/tiles.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
@@ -61,11 +63,33 @@ type Placer = (
   biome: BiomeId,
 ) => Partial<RoomSnapshot> | null;
 
+function shoreCamp(
+  layout: string[][],
+  rng: RandomGenerator,
+  biome: BiomeId,
+  kind: 'fishing' | 'derby',
+): Partial<RoomSnapshot> | null {
+  if (!FISH_DEFINITIONS.some((fish) => fish.biomeId === biome)) return null;
+  // A continuous lake edge lets the real placer select 4x4 fishing or 8x3 derby sites.
+  for (let x = 0; x < grid.cols; x += 1) {
+    for (let y = 0; y < 5; y += 1) layout[y][x] = '~';
+  }
+  let first = true;
+  const camp = tryPlaceWildernessCamp(layout, 'atlas', biome, () => {
+    if (!first) return rng();
+    first = false;
+    return kind === 'derby' ? 0.02 : 0.08;
+  }, new Set());
+  return camp?.kind === kind ? { wildernessCamp: camp } : null;
+}
+
 const samples: Record<string, Placer> = {
   "McDonald's": (layout, rng) => field('snakeMcDonalds', tryPlaceSnakeMcDonalds(layout, grid, rng)),
   "Cane's": (layout, rng) => field('snakeCanes', tryPlaceSnakeCanes(layout, grid, rng)),
   'Hunting camp': (layout, rng, biome) =>
     field('wildernessCamp', tryPlaceWildernessCamp(layout, 'atlas', biome, rng, new Set())),
+  'Fishing camp': (layout, rng, biome) => shoreCamp(layout, rng, biome, 'fishing'),
+  'Fishing derby': (layout, rng, biome) => shoreCamp(layout, rng, biome, 'derby'),
   'Goblin camp': (layout, rng) => field('goblinCamp', tryPlaceGoblinCamp(layout, grid, rng)),
   'Tengu camp': (layout, rng) => field('tenguCamp', tryPlaceTenguCamp(layout, grid, rng)),
   Shrine: (layout, rng) => field('shrine', tryPlaceShrine(layout, grid, rng)),
@@ -105,8 +129,10 @@ const status = get<HTMLParagraphElement>('status');
 const filter = get<HTMLInputElement>('filter');
 const background = get<HTMLSelectElement>('background');
 const atlas = get<HTMLDivElement>('atlas');
+const inspector = get<HTMLParagraphElement>('tile-inspector');
 
-for (const name of Object.keys(samples)) {
+const caveSamples = { 'Fossil cave': 'fossilDigSite', 'Shrine of Bad Probability': 'shrineOfBadProbability', 'Random structure cave': 'randomStructureRoom' } as const;
+for (const name of [...Object.keys(samples), ...Object.keys(caveSamples)]) {
   const option = document.createElement('option');
   option.value = name;
   option.textContent = name;
@@ -120,6 +146,13 @@ function color(value: number): string {
 function generateSample(): RoomSnapshot | null {
   const name = structure.value;
   const biome = biomeSelect.value as BiomeId;
+  const template = caveSamples[name as keyof typeof caveSamples];
+  if (template) {
+    return generateCave({
+      caveId: 'cave:atlas', parentRoomId: '10,10,0', templateId: template,
+      grid, worldSeed: seed.value, returnPosition: { x: 2, y: 2 },
+    }).room;
+  }
   for (let attempt = 0; attempt < 64; attempt += 1) {
     const layout = Array.from({ length: grid.rows }, () => Array<string>(grid.cols).fill('.'));
     const rng = createRng(seed.value + ':' + attempt);
@@ -129,11 +162,7 @@ function generateSample(): RoomSnapshot | null {
       id: '10,10,0',
       layout: layout.map((row) => row.join('')),
       portals: [],
-      biomeId: biome,
-      biomeTitle: biome,
-      backgroundColor: biome === 'liberty-badlands' ? 0xd6c09a : 0x52634a,
-      wallColor: biome === 'liberty-badlands' ? 0x173b6d : 0x303c2b,
-      wallOutlineColor: biome === 'liberty-badlands' ? 0x07152c : 0x202b1d,
+      ...createBiomePaletteFromBiome(getBiomeDefinition(biome), '10,10,0'),
       ...result,
     };
   }
@@ -203,16 +232,34 @@ function drawRoom(canvas: HTMLCanvasElement, room: RoomSnapshot, decorated: bool
 let currentRoom: RoomSnapshot | null = null;
 
 function redraw(): void {
-  if (!currentRoom) return;
+  if (!currentRoom) {
+    for (const id of ['old', 'new']) {
+      const canvas = get<HTMLCanvasElement>(id);
+      canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+    }
+    return;
+  }
   drawRoom(get<HTMLCanvasElement>('old'), currentRoom, false);
   drawRoom(get<HTMLCanvasElement>('new'), currentRoom, true);
 }
 
 function generate(): void {
   currentRoom = generateSample();
-  status.textContent = currentRoom
-    ? structure.value + ' · ' + seed.value + ' · same authored layout on both sides'
-    : 'No valid placement in 64 deterministic attempts. Try another seed.';
+  if (currentRoom) {
+    let changed = 0;
+    let solid = 0;
+    for (let y = 0; y < currentRoom.layout.length; y += 1) {
+      for (let x = 0; x < currentRoom.layout[y].length; x += 1) {
+        if (isSolidTile(currentRoom.layout[y][x])) solid += 1;
+        if (roomDecorationAt(currentRoom, x, y) || structureBarrierMaterial(currentRoom, x, y)) changed += 1;
+      }
+    }
+    status.textContent = structure.value + ' · ' + seed.value + ' · ' + changed +
+      ' contextual cells · ' + solid + ' solid cells (same on both sides)';
+  } else {
+    status.textContent = 'No valid placement in 64 deterministic attempts. Try another seed or a fishing biome.';
+  }
+  inspector.textContent = 'Select any tile in either preview to inspect its legacy glyph and resolved art.';
   redraw();
 }
 
@@ -237,6 +284,26 @@ function renderAtlas(): void {
     }
     atlas.append(card);
   }
+}
+
+for (const id of ['old', 'new']) {
+  const canvas = get<HTMLCanvasElement>(id);
+  canvas.addEventListener('click', (event) => {
+    if (!currentRoom) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.floor((event.clientX - rect.left) * canvas.width / rect.width / grid.cell);
+    const y = Math.floor((event.clientY - rect.top) * canvas.height / rect.height / grid.cell);
+    const tile = currentRoom.layout[y]?.[x];
+    if (!tile) return;
+    const decoration = roomDecorationAt(currentRoom, x, y);
+    const before = furnitureVariantForTile(tile);
+    const after = decoration ? decoration.variant : before;
+    const material = structureBarrierMaterial(currentRoom, x, y);
+    inspector.textContent = '(' + x + ', ' + y + ') · glyph ' + tile +
+      ' · legacy: ' + (before ?? 'terrain') + ' · contextual: ' + (after ?? 'terrain') +
+      (material ? ' · ' + material + ' material' : '') +
+      ' · ' + (isSolidTile(tile) ? 'solid' : tile === '~' ? 'liquid' : 'non-solid');
+  });
 }
 
 get<HTMLButtonElement>('generate').addEventListener('click', generate);
