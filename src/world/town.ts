@@ -1411,7 +1411,9 @@ export function isTownGuildLocation(town: TownStructure, roomId: string): boolea
   return (
     district === 'backAlley' ||
     district === 'guildHideout' ||
-    town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === roomId)
+    (town.buildings ?? []).some(
+      (building) => building.kind === 'guildAccess' && building.roomId === roomId,
+    )
   );
 }
 

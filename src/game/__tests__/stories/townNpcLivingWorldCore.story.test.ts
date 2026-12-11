@@ -11,6 +11,7 @@ import {
   ensureScenarioActor,
   ensureScenarioEnemyActor,
   findGeneratedTownDoor,
+  findGeneratedTownDoors,
   firstWalkableTile,
   offsetPosition,
 } from '../../../test/headless/scenarioFixtures.js';
@@ -2309,23 +2310,11 @@ function generatedTownEntrances(
   room: RoomSnapshot;
   entrance: NonNullable<RoomSnapshot['layerEntrances']>[number];
 }> {
-  // Specialty shops are optional in modular towns. Search outward until we find the service.
-  const matches = [];
-  for (let radius = 0; radius <= 48; radius++) {
-    for (let y = -radius; y <= radius; y++) {
-      for (let x = -radius; x <= radius; x++) {
-        if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
-        const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
-        if (!room) continue;
-        for (const entrance of room.layerEntrances ?? []) {
-          if (entrance.kind !== 'townInterior' || entrance.templateId !== templateId) continue;
-          matches.push({ room, entrance });
-          if (matches.length >= (templateId === 'residentialHome' ? 2 : 1)) return matches;
-        }
-      }
-    }
-  }
-  throw new Error(`Missing town entrances for ${templateId}`);
+  return findGeneratedTownDoors(
+    scenario,
+    { templateId, includeLocked: true },
+    templateId === 'residentialHome' ? 2 : 1,
+  );
 }
 
 function assertInteriorExitReachable(room: RoomSnapshot): void {

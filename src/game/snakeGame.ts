@@ -14715,28 +14715,35 @@ export class SnakeGame implements QuestRuntime {
         if (nextRoomId === room.id) {
           continue;
         }
-        const arrival = this.resolveActorTransitionArrival(room, nextRoomId, body.position);
+        const logical = this.isUnloadedTownRoom(actor, nextRoomId);
+        const arrival = logical
+          ? undefined
+          : this.resolveActorTransitionArrival(room, nextRoomId, body.position);
         this.removeNpcBody(body.relationshipId);
-        const nextPresence = actor.presence
-          ? {
-              ...actor.presence,
-              roomId: nextRoomId,
-              position: arrival,
-              anchor: arrival,
-              materialized: false,
-            }
-          : createActorPresence({
-              roomId: nextRoomId,
-              position: arrival,
-              anchor: arrival,
-              materialized: false,
-            });
-        this.actors.setPresence(actor.id, nextPresence, 'actor-room-transition');
+        if (!arrival) {
+          this.moveActorToLogicalRoom(actor.id, nextRoomId);
+        } else {
+          const nextPresence = actor.presence
+            ? {
+                ...actor.presence,
+                roomId: nextRoomId,
+                position: arrival,
+                anchor: arrival,
+                materialized: false,
+              }
+            : createActorPresence({
+                roomId: nextRoomId,
+                position: arrival,
+                anchor: arrival,
+                materialized: false,
+              });
+          this.actors.setPresence(actor.id, nextPresence, 'actor-room-transition');
+        }
         this.actors.recordActorTelemetry('actor.transitioned', actor.id, 'actor-room-transition', {
           fromRoomId: room.id,
           toRoomId: nextRoomId,
           fromPosition: { ...body.position },
-          toPosition: { ...arrival },
+          toPosition: arrival && { ...arrival },
           finalRoomId: goalRoomId,
         });
         this.actorsTransitionedFromLoadedRoomThisTick.add(actor.id);
@@ -14904,6 +14911,24 @@ export class SnakeGame implements QuestRuntime {
     );
   }
 
+  private isUnloadedTownRoom(actor: Actor, id: string): boolean {
+    if (actor.goal?.roomId === id && actor.goal.targetPosition) return false;
+    return Boolean(
+      actor.townId &&
+      !this.world.hasCachedRoom(id) &&
+      this.world.getTownById(actor.townId)?.modularPlan,
+    );
+  }
+
+  private moveActorToLogicalRoom(actorId: string, roomId: string): void {
+    // A cell is meaningful only after the destination has generated its collision layout.
+    this.actors.registry.update(actorId, (current) => ({
+      ...current,
+      currentRoomId: roomId,
+      presence: undefined,
+    }));
+  }
+
   private advanceCoarseActorTravel(
     actor: Actor,
     nowMs: number,
@@ -14948,7 +14973,7 @@ export class SnakeGame implements QuestRuntime {
               ? { x: portal.destX, y: portal.destY }
               : (this.edgeArrivalForNeighbor(from, next, actor.presence?.position) ??
                 actor.presence?.position ?? { x: 2, y: 2 });
-    const destination = occupied.has(next) ? this.world.peekCachedRoom(next) : undefined;
+    const destination = this.world.peekCachedRoom(next);
     if (destination) position = this.nearestValidActorArrival(destination, position);
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
@@ -14958,7 +14983,8 @@ export class SnakeGame implements QuestRuntime {
       next !== from ||
       actor.presence?.position.x !== position.x ||
       actor.presence?.position.y !== position.y;
-    if (moved || actor.presence?.materialized)
+    if (this.isUnloadedTownRoom(actor, next)) this.moveActorToLogicalRoom(actor.id, next);
+    else if (moved || actor.presence?.materialized)
       this.actors.setPresence(
         actor.id,
         createActorPresence({ roomId: next, position, anchor: position, materialized: false }),
@@ -14980,7 +15006,7 @@ export class SnakeGame implements QuestRuntime {
       },
       'coarse-logical-travel',
     );
-    if (destination) this.actorMaterializationDirtyRooms.add(next);
+    if (destination && occupied.has(next)) this.actorMaterializationDirtyRooms.add(next);
     return moved ? 1 : 0;
   }
 
@@ -15100,11 +15126,31 @@ export class SnakeGame implements QuestRuntime {
       }
       if (this.serverSimulationFidelity && !nearbyDue) continue;
       if (goalRoomId === actor.currentRoomId) {
+        if (
+          actor.goal?.kind === 'sleep' &&
+          !actor.goal.targetPosition &&
+          actor.activity?.kind !== 'sleeping'
+        ) {
+          this.actors.setActivity(
+            actor.id,
+            { kind: 'sleeping', source: 'schedule', startedAtRoomNumber: roomNumber },
+            'offscreen-home-arrival',
+          );
+        }
         actorsMoved += this.advanceActorWithinUnloadedGoalRoom(actor, roomNumber, nowMs);
         continue;
       }
       const currentRoomId = actor.currentRoomId;
       if (!currentRoomId) {
+        continue;
+      }
+      // Keep unvisited town routes logical until a player loads the destination.
+      if (
+        this.isUnloadedTownRoom(actor, currentRoomId) ||
+        this.isUnloadedTownRoom(actor, goalRoomId)
+      ) {
+        if (Number(actor.flags.actorTravelNextAtMs ?? 0) <= nowMs)
+          actorsMoved += this.advanceCoarseActorTravel(actor, nowMs, roomNumber, occupiedRooms);
         continue;
       }
       const currentRoom = this.tryGetActorTravelRoom(currentRoomId, actor);
@@ -16584,6 +16630,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canActorCasuallySocialize(actor: Actor): boolean {
+    if (actor.goal?.kind === 'travelToRoom') return false;
     if (
       !actorCanSpeakNow(actor) ||
       actor.flags.regionalLawPlayerId ||

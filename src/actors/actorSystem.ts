@@ -307,7 +307,12 @@ export class ActorSystem {
         serviceInteriorRoomIdForResident(town, resident) ??
         interiorPresenceRoomIdForResident(town, resident.id) ??
         resident.workRoomId;
-      const logicalRoomId = logicalRoomIdForTownResident(town, resident, roomId, workRoomId);
+      const logicalRoomId =
+        town.modularPlan &&
+        atmosphere?.state.dayPhase === 'night' &&
+        resident.homeRoomId?.endsWith(':residentialHome')
+          ? resident.homeRoomId
+          : logicalRoomIdForTownResident(town, resident, roomId, workRoomId);
       const postPosition = initialTownResidentPosition(town, resident, logicalRoomId);
       return this.registry.ensureTownResidentActor({
         actorId: resident.actorId,
