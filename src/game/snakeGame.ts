@@ -2584,7 +2584,7 @@ export class SnakeGame implements QuestRuntime {
     this.replicaSnapshot = structuredClone(snapshot);
     this.localPlayerId = player.id;
     if (changed('worldSeed', state.worldSeed))
-      this.worldGenerationIdentity = createWorldGenerationIdentity(state.worldSeed);
+      this.worldGenerationIdentity = createWorldGenerationIdentity(state.worldSeed, 2);
     this.characterMode = snapshot.presentation?.characterMode ?? 'snake';
     if (!snapshot.replication) this.world.replaceReplicaRooms(structuredClone(state.worldRooms));
     else {
@@ -8323,7 +8323,8 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'No guild hides in this room.' };
     }
     const district = town.districtByRoomId[room.id];
-    if (district !== 'backAlley' && district !== 'guildHideout') {
+    if (district !== 'backAlley' && district !== 'guildHideout' &&
+      !town.buildings.some((building) => building.kind === 'guildAccess' && building.roomId === room.id)) {
       return { ok: false, town, message: 'The guild grate is somewhere seedier than here.' };
     }
     const status = this.getCurrentTownGuildInitiationStatus();
@@ -16664,13 +16665,12 @@ export class SnakeGame implements QuestRuntime {
     if (!town?.discoveredGuild) {
       return;
     }
+    const building = town.buildings.find((entry) => entry.kind === 'guildAccess' && entry.roomId === room.id);
     const district = town.districtByRoomId[room.id];
-    if (district !== 'backAlley') {
-      return;
-    }
+    if (!building && district !== 'backAlley') return;
     const centerX = Math.floor(this.config.grid.cols / 2);
     const centerY = Math.floor(this.config.grid.rows / 2);
-    const grate = { x: Math.max(1, centerX - 5), y: centerY };
+    const grate = building?.door ?? { x: Math.max(1, centerX - 5), y: centerY };
     const row = room.layout[grate.y];
     if (row?.[grate.x] && row[grate.x] !== LAYER_ENTRANCE_TILE)
       room.layout[grate.y] = row.slice(0, grate.x) + LAYER_ENTRANCE_TILE + row.slice(grate.x + 1);

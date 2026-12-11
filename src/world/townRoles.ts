@@ -17,6 +17,7 @@ type TownMerchantRole = (typeof TOWN_MERCHANT_ROLE_VALUES)[number];
 
 export const TOWN_RESIDENT_ROLE_VALUES = [
   'resident',
+  'beggar',
   'civicOfficial',
   ...TOWN_MERCHANT_ROLE_VALUES,
   'guard',

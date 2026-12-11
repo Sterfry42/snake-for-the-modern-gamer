@@ -248,7 +248,9 @@ export class RoomGenerator implements RoomGenerationOperations {
     const townRoom = Boolean(context.town);
     const layout = context.canvas.toRows();
     const formation = context.terrainFormation;
-    const chasm =
+    const chasm = context.town?.modularPlan?.landmark?.kind === 'chasm'
+      ? { mask: layout.map((row) => [...row].map((tile) => tile === '~' ? '1' : '0').join('')) }
+      :
       this.geographyFirst &&
       !townRoom &&
       parseCoordinateRoomId(context.roomId)?.z === 0 &&

@@ -20,6 +20,7 @@ import {
   type TownResidentRole,
 } from './townRoles.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
+import { planModularTown, townLandmarkTile, type ModularTownPlan } from './townPlanning.js';
 
 export type WantedLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
@@ -333,6 +334,7 @@ export interface TownStructure {
   residentPresences?: TownResidentPresence[];
   shopkeeper: TownResident;
   stampConflicts?: TownStampConflict[];
+  modularPlan?: ModularTownPlan;
 }
 
 export interface TownStampConflict {
@@ -755,6 +757,7 @@ export function createPhysicalHumanTown(args: {
   entranceGateSide?: TownGateSide;
   exitGateSides?: TownGateSide[];
   reserveMarketNorthRunup?: boolean;
+  modularGrid?: GridConfig;
 }): TownStructure {
   const rng = createRng(`physical-human-town:${args.townId}:${args.seed}`);
   const town = generateHumanTown({
@@ -781,7 +784,7 @@ export function createPhysicalHumanTown(args: {
   town.laws = town.laws.map((law) => ({ ...law, townId: args.townId }));
   town.notices = town.notices.map((notice) => ({ ...notice, townId: args.townId }));
   const roomFor = (district: TownDistrictKind): string => {
-    const candidates = districtPhysicalCandidates(district);
+    const candidates = districtPhysicalCandidates(args.modularGrid && district === 'backAlley' ? 'residentialStreet' : district);
     return (
       Object.entries(args.districtRoomIds).find(([, kind]) => candidates.includes(kind))?.[0] ??
       args.entranceRoomId
@@ -949,6 +952,30 @@ export function createPhysicalHumanTown(args: {
   }));
   assignTownGateGuards(town, rng);
   town.buildings = createTownBuildings(town, roomFor, args.reserveMarketNorthRunup ?? false);
+  if (args.modularGrid) {
+    const result = planModularTown(town, args.modularGrid);
+    town.modularPlan = result.plan;
+    town.buildings = result.buildings;
+    const owners = new Map(town.buildings.flatMap((building) =>
+      building.ownerResidentId ? [[building.ownerResidentId, building] as const] : [],
+    ));
+    const removedRoles = new Set(['butcher', 'potionMaker', 'mapper', 'wizard']);
+    town.residents = town.residents.filter((resident) =>
+      !removedRoles.has(resident.role) || owners.has(resident.id),
+    ).map((resident) => {
+      const building = owners.get(resident.id);
+      return building ? { ...resident, workRoomId: building.roomId } : resident;
+    });
+    const beggarId = `${town.id}:resident:beggar`;
+    town.residents.push({
+      ...createHumanoidIdentity(pickNpcName('wanderer', rng), pick(PORTRAITS, rng)),
+      id: beggarId,
+      actorId: actorIdForTownResident(town.id, beggarId, 'beggar'),
+      x: 0, y: 0, role: 'beggar', townId: town.id, factionId: 'human-town',
+      homeRoomId: roomFor('townCenter'),
+      workRoomId: town.buildings.find((building) => building.kind === 'tavern')?.roomId ?? roomFor('townCenter'),
+    });
+  }
   const residentialHomeByOwner = new Map(
     town.buildings
       .filter((building) => building.kind === 'residentialHome' && building.ownerResidentId)
@@ -1479,6 +1506,11 @@ export function cloneTown(town: TownStructure): TownStructure {
     residentPresences: town.residentPresences?.map((presence) => ({ ...presence })),
     shopkeeper: { ...town.shopkeeper },
     stampConflicts: town.stampConflicts?.map((conflict) => ({ ...conflict })),
+    modularPlan: town.modularPlan ? {
+      ...town.modularPlan,
+      landmark: town.modularPlan.landmark ? { ...town.modularPlan.landmark } : undefined,
+      features: town.modularPlan.features.map((feature) => ({ ...feature, bounds: { ...feature.bounds } })),
+    } : undefined,
     safeArea: { ...town.safeArea },
     center: { ...town.center },
   };
@@ -2217,7 +2249,56 @@ export function createTownDistrictRoom(args: {
   });
   drawTownWalls(layout, wallOpenSides, externalWallSides);
 
-  switch (normalizePhysicalDistrictKind(district)) {
+  if (town.modularPlan) {
+    drawRoad(layout, true);
+    drawRoad(layout, false);
+    // Preserve perimeter walls, but align every internal road with its neighbor.
+    for (const side of openSides) carveDoor(layout, side);
+    for (let y = 0; y < args.grid.rows; y += 1) {
+      for (let x = 0; x < args.grid.cols; x += 1) {
+        if (layout[y]?.[x] === '#' || layout[y]?.[x] === 'E') continue;
+        const tile = townLandmarkTile(town.modularPlan, args.roomId, x, y);
+        if (tile) setTile(layout, x, y, tile);
+      }
+    }
+    for (const feature of town.modularPlan.features.filter((entry) => entry.roomId === args.roomId)) {
+      const { left, top, width, height } = feature.bounds;
+      for (let y = top; y < top + height; y += 1) {
+        for (let x = left; x < left + width; x += 1) {
+          if (layout[y]?.[x] !== '.') continue;
+          if (feature.kind === 'garden') setTile(layout, x, y, (x + y) % 2 === 0 ? 'P' : '.');
+          else if (feature.kind === 'graveyard') setTile(layout, x, y, (x - left) % 3 === 1 && (y - top) % 2 === 0 ? 'M' : '.');
+          else if (feature.kind === 'stalls') setTile(layout, x, y, (x - left) % 3 === 1 && y === top + 1 ? 'S' : '.');
+          else if (feature.kind === 'detention') setTile(layout, x, y, y === top && x > left && x < left + width - 1 ? '#' : '.');
+        }
+      }
+    }
+    for (const building of town.buildings.filter((entry) => entry.roomId === args.roomId && entry.templateId)) {
+      if (!building.templateId) continue;
+      const { left, top, width, height } = building.bounds;
+      if (building.kind !== 'guildAccess') {
+        drawBuildingShell(layout, left, top, width, height, {
+          ...building.door, tile: townDoorTile(building.doorKind),
+        });
+      }
+      const key = building.kind === 'tavern' ? 'tavern-door'
+        : building.kind === 'townHall' ? 'town-hall-door'
+        : building.kind === 'generalStore' ? 'general-store-door'
+        : building.kind === 'butcherShop' ? 'butcher-door'
+        : building.kind === 'potionMaker' ? 'potion-maker-door'
+        : building.kind === 'mapper' ? 'mapper-door'
+        : building.kind === 'wizardShop' ? 'wizard-shop-door'
+        : building.id.split(':').pop() ?? building.id;
+      const entrance = createTownLayerEntrance({
+        townId: town.id, parentRoomId: args.roomId, templateId: building.templateId,
+        key, label: building.displayName, ...building.door, building,
+        discovered: building.kind === 'guildAccess' ? town.discoveredGuild : true,
+      });
+      addTownLayerEntrance(layout, layerEntrances, building.kind === 'guildAccess'
+        ? { ...entrance, locked: !town.discoveredGuild, tile: town.discoveredGuild ? 'U' : 'u' }
+        : entrance, context);
+    }
+  } else switch (normalizePhysicalDistrictKind(district)) {
     case 'townCenter':
       {
         const tavern = townBuildingFor(town, 'tavern', 'townCenter');
@@ -2567,10 +2648,11 @@ export function createTownDistrictRoom(args: {
       !gatePresences.some((presence) => presence.residentId === resident.id) &&
       !interiorOwnerIds.has(resident.id) &&
       !['bartender', 'cardDealer'].includes(resident.role) &&
-      normalizeDistrictKind(
-        (resident.workRoomId ? town.districtByRoomId[resident.workRoomId] : undefined) ??
-          (resident.workRoomId?.split(':').pop() as TownDistrictKind | undefined),
-      ) === normalizeDistrictKind(district),
+      (town.modularPlan ? resident.workRoomId === args.roomId :
+        normalizeDistrictKind(
+          (resident.workRoomId ? town.districtByRoomId[resident.workRoomId] : undefined) ??
+            (resident.workRoomId?.split(':').pop() as TownDistrictKind | undefined),
+        ) === normalizeDistrictKind(district)),
   );
   const residentPositions =
     district === 'gate' || district === 'townExit'
@@ -2594,14 +2676,32 @@ export function createTownDistrictRoom(args: {
           { x: center.x + 8, y: center.y - 4 },
         ];
   const residentPresences: TownResidentPresence[] = [];
+  const usedPositions = new Set(gatePresences.map((presence) => vectorKey(presence)));
+  const validSpawn = (x: number, y: number) =>
+    (layout[y]?.[x] === '.' || layout[y]?.[x] === 'E') &&
+    !usedPositions.has(vectorKey({ x, y })) &&
+    !town.buildings.some((building) => building.roomId === args.roomId &&
+      x >= building.bounds.left && x < building.bounds.left + building.bounds.width &&
+      y >= building.bounds.top && y < building.bounds.top + building.bounds.height);
   town.residents = town.residents.map((resident) => {
     const index = residents.findIndex((entry) => entry.id === resident.id);
     if (index < 0) {
       return resident;
     }
     const position = residentPositions[index % residentPositions.length] ?? center;
-    const x = Math.max(2, Math.min(args.grid.cols - 3, position.x));
-    const y = Math.max(2, Math.min(args.grid.rows - 3, position.y));
+    let x = Math.max(2, Math.min(args.grid.cols - 3, position.x));
+    let y = Math.max(2, Math.min(args.grid.rows - 3, position.y));
+    if (town.modularPlan && !validSpawn(x, y)) {
+      const alternative = Array.from({ length: args.grid.rows - 4 }, (_, row) =>
+        Array.from({ length: args.grid.cols - 4 }, (_, col) => ({ x: col + 2, y: row + 2 })),
+      ).flat().filter((candidate) => validSpawn(candidate.x, candidate.y))
+        .sort((a, b) => Math.abs(a.x - x) + Math.abs(a.y - y) -
+          Math.abs(b.x - x) - Math.abs(b.y - y))[0];
+      if (!alternative) return resident;
+      x = alternative.x;
+      y = alternative.y;
+    }
+    usedPositions.add(vectorKey({ x, y }));
     residentPresences.push({
       residentId: resident.id,
       roomId: args.roomId,

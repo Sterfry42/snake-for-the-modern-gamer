@@ -40,6 +40,15 @@ function prop(variant: StructurePropVariant | null, floor?: number): RoomDecorat
 export function roomDecorationAt(room: RoomSnapshot, x: number, y: number): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  if (room.town?.modularPlan && !room.layer) {
+    const feature = room.town.modularPlan.features.find((entry) =>
+      entry.roomId === room.id && inside(entry.bounds, x, y),
+    );
+    if (feature?.kind === 'graveyard' && tile === 'M') return prop('headstone', room.backgroundColor);
+    if (feature?.kind === 'garden' && tile === 'P') return prop('lavender', DIRT);
+    if (feature?.kind === 'stalls' && tile === 'S') return prop('ticketBooth', STONE);
+    if (feature?.kind === 'detention' && tile === 'M') return prop('documents', STONE);
+  }
   // Transit entrances have dedicated top-down artwork; never render a couch on the coaster.
   if (room.rollercoasterStation && tile === 'C' && x === room.rollercoasterStation.entranceX &&
       y === room.rollercoasterStation.entranceY) return prop(null, METAL);

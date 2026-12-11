@@ -41,6 +41,7 @@ import {
   getHumanTownEntranceRoomId,
   getHumanTownExitRoomIds,
   getHumanTownFootprint,
+  isModularTownLayout,
   type MultiRoomStructureResolver,
 } from '../townStructureResolver.js';
 import { formatRoomId } from '../multiRoomStructures.js';
@@ -751,6 +752,7 @@ export class StructureOperations {
         const district = neighborId ? town.districtByRoomId[neighborId] : undefined;
         if (!neighborId || !district) continue;
         internal.add(side);
+        if (town.modularPlan) continue; // The canonical plan reserves all seam runups.
         const other = renderDistrict(neighborId, district);
         const span = side === 'north' || side === 'south' ? context.grid.cols : context.grid.rows;
         const laneTiles = (lane: number) =>
@@ -985,6 +987,7 @@ export class StructureOperations {
       entranceGateSide: getHumanTownFootprint(placement).entranceSide,
       exitGateSides: [getHumanTownFootprint(placement).exitSide],
       reserveMarketNorthRunup: this.structureResolver.usesGeography,
+      modularGrid: isModularTownLayout(placement.layoutId) ? context.grid : undefined,
     });
   }
 

@@ -5,6 +5,7 @@ import {
   formatRoomId,
   parseRoomId,
   type MultiRoomStructurePlacement,
+  type ModularTownLayoutId,
   type RoomCoordinate,
   type TownPhysicalDistrictKind,
   type TownRoomMembership,
@@ -25,6 +26,74 @@ export const HUMAN_TOWN_DISTRICTS: Readonly<Record<string, TownPhysicalDistrictK
 };
 
 type CardinalSide = 'north' | 'south' | 'east' | 'west';
+
+const MODULAR_SHAPES: Record<ModularTownLayoutId, readonly [number, number]> = {
+  'modular-square': [2, 2],
+  'modular-cross': [3, 3],
+  'modular-wide': [3, 2],
+  'modular-tall': [2, 3],
+  'modular-large-wide': [4, 2],
+  'modular-large-tall': [2, 4],
+};
+
+export function isModularTownLayout(
+  layout: MultiRoomStructurePlacement['layoutId'],
+): layout is ModularTownLayoutId {
+  return layout !== undefined && Object.prototype.hasOwnProperty.call(MODULAR_SHAPES, layout);
+}
+
+export function modularTownLayoutForSeed(seed: number): ModularTownLayoutId {
+  const roll = positiveMod(seed, 100);
+  const turn = positiveMod(Math.floor(seed / 100), 2);
+  if (roll < 35) return 'modular-square';
+  if (roll < 60) return 'modular-cross';
+  if (roll < 90) return turn ? 'modular-wide' : 'modular-tall';
+  return turn ? 'modular-large-wide' : 'modular-large-tall';
+}
+
+function modularFootprint(layout: ModularTownLayoutId, seed: number): HumanTownFootprint {
+  const [width, height] = MODULAR_SHAPES[layout];
+  const offsets: Array<{ dx: number; dy: number }> = [];
+  for (let dy = 1; dy <= height; dy += 1) {
+    for (let dx = 1; dx <= width; dx += 1) {
+      if (layout === 'modular-cross' && dx !== 2 && dy !== 2) continue;
+      offsets.push({ dx, dy });
+    }
+  }
+  const centerX = (width + 1) / 2;
+  const centerY = (height + 1) / 2;
+  offsets.sort((a, b) =>
+    Math.abs(a.dx - centerX) + Math.abs(a.dy - centerY) -
+    Math.abs(b.dx - centerX) - Math.abs(b.dy - centerY) ||
+    a.dy - b.dy || a.dx - b.dx,
+  );
+  const districts: Record<string, TownPhysicalDistrictKind> = {};
+  const districtOrder: TownPhysicalDistrictKind[] = [
+    'townCenter', 'marketStreet', 'residentialStreet', 'residentialStreet',
+    'square', 'marketStreet', 'residentialStreet', 'square',
+  ];
+  offsets.forEach((offset, index) => {
+    districts[`${offset.dx},${offset.dy}`] = districtOrder[index] ?? 'square';
+  });
+  const entranceSide = rotateSide('west', positiveMod(seed, 4));
+  const exitSide = rotateSide(entranceSide, 2);
+  const footprint: HumanTownFootprint = {
+    districts,
+    entranceSide,
+    exitSide,
+    entranceOffset: { dx: 0, dy: 0 },
+    exitOffsets: [],
+  };
+  const entry = sideOffsetForFootprint(footprint, entranceSide, 'first');
+  const exit = sideOffsetForFootprint(footprint, exitSide, 'last', entry);
+  const entryDirection = offsetForSide(entranceSide);
+  const exitDirection = offsetForSide(exitSide);
+  return {
+    ...footprint,
+    entranceOffset: { dx: entry.dx + entryDirection.dx, dy: entry.dy + entryDirection.dy },
+    exitOffsets: [{ dx: exit.dx + exitDirection.dx, dy: exit.dy + exitDirection.dy }],
+  };
+}
 
 export interface HumanTownFootprint {
   districts: Readonly<Record<string, TownPhysicalDistrictKind>>;
@@ -114,10 +183,16 @@ function sideOffsetForFootprint(
   otherGate?: { dx: number; dy: number },
 ): { dx: number; dy: number } {
   const candidates = offsetsOnSide(footprint.districts, side);
-  const preferred = prefer === 'last' ? candidates[candidates.length - 1] : candidates[0];
+  // On concave footprints use an outermost room, not an inward-facing notch.
+  const axis = side === 'north' || side === 'south' ? 'dy' : 'dx';
+  const extreme = (side === 'north' || side === 'west' ? Math.min : Math.max)(
+    ...candidates.map((candidate) => candidate[axis]),
+  );
+  const outer = candidates.filter((candidate) => candidate[axis] === extreme);
+  const preferred = prefer === 'last' ? outer[outer.length - 1] : outer[0];
   const candidate =
     preferred && otherGate && preferred.dx === otherGate.dx && preferred.dy === otherGate.dy
-      ? (candidates.find(({ dx, dy }) => dx !== otherGate.dx || dy !== otherGate.dy) ?? preferred)
+      ? (outer.find(({ dx, dy }) => dx !== otherGate.dx || dy !== otherGate.dy) ?? preferred)
       : preferred;
   return candidate ? { dx: candidate.dx, dy: candidate.dy } : { dx: 1, dy: 1 };
 }
@@ -134,6 +209,7 @@ function getTownGateOffsets(placement: MultiRoomStructurePlacement, footprint: H
 }
 
 export function getHumanTownFootprint(placement: MultiRoomStructurePlacement): HumanTownFootprint {
+  if (isModularTownLayout(placement.layoutId)) return modularFootprint(placement.layoutId, placement.seed);
   if (!placement.layoutId || placement.layoutId === 'compact')
     return footprintForSeed(placement.seed);
   const horizontal = placement.layoutId === 'linear-east-west';
@@ -324,18 +400,24 @@ export class MultiRoomStructureResolver {
     }
     let best: MultiRoomStructurePlacement | null = null;
     let bestScore = Infinity;
+    const modular = (this.identity.terrainVersion ?? 0) >= 3;
+    const desired = modularTownLayoutForSeed(hashWorldCoordinate({
+      x: regionX, y: regionY, z, salt: this.identity.townSalt, featureSalt: 0x74c2,
+    }));
     for (let attempt = 0; attempt < HUMAN_TOWN_CANDIDATE_ATTEMPTS; attempt += 1) {
-      const shapes = this.geography
-        ? (['compact', 'linear-east-west', 'linear-north-south'] as const)
-        : [undefined];
+      const shapes: ReadonlyArray<MultiRoomStructurePlacement['layoutId']> = modular
+        ? desired === 'modular-square' ? [desired] : [desired, 'modular-square']
+        : this.geography
+          ? ['compact', 'linear-east-west', 'linear-north-south']
+          : [undefined];
       for (const shape of shapes) {
         const placement = this.createRegionPlacement(regionX, regionY, z, attempt, shape);
         if (!this.isValidTownPlacement(placement)) continue;
-        if (!this.geography) {
+        if (!this.geography && !modular) {
           this.regionTownCache.set(cacheKey, placement);
           return placement;
         }
-        const score = this.siteScore(placement);
+        const score = this.siteScore(placement) + (modular && shape !== desired ? 1000 : 0);
         if (score < bestScore) {
           best = placement;
           bestScore = score;
@@ -367,8 +449,10 @@ export class MultiRoomStructureResolver {
       salt: this.identity.townSalt,
       featureSalt: 0x71a3 + attempt * 0x1f1f,
     });
-    const width = layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
-    const height = layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
+    const width = isModularTownLayout(layoutId) ? MODULAR_SHAPES[layoutId][0] + 2 :
+      layoutId === 'linear-east-west' ? 6 : layoutId === 'linear-north-south' ? 3 : 4;
+    const height = isModularTownLayout(layoutId) ? MODULAR_SHAPES[layoutId][1] + 2 :
+      layoutId === 'linear-north-south' ? 6 : layoutId === 'linear-east-west' ? 3 : 4;
     const maxOffsetX = HUMAN_TOWN_REGION_SIZE - width;
     const maxOffsetY = HUMAN_TOWN_REGION_SIZE - height;
     const anchor = {
@@ -423,7 +507,7 @@ export class MultiRoomStructureResolver {
         salt: this.identity.townSalt,
         featureSalt: width * 31 + height,
       }) % 18;
-    return terrain + shapeBias + variation;
+    return (isModularTownLayout(placement.layoutId) ? terrain / Object.keys(getHumanTownDistricts(placement)).length : terrain) + shapeBias + variation;
   }
 
   private isValidTownPlacement(placement: MultiRoomStructurePlacement): boolean {
