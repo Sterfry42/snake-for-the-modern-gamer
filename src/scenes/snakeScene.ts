@@ -14164,6 +14164,7 @@ export default class SnakeScene extends Phaser.Scene {
             presentationBody: this.gameConnection.getPeerMovementPresentation?.(player.id)?.body,
             direction: player.direction,
             appearance: player.appearance,
+            equippedWeaponId: binocularsView ? null : player.equippedWeaponId,
             activeEmoticon: player.activeEmoticon,
           })),
         localPlayerName: this.sceneClient ? localPlayer?.name : undefined,

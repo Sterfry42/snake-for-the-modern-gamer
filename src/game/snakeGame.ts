@@ -2419,6 +2419,7 @@ export class SnakeGame implements QuestRuntime {
           alive: player.alive,
           isLocal: player.id === localPlayerId,
           appearance: player.cosmetics?.appearance,
+          equippedWeaponId: player.inventory?.getEquipped('weapon') ?? null,
         },
       ]),
     );
@@ -6788,9 +6789,17 @@ export class SnakeGame implements QuestRuntime {
     const blastCells = room.layout.flatMap((row, y) =>
       [...row].flatMap((_, x) => (this.isWithinBombRadius({ x, y }, bomb) ? [{ x, y }] : [])),
     );
-    this.damageVehiclesAt(
-      bomb.roomId, blastCells, bomb.damage, undefined, new Set(), true, bomb.attribution,
-    );
+    this.withProjectileOwner(bomb.ownerPlayerId, () => {
+      this.damageVehiclesAt(
+        bomb.roomId,
+        blastCells,
+        bomb.damage,
+        undefined,
+        new Set(),
+        true,
+        bomb.attribution,
+      );
+    });
     const playerDied = this.damagePlayerFromBomb(bomb);
     for (const player of this.getPlayers()) {
       if (

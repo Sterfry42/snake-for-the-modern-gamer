@@ -170,6 +170,7 @@ interface SnakeRenderOptions {
     direction: Vector2Like;
     color?: number;
     appearance?: import('../players/playerTypes.js').PlayerAppearance;
+    equippedWeaponId?: string | null;
   }[];
   localPlayerName?: string;
   snakePalette?: SnakeSpritePalette;
@@ -286,7 +287,11 @@ export class SnakeRenderer {
   private dlss5LightGlowFx: Phaser.FX.Glow | null = null;
   private readonly otherSnakeSprites = new Map<
     string,
-    { sprites: Phaser.GameObjects.Image[]; hat: Phaser.GameObjects.Image }
+    {
+      sprites: Phaser.GameObjects.Image[];
+      hat: Phaser.GameObjects.Image;
+      weapon: Phaser.GameObjects.Image;
+    }
   >();
   private readonly snakeSprites: Phaser.GameObjects.Image[] = [];
   private readonly snakeLayer: Phaser.GameObjects.Container;
@@ -663,26 +668,16 @@ export class SnakeRenderer {
     }
     const action = opts.arcaneAction;
     const headPosition = snakeBody[0];
-    const weapon = heldWeaponVariant(opts.equippedWeaponId);
-    this.heldWeaponSprite.setVisible(false);
-    if (weapon && headPosition && !opts.renderRooms && !opts.ghostly) {
-      const head = this.getRenderTilePosition(headPosition, currentRoomId, room, roomPlacements);
-      if (head) {
-        const position = this.getPresentationTilePosition('snake:0') ?? head;
-        const facing = opts.direction ?? { x: 1, y: 0 };
-        const offset = { x: -facing.y * this.grid.cell * 0.34, y: facing.x * this.grid.cell * 0.34 };
-        this.heldWeaponSprite
-          .setTexture(this.heldWeaponTextureKeys[weapon])
-          .setPosition(
-            this.scaledPx((position.x + 0.5) * this.grid.cell + offset.x),
-            this.scaledPx((position.y + 0.5) * this.grid.cell + offset.y),
-          )
-          .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
-          .setRotation(Math.atan2(facing.y, facing.x))
-          .setVisible(true);
-        this.registerRetainedPresentationTarget('snake:0', this.heldWeaponSprite, offset);
-      }
-    }
+    this.drawHeldWeapon(
+      this.heldWeaponSprite,
+      opts.renderRooms || opts.ghostly ? null : opts.equippedWeaponId,
+      headPosition,
+      opts.direction ?? { x: 1, y: 0 },
+      room,
+      currentRoomId,
+      'snake',
+      roomPlacements,
+    );
     if (action && (action.roomId !== currentRoomId || opts.renderRooms || !headPosition)) {
       this.lastArcaneSequence = action.sequence;
       this.arcanePresentationStart = Number.NEGATIVE_INFINITY;
@@ -756,6 +751,7 @@ export class SnakeRenderer {
     this.otherSnakeSprites.forEach((retained) => {
       retained.sprites.forEach((sprite) => sprite.setVisible(false));
       retained.hat.setVisible(false);
+      retained.weapon.setVisible(false);
     });
     this.snakeLayer.setVisible(false);
     this.hatSprite.setVisible(false);
@@ -3817,6 +3813,41 @@ export class SnakeRenderer {
       }
   }
 
+  private drawHeldWeapon(
+    sprite: Phaser.GameObjects.Image,
+    weaponId: string | null | undefined,
+    headPosition: Vector2Like | undefined,
+    facing: Vector2Like,
+    room: RoomSnapshot,
+    currentRoomId: string,
+    identity: string,
+    roomPlacements?: ReadonlyMap<string, RoomPlacement>,
+  ): void {
+    const weapon = heldWeaponVariant(weaponId);
+    const head = headPosition
+      ? this.getRenderTilePosition(headPosition, currentRoomId, room, roomPlacements)
+      : undefined;
+    if (!weapon || !head) {
+      sprite.setVisible(false);
+      return;
+    }
+    const position = this.getPresentationTilePosition(`${identity}:0`) ?? head;
+    const offset = {
+      x: -facing.y * this.grid.cell * 0.34,
+      y: facing.x * this.grid.cell * 0.34,
+    };
+    sprite
+      .setTexture(this.heldWeaponTextureKeys[weapon])
+      .setPosition(
+        this.scaledPx((position.x + 0.5) * this.grid.cell + offset.x),
+        this.scaledPx((position.y + 0.5) * this.grid.cell + offset.y),
+      )
+      .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
+      .setRotation(Math.atan2(facing.y, facing.x))
+      .setVisible(true);
+    this.registerRetainedPresentationTarget(`${identity}:0`, sprite, offset);
+  }
+
   private drawOtherPlayers(
     room: RoomSnapshot,
     currentRoomId: string,
@@ -3829,6 +3860,7 @@ export class SnakeRenderer {
       if (players.some((player) => player.id === id)) continue;
       retained.sprites.forEach((sprite) => sprite.destroy());
       retained.hat.destroy();
+      retained.weapon.destroy();
       this.otherSnakeSprites.delete(id);
     }
     for (const player of players) {
@@ -3840,9 +3872,23 @@ export class SnakeRenderer {
             .image(0, 0, this.hatTextureKeys['hat-up'])
             .setDepth(SNAKE_LAYER_DEPTH + 1)
             .setVisible(false),
+          weapon: this.scene.add
+            .image(0, 0, this.heldWeaponTextureKeys.revolver)
+            .setDepth(SNAKE_LAYER_DEPTH + 1)
+            .setVisible(false),
         };
         this.otherSnakeSprites.set(player.id, retained);
       }
+      this.drawHeldWeapon(
+        retained.weapon,
+        player.equippedWeaponId,
+        player.presentationBody?.[0] ?? player.body[0],
+        player.direction,
+        room,
+        currentRoomId,
+        `player:${player.id}`,
+        roomPlacements,
+      );
       if (player.appearance?.renderStyle === 'retro-grid') {
         this.drawRetroGridSnake(
           room,
