@@ -170,6 +170,40 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
   });
 
+  it('does not run legacy player attacks for a shell already handled by faction combat', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.fireCooldown = 0;
+    enemy.moveCooldown = 0;
+    manager.stepEnemies({
+      getRoom: () => room,
+      snake: [{ x: 12, y: 5 }],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      factionHandledEnemyIds: new Set([enemy.id]),
+    });
+    expect(manager.getEnemiesInRoom(room.id)[0]?.position).toEqual({ x: 6, y: 5 });
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
+  it('fires a police projectile through the normal enemy hit pipeline', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    expect(manager.fireNpcProjectile(room.id, { x: 2, y: 5 }, { x: 1, y: 0 },
+      { speed: 3, remaining: 8, damage: 2 })).toBe(true);
+    const result = manager.stepBullets({
+      getRoom: () => room,
+      snake: [{ x: 5, y: 5 }],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+    });
+    expect(result.bulletHits).toBe(1);
+    expect(result.bulletDamage).toBe(2);
+    expect(result.hitStyle).toBe('npc-hostile');
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
   it('allows a player to intercept faction crossfire without granting player kill credit', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

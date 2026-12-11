@@ -152,9 +152,25 @@ describe('Actor simulation lifecycle', () => {
       townId: 'westmere',
       currentRoomId: room.id,
     });
-    const y = room.layout.findIndex((row) => row.includes('.....'));
-    if (y < 0) throw new Error('Expected a clear five-tile lane in the starting room');
-    const x = room.layout[y]!.indexOf('.....');
+    const occupied = new Set([
+      ...game.getSnakeBody().map((cell) => `${cell.x},${cell.y}`),
+      ...registry.getByRoom(room.id).flatMap((actor) =>
+        actor.presence ? [`${actor.presence.position.x},${actor.presence.position.y}`] : [],
+      ),
+    ]);
+    let lane: { x: number; y: number } | undefined;
+    for (let y = 1; y < room.layout.length - 1 && !lane; y++) {
+      const row = room.layout[y]!;
+      for (let x = 1; x + 4 < row.length - 1; x++) {
+        if (row.slice(x, x + 5) !== '.....') continue;
+        if (Array.from({ length: 5 }, (_, offset) => occupied.has(`${x + offset},${y}`)).some(Boolean))
+          continue;
+        lane = { x, y };
+        break;
+      }
+    }
+    if (!lane) throw new Error('Expected an unoccupied five-tile lane in the starting room');
+    const { x, y } = lane;
     registry.update(source.id, (actor) => ({
       ...actor,
       presence: createActorPresence({ roomId: room.id, position: { x, y } }),
@@ -180,6 +196,23 @@ describe('Actor simulation lifecycle', () => {
     game.bulletClockStep();
     expect(registry.get(target.id)?.health?.current).toBe(2);
     expect(registry.get(target.id)?.playerHostility).toEqual(target.playerHostility);
+  });
+
+  it('previews Longshot aim without firing or spending a combat cooldown', () => {
+    const game = createGame();
+    game.addItem('weapon-sniper');
+    expect(game.getInventory().equip('weapon-sniper')).toBe(true);
+    const room = game.getCurrentRoom();
+    const before = game.getFlag('combat.firearmReadyAtMs');
+    const bullets = game.getEnemyBullets(room.id).length;
+    const preview = game.previewLongshotAim({ x: 1, y: 0 });
+    for (const cell of preview.cells) {
+      expect(room.layout[cell.y]?.[cell.x]).toBeDefined();
+      expect(['#', '%']).not.toContain(room.layout[cell.y]?.[cell.x]);
+    }
+    expect(game.previewLongshotAim({ x: Infinity, y: 0 }).cells).toEqual([]);
+    expect(game.getFlag('combat.firearmReadyAtMs')).toEqual(before);
+    expect(game.getEnemyBullets(room.id)).toHaveLength(bullets);
   });
 
   it('advances exactly once per explicit Actor clock call regardless of intervening reads', async () => {
