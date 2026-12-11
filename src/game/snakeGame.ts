@@ -15911,7 +15911,7 @@ export class SnakeGame implements QuestRuntime {
     const destination = target.presence.position;
     const distance = manhattanDistance(origin, destination);
     const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
-    const firearm = source.combat?.weapons?.find((weapon) => weapon.kind === 'firearm');
+    const firearms = source.combat?.weapons?.filter((weapon) => weapon.kind === 'firearm') ?? [];
     if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
       if (!cooldownActive) {
         this.createActorSwordAttackEvent(source.id, destination, {
@@ -15922,26 +15922,36 @@ export class SnakeGame implements QuestRuntime {
       }
       return true;
     }
-    if (firearm) {
-      if (
-        distance === 0 ||
-        !this.canLawSee(room, origin, destination, firearm.range)
-      )
-        return false;
-      if (cooldownActive) return true;
-      const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
-      const fired = this.enemies.fireActorProjectile(
-        roomId,
-        origin,
-        direction,
-        { speed: 2, remaining: firearm.range, damage: firearm.damage, visual: 'tracer' },
-        source.id,
-        target.id,
+    const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
+    const firearm = firearms.find((weapon) => {
+      const definition = getAdvancedFirearm(weapon.id);
+      return (
+        distance > 0 &&
+        !definition?.blastRadius &&
+        !definition?.lob &&
+        !definition?.piercing &&
+        (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
+        this.canLawSee(room, origin, destination, weapon.range)
       );
+    });
+    const definition = getAdvancedFirearm(firearm?.id);
+    if (firearm) {
+      if (cooldownActive) return true;
+      const directions = definition ? firearmDirections(definition, direction, direction) : [direction];
+      const flight = definition
+        ? { ...firearmFlight(definition), remaining: firearm.range, damage: firearm.damage }
+        : { speed: 2, remaining: firearm.range, damage: firearm.damage, visual: 'tracer' as const };
+      let fired = false;
+      for (const heading of directions) {
+        if (
+          this.enemies.fireActorProjectile(roomId, origin, heading, flight, source.id, target.id)
+        )
+          fired = true;
+      }
       if (!fired) return false;
     } else {
       // Unarmed creature attacks retain their existing contact behavior.
-      if (sword || distance > 1) return false;
+      if (sword || firearms.length > 0 || distance > 1) return false;
       if (cooldownActive) return true;
     }
     this.actors.registry.update(source.id, (actor) => ({
@@ -15951,7 +15961,11 @@ export class SnakeGame implements QuestRuntime {
         : actor.combat,
       flags: {
         ...actor.flags,
-        actorAttackCooldownUntilMs: nowMs + Math.max(1_500, (firearm?.cooldownRooms ?? 2) * 1_000),
+        actorAttackCooldownUntilMs:
+          nowMs +
+          (definition
+            ? Math.max(750, definition.cooldownMs * 2)
+            : Math.max(1_500, (firearm?.cooldownRooms ?? 2) * 1_000)),
       },
     }));
     this.actors.setActivity(
