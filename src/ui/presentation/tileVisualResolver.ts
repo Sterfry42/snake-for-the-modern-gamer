@@ -12,7 +12,7 @@ export function resolveRenderTile(
   localX = x,
   localY = y,
 ): RenderTile {
-  const decoration = roomDecorationAt(room, localX, localY);
+  const decoration = isSolidTile(tile) ? undefined : roomDecorationAt(room, localX, localY);
   const floor = decoration?.floor !== undefined ? { color: decoration.floor } : resolveFloorVisual(room, tile, x, y);
   const wall = resolveWallVisual(room, tile, x, y);
   return {
@@ -53,7 +53,7 @@ export function resolveFloorVisual(
   if (tile === 'X') {
     return { color: 0x241a30 };
   }
-  if ('WETCKBPLZ'.includes(tile ?? '')) {
+  if (tile && 'WETCKBPLZ'.includes(tile)) {
     return { color: shiftColor(0x6b4a2f, variation) };
   }
   if (tile === 'S') {
@@ -65,7 +65,7 @@ export function resolveFloorVisual(
   if (tile === 'D' || tile === 'N' || tile === 'U' || tile === 'Y') {
     return { color: 0x7f5635 };
   }
-  if ('dthjuxoMRFP'.includes(tile ?? '')) {
+  if (tile && 'dthjuxoMRFP'.includes(tile)) {
     return { color: 0x5d4636 };
   }
   if (tile === 'G') {
