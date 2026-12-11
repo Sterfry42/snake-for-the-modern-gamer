@@ -278,6 +278,23 @@ export class BossManager {
     return false; // not defeated
   }
 
+  /** Shared damage entry point for physical attacks, preserving phase vulnerability. */
+  public damageBoss(bossId: string, damage: number): { applied: number; defeated: boolean } {
+    const boss = this.bosses.get(bossId);
+    if (!boss || boss.health <= 0 || !Number.isFinite(damage) || damage <= 0) {
+      return { applied: 0, defeated: false };
+    }
+    const previous = boss.health;
+    if (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey') {
+      const defeated = this.takePhaseBossDamage(bossId, boss.kind, damage);
+      return { applied: previous - boss.health, defeated };
+    }
+    boss.health = Math.max(0, previous - damage);
+    const defeated = boss.health === 0;
+    if (defeated) this.bosses.delete(bossId);
+    return { applied: previous - boss.health, defeated };
+  }
+
   public takeFreakTurkeyDamage(bossId: string, damage: number): boolean {
     return this.takePhaseBossDamage(bossId, 'freak-turkey', damage);
   }
