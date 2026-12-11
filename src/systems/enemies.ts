@@ -825,10 +825,6 @@ export class EnemyManager {
           }
           lastValid = { roomId, cell };
           if (flight?.lob) continue;
-          if (bullet.actorShot) {
-            if (params.onActorProjectileContact?.(bullet, cell)) continue bulletLoop;
-            continue;
-          }
           const bulletGlobal = localToGlobal(roomId, cell, this.grid);
           const otherPlayer = params.otherPlayers?.find(
             (player) =>
@@ -866,6 +862,10 @@ export class EnemyManager {
               }
             }
             if (!flight?.piercing) continue bulletLoop;
+            continue;
+          }
+          if (bullet.actorShot) {
+            if (params.onActorProjectileContact?.(bullet, cell)) continue bulletLoop;
             continue;
           }
           if (bullet.owner === 'player') {

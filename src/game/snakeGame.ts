@@ -4105,6 +4105,7 @@ export class SnakeGame implements QuestRuntime {
 
   bulletClockStep(): StepResult | null {
     const otherHits = new Map<string, { count: number; damage: number; style: BulletInstance['style'] }>();
+    const factionOccupancy = new Map<string, Map<string, string[]>>();
     const bulletStep = this.enemies.stepBullets({
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       snake: this.getPhysicalSnakeBody(),
@@ -4141,7 +4142,7 @@ export class SnakeGame implements QuestRuntime {
         ),
       onPlayerProjectileWound: (enemy) => this.syncActorFromHostileEnemy(enemy),
       onActorProjectileContact: (bullet, position) =>
-        this.resolveActorProjectileContact(bullet, position),
+        this.resolveActorProjectileContact(bullet, position, factionOccupancy),
       isProjectileBlocked: (room, position) => this.isActorVisionBlocked(room, position),
       getCachedProjectileRoom: (roomId) => this.world.peekCachedRoom(roomId),
       onProjectileBlast: (bullet, position) => this.queueProjectileBlast(bullet, position),
@@ -4161,11 +4162,12 @@ export class SnakeGame implements QuestRuntime {
     hits: number,
     style: BulletInstance['style'],
     damage = 1,
+    hitSource?: string,
   ): StepResult | null {
     const roomsChanged = new Set<string>();
     const currentRoom = this.snake.currentRoomId;
     const appleSnapshot = this.apples.getSnapshot(currentRoom);
-    if (hits <= 0 || !this.applyBulletDamage(hits, style, damage)) {
+    if (hits <= 0 || !this.applyBulletDamage(hits, style, damage, hitSource)) {
       return null;
     }
 
@@ -15558,7 +15560,7 @@ export class SnakeGame implements QuestRuntime {
           continue;
         }
         const tile = room.layout[cell.y]?.[cell.x];
-        if (!tile || this.isSolidTile(tile) || isBlockingTownTile(tile)) {
+        if (!tile || this.isActorVisionBlocked(room, cell) || isBlockingTownTile(tile)) {
           blocked = true;
           laneBlocked = true;
           continue;
@@ -15993,33 +15995,64 @@ export class SnakeGame implements QuestRuntime {
     return true;
   }
 
-  private resolveActorProjectileContact(bullet: BulletInstance, position: Vector2Like): boolean {
+  /** Build a room-local identity index once per bullet clock, not once per pellet/tile. */
+  private getFactionProjectileOccupancy(roomId: string): Map<string, string[]> {
+    const cells = new Map<string, string[]>();
+    const shells = new Set<string>();
+    const add = (actorId: string, position: Vector2Like): void => {
+      const key = vectorKey(position);
+      const occupants = cells.get(key) ?? [];
+      if (!occupants.includes(actorId)) occupants.push(actorId);
+      cells.set(key, occupants);
+    };
+    for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
+      const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
+      if (!this.actors.getActor(actorId)) continue;
+      shells.add(actorId);
+      for (const part of enemy.body?.length ? enemy.body : [enemy.position]) add(actorId, part);
+    }
+    for (const actor of this.actors.getActorsInRoom(roomId)) {
+      if (
+        shells.has(actor.id) ||
+        !actor.presence?.materialized ||
+        actor.presence.roomId !== roomId ||
+        actor.health?.state === 'dead' ||
+        !this.shouldMaterializeActorInRoom(actor, roomId)
+      )
+        continue;
+      add(actor.id, actor.presence.position);
+    }
+    return cells;
+  }
+
+  private resolveActorProjectileContact(
+    bullet: BulletInstance,
+    position: Vector2Like,
+    occupancy: Map<string, Map<string, string[]>>,
+  ): boolean {
     const shot = bullet.actorShot;
     if (!shot) return false;
     const source = this.actors.getActor(shot.sourceActorId);
-    const target = this.actors.getActor(shot.targetActorId);
-    if (
-      !source ||
-      !target?.presence ||
-      target.health?.state === 'dead' ||
-      target.presence.roomId !== bullet.roomId ||
-      target.currentRoomId !== bullet.roomId
-    )
-      return false;
-    const shell = this.enemies
-      .getEnemiesInRoom(bullet.roomId)
-      .find((enemy) => enemy.actorId === target.id);
-    const footprint = shell?.body?.length
-      ? shell.body
-      : [shell?.position ?? target.presence.position];
-    if (!footprint.some((cell) => cell.x === position.x && cell.y === position.y)) return false;
-    return this.applyActorCombatDamage(
-      source,
-      target,
-      bullet.roomId,
-      bullet.flight?.damage ?? 1,
-      'firearm',
-    );
+    if (!source) return false;
+    let cells = occupancy.get(bullet.roomId);
+    if (!cells) {
+      cells = this.getFactionProjectileOccupancy(bullet.roomId);
+      occupancy.set(bullet.roomId, cells);
+    }
+    const occupants = cells.get(vectorKey(position)) ?? [];
+    // Prefer the intended target on an overlapping tile, but allow accidental crossfire.
+    const ids = occupants.includes(shot.targetActorId)
+      ? [shot.targetActorId, ...occupants.filter((id) => id !== shot.targetActorId)]
+      : occupants;
+    for (const id of ids) {
+      if (id === source.id) continue;
+      const target = this.actors.getActor(id);
+      if (!target || target.health?.state === 'dead' || target.currentRoomId !== bullet.roomId)
+        continue;
+      if (this.applyActorCombatDamage(source, target, bullet.roomId, bullet.flight?.damage ?? 1, 'firearm'))
+        return true;
+    }
+    return false;
   }
 
   /** Keep durable Actor health and its materialized combat representations in agreement. */
@@ -16034,8 +16067,16 @@ export class SnakeGame implements QuestRuntime {
       return false;
     }
     const nowRoom = this.getRoomsVisitedCount();
-    const max = Math.max(1, target.health?.max ?? 1);
-    const nextCurrent = Math.max(0, (target.health?.current ?? max) - damage);
+    const shell = this.enemies
+      .getEnemiesInRoom(roomId)
+      .find((enemy) => (enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)) === target.id);
+    const max = Math.max(1, shell?.maxHearts ?? target.health?.max ?? 1);
+    if (shell && shell.potionEffect === 'shield' && (shell.potionTicks ?? 0) > 0) {
+      // Consume the same shield used by all other enemy damage paths.
+      this.enemies.damageEnemyTarget(roomId, shell.id, damage);
+      return true;
+    }
+    const nextCurrent = Math.max(0, (shell?.currentHearts ?? target.health?.current ?? max) - damage);
     this.actors.registry.update(target.id, (actor) => ({
       ...actor,
       health: {
@@ -16053,9 +16094,6 @@ export class SnakeGame implements QuestRuntime {
           ? actor.speech
           : this.createActorSpeech('Help!', 'reactive', source.id, 2_000),
     }));
-    const shell = this.enemies
-      .getEnemiesInRoom(roomId)
-      .find((enemy) => enemy.actorId === target.id);
     if (shell) shell.currentHearts = nextCurrent;
     if (nextCurrent <= 0) {
       if (shell) {
@@ -23623,6 +23661,21 @@ export class SnakeGame implements QuestRuntime {
       });
     }
     this.damageBossesMatching(room.id, matches, damage, undefined, 'melee');
+    for (const player of this.getPlayers()) {
+      if (
+        player.id === this.localPlayerId ||
+        !isPlayerInWorld(player) ||
+        player.snake.currentRoomId !== room.id ||
+        this.getPlayerVehicle(player)?.kind === 'helicopter' ||
+        !player.snake.bodySegments.some((segment) => matches(this.worldToLocalInRoom(room.id, segment)))
+      )
+        continue;
+      const result = this.runForPlayer(player.id, () =>
+        this.resolveBulletClockDamage(1, 'player', damage, 'sword'),
+      );
+      if (result) this.pendingCombatResults.set(player.id, result);
+      if (result?.status === 'dead') player.alive = false;
+    }
     for (const animal of this.animals.getAnimalsInRoom(room.id)) {
       if (matches(animal.position)) this.damageHuntedAnimalAt(room.id, animal.position, damage);
     }
@@ -30497,7 +30550,12 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  private applyBulletDamage(hits: number, style?: BulletInstance['style'], damage = 1): boolean {
+  private applyBulletDamage(
+    hits: number,
+    style?: BulletInstance['style'],
+    damage = 1,
+    hitSource?: string,
+  ): boolean {
     if (!this.isLocalPlayerInWorld() || this.isAirborne() || hits <= 0) {
       return false;
     }
@@ -30509,10 +30567,10 @@ export class SnakeGame implements QuestRuntime {
     }
     const result = this.applyPlayerDamage({
       amount: Math.max(1, damage),
-      source: style ?? 'bullet',
-      extra: { hitStyle: style ?? 'bullet', hitCount: hits },
+      source: hitSource ?? style ?? 'bullet',
+      extra: { hitStyle: hitSource ?? style ?? 'bullet', hitCount: hits },
       invulnTicks: 10,
-      hitSource: style,
+      hitSource: hitSource ?? style,
     });
     return result.killed;
   }

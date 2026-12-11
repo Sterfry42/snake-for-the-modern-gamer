@@ -131,7 +131,7 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(roomId)).toHaveLength(0);
   });
 
-  it('advances faction shots through the shared clock without hitting or crediting players', () => {
+  it('advances faction shots through the shared clock without player kill attribution', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();
     expect(
@@ -148,7 +148,7 @@ describe('EnemyManager', () => {
     const step = () =>
       manager.stepBullets({
         getRoom: () => room,
-        snake: [{ x: 3, y: 5 }],
+        snake: [{ x: 3, y: 6 }],
         currentRoomId: room.id,
         snakeDirection: { x: 1, y: 0 },
         currentPlayerId: 'player',
@@ -167,6 +167,24 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)[0]?.position).toEqual({ x: 4, y: 5 });
     expect(step().bulletHits).toBe(0);
     expect(contacts).toEqual(['3,5', '4,5', '5,5', '6,5']);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
+  it('allows a player to intercept faction crossfire without granting player kill credit', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    manager.fireActorProjectile(room.id, { x: 2, y: 5 }, { x: 1, y: 0 },
+      { speed: 2, remaining: 8, damage: 2 }, 'guard', 'bandit');
+    const result = manager.stepBullets({
+      getRoom: () => room,
+      snake: [{ x: 3, y: 5 }],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      onActorProjectileContact: () => { throw new Error('Player intercepted the shot'); },
+      onPlayerProjectileContact: () => { throw new Error('Not a player-owned shot'); },
+    });
+    expect(result.bulletHits).toBe(1);
+    expect(result.bulletDamage).toBe(2);
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
   });
 
