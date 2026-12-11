@@ -1,3 +1,4 @@
+import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import {
   actorWorldTextureSize,
@@ -1271,7 +1272,8 @@ export class SnakeRenderer {
       '|' +
       (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
-      (room.layer?.kind ?? '') +
+      (room.layer?.templateId ?? '') +
+      '|' + roomDecorationSignature(room) +
       '|' +
       paletteConfig.grid.color +
       ',' +
@@ -1436,8 +1438,11 @@ export class SnakeRenderer {
         const rectX = x * this.grid.cell;
         const rectY = y * this.grid.cell;
         this.renderDiagnostics.staticTileCount += 1;
+        const decoration = roomDecorationAt(room, x, y);
         const villageDressing = villageDressingAt(room.village, x, y, tile);
-        if (villageDressing) {
+        if (decoration?.floor !== undefined) {
+          this.graphics.fillStyle(decoration.floor, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        } else if (villageDressing) {
           this.drawVillageDressingTile(rectX, rectY, villageDressing, x, y);
         } else if (tile === '.' && roadCells?.has(`${x},${y}`)) {
           const color = (x + y) % 3 === 0 ? 0x68675f : 0x62625b;
@@ -1964,6 +1969,12 @@ export class SnakeRenderer {
           this.wallGraphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
           this.wallGraphics.lineStyle(2, room.wallOutlineColor, 0.85);
           this.wallGraphics.strokeRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        }
+        const material = structureBarrierMaterial(room, x, y);
+        if (material) {
+          for (const mark of structureBarrierMarks(material, this.grid.cell)) {
+            this.wallGraphics.fillStyle(mark.color, mark.alpha).fillRect(rectX + mark.x, rectY + mark.y, mark.width, mark.height);
+          }
         }
       }
     }
@@ -2856,7 +2867,8 @@ export class SnakeRenderer {
     const scenery: RoomScenerySprite[] = [];
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
-        const variant = furnitureVariantForTile(room.layout[y][x]);
+        const decoration = roomDecorationAt(room, x, y);
+        const variant = decoration ? decoration.variant : furnitureVariantForTile(room.layout[y][x]);
         if (variant) {
           scenery.push({
             x,
