@@ -651,6 +651,7 @@ interface BanditRaidRuntimeState {
   banditEnemyIds: string[];
   banditsKilled: number;
   banditsEaten: number;
+  banditsDefeatedByNpc?: number;
   startedAtRoom: number;
   aftermathRecorded?: boolean;
 }
@@ -12344,7 +12345,7 @@ export class SnakeGame implements QuestRuntime {
       return null;
     }
     const room = this.world.getRoom(raid.targetRoomId);
-    const state = this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(raid.eventId)) ?? {
+    const state: BanditRaidRuntimeState = this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(raid.eventId)) ?? {
       eventId: raid.eventId,
       roomId: raid.targetRoomId,
       banditEnemyIds: [],
@@ -12352,18 +12353,21 @@ export class SnakeGame implements QuestRuntime {
       banditsEaten: 0,
       startedAtRoom: this.getRoomsVisitedCount(),
     };
-    const defeated = Math.max(input.casualties ?? raid.casualties, state.banditsKilled);
+    const playerDefeats = state.banditsKilled + state.banditsEaten;
+    const defeated = Math.max(
+      input.casualties ?? raid.casualties,
+      playerDefeats + (state.banditsDefeatedByNpc ?? 0),
+    );
     const aftermath = this.factionEvents.recordRaidAftermath({
       roomId: raid.targetRoomId,
       townId: raid.townId,
       createdAt: this.getRoomsVisitedCount(),
       banditsKilled: defeated,
       banditsEaten: state.banditsEaten,
-      playerHelped: defeated > 0,
+      playerHelped: playerDefeats > 0,
     });
     const nextState = {
       ...state,
-      banditsKilled: defeated,
       aftermathRecorded: true,
     } satisfies BanditRaidRuntimeState;
     const nextRaid: ApproachingBanditRaidState = {
@@ -12830,7 +12834,7 @@ export class SnakeGame implements QuestRuntime {
       roomId: room.id,
       townId: room.town?.id ?? room.goblinCamp?.id,
       createdAt: this.getRoomsVisitedCount(),
-      banditsKilled: state.banditsKilled + state.banditsEaten,
+      banditsKilled: state.banditsKilled + state.banditsEaten + (state.banditsDefeatedByNpc ?? 0),
       banditsEaten: state.banditsEaten,
       playerHelped: state.banditsKilled + state.banditsEaten > 0,
     });
@@ -12841,11 +12845,17 @@ export class SnakeGame implements QuestRuntime {
       message:
         state.banditsEaten > 0
           ? `The raid is over. The bandits learned about emergency medicine.`
-          : `The raid is over. Everyone is deciding how grateful to sound.`,
+          : state.banditsKilled > 0
+            ? `The raid is over. Everyone is deciding how grateful to sound.`
+            : `The raid is over. The town is counting the damage.`,
     });
   }
 
-  private noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void {
+  private noteBanditRaidDefeat(
+    enemy: EnemyInstance,
+    eaten: boolean,
+    creditedToPlayer = true,
+  ): void {
     for (const event of this.factionEvents.getEventsForRoom(enemy.roomId, 12)) {
       if (event.type !== 'raid-active') {
         continue;
@@ -12857,8 +12867,9 @@ export class SnakeGame implements QuestRuntime {
       }
       this.setFlag(key, {
         ...state,
-        banditsKilled: state.banditsKilled + (eaten ? 0 : 1),
-        banditsEaten: state.banditsEaten + (eaten ? 1 : 0),
+        banditsKilled: state.banditsKilled + (creditedToPlayer && !eaten ? 1 : 0),
+        banditsEaten: state.banditsEaten + (creditedToPlayer && eaten ? 1 : 0),
+        banditsDefeatedByNpc: (state.banditsDefeatedByNpc ?? 0) + (creditedToPlayer ? 0 : 1),
       } satisfies BanditRaidRuntimeState);
       return;
     }
@@ -16047,7 +16058,11 @@ export class SnakeGame implements QuestRuntime {
       .find((enemy) => enemy.actorId === target.id);
     if (shell) shell.currentHearts = nextCurrent;
     if (nextCurrent <= 0) {
-      if (shell) this.enemies.removeEnemy(shell.id);
+      if (shell) {
+        this.markEnemyActorDefeated(shell, false, false);
+        this.noteBanditRaidDefeat(shell, false, false);
+        this.enemies.removeEnemy(shell.id);
+      }
       const body = this.getNpcBodiesInRoom(roomId).find((entry) => entry.actorId === target.id);
       if (body) this.removeNpcBody(body.relationshipId);
       const latestSource = this.actors.getActor(source.id);

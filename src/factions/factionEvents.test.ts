@@ -69,6 +69,23 @@ describe('FactionEventSystem', () => {
     ).toBeDefined();
   });
 
+  it('records defender victories without crediting the player', () => {
+    const factions = new FactionEventSystem();
+    const event = factions.recordRaidAftermath({
+      roomId: '0,0,0',
+      townId: 'eastmere',
+      createdAt: 5,
+      banditsKilled: 3,
+      banditsEaten: 0,
+      playerHelped: false,
+    });
+    expect(event.flags?.banditsKilled).toBe(3);
+    expect(event.flags?.playerHelped).toBe(false);
+    expect(event.tags).toContain('defenders-held');
+    expect(event.tags).not.toContain('player-helped');
+    expect(event.summary).toContain('without the snake');
+  });
+
   it('moves events through aftermath and resolved phases', () => {
     const factions = new FactionEventSystem();
     const event = factions.createEvent({
