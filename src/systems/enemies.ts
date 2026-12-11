@@ -144,6 +144,7 @@ interface EnemyStepParams {
   currentRoomId: string;
   snakeDirection: Vector2Like;
   currentPlayerId?: string;
+  factionHandledEnemyIds?: ReadonlySet<string>;
   otherPlayers?: readonly { id: string; roomId: string; body: readonly Vector2Like[] }[];
   onOtherPlayerBulletHit?: (
     playerId: string,
@@ -951,6 +952,10 @@ export class EnemyManager {
     occupied.add(`${headLocal.x},${headLocal.y}`);
 
     for (let enemy of roomEnemies) {
+      if (params.factionHandledEnemyIds?.has(enemy.id)) {
+        nextEnemies.push(enemy);
+        continue;
+      }
       enemy = withBanditArcana(enemy);
       const firearm = getBanditFirearm(enemy);
       if (firearm && enemy.firearmId === undefined) enemy = { ...enemy, firearmId: firearm.id };
@@ -1437,6 +1442,19 @@ export class EnemyManager {
       owner: 'player',
       ownerPlayerId,
       style: 'player',
+    });
+  }
+
+  fireNpcProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+  ): boolean {
+    if (flight.blastRadius || flight.lob || flight.piercing) return false;
+    return this.enqueueAdvancedProjectile(roomId, origin, direction, flight, {
+      owner: 'enemy',
+      style: 'npc-hostile',
     });
   }
 
