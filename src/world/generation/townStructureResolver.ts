@@ -246,7 +246,7 @@ function getTownGateOffsets(placement: MultiRoomStructurePlacement, footprint: H
 }
 
 export function getHumanTownFootprint(placement: MultiRoomStructurePlacement): HumanTownFootprint {
-  if (isModularTownLayout(placement.layoutId))
+  if (isModularTownLayout(placement.layoutId)) {
     const orientation = positiveMod(placement.seed, 8);
     const key = `${placement.layoutId}:${orientation}`;
     const cached = modularFootprints.get(key);
@@ -254,6 +254,7 @@ export function getHumanTownFootprint(placement: MultiRoomStructurePlacement): H
     const footprint = modularFootprint(placement.layoutId, orientation);
     modularFootprints.set(key, footprint);
     return footprint;
+  }
   if (!placement.layoutId || placement.layoutId === 'compact')
     return footprintForSeed(placement.seed);
   const horizontal = placement.layoutId === 'linear-east-west';
