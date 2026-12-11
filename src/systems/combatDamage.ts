@@ -8,7 +8,7 @@ export interface CombatTarget {
   position: Vector2Like;
 }
 
-export type CombatDamageSource = 'gun' | 'bomb' | 'car' | 'spell';
+export type CombatDamageSource = 'gun' | 'bomb' | 'car' | 'spell' | 'melee';
 
 export interface CombatDamageRequest {
   target: CombatTarget;

@@ -3159,7 +3159,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.isDirty = true;
         return;
       }
-      if (!this.snakeGame.hasAdvancedFirearmEquipped()) {
+      if (!this.snakeGame.hasAdvancedFirearmEquipped() && !this.snakeGame.hasPlayerMeleeEquipped()) {
         const actor = this.snakeGame
           .getActorsInCurrentRoom()
           .find(
@@ -3246,7 +3246,12 @@ export default class SnakeScene extends Phaser.Scene {
       let presentationId: number | undefined;
       if (head && armed && this.remoteConnectionStatus === 'connected') {
         const world = this.tileToWorld(head);
-        if (gun && !bomb && !this.snakeGame.hasAdvancedFirearmEquipped()) {
+        if (
+          gun &&
+          !bomb &&
+          !this.snakeGame.hasAdvancedFirearmEquipped() &&
+          !this.snakeGame.hasPlayerMeleeEquipped()
+        ) {
           presentationId = ++this.nextShotPresentationId;
           this.predictedShots.add(presentationId);
           if (this.predictedShots.size > 64) {
@@ -13354,13 +13359,21 @@ export default class SnakeScene extends Phaser.Scene {
       roomId: string;
       dx: number;
       dy: number;
-      style?: 'bullet' | 'football';
+      style?: 'bullet' | 'football' | 'sword';
+      cells?: Vector2Like[];
       presentationId?: number;
     }>('ui.playerShot');
     if (playerShot) {
       const world = this.tileToWorldInRoom({ x: playerShot.x, y: playerShot.y }, playerShot.roomId);
       if (playerShot.style === 'football') {
         this.juice.footballShot(world.x, world.y, playerShot.dx, playerShot.dy);
+      } else if (playerShot.style === 'sword') {
+        if (playerShot.roomId === this.currentRoomId) {
+          this.juice.playerSword(
+            (playerShot.cells ?? []).map((cell) => this.tileToWorldLocalInRoom(cell)),
+            this.grid.cell,
+          );
+        }
       } else if (
         playerShot.presentationId === undefined ||
         !this.predictedShots.delete(playerShot.presentationId)

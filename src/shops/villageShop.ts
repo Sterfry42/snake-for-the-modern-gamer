@@ -7,6 +7,7 @@ import { getLocatorItemId } from '../world/biomeLocators.js';
 import { FISH_SHOP_SELL_OFFERS } from '../fishing/fishingShopOffers.js';
 import { HELL_ESCAPE_ITEM_ID } from '../world/hellDepth.js';
 import { ADVANCED_FIREARMS } from '../systems/firearmCatalog.js';
+import { PLAYER_SABRE } from '../systems/meleeCatalog.js';
 
 export const ALL_VILLAGE_SHOP_STYLE_IDS = [
   'classic',
@@ -112,6 +113,13 @@ function firearmOffers(blackMarket: boolean): VillageShopEquipmentOffer[] {
 
 export const VILLAGE_SHOP_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
   ...firearmOffers(false),
+  {
+    id: PLAYER_SABRE.id,
+    itemId: PLAYER_SABRE.id,
+    price: PLAYER_SABRE.price,
+    slot: 'weapon',
+    note: PLAYER_SABRE.description,
+  },
   {
     id: 'half-price-revolver',
     itemId: 'weapon-market-revolver',

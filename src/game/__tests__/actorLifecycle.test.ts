@@ -85,6 +85,55 @@ describe('Actor simulation lifecycle', () => {
     expect(JSON.stringify(game.getActorSystem().toSaveData())).toBe(before);
   });
 
+  it('dispatches an equipped Iron Sabre through the authoritative fire action with a cooldown', () => {
+    const game = createGame();
+    game.addItem('weapon-iron-sabre');
+    expect(game.getInventory().equip('weapon-iron-sabre')).toBe(true);
+    expect(game.hasPlayerMeleeEquipped()).toBe(true);
+    game.setFlag('timeMs', 0);
+
+    expect(game.firePlayerShot({ x: 1, y: 1 })).toBe(false);
+    expect(game.firePlayerShot({ x: 1, y: 0 })).toBe(true);
+    expect(game.getFlag('ui.playerShot')).toMatchObject({ style: 'sword' });
+    expect(game.firePlayerShot({ x: 1, y: 0 })).toBe(false);
+    game.setFlag('timeMs', 2_000);
+    expect(game.firePlayerShot({ x: 1, y: 0 })).toBe(true);
+  });
+
+  it('damages an enemy in the actual sword footprint using the melee modifier', () => {
+    const game = createGame();
+    game.addItem('weapon-iron-sabre');
+    expect(game.getInventory().equip('weapon-iron-sabre')).toBe(true);
+    const roomId = game.getCurrentRoom().id;
+    const directions = [
+      { x: 1, y: 0 },
+      { x: -1, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: -1 },
+    ];
+    let chosen: { direction: { x: number; y: number }; cell: { x: number; y: number } } | undefined;
+    for (const [index, direction] of directions.entries()) {
+      game.setFlag('timeMs', index * 2_000);
+      expect(game.firePlayerShot(direction)).toBe(true);
+      const cell = game.getFlag<{ cells: { x: number; y: number }[] }>('ui.playerShot')?.cells[0];
+      if (cell) {
+        chosen = { direction, cell };
+        break;
+      }
+    }
+    if (!chosen) throw new Error('Expected a reachable sword cell in the starting room');
+    const enemy = game.spawnDuelistForTest(roomId, chosen.cell, {
+      id: 'sabre-test-enemy',
+      hearts: 20,
+    });
+    game.setFlag('timeMs', 10_000);
+
+    expect(game.firePlayerShot(chosen.direction)).toBe(true);
+    expect(game.getEnemies(roomId).find((entry) => entry.id === enemy.id)?.currentHearts).toBe(
+      20 - Math.max(1, 2 + game.getSpecialGameplayModifiers().meleeDamageBonus),
+    );
+  });
+
   it('advances exactly once per explicit Actor clock call regardless of intervening reads', async () => {
     const game = createGame();
 

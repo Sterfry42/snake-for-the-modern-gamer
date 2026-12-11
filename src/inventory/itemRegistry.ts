@@ -5,6 +5,7 @@ import { generateStructureLocatorItems } from '../world/structureLocators.js';
 import { getRestaurantFoods } from '../shops/restaurants.js';
 import { SPELL_TOMES } from '../systems/spells/spellTomes.js';
 import { ADVANCED_FIREARMS } from '../systems/firearmCatalog.js';
+import { PLAYER_SABRE } from '../systems/meleeCatalog.js';
 
 const RESTAURANT_FOOD_ITEMS: readonly Item[] = getRestaurantFoods().map((food) => ({
   id: food.id,
@@ -96,6 +97,13 @@ export const ITEMS: readonly Item[] = [
       gunEnabled: true,
       tickDelayScalar: 1.08,
     },
+  },
+  {
+    id: PLAYER_SABRE.id,
+    name: PLAYER_SABRE.name,
+    description: PLAYER_SABRE.description,
+    kind: 'equipment',
+    slot: 'weapon',
   },
   ...ADVANCED_FIREARMS.map(
     (weapon): Item => ({
@@ -1702,6 +1710,7 @@ const CHEST_LOOT_ITEM_IDS = [
   'weapon-shotgun',
   'weapon-sniper',
   'weapon-machine-gun',
+  PLAYER_SABRE.id,
   'boots-quick',
   'boots-heavy',
   'boots-swim-fins',
