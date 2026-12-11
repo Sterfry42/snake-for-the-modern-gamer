@@ -154,6 +154,22 @@ describe('vehicle runtime', () => {
     expect(menu?.options.some((option) => option.id === 'shop')).toBe(true);
   });
 
+  it('damages a boss once per car impact even when several body cells overlap', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const room = game.getCurrentRoom();
+    game.spawnInsultedAngelBoss();
+    const boss = game.getBosses(room.id).find((candidate) => candidate.kind === 'angel')!;
+    const cells = boss.body.map((cell) => ({ ...cell }));
+    const original = boss.health;
+    game.damageCarImpactAt(room.id, [cells[0]!]);
+    const singleDamage = original - boss.health;
+    expect(singleDamage).toBeGreaterThan(0);
+    const afterFirst = boss.health;
+    game.damageCarImpactAt(room.id, cells);
+    expect(afterFirst - boss.health).toBe(singleDamage);
+  });
+
   it('returns empty vehicle impact telemetry when no entity was hit', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.reset();

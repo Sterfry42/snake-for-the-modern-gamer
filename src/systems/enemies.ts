@@ -1072,9 +1072,12 @@ export class EnemyManager {
                     : (snakeCharging ? 7 : 5) + Math.floor(this.rng() * 5);
       }
 
+      const adjacentToHead =
+        Math.abs(position.x - headLocal.x) + Math.abs(position.y - headLocal.y) === 1;
       if (
         nextCooldown <= 0 &&
         !snakeCharging &&
+        !(adjacentToHead && canHumanoidSlash(enemy.encounterKind)) &&
         enemy.encounterKind !== 'shark' &&
         ((!bandit && enemy.arcaneRole !== 'wizard') || track?.visible)
       ) {
@@ -1116,8 +1119,6 @@ export class EnemyManager {
       }
 
       const trackedAim = this.resolveAimDirection(position, headLocal) ?? aimDirection;
-      const adjacentToHead =
-        Math.abs(position.x - headLocal.x) + Math.abs(position.y - headLocal.y) === 1;
       if (adjacentToHead && canHumanoidSlash(enemy.encounterKind) && nextCooldown <= 0) {
         meleeHits += 1;
         meleeHitStyle =

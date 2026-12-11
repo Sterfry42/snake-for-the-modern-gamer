@@ -128,6 +128,69 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(roomId)).toHaveLength(0);
   });
 
+  it('sweeps a fast projectile through an enemy instead of tunneling past it', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 4, y: 5 }, 'Target', 3);
+    manager.fireAdvancedProjectile(
+      room.id,
+      { x: 1, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 6, remaining: 20, damage: 3 },
+      'shooter',
+    );
+    const result = manager.stepBullets({
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+    });
+    expect(result.defeatedEnemies?.map((target) => target.id)).toEqual([enemy.id]);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
+  it('detonates a rocket at a blocking tile instead of crossing it', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const rows = room.layout.map((row) => row.split(''));
+    rows[5]![4] = '#';
+    room.layout = rows.map((row) => row.join(''));
+    manager.fireAdvancedProjectile(
+      room.id,
+      { x: 1, y: 5 },
+      { x: 1, y: 0 },
+      { speed: 6, remaining: 20, damage: 4, blastRadius: 4 },
+      'shooter',
+    );
+    const impacts: Array<{ x: number; y: number }> = [];
+    manager.stepBullets({
+      getRoom: () => room,
+      snake: [],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+      onProjectileBlast: (_, position) => impacts.push(position),
+    });
+    expect(impacts).toEqual([{ x: 4, y: 5 }]);
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(0);
+  });
+
+  it('lets a small charging snake get shot by a bandit at range', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.arcaneRole = 'ordinary';
+    enemy.carriedPotion = null;
+    enemy.fireCooldown = 0;
+    enemy.moveCooldown = 2;
+    manager.stepEnemies({
+      getRoom: () => room,
+      snake: [{ x: 2, y: 5 }],
+      currentRoomId: room.id,
+      snakeDirection: { x: 1, y: 0 },
+    });
+    expect(manager.getBulletsInRoom(room.id)).toHaveLength(1);
+  });
+
   it('preserves supplied actor ids for hostile NPC spawns', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
 

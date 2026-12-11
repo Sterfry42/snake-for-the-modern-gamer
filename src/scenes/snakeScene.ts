@@ -3157,7 +3157,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.isDirty = true;
         return;
       }
-      {
+      if (!this.snakeGame.hasAdvancedFirearmEquipped()) {
         const actor = this.snakeGame
           .getActorsInCurrentRoom()
           .find(
