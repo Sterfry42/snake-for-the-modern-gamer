@@ -147,10 +147,11 @@ import {
 import { ManeuverController } from '../maneuvers/maneuverController.js';
 import type { ManeuverId, ManeuverUseResult } from '../maneuvers/maneuverTypes.js';
 import { BossManager, type BossEvent } from '../systems/boss.js';
-import { firearmDirections, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
 import {
   EnemyManager,
   withBanditArcana,
+  getBanditFirearm,
   type BulletInstance,
   type EnemyInstance,
 } from '../systems/enemies.js';
@@ -4124,8 +4125,12 @@ export class SnakeGame implements QuestRuntime {
         this.withProjectileOwner(bullet.ownerPlayerId, () =>
           this.resolveProjectileWorldContact(bullet, position),
         ),
-      onPlayerProjectileDefeat: (enemy, ownerPlayerId) =>
-        this.withProjectileOwner(ownerPlayerId, () => this.handlePlayerBulletDefeats([enemy])),
+      onPlayerProjectileDefeat: (enemy, ownerPlayerId, bullet) =>
+        this.withProjectileOwner(ownerPlayerId, () =>
+          bullet?.magic ? this.handleSpellDefeats([enemy]) : this.handlePlayerBulletDefeats([enemy]),
+        ),
+      onPlayerProjectileWound: (enemy) => this.syncActorFromHostileEnemy(enemy),
+      isProjectileBlocked: (room, position) => this.isActorVisionBlocked(room, position),
       onProjectileBlast: (bullet, position) => this.queueProjectileBlast(bullet, position),
     });
     this.handlePlayerBulletDefeats(bulletStep.defeatedEnemies ?? []);
@@ -6851,6 +6856,8 @@ export class SnakeGame implements QuestRuntime {
           method: 'bomb',
           roomId: bomb.roomId,
         });
+      } else if (hit.hit) {
+        this.syncActorFromHostileEnemy(enemy);
       }
     }
   }
@@ -9428,6 +9435,8 @@ export class SnakeGame implements QuestRuntime {
     const arcana = withBanditArcana(enemy);
     if (arcana.carriedPotion) this.addItem(arcana.carriedPotion, 1);
     if (arcana.arcaneTome) this.addItem('spell-tome-firebolt', 1);
+    const firearm = getBanditFirearm(enemy);
+    if (firearm) this.addItem(firearm.id, 1);
   }
 
   /** Every open merchant buys saleable inventory; their specialty can improve the quote. */
@@ -23239,12 +23248,7 @@ export class SnakeGame implements QuestRuntime {
           room.id,
           localHead,
           heading,
-          {
-            speed: firearm.speed,
-            remaining: firearm.range,
-            damage: firearm.damage,
-            blastRadius: firearm.blastRadius,
-          },
+          firearmFlight(firearm),
           this.localPlayerId,
         );
       }
@@ -23473,6 +23477,11 @@ export class SnakeGame implements QuestRuntime {
           method: 'bomb',
           roomId,
         });
+      }
+    } else if (hit.hit) {
+      for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
+        if (enemy.position.x === position.x && enemy.position.y === position.y)
+          this.syncActorFromHostileEnemy(enemy);
       }
     }
   }
@@ -24760,6 +24769,8 @@ export class SnakeGame implements QuestRuntime {
 
   private handleSpellDefeats(defeated: readonly EnemyInstance[]): void {
     for (const enemy of defeated) {
+      this.markEnemyActorDefeated(enemy);
+      this.noteBanditRaidDefeat(enemy, false);
       this.setFlag('achievement.enemyDefeated', { enemyId: enemy.id, method: 'spell' });
       const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
       this.emitWorldEvent({

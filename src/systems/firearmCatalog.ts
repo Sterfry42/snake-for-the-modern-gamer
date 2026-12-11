@@ -11,6 +11,7 @@ export interface FirearmDefinition {
   range: number;
   damage: number;
   blastRadius?: number;
+  visual: 'pellet' | 'tracer' | 'rocket';
   cooldownMs: number;
   price: number;
   blackMarket: boolean;
@@ -27,6 +28,7 @@ export const ADVANCED_FIREARMS: readonly FirearmDefinition[] = [
     speed: 2,
     range: 6,
     damage: 1,
+    visual: 'pellet',
     cooldownMs: 650,
     price: 96,
     blackMarket: false,
@@ -40,6 +42,7 @@ export const ADVANCED_FIREARMS: readonly FirearmDefinition[] = [
     speed: 6,
     range: 40,
     damage: 3,
+    visual: 'tracer',
     cooldownMs: 1100,
     price: 180,
     blackMarket: false,
@@ -54,13 +57,14 @@ export const ADVANCED_FIREARMS: readonly FirearmDefinition[] = [
     range: 24,
     damage: 4,
     blastRadius: 4,
+    visual: 'rocket',
     cooldownMs: 1800,
     price: 320,
     blackMarket: true,
   },
 ];
 
-export function getAdvancedFirearm(id: string | undefined): FirearmDefinition | undefined {
+export function getAdvancedFirearm(id: string | null | undefined): FirearmDefinition | undefined {
   return ADVANCED_FIREARMS.find((weapon) => weapon.id === id);
 }
 
@@ -76,4 +80,15 @@ export function firearmDirections(
     x: Math.cos(angle + offset),
     y: Math.sin(angle + offset),
   }));
+}
+
+/** The same projectile payload drives player and NPC versions of a firearm. */
+export function firearmFlight(weapon: FirearmDefinition) {
+  return {
+    speed: weapon.speed,
+    remaining: weapon.range,
+    damage: weapon.damage,
+    blastRadius: weapon.blastRadius,
+    visual: weapon.visual,
+  };
 }

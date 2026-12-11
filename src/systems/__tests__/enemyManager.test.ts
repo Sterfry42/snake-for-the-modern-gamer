@@ -191,6 +191,32 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)).toHaveLength(1);
   });
 
+  it('telegraphs a shotgun and fires the same five-pellet payload as the player', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.arcaneRole = 'ordinary';
+    enemy.carriedPotion = null;
+    enemy.firearmId = 'weapon-shotgun';
+    enemy.fireCooldown = 0;
+    enemy.moveCooldown = 2;
+    const step = (x: number, y: number) =>
+      manager.stepEnemies({
+        getRoom: () => room,
+        snake: [{ x, y }],
+        currentRoomId: room.id,
+        snakeDirection: { x: 1, y: 0 },
+      });
+    step(2, 5);
+    expect(manager.getEnemiesInRoom(room.id)[0]?.firearmAction?.direction).toEqual({ x: -1, y: 0 });
+    for (let tick = 0; tick < 4; tick += 1) step(6, 10);
+    const shots = manager.getBulletsInRoom(room.id);
+    expect(shots).toHaveLength(5);
+    expect(shots.every((shot) => shot.flight?.visual === 'pellet' && shot.owner === 'enemy')).toBe(true);
+    expect(shots[2]?.direction.x).toBeCloseTo(-1);
+    expect(shots[2]?.direction.y).toBeCloseTo(0);
+  });
+
   it('preserves supplied actor ids for hostile NPC spawns', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
 

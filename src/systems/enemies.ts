@@ -18,6 +18,12 @@ import { getBiomeDefinition, getBiomeEnemySpawnChance } from '../world/biomes.js
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { isSolidTile } from '../world/tiles.js';
 import { normalizedAim, projectileCell, traceProjectileCells } from './projectileGeometry.js';
+import {
+  firearmDirections,
+  firearmFlight,
+  getAdvancedFirearm,
+  type FirearmDefinition,
+} from './firearmCatalog.js';
 
 export interface EnemyInstance {
   id: string;
@@ -36,6 +42,8 @@ export interface EnemyInstance {
   carriedPotion?: 'potion-shield' | 'potion-speed-boost' | null;
   arcaneTome?: boolean;
   arcaneAction?: { kind: 'firebolt' | 'drink'; ticks: number; direction?: Vector2Like };
+  firearmId?: string | null;
+  firearmAction?: { direction: Vector2Like; ticks: number; duration: number };
   potionTicks?: number;
   potionEffect?: 'shield' | 'speed';
   lastKnownPlayerPosition?: Vector2Like;
@@ -68,6 +76,7 @@ export interface BulletInstance {
     remaining: number;
     damage: number;
     blastRadius?: number;
+    visual?: FirearmDefinition['visual'];
   };
   style?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'goblin' | 'player';
 }
@@ -98,6 +107,16 @@ export function withBanditArcana(enemy: EnemyInstance): EnemyInstance {
   };
 }
 
+/** Stable, deliberately uncommon weapons. Wizards keep their existing spell attacks. */
+export function getBanditFirearm(enemy: EnemyInstance): FirearmDefinition | undefined {
+  if (!isBanditEnemy(enemy) || withBanditArcana(enemy).arcaneRole === 'wizard') return undefined;
+  if (enemy.firearmId !== undefined) return getAdvancedFirearm(enemy.firearmId);
+  const roll = stableStringHashPositive((enemy.actorId ?? enemy.id) + ':firearm') % 100;
+  return getAdvancedFirearm(
+    roll < 12 ? 'weapon-shotgun' : roll < 16 ? 'weapon-sniper' : undefined,
+  );
+}
+
 export interface DuelBossDisplay {
   id: string;
   name: string;
@@ -126,7 +145,9 @@ interface EnemyStepParams {
   ) => void;
   onPlayerProjectileContact?: (bullet: BulletInstance, position: Vector2Like) => boolean;
   onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
-  onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string) => void;
+  onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string, bullet?: BulletInstance) => void;
+  onPlayerProjectileWound?: (enemy: EnemyInstance) => void;
+  isProjectileBlocked?: (room: RoomSnapshot, position: Vector2Like) => boolean;
 }
 
 interface EnemyStepResult {
@@ -753,7 +774,11 @@ export class EnemyManager {
             blast(lastValid);
             continue bulletLoop;
           }
-          if (room.layout[cell.y]?.[cell.x] === '#' || room.layout[cell.y]?.[cell.x] === '%') {
+          if (
+            room.layout[cell.y]?.[cell.x] === '#' ||
+            room.layout[cell.y]?.[cell.x] === '%' ||
+            (flight && params.isProjectileBlocked?.(room, cell))
+          ) {
             blast(cell);
             continue bulletLoop;
           }
@@ -797,8 +822,10 @@ export class EnemyManager {
                 const defeated = this.damageEnemyById(roomId, hitEnemy.id, amount);
                 if (defeated) {
                   if (params.onPlayerProjectileDefeat)
-                    params.onPlayerProjectileDefeat(defeated, bullet.ownerPlayerId);
+                    params.onPlayerProjectileDefeat(defeated, bullet.ownerPlayerId, bullet);
                   else defeatedEnemies.push(defeated);
+                } else {
+                  params.onPlayerProjectileWound?.(hitEnemy);
                 }
               }
               continue bulletLoop;
@@ -853,6 +880,8 @@ export class EnemyManager {
 
     for (let enemy of roomEnemies) {
       enemy = withBanditArcana(enemy);
+      const firearm = getBanditFirearm(enemy);
+      if (firearm && enemy.firearmId === undefined) enemy = { ...enemy, firearmId: firearm.id };
       if ((enemy.potionTicks ?? 0) > 0) enemy = { ...enemy, potionTicks: enemy.potionTicks! - 1 };
       if (this.farm?.carrying?.(enemy.id)) {
         occupied.delete(`${enemy.position.x},${enemy.position.y}`);
@@ -974,6 +1003,39 @@ export class EnemyManager {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
         if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
       }
+      if (enemy.firearmAction) {
+        const action = enemy.firearmAction;
+        if (firearm && action.ticks > 1) {
+          nextEnemies.push({
+            ...enemy,
+            firearmAction: { ...action, ticks: action.ticks - 1 },
+          });
+          continue;
+        }
+        if (firearm) {
+          const bullets = this.bullets.get(currentRoomId) ?? [];
+          for (const direction of firearmDirections(firearm, action.direction, action.direction)) {
+            bullets.push({
+              id: `bullet-${this.idCounter++}`,
+              roomId: currentRoomId,
+              position: { ...enemy.position },
+              direction,
+              owner: 'enemy',
+              style: enemy.encounterKind === 'npc-hostile' ? 'npc-hostile' : 'enemy',
+              flight: firearmFlight(firearm),
+            });
+          }
+          this.bullets.set(currentRoomId, bullets);
+          nextEnemies.push({
+            ...enemy,
+            firearmAction: undefined,
+            flashTicks: 2,
+            fireCooldown: firearm.aim === 'free' ? 20 : 12,
+          });
+          continue;
+        }
+        enemy = { ...enemy, firearmAction: undefined };
+      }
       if (enemy.arcaneAction) {
         const action = enemy.arcaneAction;
         if (action.ticks > 1) {
@@ -1081,7 +1143,22 @@ export class EnemyManager {
         enemy.encounterKind !== 'shark' &&
         ((!bandit && enemy.arcaneRole !== 'wizard') || track?.visible)
       ) {
-        const shot = this.tryCreateShot({ ...enemy, position }, headLocal, room);
+        if (firearm) {
+          const heading = this.getFirearmHeading(firearm, position, headLocal, room);
+          if (heading) {
+            const duration = firearm.aim === 'free' ? 6 : 4;
+            nextEnemies.push({
+              ...enemy,
+              position,
+              moveCooldown,
+              aimDirection: heading,
+              firearmAction: { direction: heading, ticks: duration, duration },
+            });
+            occupied.add(`${position.x},${position.y}`);
+            continue;
+          }
+        }
+        const shot = firearm ? null : this.tryCreateShot({ ...enemy, position }, headLocal, room);
         if (shot && enemy.arcaneRole === 'wizard') {
           nextEnemies.push({
             ...enemy,
@@ -1460,6 +1537,36 @@ export class EnemyManager {
       }
     }
     return false;
+  }
+
+  private getFirearmHeading(
+    firearm: FirearmDefinition,
+    from: Vector2Like,
+    target: Vector2Like,
+    room: RoomSnapshot,
+  ): Vector2Like | undefined {
+    const delta = { x: target.x - from.x, y: target.y - from.y };
+    const distance = Math.hypot(delta.x, delta.y);
+    if (distance <= 0 || distance > firearm.range) return undefined;
+    const aim = normalizedAim(delta);
+    if (!aim) return undefined;
+    const cardinal =
+      Math.abs(delta.x) >= Math.abs(delta.y)
+        ? { x: Math.sign(delta.x), y: 0 }
+        : { x: 0, y: Math.sign(delta.y) };
+    const heading = firearm.aim === 'free' ? aim : cardinal;
+    if (firearm.aim === 'cardinal' && heading.x * aim.x + heading.y * aim.y < Math.cos(0.46))
+      return undefined;
+    if (
+      traceProjectileCells(from, target).some(
+        (cell) =>
+          room.layout[cell.y]?.[cell.x] === '#' ||
+          room.layout[cell.y]?.[cell.x] === '%' ||
+          this.farm?.isSolid(room, cell.x, cell.y),
+      )
+    )
+      return undefined;
+    return heading;
   }
 
   private tryCreateShot(
