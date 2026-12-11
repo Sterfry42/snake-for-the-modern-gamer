@@ -14112,7 +14112,6 @@ export class SnakeGame implements QuestRuntime {
         !this.isHostileHumanoidEnemy(enemy) ||
         enemy.encounterKind === 'duelist' ||
         enemy.body?.length ||
-        withBanditArcana(enemy).arcaneRole === 'wizard' ||
         this.farming.carrying(enemy.id)
       )
         continue;
@@ -14130,12 +14129,23 @@ export class SnakeGame implements QuestRuntime {
       )
         continue;
       handled.add(enemy.id);
+      Object.assign(enemy, withBanditArcana(enemy));
+      enemy.flashTicks = Math.max(0, enemy.flashTicks - 1);
       if ((enemy.potionTicks ?? 0) > 0) enemy.potionTicks = (enemy.potionTicks ?? 0) - 1;
       if ((enemy.chillTicks ?? 0) > 0) {
         enemy.chillTicks = (enemy.chillTicks ?? 0) - 1;
         continue;
       }
+      const committed = this.enemies.advanceCommittedEnemyAction(enemy, room);
+      if (committed) {
+        Object.assign(enemy, committed);
+        continue;
+      }
+      enemy.firearmAction = undefined;
+      enemy.arcaneAction = undefined;
+      enemy.fireCooldown = Math.max(0, enemy.fireCooldown - 1);
       const advanced = getBanditFirearm(enemy);
+      const specialized = Boolean(advanced || enemy.arcaneRole === 'wizard');
       if (advanced && actor.combat && !actor.combat.weapons?.some((weapon) => weapon.id === advanced.id)) {
         this.actors.registry.update(actor.id, (current) => ({
           ...current,
@@ -14157,7 +14167,20 @@ export class SnakeGame implements QuestRuntime {
             : current.combat,
         }));
       }
-      if (this.tryActorFactionAttack(actor.id, target.id, room.id)) continue;
+      if (this.canLawSee(room, enemy.position, target.presence.position, advanced?.range ?? 14)) {
+        const action = this.enemies.beginFactionEnemyAction(enemy, room, target.presence.position, {
+          sourceActorId: actor.id,
+          targetActorId: target.id,
+        });
+        if (action) {
+          Object.assign(enemy, action);
+          continue;
+        }
+      }
+      if (this.tryActorFactionAttack(actor.id, target.id, room.id, specialized)) continue;
+      if (enemy.potionEffect === 'speed' && (enemy.potionTicks ?? 0) > 0) {
+        if ((enemy.potionTicks ?? 0) % 3 === 0) enemy.moveCooldown -= 1;
+      }
       if (enemy.moveCooldown > 0) {
         enemy.moveCooldown -= 1;
         continue;
@@ -16109,7 +16132,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** Returns true when an Actor can engage from its current position (including cooldown). */
-  tryActorFactionAttack(sourceActorId: string, targetActorId: string, roomId: string): boolean {
+  tryActorFactionAttack(
+    sourceActorId: string,
+    targetActorId: string,
+    roomId: string,
+    meleeOnly = false,
+  ): boolean {
     if (this.runtimeMode === 'client-replica') return false;
     const source = this.actors.getActor(sourceActorId);
     const target = this.actors.getActor(targetActorId);
@@ -16145,7 +16173,9 @@ export class SnakeGame implements QuestRuntime {
     const destination = target.presence.position;
     const distance = manhattanDistance(origin, destination);
     const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
-    const firearms = source.combat?.weapons?.filter((weapon) => weapon.kind === 'firearm') ?? [];
+    const firearms = meleeOnly
+      ? []
+      : (source.combat?.weapons?.filter((weapon) => weapon.kind === 'firearm') ?? []);
     if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
       if (!cooldownActive) {
         this.createActorSwordAttackEvent(source.id, destination, {

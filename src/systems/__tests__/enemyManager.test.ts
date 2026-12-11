@@ -237,6 +237,50 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(room.id)[0]?.flight?.hitIds).toEqual(hits);
   });
 
+  it('commits a faction wizard to its original lane and ownership', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit Wizard', 3);
+    enemy.arcaneRole = 'wizard';
+    enemy.carriedPotion = null;
+    enemy.fireCooldown = 0;
+    const actorShot = { sourceActorId: 'wizard', targetActorId: 'guard' };
+    const initial = manager.beginFactionEnemyAction(enemy, room, { x: 12, y: 5 }, actorShot);
+    expect(initial?.arcaneAction).toEqual({
+      kind: 'firebolt',
+      ticks: 4,
+      direction: { x: 1, y: 0 },
+      actorShot,
+    });
+    let state = initial!;
+    for (let i = 0; i < 4; i++) {
+      state = manager.advanceCommittedEnemyAction(state, room)!;
+    }
+    expect(state.arcaneAction).toBeUndefined();
+    expect(manager.getBulletsInRoom(room.id)).toEqual([
+      expect.objectContaining({ actorShot, owner: 'enemy', magic: 'firebolt', direction: { x: 1, y: 0 } }),
+    ]);
+  });
+
+  it('uses the same committed potion action for faction combat', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const enemy = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Bandit', 3);
+    enemy.carriedPotion = 'potion-shield';
+    const initial = manager.beginFactionEnemyAction(enemy, room, { x: 12, y: 5 }, {
+      sourceActorId: 'bandit',
+      targetActorId: 'guard',
+    });
+    expect(initial?.arcaneAction).toEqual({ kind: 'drink', ticks: 3 });
+    let state = initial!;
+    for (let i = 0; i < 3; i++) {
+      state = manager.advanceCommittedEnemyAction(state, room)!;
+    }
+    expect(state.carriedPotion).toBeNull();
+    expect(state.potionEffect).toBe('shield');
+    expect(state.potionTicks).toBe(70);
+  });
+
   it('does not run legacy player attacks for a shell already handled by faction combat', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

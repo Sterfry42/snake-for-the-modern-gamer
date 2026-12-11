@@ -42,9 +42,19 @@ export interface EnemyInstance {
   arcaneRole?: 'wizard' | 'ordinary';
   carriedPotion?: 'potion-shield' | 'potion-speed-boost' | null;
   arcaneTome?: boolean;
-  arcaneAction?: { kind: 'firebolt' | 'drink'; ticks: number; direction?: Vector2Like };
+  arcaneAction?: {
+    kind: 'firebolt' | 'drink';
+    ticks: number;
+    direction?: Vector2Like;
+    actorShot?: BulletInstance['actorShot'];
+  };
   firearmId?: string | null;
-  firearmAction?: { direction: Vector2Like; ticks: number; duration: number };
+  firearmAction?: {
+    direction: Vector2Like;
+    ticks: number;
+    duration: number;
+    actorShot?: BulletInstance['actorShot'];
+  };
   potionTicks?: number;
   potionEffect?: 'shield' | 'speed';
   lastKnownPlayerPosition?: Vector2Like;
@@ -939,6 +949,117 @@ export class EnemyManager {
     return { bulletHits, bulletDamage, hitStyle, defeatedEnemies };
   }
 
+  /** Advance a committed attack or drink without consulting a new target. */
+  advanceCommittedEnemyAction(enemy: EnemyInstance, room: RoomSnapshot): EnemyInstance | undefined {
+    const firearm = getBanditFirearm(enemy);
+    const firearmAction = enemy.firearmAction;
+    if (firearm && firearmAction) {
+      if (firearmAction.ticks > 1) {
+        return { ...enemy, firearmAction: { ...firearmAction, ticks: firearmAction.ticks - 1 } };
+      }
+      const bullets = this.bullets.get(room.id) ?? [];
+      for (const direction of firearmDirections(firearm, firearmAction.direction, firearmAction.direction)) {
+        bullets.push({
+          id: `bullet-${this.idCounter++}`,
+          roomId: room.id,
+          position: { ...enemy.position },
+          direction,
+          owner: 'enemy',
+          style: enemy.encounterKind === 'npc-hostile' ? 'npc-hostile' : 'enemy',
+          flight: firearmFlight(firearm),
+          ...(firearmAction.actorShot ? { actorShot: firearmAction.actorShot } : {}),
+        });
+      }
+      this.bullets.set(room.id, bullets);
+      return {
+        ...enemy,
+        firearmAction: undefined,
+        flashTicks: 2,
+        fireCooldown: firearm.aim === 'free' ? 20 : 12,
+      };
+    }
+    const action = enemy.arcaneAction;
+    if (!action) return undefined;
+    if (action.ticks > 1) {
+      return { ...enemy, arcaneAction: { ...action, ticks: action.ticks - 1 } };
+    }
+    if (action.kind === 'drink' && enemy.carriedPotion) {
+      return {
+        ...enemy,
+        arcaneAction: undefined,
+        carriedPotion: null,
+        potionEffect: enemy.carriedPotion === 'potion-shield' ? 'shield' : 'speed',
+        potionTicks: enemy.carriedPotion === 'potion-shield' ? 70 : 90,
+      };
+    }
+    if (action.kind === 'firebolt' && action.direction) {
+      const direction = action.direction;
+      const x = enemy.position.x + direction.x;
+      const y = enemy.position.y + direction.y;
+      if (
+        x >= 0 &&
+        y >= 0 &&
+        x < this.grid.cols &&
+        y < this.grid.rows &&
+        room.layout[y]?.[x] !== '#' &&
+        room.layout[y]?.[x] !== '%'
+      ) {
+        const bullets = this.bullets.get(room.id) ?? [];
+        bullets.push({
+          id: `bullet-${this.idCounter++}`,
+          roomId: room.id,
+          position: { ...enemy.position },
+          direction,
+          owner: 'enemy',
+          style: 'enemy',
+          magic: 'firebolt',
+          ...(action.actorShot ? { actorShot: action.actorShot } : {}),
+        });
+        this.bullets.set(room.id, bullets);
+      }
+      return { ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 };
+    }
+    return undefined;
+  }
+
+  /** Specializations share the ordinary shell telegraph and its committed aim. */
+  beginFactionEnemyAction(
+    enemy: EnemyInstance,
+    room: RoomSnapshot,
+    target: Vector2Like,
+    actorShot: NonNullable<BulletInstance['actorShot']>,
+  ): EnemyInstance | undefined {
+    const distance = manhattanDistance(enemy.position, target);
+    if (distance <= 1) return undefined;
+    if (enemy.carriedPotion) {
+      return { ...enemy, arcaneAction: { kind: 'drink', ticks: 3 } };
+    }
+    if (enemy.fireCooldown > 0) return undefined;
+    const firearm = getBanditFirearm(enemy);
+    if (firearm) {
+      const heading = this.getFirearmHeading(firearm, enemy.position, target, room);
+      if (!heading) return undefined;
+      const duration = firearm.aim === 'free' ? 6 : 4;
+      return {
+        ...enemy,
+        firearmId: firearm.id,
+        aimDirection: heading,
+        firearmAction: { direction: heading, ticks: duration, duration, actorShot },
+      };
+    }
+    if (enemy.arcaneRole === 'wizard') {
+      const shot = this.tryCreateShot(enemy, target, room);
+      if (shot) {
+        return {
+          ...enemy,
+          aimDirection: shot.direction,
+          arcaneAction: { kind: 'firebolt', ticks: 4, direction: shot.direction, actorShot },
+        };
+      }
+    }
+    return undefined;
+  }
+
   stepEnemies(params: EnemyStepParams): EnemyStepResult {
     this.farm = params.farm;
     const { getRoom, snake, currentRoomId, snakeDirection } = params;
@@ -1089,84 +1210,12 @@ export class EnemyManager {
         enemy = { ...enemy, lastKnownPlayerPosition: track.lastKnown };
         if (track.lastKnown && !cropTarget && moveCooldown > 1) moveCooldown = 1;
       }
-      if (enemy.firearmAction) {
-        const action = enemy.firearmAction;
-        if (firearm && action.ticks > 1) {
-          nextEnemies.push({
-            ...enemy,
-            firearmAction: { ...action, ticks: action.ticks - 1 },
-          });
-          continue;
-        }
-        if (firearm) {
-          const bullets = this.bullets.get(currentRoomId) ?? [];
-          for (const direction of firearmDirections(firearm, action.direction, action.direction)) {
-            bullets.push({
-              id: `bullet-${this.idCounter++}`,
-              roomId: currentRoomId,
-              position: { ...enemy.position },
-              direction,
-              owner: 'enemy',
-              style: enemy.encounterKind === 'npc-hostile' ? 'npc-hostile' : 'enemy',
-              flight: firearmFlight(firearm),
-            });
-          }
-          this.bullets.set(currentRoomId, bullets);
-          nextEnemies.push({
-            ...enemy,
-            firearmAction: undefined,
-            flashTicks: 2,
-            fireCooldown: firearm.aim === 'free' ? 20 : 12,
-          });
-          continue;
-        }
-        enemy = { ...enemy, firearmAction: undefined };
+      const committed = this.advanceCommittedEnemyAction(enemy, room);
+      if (committed) {
+        nextEnemies.push(committed);
+        continue;
       }
-      if (enemy.arcaneAction) {
-        const action = enemy.arcaneAction;
-        if (action.ticks > 1) {
-          nextEnemies.push({ ...enemy, arcaneAction: { ...action, ticks: action.ticks - 1 } });
-          continue;
-        }
-        if (action.kind === 'drink' && enemy.carriedPotion) {
-          nextEnemies.push({
-            ...enemy,
-            arcaneAction: undefined,
-            carriedPotion: null,
-            potionEffect: enemy.carriedPotion === 'potion-shield' ? 'shield' : 'speed',
-            potionTicks: enemy.carriedPotion === 'potion-shield' ? 70 : 90,
-          });
-          continue;
-        }
-        if (action.kind === 'firebolt' && action.direction) {
-          const direction = action.direction;
-          const x = enemy.position.x + direction.x,
-            y = enemy.position.y + direction.y;
-          if (
-            x >= 0 &&
-            y >= 0 &&
-            x < this.grid.cols &&
-            y < this.grid.rows &&
-            room.layout[y]?.[x] !== '#' &&
-            room.layout[y]?.[x] !== '%'
-          ) {
-            const bullets = this.bullets.get(currentRoomId) ?? [];
-            bullets.push({
-              id: `bullet-${this.idCounter++}`,
-              roomId: currentRoomId,
-              position: { ...enemy.position },
-              direction,
-              owner: 'enemy',
-              style: 'enemy',
-              magic: 'firebolt',
-            });
-            this.bullets.set(currentRoomId, bullets);
-          }
-          nextEnemies.push({ ...enemy, arcaneAction: undefined, fireCooldown: 14, flashTicks: 2 });
-          continue;
-        }
-        enemy = { ...enemy, arcaneAction: undefined };
-      }
+      enemy = { ...enemy, firearmAction: undefined, arcaneAction: undefined };
       const visible = track?.visible === true;
       if (
         enemy.carriedPotion &&
