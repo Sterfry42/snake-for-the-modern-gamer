@@ -20,6 +20,7 @@ import {
 import { furnitureVariantForTile } from '../../spriteRecipes/furnitureRecipe.js';
 import { roomDecorationAt, roomDecorationSignature, structureBarrierMarks, structureBarrierMaterial } from '../roomDecoration.js';
 import { resolveRenderTile } from '../tileVisualResolver.js';
+import { PresentationRoomCache } from '../worldPresentationBuilder.js';
 
 const grid = defaultGameConfig.grid;
 
@@ -243,6 +244,59 @@ describe('semantic structure decorations', () => {
       cell.decoration?.variant === 'altar' || cell.decoration?.variant === 'torii',
     )).toBe(true);
     expect(shrine.layout[shrine.cave!.exit.y][shrine.cave!.exit.x]).toBe(fossil.layout[fossil.cave!.exit.y][fossil.cave!.exit.x]);
+  });
+
+  it('reuses first-person furniture descriptors and invalidates them on a layout revision', () => {
+    const layout = blank();
+    layout[4][4] = 'C';
+    layout[4][5] = 'C';
+    const room = roomWith(layout, {
+      rollercoasterStation: {
+        entranceX: 4, entranceY: 4, stationId: 'coaster-cache', used: false,
+        destinations: [], trackSegments: [], stationName: 'Test coaster', theme: 'thunder-ridge',
+      },
+    });
+    const placement = {
+      roomId: room.id, offsetX: 0, offsetY: 0, width: grid.cols, height: grid.rows,
+    };
+    const cache = new PresentationRoomCache();
+    const first = cache.get(room, placement, []);
+    const furniture = cache.furnitureFor(room.id);
+    expect(furniture?.find((item) => item.x === 4 && item.y === 4)?.variant).toBe('coasterEntrance');
+    expect(furniture?.find((item) => item.x === 5 && item.y === 4)?.variant).toBe('couch');
+    expect(cache.get(room, placement, [])).toBe(first);
+    expect(cache.furnitureFor(room.id)).toBe(furniture);
+
+    room.layout[4] = room.layout[4].substring(0, 5) + '#' + room.layout[4].substring(6);
+    expect(cache.get(room, placement, [])).not.toBe(first);
+    expect(cache.furnitureFor(room.id)).not.toBe(furniture);
+    expect(cache.furnitureFor(room.id)?.some((item) => item.x === 5 && item.y === 4)).toBe(false);
+  });
+
+  it('uses transit decoration metadata in first person without putting props inside walls', () => {
+    const layout = blank();
+    layout[4][4] = '@';
+    layout[4][6] = '#';
+    const room = roomWith(layout, {
+      bulletTrainStation: {
+        entranceX: 4, entranceY: 4, stationId: 'train-cache', used: false, destinations: [],
+        decorations: [
+          { type: 'ticket-booth', x: 5, y: 4 },
+          { type: 'lantern', x: 6, y: 4, color: 0xffdd77 },
+          { type: 'bench', x: 3, y: 4, facing: 'north' },
+        ],
+      },
+    });
+    const placement = {
+      roomId: room.id, offsetX: 32, offsetY: 0, width: grid.cols, height: grid.rows,
+    };
+    const cache = new PresentationRoomCache();
+    cache.get(room, placement, []);
+    const furniture = cache.furnitureFor(room.id);
+    expect(furniture?.find((item) => item.x === 4 && item.y === 4)?.variant).toBe('trainEntrance');
+    expect(furniture?.find((item) => item.x === 5 && item.y === 4)?.variant).toBe('ticketBooth');
+    expect(furniture?.find((item) => item.x === 3 && item.y === 4)?.variant).toBe('bench');
+    expect(furniture?.some((item) => item.x === 6 && item.y === 4)).toBe(false);
   });
 
   it('keeps every prop motif inside its single-cell footprint', () => {
