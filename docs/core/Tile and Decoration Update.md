@@ -66,3 +66,15 @@ npm run build
 The regression suite checks actual generated camps, restaurants, lavender/cheese layouts, koi and single-cell sprite dimensions. Manually inspect the world atlas and gameplay at normal scale, during darkness, first-person view and helicopter survey, including interactions at restaurants, village crop plots, shrine locations and vehicle paths.
 
 Remaining follow-up: dedicated transit station and cave-template visual audit, Mosaic Coast/temperature relief special cases, exact old-vs-new Phaser screenshots, and optional explicit semantic decoration authoring for new locations. Do not claim a full visual or performance validation until the game is run.
+
+## Second pass: precision, special structures, and performance
+
+- Exact authored faction camp geometry replaces proximity-based guesses. Solid tile tags and constructed solid overlays take precedence over decorative sprites.
+- Rollercoaster entrance C is no longer rendered as a couch. Dedicated top-down transit renderers remain authoritative; first-person station entrances, ticket booths, lanterns, signs and benches use shared sprite recipes.
+- Mosaic Coast tapas tables use explicit table metadata; onsen water, tatami surfaces, warm/cool reliefs and fossil/shrine cave art receive context-specific presentation. No gameplay behavior changes are intended.
+- Restaurant counter material is distinct from brick, but remains a full solid barrier. The native renderer and atlas share inset material geometry. Ordinary walls retain their original treatment.
+- Static render cache signatures include authored decoration metadata. First-person static furniture descriptors are cached alongside projected room tiles, avoiding repeated full-grid sprite resolution on cache hits.
+- The atlas now offers actual cave samples and shoreline fishing/derby samples, real biome palettes, tile-level inspection and solid-cell counts. The developer comparison remains a semantic preview, not a full game screenshot.
+- The expanded prop library contains 71 variants. Focused executable checks were performed on the resolver and sprite drawing functions with type-only syntax erased; 176 assertions passed before the final four transit art variants. Native Vitest, compiler, formatting, browser and performance checks remain required.
+
+The second pass addresses the previously listed transit, cave, Mosaic Coast and temperature-relief categories in the principal known paths. It is not an exhaustive screenshot audit of every biome archetype or station track segment. Future explicit decoration authoring should avoid adding global character aliases.
