@@ -1,5 +1,6 @@
 import type { AnimalDefinition, AnimalInstance } from '../animals/types.js';
 import type { EnemyInstance } from '../systems/enemies.js';
+import { getAdvancedFirearm } from '../systems/firearmCatalog.js';
 import type { TownResident, TownStructure } from '../world/town.js';
 import { isTownCriminalRole, isTownGuardRole, isTownShopRole } from '../world/townRoles.js';
 import { townBusinessPolicyForRole } from '../world/townBusinessPolicy.js';
@@ -25,6 +26,7 @@ import type {
   ActorLoreProfile,
   ActorSpecies,
   ActorThickness,
+  ActorWeaponEntry,
   EnsureAnimalActorArgs,
   EnsureEnemyActorArgs,
   EnsureRelationshipActorArgs,
@@ -67,6 +69,32 @@ const STANDARD_SWORD = {
   range: 2,
   cooldownRooms: 2,
 };
+
+/** Stable guard specialization; the ordinary sidearm remains a backup. */
+function guardWeapons(actorId: string): ActorWeaponEntry[] {
+  const roll = stableStringHashPositive(`${actorId}:guard-armory`) % 100;
+  const primary = getAdvancedFirearm(
+    roll < 16
+      ? 'weapon-shotgun'
+      : roll < 22
+        ? 'weapon-sniper'
+        : roll < 30
+          ? 'weapon-machine-gun'
+          : undefined,
+  );
+  const weapons: ActorWeaponEntry[] = [GUARD_FIREARM, STANDARD_SWORD];
+  if (primary) {
+    weapons.unshift({
+      id: primary.id,
+      kind: 'firearm',
+      label: primary.name,
+      damage: primary.damage,
+      range: Math.min(primary.range, 14),
+      cooldownRooms: Math.max(1, Math.ceil(primary.cooldownMs / 1_000)),
+    });
+  }
+  return weapons;
+}
 
 const PREY_SCHEDULE: ActorSchedule = {
   policyId: 'animal-prey',
@@ -348,13 +376,14 @@ export function createActorFromTownResident(args: EnsureTownResidentActorArgs): 
   const species: ActorSpecies = args.factionId === 'goblin-camps' ? 'goblin' : 'human';
   const personality = personalityForTownRole(role, species);
   const maxHealth = 3;
+  const actorId = args.actorId ?? actorIdForTownResident(args.townId, args.residentId, role);
   const weapons = isTownGuardRole(role)
-    ? [GUARD_FIREARM, STANDARD_SWORD]
+    ? guardWeapons(actorId)
     : species === 'human'
       ? [CIVILIAN_FIREARM]
       : [CIVILIAN_FIREARM, STANDARD_SWORD];
   return createBaseActor({
-    id: args.actorId ?? actorIdForTownResident(args.townId, args.residentId, args.role),
+    id: actorId,
     kind,
     role,
     species,

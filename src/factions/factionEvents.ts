@@ -311,12 +311,14 @@ export class FactionEventSystem {
       expiresAt: input.createdAt + 36,
       summary: input.playerHelped
         ? `The raid ended with ${input.banditsKilled} bandit${input.banditsKilled === 1 ? '' : 's'} down and everyone deciding how grateful to sound.`
-        : 'The raid ended badly enough that people are measuring silence for damage.',
+        : input.banditsKilled > 0
+          ? `The town's defenders brought down ${input.banditsKilled} bandit${input.banditsKilled === 1 ? '' : 's'} without the snake's help.`
+          : 'The raid ended badly enough that people are measuring silence for damage.',
       tags: [
         'bandit',
         'raid',
         'aftermath',
-        input.playerHelped ? 'player-helped' : 'unresolved',
+        input.playerHelped ? 'player-helped' : input.banditsKilled > 0 ? 'defenders-held' : 'unresolved',
         input.banditsEaten > 0 ? 'eaten' : 'defeated',
       ],
       flags: {

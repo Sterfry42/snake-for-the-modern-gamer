@@ -119,6 +119,7 @@ export interface PlayerSnapshot {
   movementGrid?: import('../config/gameConfig.js').GridConfig;
   directionQueue?: import('../systems/snakeDirectionQueue.js').SnakeDirectionQueue;
   activeEmoticon?: string | null;
+  equippedWeaponId?: string | null;
   appearance?: import('../players/playerTypes.js').PlayerAppearance;
 }
 

@@ -168,6 +168,8 @@ export type SceneActionCommand = { playerId: PlayerId } & (
       type: 'combatAction';
       action: 'fire' | 'bomb';
       direction: Vector2Like;
+      aim?: Vector2Like;
+      aimDistance?: number;
       presentationId?: number;
     }
   | { type: 'maneuverAction'; action: 'equip'; id: string }

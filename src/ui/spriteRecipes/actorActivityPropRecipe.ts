@@ -14,6 +14,10 @@ export interface ActorActivityPropPalette {
 const VARIANTS: readonly ActorActivityPropVariant[] = [
   'sword',
   'bow',
+  'firearm',
+  'shotgun',
+  'rifle',
+  'machine-gun',
   'merchant-bag',
   'beer-mug',
   'cards',
@@ -54,6 +58,12 @@ export const actorActivityPropRecipe: RuntimeSpriteRecipe<
         break;
       case 'bow':
         drawBow(context, size, palette);
+        break;
+      case 'firearm':
+      case 'shotgun':
+      case 'rifle':
+      case 'machine-gun':
+        drawFirearm(context, size, palette, variant);
         break;
       case 'merchant-bag':
         drawBag(context, size, palette);
@@ -132,6 +142,43 @@ function drawBow(
   context.moveTo(size * 0.42, size * 0.17);
   context.lineTo(size * 0.42, size * 0.83);
   context.stroke();
+}
+
+function drawFirearm(
+  context: CanvasRenderingContext2D,
+  size: number,
+  palette: ActorActivityPropPalette,
+  variant: 'firearm' | 'shotgun' | 'rifle' | 'machine-gun',
+): void {
+  const pistol = variant === 'firearm';
+  context.save();
+  context.translate(size * 0.5, size * 0.5);
+  context.rotate(-0.35);
+  context.scale(size, size);
+  context.fillStyle = palette.outlineColor;
+  context.fillRect(-0.4, -0.15, 0.84, 0.27);
+  context.fillRect(pistol ? -0.31 : -0.13, 0.06, 0.18, 0.29);
+  context.fillStyle = palette.metalColor;
+  context.fillRect(pistol ? -0.3 : -0.13, -0.09, pistol ? 0.66 : 0.53, 0.14);
+  context.fillStyle = palette.leatherColor;
+  context.fillRect(pistol ? -0.26 : -0.36, 0.12, pistol ? 0.09 : 0.18, pistol ? 0.17 : 0.08);
+  if (!pistol) {
+    context.fillRect(-0.36, -0.08, 0.2, 0.13);
+    if (variant === 'shotgun') {
+      context.fillRect(0.02, 0.02, 0.29, 0.1);
+    } else if (variant === 'rifle') {
+      context.fillStyle = palette.outlineColor;
+      context.fillRect(-0.06, -0.28, 0.3, 0.11);
+      context.fillStyle = palette.metalColor;
+      context.fillRect(-0.02, -0.25, 0.22, 0.05);
+    } else {
+      context.fillStyle = palette.outlineColor;
+      context.fillRect(0.04, 0.06, 0.18, 0.28);
+      context.fillStyle = palette.metalColor;
+      context.fillRect(0.08, 0.12, 0.1, 0.17);
+    }
+  }
+  context.restore();
 }
 
 function drawBag(

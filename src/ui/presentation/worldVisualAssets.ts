@@ -26,6 +26,7 @@ import {
 } from '../spriteRecipes/snakeRecipe.js';
 import { vegetationSpriteRecipe } from '../spriteRecipes/vegetationRecipe.js';
 import type { RenderSpriteVisual } from './worldRenderScene.js';
+import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 export interface NpcVisualDescriptor {
   textureKey?: string;
@@ -276,6 +277,8 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
   }
 
   private projectilePalette(projectile: BulletInstance) {
+    const appearance = advancedProjectileAppearance(projectile);
+    if (appearance) return this.bulletPalette(appearance.fill, appearance.outline);
     switch (projectile.style) {
       case 'player':
         return this.bulletPalette('#ffe0a3', '#7a4d1d');

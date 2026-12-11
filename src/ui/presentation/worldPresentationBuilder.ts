@@ -19,6 +19,7 @@ import { resolveRenderTile } from './tileVisualResolver.js';
 import type { RenderRoom, RenderSprite, WorldRenderScene } from './worldRenderScene.js';
 import type { NpcVisualDescriptor, WorldVisualAssetResolver } from './worldVisualAssets.js';
 import { furnitureVariantForTile } from '../spriteRecipes/furnitureRecipe.js';
+import { advancedProjectileAppearance } from './projectileAppearance.js';
 
 const FREAKER_RAINBOW = [0xff4fd8, 0xff7b54, 0xffd166, 0x6eff95, 0x5fd7ff, 0xb46cff] as const;
 
@@ -511,13 +512,14 @@ function pushRoomItemSprites(
     });
   }
   for (const bullet of entry.bullets ?? entry.room.bullets ?? []) {
+    const appearance = advancedProjectileAppearance(bullet);
     pushSprite(sprites, {
       id: `projectile:${bullet.id}`,
       kind: 'projectile',
       position: localRenderPoint(bullet.position, placement),
-      width: 0.34,
-      height: 0.34,
-      color: bullet.owner === 'player' ? 0xffe0a3 : 0xffd166,
+      width: appearance?.width ?? 0.34,
+      height: appearance?.height ?? 0.34,
+      color: appearance?.color ?? (bullet.owner === 'player' ? 0xffe0a3 : 0xffd166),
       visual: assets.getProjectileTexture(bullet),
       roomId: bullet.roomId,
       facing: bullet.direction,
