@@ -19845,8 +19845,9 @@ export class SnakeGame implements QuestRuntime {
     }
     this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
-    if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
     this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion, attribution);
+    // Resolve the immediate blast before placing the driver with their crash injury.
+    if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
   }
 
   private isCombatProjectileBlocked(room: RoomSnapshot, position: Vector2Like): boolean {
