@@ -184,6 +184,46 @@ describe('EnemyManager', () => {
     expect(manager.getBulletsInRoom(second.id)).toHaveLength(0);
   });
 
+  it('pierces distinct enemy bodies once but stops at walls', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const first = manager.spawnHostileNpc(room.id, { x: 3, y: 5 }, 'First', 4, 'first');
+    first.body = [{ x: 3, y: 5 }, { x: 4, y: 5 }];
+    const second = manager.spawnHostileNpc(room.id, { x: 6, y: 5 }, 'Second', 4, 'second');
+    const third = manager.spawnHostileNpc(room.id, { x: 9, y: 5 }, 'Third', 4, 'third');
+    const rows = room.layout.map((row) => row.split(''));
+    rows[5]![8] = '#';
+    room.layout = rows.map((row) => row.join(''));
+    manager.fireAdvancedProjectile(
+      room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
+      { speed: 12, remaining: 12, damage: 2, piercing: true }, 'shooter',
+    );
+    manager.stepBullets({
+      getRoom: () => room, snake: [], currentRoomId: room.id, snakeDirection: { x: 1, y: 0 },
+    });
+    expect(first.currentHearts).toBe(2);
+    expect(second.currentHearts).toBe(2);
+    expect(third.currentHearts).toBe(4);
+  });
+
+  it('lobs a grenade across a wall and lands at its destination', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = makeRoom();
+    const rows = room.layout.map((row) => row.split(''));
+    rows[5]![4] = '#';
+    room.layout = rows.map((row) => row.join(''));
+    manager.fireAdvancedProjectile(
+      room.id, { x: 1, y: 5 }, { x: 1, y: 0 },
+      { speed: 6, remaining: 6, damage: 3, blastRadius: 3, lob: true, fuseTicks: 12 }, 'shooter',
+    );
+    const impacts: Array<{ x: number; y: number }> = [];
+    manager.stepBullets({
+      getRoom: () => room, snake: [], currentRoomId: room.id, snakeDirection: { x: 1, y: 0 },
+      onProjectileBlast: (_, position) => impacts.push(position),
+    });
+    expect(impacts).toEqual([{ x: 7, y: 5 }]);
+  });
+
   it('detonates a rocket at a blocking tile instead of crossing it', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

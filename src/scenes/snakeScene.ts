@@ -2119,6 +2119,8 @@ export default class SnakeScene extends Phaser.Scene {
   private stopLocalAuthority: (() => void) | null = null;
   private nextShotPresentationId = 0;
   private readonly predictedShots = new Set<number>();
+  private automaticFirePointer: Phaser.Input.Pointer | null = null;
+  private automaticFireAt = 0;
   private readonly appleBites = new AppleBitePresentation();
   private readonly remoteHold = new PlayerHoldSynchronizer();
   private remoteConnectionStatus: 'connected' | 'reconnecting' | 'closed' = 'connected';
@@ -3192,7 +3194,13 @@ export default class SnakeScene extends Phaser.Scene {
           ? { x: dx >= 0 ? 1 : -1, y: 0 }
           : { x: 0, y: dy >= 0 ? 1 : -1 };
       this.handleActiveToolClick(direction, { x: dx, y: dy });
+      if (this.snakeGame.getInventory().getEquipped('weapon') === 'weapon-machine-gun') {
+        this.automaticFirePointer = pointer;
+        this.automaticFireAt = this.time.now + 160;
+      }
     });
+    this.input.on('pointerup', () => { this.automaticFirePointer = null; });
+    this.input.on('pointerupoutside', () => { this.automaticFirePointer = null; });
 
     // Prevent context menu in Minecraft mode
     this.input.on('pointerdown', (pointer: Phaser.Input.Pointer) => {
@@ -3253,6 +3261,7 @@ export default class SnakeScene extends Phaser.Scene {
         action: bomb ? 'bomb' : 'fire',
         direction,
         aim: bomb ? undefined : shotAim,
+        aimDistance: bomb ? undefined : Math.min(100, aimLength / this.grid.cell),
         presentationId,
         playerId: this.snakeGame.getLocalPlayerId(),
       }).then((result) => {
@@ -3288,9 +3297,41 @@ export default class SnakeScene extends Phaser.Scene {
       this.isDirty = true;
       return;
     }
-    if (this.snakeGame.firePlayerShot(direction, undefined, shotAim)) {
+    if (this.snakeGame.firePlayerShot(direction, undefined, shotAim, aimLength / this.grid.cell)) {
       this.isDirty = true;
     }
+  }
+
+  private updateAutomaticFire(): void {
+    const pointer = this.automaticFirePointer;
+    if (!pointer) return;
+    if (
+      !pointer.isDown ||
+      this.paused ||
+      this.titleVisible ||
+      this.deathCutscene ||
+      this.remoteDeath ||
+      this.drivingCar ||
+      this.minecraftMode ||
+      this.isModalPopupVisible() ||
+      this.villageShopPopup?.isVisible() ||
+      (this.sceneClient && this.remoteConnectionStatus !== 'connected') ||
+      this.snakeGame.getInventory().getEquipped('weapon') !== 'weapon-machine-gun'
+    ) {
+      this.automaticFirePointer = null;
+      return;
+    }
+    if (this.time.now < this.automaticFireAt) return;
+    this.automaticFireAt = this.time.now + 160;
+    const head = this.snakeGame.getSnakeBody()[0];
+    if (!head) return;
+    const origin = this.tileToWorld(head);
+    const dx = pointer.worldX - origin.x;
+    const dy = pointer.worldY - origin.y;
+    if (!dx && !dy) return;
+    const direction =
+      Math.abs(dx) >= Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) };
+    this.handleActiveToolClick(direction, { x: dx, y: dy });
   }
 
   private openPhone(): boolean {
@@ -11933,6 +11974,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.gameConnection?.isPredictionExhausted?.() ?? false,
     );
     this.updateSimulation(delta);
+    this.updateAutomaticFire();
     this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
       const phone = this.ensurePhoneOverlay();

@@ -1701,6 +1701,7 @@ const CHEST_LOOT_ITEM_IDS = [
   'weapon-revolver',
   'weapon-shotgun',
   'weapon-sniper',
+  'weapon-machine-gun',
   'boots-quick',
   'boots-heavy',
   'boots-swim-fins',

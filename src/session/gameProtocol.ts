@@ -338,6 +338,12 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         (value.action === 'fire' || value.action === 'bomb') &&
         isCardinalDirection(value.direction) &&
         (value.aim === undefined || (value.action === 'fire' && isUnitAim(value.aim))) &&
+        (value.aimDistance === undefined ||
+          (value.action === 'fire' &&
+            typeof value.aimDistance === 'number' &&
+            Number.isFinite(value.aimDistance) &&
+            value.aimDistance >= 0 &&
+            value.aimDistance <= 100)) &&
         (value.presentationId === undefined ||
           (typeof value.presentationId === 'number' &&
             Number.isSafeInteger(value.presentationId) &&

@@ -11,7 +11,11 @@ export interface FirearmDefinition {
   range: number;
   damage: number;
   blastRadius?: number;
-  visual: 'pellet' | 'tracer' | 'rocket';
+  visual: 'pellet' | 'tracer' | 'rocket' | 'automatic' | 'beam' | 'grenade';
+  piercing?: boolean;
+  lob?: boolean;
+  ammoItemId?: string;
+  fuseTicks?: number;
   cooldownMs: number;
   price: number;
   blackMarket: boolean;
@@ -46,6 +50,53 @@ export const ADVANCED_FIREARMS: readonly FirearmDefinition[] = [
     cooldownMs: 1100,
     price: 180,
     blackMarket: false,
+  },
+  {
+    id: 'weapon-machine-gun',
+    name: 'Machine Gun',
+    description: 'Rapid cardinal shots. Hold fire to keep the lane busy.',
+    aim: 'cardinal',
+    spread: [0],
+    speed: 3,
+    range: 18,
+    damage: 1,
+    visual: 'automatic',
+    cooldownMs: 160,
+    price: 160,
+    blackMarket: false,
+  },
+  {
+    id: 'weapon-laser-rifle',
+    name: 'Starbeam Rifle',
+    description: 'A cardinal beam that pierces bodies but not walls.',
+    aim: 'cardinal',
+    spread: [0],
+    speed: 24,
+    range: 24,
+    damage: 2,
+    piercing: true,
+    visual: 'beam',
+    cooldownMs: 1250,
+    price: 410,
+    blackMarket: true,
+  },
+  {
+    id: 'weapon-grenade-launcher',
+    name: 'Grenade Launcher',
+    description: 'Lobs a bomb over obstacles to the aimed tile. Uses one bomb per shot.',
+    aim: 'free',
+    spread: [0],
+    speed: 2,
+    range: 10,
+    damage: 3,
+    blastRadius: 3,
+    lob: true,
+    ammoItemId: 'bomb',
+    fuseTicks: 12,
+    visual: 'grenade',
+    cooldownMs: 1000,
+    price: 140,
+    blackMarket: true,
   },
   {
     id: 'weapon-rocket-launcher',
@@ -90,5 +141,8 @@ export function firearmFlight(weapon: FirearmDefinition) {
     damage: weapon.damage,
     blastRadius: weapon.blastRadius,
     visual: weapon.visual,
+    piercing: weapon.piercing,
+    lob: weapon.lob,
+    fuseTicks: weapon.fuseTicks,
   };
 }
