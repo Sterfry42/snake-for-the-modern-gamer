@@ -74,8 +74,8 @@ export function townPlazaTile(plan: ModularTownPlan, roomId: string, x: number, 
   if (!point) return false;
   const center = plan.landmark ?? plan.center;
   if (!center) return false;
-  const rx = plan.landmark ? plan.landmark.radiusX + 2 : 5;
-  const ry = plan.landmark ? plan.landmark.radiusY + 2 : 5;
+  const rx = plan.landmark ? plan.landmark.radiusX + 2 : 3;
+  const ry = plan.landmark ? plan.landmark.radiusY + 2 : 3;
   const dx = (point.x + 0.5 - center.x) / rx;
   const dy = (point.y + 0.5 - center.y) / ry;
   return dx * dx + dy * dy <= 1;
@@ -133,7 +133,8 @@ function selectLandmark(town: TownStructure, plan: ModularTownPlan): TownLandmar
 function intersectsLandmark(plan: ModularTownPlan, roomId: string, bounds: RoomArea): boolean {
   for (let y = bounds.top - 1; y <= bounds.top + bounds.height; y += 1) {
     for (let x = bounds.left - 1; x <= bounds.left + bounds.width; x += 1) {
-      if (townLandmarkTile(plan, roomId, x, y) !== undefined) return true;
+      if (townLandmarkTile(plan, roomId, x, y) !== undefined ||
+          (plan.landmark && townPlazaTile(plan, roomId, x, y))) return true;
     }
   }
   return false;
