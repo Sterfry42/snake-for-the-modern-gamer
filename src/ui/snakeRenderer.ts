@@ -1,3 +1,4 @@
+import { roomDecorationAt, structureBarrierMaterial } from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
 import {
   actorWorldTextureSize,
@@ -1241,7 +1242,7 @@ export class SnakeRenderer {
       '|' +
       (safeArea ? JSON.stringify(safeArea) : '') +
       '|' +
-      (room.layer?.kind ?? '') +
+      (room.layer?.templateId ?? '') +
       '|' +
       paletteConfig.grid.color +
       ',' +
@@ -1406,8 +1407,11 @@ export class SnakeRenderer {
         const rectX = x * this.grid.cell;
         const rectY = y * this.grid.cell;
         this.renderDiagnostics.staticTileCount += 1;
+        const decoration = roomDecorationAt(room, x, y);
         const villageDressing = villageDressingAt(room.village, x, y, tile);
-        if (villageDressing) {
+        if (decoration?.floor !== undefined) {
+          this.graphics.fillStyle(decoration.floor, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+        } else if (villageDressing) {
           this.drawVillageDressingTile(rectX, rectY, villageDressing, x, y);
         } else if (tile === '.' && roadCells?.has(`${x},${y}`)) {
           const color = (x + y) % 3 === 0 ? 0x68675f : 0x62625b;
@@ -1932,6 +1936,19 @@ export class SnakeRenderer {
         } else {
           this.wallGraphics.fillStyle(room.wallColor, 1);
           this.wallGraphics.fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+          const material = structureBarrierMaterial(room, x, y);
+          const cell = this.grid.cell;
+          if (material === 'brick') {
+            this.wallGraphics.fillStyle(0xffffff, 0.12);
+            this.wallGraphics.fillRect(rectX + 3, rectY + Math.floor(cell / 2), cell - 6, 1);
+            this.wallGraphics.fillRect(rectX + Math.floor(cell * 0.35), rectY + 3, 1, Math.floor(cell / 2) - 3);
+            this.wallGraphics.fillRect(rectX + Math.floor(cell * 0.65), rectY + Math.floor(cell / 2), 1, Math.floor(cell / 2) - 3);
+          } else if (material === 'metal') {
+            this.wallGraphics.fillStyle(0xffffff, 0.12);
+            this.wallGraphics.fillRect(rectX + 3, rectY + 3, cell - 6, 1);
+            this.wallGraphics.fillRect(rectX + 3, rectY + cell - 5, 2, 2);
+            this.wallGraphics.fillRect(rectX + cell - 5, rectY + cell - 5, 2, 2);
+          }
           this.wallGraphics.lineStyle(2, room.wallOutlineColor, 0.85);
           this.wallGraphics.strokeRect(rectX, rectY, this.grid.cell, this.grid.cell);
         }
@@ -2826,7 +2843,8 @@ export class SnakeRenderer {
     const scenery: RoomScenerySprite[] = [];
     for (let y = 0; y < room.layout.length; y++) {
       for (let x = 0; x < room.layout[y].length; x++) {
-        const variant = furnitureVariantForTile(room.layout[y][x]);
+        const decoration = roomDecorationAt(room, x, y);
+        const variant = decoration ? decoration.variant : furnitureVariantForTile(room.layout[y][x]);
         if (variant) {
           scenery.push({
             x,
