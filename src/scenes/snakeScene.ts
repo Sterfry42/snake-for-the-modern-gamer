@@ -3211,6 +3211,11 @@ export default class SnakeScene extends Phaser.Scene {
       this.openPhone();
       return;
     }
+    const aimLength = Math.hypot(aim.x, aim.y);
+    const shotAim =
+      Number.isFinite(aimLength) && aimLength > 0
+        ? { x: aim.x / aimLength, y: aim.y / aimLength }
+        : direction;
     if (this.sceneClient) {
       const tool = this.snakeGame.getEquippedActiveTool();
       if (tool === 'gopro') {
@@ -3247,6 +3252,7 @@ export default class SnakeScene extends Phaser.Scene {
         type: 'combatAction',
         action: bomb ? 'bomb' : 'fire',
         direction,
+        aim: bomb ? undefined : shotAim,
         presentationId,
         playerId: this.snakeGame.getLocalPlayerId(),
       }).then((result) => {
@@ -3282,7 +3288,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.isDirty = true;
       return;
     }
-    if (this.snakeGame.firePlayerShot(direction)) {
+    if (this.snakeGame.firePlayerShot(direction, undefined, shotAim)) {
       this.isDirty = true;
     }
   }

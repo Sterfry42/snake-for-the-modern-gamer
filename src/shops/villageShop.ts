@@ -6,6 +6,7 @@ import { getAllBiomeDefinitions } from '../world/biomes.js';
 import { getLocatorItemId } from '../world/biomeLocators.js';
 import { FISH_SHOP_SELL_OFFERS } from '../fishing/fishingShopOffers.js';
 import { HELL_ESCAPE_ITEM_ID } from '../world/hellDepth.js';
+import { ADVANCED_FIREARMS } from '../systems/firearmCatalog.js';
 
 export const ALL_VILLAGE_SHOP_STYLE_IDS = [
   'classic',
@@ -99,7 +100,18 @@ export const SNAKEPHONE_SHOP_OFFER: VillageShopEquipmentOffer = {
   note: 'A pocket-sized connection to civilization.',
 };
 
+function firearmOffers(blackMarket: boolean): VillageShopEquipmentOffer[] {
+  return ADVANCED_FIREARMS.filter((weapon) => blackMarket || !weapon.blackMarket).map((weapon) => ({
+    id: weapon.id,
+    itemId: weapon.id,
+    price: weapon.price,
+    slot: 'weapon',
+    note: weapon.description,
+  }));
+}
+
 export const VILLAGE_SHOP_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
+  ...firearmOffers(false),
   {
     id: 'half-price-revolver',
     itemId: 'weapon-market-revolver',
@@ -194,6 +206,7 @@ export const VILLAGE_SHOP_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
 ];
 
 export const BLACK_MARKET_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
+  ...firearmOffers(true),
   {
     id: 'black-dividend-ring',
     itemId: 'ring-back-alley-dividend',

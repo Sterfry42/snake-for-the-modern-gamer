@@ -17,6 +17,7 @@ import type { RoomSnapshot } from '../world/types.js';
 import { getBiomeDefinition, getBiomeEnemySpawnChance } from '../world/biomes.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { isSolidTile } from '../world/tiles.js';
+import { normalizedAim, projectileCell, traceProjectileCells } from './projectileGeometry.js';
 
 export interface EnemyInstance {
   id: string;
@@ -62,6 +63,12 @@ export interface BulletInstance {
   owner: 'enemy' | 'player';
   ownerPlayerId?: string;
   magic?: 'firebolt';
+  flight?: {
+    speed: number;
+    remaining: number;
+    damage: number;
+    blastRadius?: number;
+  };
   style?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'goblin' | 'player';
 }
 
@@ -112,7 +119,14 @@ interface EnemyStepParams {
   snakeDirection: Vector2Like;
   currentPlayerId?: string;
   otherPlayers?: readonly { id: string; roomId: string; body: readonly Vector2Like[] }[];
-  onOtherPlayerBulletHit?: (playerId: string, style: BulletInstance['style']) => void;
+  onOtherPlayerBulletHit?: (
+    playerId: string,
+    style: BulletInstance['style'],
+    amount: number,
+  ) => void;
+  onPlayerProjectileContact?: (bullet: BulletInstance, position: Vector2Like) => boolean;
+  onProjectileBlast?: (bullet: BulletInstance, position: Vector2Like) => void;
+  onPlayerProjectileDefeat?: (enemy: EnemyInstance, ownerPlayerId?: string) => void;
 }
 
 interface EnemyStepResult {
@@ -721,30 +735,30 @@ export class EnemyManager {
       const room = getRoom(roomId);
       const nextBullets: BulletInstance[] = [];
 
-      for (const bullet of bullets) {
+      bulletLoop: for (const bullet of bullets) {
+        const flight = bullet.flight;
+        const distance = flight ? Math.min(flight.speed, flight.remaining) : 1;
         const nextPosition = {
-          x: bullet.position.x + bullet.direction.x,
-          y: bullet.position.y + bullet.direction.y,
+          x: bullet.position.x + bullet.direction.x * distance,
+          y: bullet.position.y + bullet.direction.y * distance,
         };
-
-        if (
-          nextPosition.x < 0 ||
-          nextPosition.x >= this.grid.cols ||
-          nextPosition.y < 0 ||
-          nextPosition.y >= this.grid.rows
-        ) {
-          continue;
-        }
-
-        if (
-          room.layout[nextPosition.y]?.[nextPosition.x] === '#' ||
-          room.layout[nextPosition.y]?.[nextPosition.x] === '%'
-        ) {
-          continue;
-        }
-
-        const bulletGlobal = localToGlobal(roomId, nextPosition, this.grid);
-        {
+        const cells = flight ? traceProjectileCells(bullet.position, nextPosition) : [nextPosition];
+        const amount = flight?.damage ?? 1;
+        const blast = (position: Vector2Like): void => {
+          if (flight?.blastRadius) params.onProjectileBlast?.(bullet, position);
+        };
+        let lastValid = projectileCell(bullet.position);
+        for (const cell of cells) {
+          if (cell.x < 0 || cell.x >= this.grid.cols || cell.y < 0 || cell.y >= this.grid.rows) {
+            blast(lastValid);
+            continue bulletLoop;
+          }
+          if (room.layout[cell.y]?.[cell.x] === '#' || room.layout[cell.y]?.[cell.x] === '%') {
+            blast(cell);
+            continue bulletLoop;
+          }
+          lastValid = cell;
+          const bulletGlobal = localToGlobal(roomId, cell, this.grid);
           const otherPlayer = params.otherPlayers?.find(
             (player) =>
               player.id !== bullet.ownerPlayerId &&
@@ -754,8 +768,9 @@ export class EnemyManager {
               ),
           );
           if (otherPlayer) {
-            params.onOtherPlayerBulletHit?.(otherPlayer.id, bullet.style);
-            continue;
+            if (flight?.blastRadius) blast(cell);
+            else params.onOtherPlayerBulletHit?.(otherPlayer.id, bullet.style, amount);
+            continue bulletLoop;
           }
           if (
             (bullet.owner === 'enemy' ||
@@ -764,26 +779,45 @@ export class EnemyManager {
             roomId === currentRoomId &&
             snake.some((segment) => segment.x === bulletGlobal.x && segment.y === bulletGlobal.y)
           ) {
-            bulletHits += 1;
-            hitStyle ??= bullet.style;
-            continue;
-          }
-        }
-        if (bullet.owner === 'player') {
-          const enemies = this.enemies.get(roomId) ?? [];
-          const hitEnemy = enemies.find(
-            (enemy) => enemy.position.x === nextPosition.x && enemy.position.y === nextPosition.y,
-          );
-          if (hitEnemy) {
-            const defeated = this.damageEnemyById(roomId, hitEnemy.id, 1);
-            if (defeated) {
-              defeatedEnemies.push(defeated);
+            if (flight?.blastRadius) blast(cell);
+            else {
+              bulletHits += amount;
+              hitStyle ??= bullet.style;
             }
-            continue;
+            continue bulletLoop;
+          }
+          if (bullet.owner === 'player') {
+            const enemies = this.enemies.get(roomId) ?? [];
+            const hitEnemy = enemies.find(
+              (enemy) => enemy.position.x === cell.x && enemy.position.y === cell.y,
+            );
+            if (hitEnemy) {
+              if (flight?.blastRadius) blast(cell);
+              else {
+                const defeated = this.damageEnemyById(roomId, hitEnemy.id, amount);
+                if (defeated) {
+                  if (params.onPlayerProjectileDefeat)
+                    params.onPlayerProjectileDefeat(defeated, bullet.ownerPlayerId);
+                  else defeatedEnemies.push(defeated);
+                }
+              }
+              continue bulletLoop;
+            }
+            if (params.onPlayerProjectileContact?.(bullet, cell)) {
+              blast(cell);
+              continue bulletLoop;
+            }
           }
         }
-
-        nextBullets.push({ ...bullet, position: nextPosition });
+        if (flight && flight.remaining <= distance) {
+          blast(projectileCell(nextPosition));
+          continue;
+        }
+        nextBullets.push({
+          ...bullet,
+          position: nextPosition,
+          ...(flight ? { flight: { ...flight, remaining: flight.remaining - distance } } : {}),
+        });
       }
 
       if (nextBullets.length > 0) {
@@ -1240,6 +1274,30 @@ export class EnemyManager {
       style: 'npc-hostile',
     });
     this.bullets.set(roomId, bullets);
+  }
+
+  fireAdvancedProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    flight: NonNullable<BulletInstance['flight']>,
+    ownerPlayerId: string,
+  ): boolean {
+    const aim = normalizedAim(direction);
+    if (!aim || flight.remaining <= 0 || flight.speed <= 0) return false;
+    const bullets = this.bullets.get(roomId) ?? [];
+    bullets.push({
+      id: `bullet-${this.idCounter++}`,
+      roomId,
+      position: { ...origin },
+      direction: aim,
+      owner: 'player',
+      ownerPlayerId,
+      style: 'player',
+      flight: { ...flight },
+    });
+    this.bullets.set(roomId, bullets);
+    return true;
   }
 
   firePlayerBullet(

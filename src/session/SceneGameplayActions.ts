@@ -195,7 +195,7 @@ export function executeSceneGameplayAction(
     }
     case 'combatAction': {
       if (command.action === 'fire') {
-        const ok = game.firePlayerShot(command.direction, command.presentationId);
+        const ok = game.firePlayerShot(command.direction, command.presentationId, command.aim);
         return ok ? { ok } : { ok, reason: 'shot-unavailable' };
       }
       const result = game.throwBombToward(command.direction);
