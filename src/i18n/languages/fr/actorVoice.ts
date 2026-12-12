@@ -6140,4 +6140,222 @@ export const ACTOR_VOICE_FR: ActorVoiceTranslations = {
   'nickname-nervous-0': { line: 'Oh ! Petite Spirale.' },
   'nickname-nervous-1': { line: 'Euh, salut, Ondule.' },
   'nickname-nervous-2': { line: 'Doucement, Serpenteau.' },
+  'depth-intro-farmer': {
+    line: "Tu es de celles qui parlent, hein ? Tant mieux. J'ai perdu six poules à cause des autres la semaine dernière. Moi, c'est {{name}}.",
+  },
+  'depth-intro-guard': {
+    line: "Pas de collier. Bien. Je n'ai plus la patience pour les affaires royales. Moi, c'est {{name}}.",
+  },
+  'depth-intro-guard-startled': {
+    line: "AAAAH ! Ah. Pas de collier. Pardon. C'est l'habitude. {{name}}.",
+  },
+  'depth-intro-ordinary': {
+    line: "Oh ! Salut. Je suis {{name}}. Pardon, je croyais que tu étais l'animal de compagnie de quelqu'un.",
+  },
+  'depth-intro-casual': { line: 'Salut. {{name}}. Tu as besoin de quelque chose ?' },
+  'depth-intro-kind': { line: "Je suis {{name}}. Tu peux t'arrêter pour te reposer si tu veux." },
+  'depth-intro-anxious': {
+    line: "Moi, c'est {{name}}. On discute, hein ? Personne ne va se faire avaler ?",
+  },
+  'depth-intro-goblin-shop': {
+    line: '{{name}}. Tu as une signature ou on reprend les empreintes digitales ?',
+  },
+  'depth-intro-goblin-casual': {
+    line: "Oh, salut ! {{name}}. Non, ce n'est pas une facture. C'est mon nom.",
+  },
+  'depth-intro-goblin-priest': {
+    line: '{{name}}. Que tes dettes aient du sens et que tes créanciers soient cléments.',
+  },
+  'depth-intro-mole-dig': { line: '{{name}}. Tu creuses ? Tu as une tête à creuser.' },
+  'depth-intro-mole-light': {
+    line: 'Je suis {{name}}. Excuse-moi si je plisse les yeux. Je ne suis pas fait pour toute cette lumière.',
+  },
+  'depth-intro-hunter': {
+    line: "Ne bouge pas. ...Ah, ce n'est pas toi que je piste. Moi, c'est {{name}}.",
+  },
+  'depth-intro-wizard': {
+    line: "{{name}}. Si quelque chose commence à briller, n'y touche pas. C'est tout ce que tu as besoin de savoir sur moi pour l'instant.",
+  },
+  'depth-intro-merchant': { line: '{{name}}. Réduction royale ? Non ? Excellent. Plein tarif.' },
+  'depth-intro-snake': {
+    line: 'Un autre serpent ! Enfin. Je suis {{name}}. Pardon, ça faisait longtemps.',
+  },
+  'depth-intro-wanderer': {
+    line: '{{name}}. Tu vas quelque part en particulier, ou tu te retrouves juste un peu partout ?',
+  },
+  'depth-awkward': { line: "Jolies écailles. C'est bizarre de dire ça ? Pardon." },
+  'depth-plain': { line: 'Salut ! Ça se passe bien, ta journée ?' },
+  'depth-plain-b': { line: 'Pas grand-chose de mon côté. Et toi ?' },
+  'depth-rest': { line: 'Je ferais bien une sieste.' },
+  'depth-tired': {
+    line: "J'avais une liste de choses à faire aujourd'hui. Je l'ai perdue. Tout se passe à merveille maintenant.",
+  },
+  'depth-kind': {
+    line: "Prends soin de toi, d'accord ? Personne d'autre n'a à décider de ce que ça vaut.",
+  },
+  'depth-lonely': { line: "Oh, ne pars pas tout de suite. Ça fait du bien de parler à quelqu'un." },
+  'depth-curious': { line: 'Tu aimes vraiment les pommes ? Je me suis toujours posé la question.' },
+  'depth-skeptic': {
+    line: "On m'a dit que les serpents avaient construit la réalité. Tu en as déjà vu un faire un créneau ?",
+  },
+  'depth-goblin-grief': {
+    line: "Mon mari est mort en me devant trois pièces de cuivre. J'ai laissé le compte ouvert.",
+  },
+  'depth-goblin-kind': {
+    line: "Tu n'as pas besoin de mériter chaque gentillesse, tu sais. Certains d'entre nous t'apprécient, c'est tout.",
+  },
+  'depth-goblin-skeptic': {
+    line: "Mon père croyait à l'Audit Final. Moi, je pense qu'on sera agréablement surpris par l'absence de paperasse.",
+  },
+  'depth-mole-plain': { line: "Pardon, quoi ? J'ai encore de la terre dans une oreille." },
+  'depth-mole-home': {
+    line: "Rien de tel que de s'asseoir après avoir longtemps creusé. Surtout quand le siège ne fait pas aussi partie du travail.",
+  },
+  'depth-local-farm-fiber': {
+    line: "Ils ont enfin installé la fibre ici. Si seulement quelqu'un pouvait s'occuper des loups.",
+  },
+  'depth-local-farm-shovel': {
+    line: "Je t'écoute. J'essaie juste de me rappeler où j'ai mis cette fichue pelle.",
+  },
+  'depth-local-farm-first-apple': {
+    line: "Ma grand-mère laissait toujours la première pomme de la récolte intacte. Je n'ai jamais vraiment compris pourquoi.",
+  },
+  'depth-local-crossroads': {
+    line: 'Si tu es perdu, demande à trois personnes et fais la moyenne.',
+  },
+  'depth-local-normal': {
+    line: "Bonjour ! Il fait bon. C'est à peu près tout ce que j'ai comme nouvelles.",
+  },
+  'depth-role-guard-normal': {
+    line: 'Service tranquille, pour le moment. Ne prends pas ça pour un défi.',
+  },
+  'depth-role-guard-charter': {
+    line: "Ce n'est pas moi qui rédige la Charte. C'est juste sur moi qu'on crie à cause d'elle.",
+  },
+  'depth-role-merchant-plain': { line: 'Tu cherches quelque chose ou tu regardes seulement ?' },
+  'depth-role-merchant-dennis': {
+    line: 'Il y a un certain Dennis qui passe ici de temps en temps. Un type charmant. Je crois.',
+  },
+  'depth-role-merchant-bags': { line: 'Tu veux un sac ? Au fait, comment ça marcherait ?' },
+  'depth-role-hunter-quiet': {
+    line: "Il n'y a rien dehors aujourd'hui. Enfin, rien qui voulait que je le trouve.",
+  },
+  'depth-role-fisher': {
+    line: 'Un conseil ? Arrête de vérifier ta ligne. Les poissons sentent le désespoir.',
+  },
+  'depth-role-wizard-online': {
+    line: "J'enseignais à l'université. Et puis ils ont tout mis en ligne.",
+  },
+  'depth-role-wizard-practical': {
+    line: "Ne lance pas un sort que tu ne peux pas te permettre de terminer. C'est ma première et dernière leçon.",
+  },
+  'depth-role-potion': {
+    line: "Si ça sent le wasabi, ce n'est pas forcément mauvais signe. Pas forcément.",
+  },
+  'depth-role-bartender': {
+    line: "Tu veux un verre ou une conversation ? Je peux faire l'un ou l'autre. Pas très bien les deux à la fois.",
+  },
+  'depth-role-cook': { line: 'Je peux te préparer quelque chose sans pommes, si tu veux changer.' },
+  'depth-role-mapper': {
+    line: 'Comment tu te rappelles de quelle salle tu viens ? Moi, je suis obligé de dessiner ces fichues salles.',
+  },
+  'depth-role-scribe': {
+    line: "L'ancien sceau apparaît encore sur des documents. Je les classe dans « pas mon problème ».",
+  },
+  'depth-role-goblin-shop': { line: "Regarde autant que tu veux. C'est gratuit. J'ai vérifié." },
+  'depth-role-goblin-priest': {
+    line: "Le Grand Livre d'En Bas ne devrait pas être une menace. C'est la trace de ce que nous avons représenté les uns pour les autres.",
+  },
+  'depth-role-goblin-clerk': {
+    line: "La mort n'annule pas ton solde. Ne mets pas cette règle à l'épreuve, s'il te plaît.",
+  },
+  'depth-role-bandit': {
+    line: 'Quoi ? Tu croyais que mon surnom figurait sur mon acte de naissance ?',
+  },
+  'depth-lore-royal-rumor': {
+    line: 'Mon père disait de ne jamais se mettre entre un serpent royal et une porte. Je ne lui ai jamais demandé pourquoi.',
+  },
+  'depth-lore-royal-discount': {
+    line: "Les serpents royaux ont une réduction ? C'est ce que prétend mon cousin. Je ne tenterais pas le coup.",
+  },
+  'depth-lore-royal-widows': {
+    line: "Si tu veux entendre parler du Roi, écoute ceux qui ont attendu le retour de quelqu'un.",
+  },
+  'depth-lore-bells': {
+    line: "Ma grand-mère se souvenait de la nuit où les cloches de la route de l'Ouest se sont tues. Mais elle n'en parlait pas.",
+  },
+  'depth-lore-small-ink': {
+    line: "Grand-père marmonnait à propos du Traité de la Petite Encre. Personne n'était d'accord sur ce qu'il disait vraiment.",
+  },
+  'depth-lore-goblin-faith': {
+    line: "Ma mère disait que ne rien devoir signifiait que personne n'avait jamais eu besoin de toi. J'y pense parfois.",
+  },
+  'depth-lore-wise-bread': {
+    line: 'Le Vieux Serpent Sage aurait inventé le pain. Une recette affreuse, par contre.',
+  },
+  'depth-lore-wise-tunnels': {
+    line: "Certains vieux tunnels n'ont aucune trace d'outil. Mon grand-père disait que le Vieux Serpent Sage les avait faits. Il disait beaucoup de choses.",
+  },
+  'depth-lore-wise-everywhere': {
+    line: "On dit que le Vieux Serpent Sage est partout. C'est une explication bien pratique au fait que personne ne le trouve.",
+  },
+  'depth-lore-wise-wasabi': {
+    line: 'Des pommes au wasabi ? Mon oncle jure que le Vieux Serpent Sage en mangeait au petit déjeuner.',
+  },
+  'depth-lore-wise-walls': {
+    line: "On dit que les murs écoutent quand le Vieux Serpent Sage parle. Je me demande ce qu'ils ont entendu.",
+  },
+  'depth-lore-wise-darts': {
+    line: "J'ai rencontré le Vieux Serpent Sage une fois. Charmant. Nul aux fléchettes.",
+  },
+  'depth-lore-first-dream': {
+    line: "Avant les salles, il y avait des serpents. C'est ce que raconte l'histoire, en tout cas.",
+  },
+  'depth-lore-first-dream-wake': {
+    line: "Les vieux récits disent que les premiers serpents ont rêvé les murs jusqu'à les rendre réels. Je me demande parfois ce qui arrive quand ils se réveillent.",
+  },
+  'depth-lore-old-homes': {
+    line: 'Ma grand-mère disait que les serpents habitaient autrefois dans des maisons comme les nôtres. Je ne sais pas pourquoi ça étonne tant les gens.',
+  },
+  'depth-lore-mole-houses': {
+    line: "Parfois, les vieux tunnels ressemblent plus à des maisons qu'à des tunnels. On se demande qui était là en premier.",
+  },
+  'depth-lore-mole-doorways': {
+    line: 'Certaines vieilles portes sont trop larges et pas assez hautes. Ton peuple en sait quelque chose ?',
+  },
+  'depth-lore-dennis-which': { line: 'Dennis ? Lequel ?' },
+  'depth-lore-dennis-memory': {
+    line: "J'ai rencontré un homme qui jurait qu'on avait déjà eu cette conversation. Je lui ai dit qu'il devait me confondre avec quelqu'un. Il avait l'air très triste.",
+  },
+  'depth-lore-dennis-mundane': { line: 'Dennis ? Ah, oui. Tout le monde connaît un Dennis, non ?' },
+  'depth-lore-liberty-highway': {
+    line: "Certains disent que les panneaux publicitaires prédisent l'avenir. J'aimerais juste qu'ils m'indiquent où trouver de l'essence pas chère.",
+  },
+  'depth-lore-liberty-monument': {
+    line: "On dit que la Grande Pierre du Serpent accorde des bénédictions. Je me contenterais d'indications et de toilettes propres.",
+  },
+  'depth-state-long': { line: "C'est tout toi, ça ? Je ne vois pas où tu finis." },
+  'depth-state-long-myth': { line: 'Mon grand-père parlait de serpents de ta taille.' },
+  'depth-state-long-shop': {
+    line: 'Si tu renverses quelque chose avec ta queue, je facture la tête.',
+  },
+  'depth-state-health-kind': { line: "Oh, tu as mauvaise mine. Viens t'asseoir un moment." },
+  'depth-state-health-goblin': {
+    line: "Je peux réparer le corps. Pour la propriété de l'âme, il faudra discuter avec quelqu'un là-haut.",
+  },
+  'depth-state-health-panic': {
+    line: "Oh ! Oh non. Ne meurs pas ici, s'il te plaît. Je ne sais pas quoi faire de tout ce serpent.",
+  },
+  'depth-state-revival-kind': { line: 'Tu es vivant ! Comment ? Non, peu importe. Tu es vivant !' },
+  'depth-state-revival-goblin': { line: "Ta mort n'annule pas le solde restant." },
+  'depth-state-revival-mole': { line: "D'habitude, mourir ne marche pas comme ça." },
+  'depth-state-raid-thanks': {
+    line: 'Merci. Vraiment. Je ne sais pas comment on pourra te rendre la pareille.',
+  },
+  'depth-state-raid-eaten': {
+    line: 'Tu nous as sauvés. Il me faut un moment pour digérer tout ça.',
+  },
+  'depth-state-raid-eaten-b': { line: 'Ils sont partis, hein ? Tous ? Non, ne me dis pas où.' },
+  'depth-state-raid-proud': { line: 'On maîtrisait la situation. Mais ton aide a été appréciée.' },
+  'depth-state-crop': { line: "C'étaient nos récoltes ! On a travaillé pour les faire pousser." },
 } as const;
