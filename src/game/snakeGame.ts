@@ -14506,7 +14506,7 @@ export class SnakeGame implements QuestRuntime {
           : undefined
         : typeof actor?.flags.companionPlayerId === 'string' && actor.flags.companionPlayerId !== this.getLocalPlayerId()
           ? (() => {
-              const companionPlayer = this.getPlayer(actor.flags.companionPlayerId);
+              const companionPlayer = this.getPlayer(String(actor.flags.companionPlayerId));
               const head = companionPlayer && isPlayerInWorld(companionPlayer) &&
                 companionPlayer.snake.currentRoomId === room.id ? companionPlayer.snake.bodySegments[0] : undefined;
               return head ? this.worldToLocalInRoom(room.id, head) : undefined;
@@ -16650,7 +16650,10 @@ export class SnakeGame implements QuestRuntime {
           : this.createActorSpeech('Help!', 'reactive', source?.id, 2_000),
     }));
     if (shell) shell.currentHearts = nextCurrent;
-    if (sparring && nextCurrent === 1 && source) this.finishAmbientPair(roomId, source, target, true);
+    if (sparring && nextCurrent === 1 && source) {
+      this.finishAmbientPair(roomId, this.actors.getActor(source.id) ?? source,
+        this.actors.getActor(target.id) ?? target, true);
+    }
     if (nextCurrent <= 0) {
       if (shell) {
         this.markEnemyActorDefeated(shell, false, false);
@@ -23925,14 +23928,7 @@ export class SnakeGame implements QuestRuntime {
           source: 'brain',
           startedAtRoomNumber: this.getRoomsVisitedCount(),
         },
-        speech: accept
-          ? {
-              text: 'Let us talk.',
-              targetActorId: 'player',
-              createdAtRoomNumber: this.getRoomsVisitedCount(),
-              expiresAtRoomNumber: this.getRoomsVisitedCount() + 1,
-            }
-          : actor.speech,
+        speech: actor.speech,
       }));
     }
     const travelingTogether = accept && encounter.actorId &&
@@ -31738,7 +31734,7 @@ export class SnakeGame implements QuestRuntime {
     if (!this.encounterCooldownReady()) return;
     // Prefer quiet environmental encounters to interrupting the player.
     if (this._rng() < 0.12 && this.beginAmbientEncounter(room, now)) return;
-    this.maybeQueueFreakJoeyEncounter(room.id);
+    this.maybeQueueFreakJoeyEncounter(room.id, true);
   }
 
   /** A short voluntary journey; the Actor actually walks rather than following via teleport. */
@@ -31841,6 +31837,11 @@ export class SnakeGame implements QuestRuntime {
       });
       this.actors.registry.update(actor.id, (current) => ({
         ...current, health: { current: 3, max: 3, state: 'healthy' },
+        ...(kind === 'duel' || (kind === 'robbery' && index === 0) ? {
+          combat: { armed: true, ranged: false, melee: true, canBeEatenWhenHostile: true,
+            weapons: [{ id: 'standard-sword', kind: 'sword' as const, label: 'Sword',
+              damage: 1, range: 2, cooldownRooms: 2 }] },
+        } : {}),
         inventory: kind === 'robbery' && index === 1
           ? { ...current.inventory, 'healing-potion': 1 } : current.inventory,
         flags: { ...current.flags, ambientEncounterId: id, ambientKind: kind,
@@ -31899,9 +31900,10 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private finishAmbientPair(roomId: string, actor: Actor, partner: Actor | undefined, wounded: boolean): void {
-    const robbed = actor.flags.ambientKind === 'robbery' && Boolean(partner &&
+    const robbed = actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0 && Boolean(partner &&
       actor.health?.state !== 'dead' && partner.health?.state !== 'dead' &&
       (actor.health?.current ?? 0) > 1 && (partner.health?.current ?? 3) <= 1 &&
+      actor.goal?.reason === 'ambient-encounter' && actor.goal?.kind === 'attackActor' &&
       actor.playerHostility?.state !== 'hostile' && (partner.inventory?.['healing-potion'] ?? 0) > 0);
     if (robbed && partner) {
       this.actors.registry.update(actor.id, (entry) => ({
@@ -31924,7 +31926,9 @@ export class SnakeGame implements QuestRuntime {
           summary: robbed ? (current.id === actor.id
             ? `I stole a potion from ${other?.displayName ?? 'a traveler'}.`
             : `${actor.displayName} stole my last healing potion.`)
-            : other ? `I encountered ${other.displayName} while traveling.` : 'My traveling party was separated.',
+            : kind === 'duel' && wounded && other
+              ? `I sparred with ${other.displayName}. ${(current.health?.current ?? 3) <= 1 ? 'I yielded.' : 'They yielded.'}`
+              : other ? `I encountered ${other.displayName} while traveling.` : 'My traveling party was separated.',
           source: 'personal' as const, intensity: wounded ? 45 : 15, roomId,
           targetActorIds: other ? [other.id] : [], tags: ['travel', kind],
           createdAtRoomNumber: this.getRoomsVisitedCount(),
@@ -31961,13 +31965,13 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  private maybeQueueFreakJoeyEncounter(roomId: string): void {
+  private maybeQueueFreakJoeyEncounter(roomId: string, personalChecked = false): void {
     if (this.getFlag('npc.randomEncounter')) return;
     const room = this.world.getRoom(roomId);
     if (room.questGiver) {
       return;
     }
-    if (this.queuePersonalEncounter(roomId)) return;
+    if (!personalChecked && this.queuePersonalEncounter(roomId)) return;
     if (this.queueRelationshipEncounter(roomId)) {
       return;
     }
@@ -32166,7 +32170,7 @@ export class SnakeGame implements QuestRuntime {
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
     if (!actor || actor.role !== 'bandit' || actor.species !== 'human' ||
         actor.flags.relationshipId || actor.flags.nemesisResurrected ||
-        actor.flags.nemesisResurrectionPending || actor.flags.eaten !== true ||
+        actor.flags.nemesisResurrectionPending || Number(actor.flags.nemesisReturns ?? 0) > 0 || actor.flags.eaten !== true ||
         pending.length >= 3 || pending.some((entry) => entry.actorId === actorId)) return;
     const roll = this._rng();
     if (roll >= 0.08) {
@@ -32252,6 +32256,18 @@ export class SnakeGame implements QuestRuntime {
       line = 'Recognize me? I brought a little insurance this time.';
     } else if (returns >= 2) {
       line = 'I have a potion and a PLAN! Mostly a potion.';
+    }
+    // Existing bandit AI owns the actual attacks, potion use, and telegraphs.
+    if (returns >= 2) {
+      enemy.carriedPotion = 'potion-shield';
+      if (returns >= 3 && stableStringHashPositive(actor.id + ':nemesis-training') % 2 === 0) {
+        enemy.arcaneRole = 'wizard';
+        enemy.arcaneTome = true;
+        enemy.firearmId = null;
+      } else {
+        enemy.arcaneRole = 'ordinary';
+        enemy.firearmId = returns >= 3 ? 'weapon-sniper' : 'weapon-shotgun';
+      }
     }
     this.syncActorFromHostileEnemy(enemy);
     this.actors.registry.update(actor.id, (current) => ({
