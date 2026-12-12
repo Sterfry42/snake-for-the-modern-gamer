@@ -166,4 +166,179 @@ export const NPC_ENCOUNTERS_FR: NpcTranslations = {
     rejectLabel: "Ce n'est pas mon type d'eau",
     questId: 'fisherman',
   },
+  "road-survey": {
+    pages: ["\"Excuse-moi ! Sur dix, à quel point es-tu satisfait d'être un serpent ?\"","\"Pas besoin de te justifier. C'est surtout le chiffre qui nous intéresse.\""],
+    acceptLabel: "Écouter",
+    rejectLabel: "Continuer sa route",
+  },
+  "wrong-maze": {
+    pages: ["\"Oh ! Pardon. Je me suis trompé de partie.\""],
+    acceptLabel: "Au revoir",
+    rejectLabel: "Continuer sa route",
+  },
+  "lawnmower": {
+    pages: ["\"Tu as vu le Vieux Serpent Sage ?\"","\"Il me doit une tondeuse. Enfin, paraît-il. Ma femme pense que je l'ai prêtée à quelqu'un d'autre.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "traveling-card-seller": {
+    pages: ["\"Je vends des cartes. Très pratiques à transporter. Surtout quand on n'a pas de poches.\"","\"Tiens, prends-en une. Si ça te plaît, cherche un marchand en ville.\""],
+    acceptLabel: "Prendre la carte",
+    rejectLabel: "Continuer sa route",
+  },
+  "apple-researcher": {
+    pages: ["\"Excuse-moi. Tu AIMES vraiment les pommes ?\"","\"Pardon, je fais une étude. Personne ne pose la question aux serpents.\""],
+    acceptLabel: "Écouter",
+    rejectLabel: "Continuer sa route",
+  },
+  "lost-tourist": {
+    pages: ["\"C'est par ici, la Provence ?\"","\"Mon mari disait qu'on aurait dû tourner à gauche il y a dix-sept dimensions.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "roadside-pilgrim": {
+    pages: ["\"Oh ! Un serpent qui parle. Ma mère m'avait toujours dit que j'en rencontrerais un.\"","\"Elle disait aussi que j'épouserais un dentiste. Toujours rien.\""],
+    acceptLabel: "Saluer",
+    rejectLabel: "Continuer sa route",
+  },
+  "royal-servant": {
+    pages: ["\"Oh ! Un serpent !\"","\"Pardon. Ça fait des années que je ne fais plus la révérence. Mes genoux s'en souviennent.\""],
+    acceptLabel: "Parler",
+    rejectLabel: "Continuer sa route",
+  },
+  "ordinary-accountant": {
+    pages: ["\"Rien d'étrange chez moi, mon vieux.\"","\"Je profite juste du labyrinthe.\""],
+    acceptLabel: "D'accord",
+    rejectLabel: "Continuer sa route",
+  },
+  "goblin-investor": {
+    pages: ["\"Tu connais le SnakeCoin ?\"","\"Complètement décentralisé. Personne ne sait où va l'argent.\""],
+    acceptLabel: "Non merci",
+    rejectLabel: "Continuer sa route",
+  },
+  "retired-soldier": {
+    pages: ["\"Autrefois, je traversais ces endroits avec une douzaine de soldats.\"","\"Maintenant, je profite de la balade. C'est bien plus calme.\""],
+    acceptLabel: "Lui souhaiter le meilleur",
+    rejectLabel: "Continuer sa route",
+  },
+  "hungry-traveler": {
+    pages: ["\"Je marche depuis ce matin. Il y a un village dans le coin ?\"","\"Pas grave. Je finirai par en trouver un.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "free-sample": {
+    pages: ["\"Bonjour ! Je suis censé distribuer des échantillons. J'en ai plus depuis trois salles.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-injured-hunter": {
+    pages: ["\"Maudit ours. Je croyais qu'il dormait.\"","\"Tu n'aurais pas une potion de soin ? J'en aurais bien besoin.\""],
+    acceptLabel: "Donner une potion de soin",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-roadside-apothecary": {
+    pages: ["\"Salut ! Une potion de soin ? Quinze points. Elle a même une étiquette.\"","\"Bois-la quand tu es blessé. Pas avant. Les gens n'arrêtent pas de faire ça.\""],
+    acceptLabel: "Acheter la potion (15 points)",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-spell-introduction": {
+    pages: ["\"Tu as déjà voulu mettre le feu à quelque chose sans t'en approcher ?\"","\"Tiens, prends ce grimoire de trait de feu. Surveille ton mana. J'ai appris à mes dépens.\""],
+    acceptLabel: "Prendre le grimoire",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-card-traveler": {
+    pages: ["\"Je vends des cartes. Dix points pour une au hasard. Pas le droit de regarder.\"","\"Tu peux tomber sur un truc génial ou profondément perturbant. C'est ça, les cartes.\""],
+    acceptLabel: "Acheter une carte (10 points)",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-retired-guard": {
+    pages: ["\"Pas de collier. Tant mieux. Je n'ai plus la patience pour les affaires royales.\"","\"Je me promène. Plus personne ne me dit où me poster.\""],
+    acceptLabel: "Lui souhaiter le meilleur",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-passing-fisher": {
+    pages: ["\"Tu connais un bon coin pour pêcher ?\"","\"Hier, j'ai pris trois poissons. Deux se sont échappés et le troisième était une chaussure.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-road-companion": {
+    pages: ["\"Ça te dérange si je marche avec toi un moment ? Les routes sont plus tranquilles à deux.\"","\"Jusqu'au prochain village, en tout cas. J'ai des choses à faire.\""],
+    acceptLabel: "Voyager ensemble",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-roadside-brewer": {
+    pages: ["\"Je vendais des remèdes miracles. En fait, les gens voulaient juste guérir.\"","\"Dix ans d'alchimie pour coller des étiquettes sur des bouteilles.\""],
+    acceptLabel: "Écouter",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-retired-bandit": {
+    pages: ["\"Avant, je détroussais les voyageurs. J'avais un couteau très persuasif.\"","\"Maintenant, j'ai un genou douloureux tout aussi persuasif. Drôle de chose.\""],
+    acceptLabel: "Lui souhaiter le meilleur",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-lost-pilgrim": {
+    pages: ["\"J'ai promis aux cieux de marcher jusqu'à trouver une réponse.\"","\"Pour l'instant, la réponse semble être des ampoules.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-traveling-companion": {
+    pages: ["\"Ça te dérange si je marche avec toi un peu ? La route est longue quand on est seul.\"","\"Pas de grande expédition. Jusqu'au prochain village, ou quelques salles.\""],
+    acceptLabel: "Marcher ensemble",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-amateur-wizard": {
+    pages: ["\"J'étudie la magie. Mon professeur dit que j'ai un don naturel pour produire de la fumée.\"","\"Apparemment, le feu est censé S'ÉLOIGNER de toi.\""],
+    acceptLabel: "Lui souhaiter bonne chance",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-roadside-gambler": {
+    pages: ["\"Une partie ? J'ai passé une excellente matinée et statistiquement ma chance va forcément continuer.\""],
+    acceptLabel: "Jouer aux cartes",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-former-bandit": {
+    pages: ["\"Je détroussais les voyageurs. J'ai arrêté. Trop de marche, pas assez de vols.\"","\"En fait, marcher est agréable quand on ne porte pas une armoire volée.\""],
+    acceptLabel: "Parler",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-royal-theorist": {
+    pages: ["\"Tu as déjà vu le Roi et le Vieux Serpent Sage dans la même salle ?\"","\"Non ? Exactement. Moi non plus, mais ce n'est pas la question.\""],
+    acceptLabel: "Acquiescer poliment",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-pilgrim-doubt": {
+    pages: ["\"J'entends des histoires d'anges qui ressuscitent les gens. Que font-ils de quelqu'un qui est très content d'être mort ?\"","\"Enfin, je cherche un sanctuaire. Bonne chance sur la route.\""],
+    acceptLabel: "Lui souhaiter le meilleur",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-roads-scholar": {
+    pages: ["\"Je cartographie les routes. Chaque fois que je crois avoir fini, quelqu'un ouvre un nouveau chemin.\"","\"Ton espèce doit avoir un sens de l'orientation formidable. Ou une mémoire déplorable.\""],
+    acceptLabel: "Bavarder",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-tome-reseller": {
+    pages: ["\"Grimoire de trait de feu, vingt-cinq points. D'occasion, mais j'ai vérifié les pages importantes.\"","\"Les traces de brûlure étaient déjà là quand je l'ai acheté.\""],
+    acceptLabel: "Acheter le grimoire (25 points)",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-secondhand-potioneer": {
+    pages: ["\"Potion de soin, douze points. Je ne les fabrique pas moi-même, si c'est ta question.\"","\"Non, je ne reprends pas les bouteilles vides.\""],
+    acceptLabel: "Acheter la potion (12 points)",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-traveling-musician": {
+    pages: ["\"J'écris une chanson sur ces routes. Le refrain, c'est « à gauche, à gauche, non, l'autre gauche ».\"","\"Tu as l'air de quelqu'un qui a déjà inspiré un couplet ou deux.\""],
+    acceptLabel: "Écouter",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-insurance-salesman": {
+    pages: ["\"Tu as pensé à une assurance serpent ? On couvre la perte soudaine de queue, sauf dans toutes les situations où on perd normalement sa queue.\"","\"Oh oui. C'est très populaire en théorie.\""],
+    acceptLabel: "Décliner poliment",
+    rejectLabel: "Continuer sa route",
+  },
+  "procedural-weary-traveler": {
+    pages: ["\"Bonjour. Ou bonsoir. J'ai perdu le fil.\"","\"Belle journée pour aller absolument nulle part en particulier.\""],
+    acceptLabel: "Saluer",
+    rejectLabel: "Continuer sa route",
+  },
 } as const;
