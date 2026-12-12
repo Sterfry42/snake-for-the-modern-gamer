@@ -31743,7 +31743,7 @@ export class SnakeGame implements QuestRuntime {
     if (previous) return false;
     const actor = this.actors.getActor(actorId);
     if (!actor || actor.health?.state === 'dead') return false;
-    this.setFlag('npc.travelCompanion', { actorId, remaining: 4,
+    this.setFlag('npc.travelCompanion', { actorId, remaining: 4, originRoomId: roomId, sharedRooms: 0,
       expiresAtMs: Number(this.getFlag<number>('timeMs') ?? 0) + 180_000 });
     this.actors.registry.update(actorId, (current) => ({
       ...current, knownToPlayer: true, flags: { ...current.flags, companionPlayerId: this.getLocalPlayerId() },
@@ -31755,7 +31755,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private advanceTravelCompanion(room: RoomSnapshot, crossed = false): void {
-    const state = this.getFlag<{ actorId: string; remaining: number; expiresAtMs: number }>('npc.travelCompanion');
+    const state = this.getFlag<{ actorId: string; remaining: number; expiresAtMs: number;
+      originRoomId?: string; lastSharedRoomId?: string; sharedRooms?: number }>('npc.travelCompanion');
     if (!state) return;
     const actor = this.actors.getActor(state.actorId);
     if (!actor || actor.health?.state === 'dead' || actor.flags.dead) {
@@ -31767,6 +31768,9 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const remaining = state.remaining - (crossed ? 1 : 0);
+    const newSharedRoom = actor.currentRoomId === room.id && room.id !== state.originRoomId &&
+      room.id !== state.lastSharedRoomId;
+    const sharedRooms = (state.sharedRooms ?? 0) + (newSharedRoom ? 1 : 0);
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const danger = actor.playerHostility?.state === 'hostile' || actor.hostility === 'hostile';
     if (remaining <= 0 || now >= state.expiresAtMs || room.town || room.village || room.layer ||
@@ -31776,12 +31780,13 @@ export class SnakeGame implements QuestRuntime {
       const actualRoom = actor.currentRoomId;
       this.actors.registry.update(actor.id, (current) => ({
         ...current, flags: { ...current.flags, companionPlayerId: undefined },
-        mood: !danger && state.remaining < 4 ? {
+        mood: !danger && sharedRooms > 0 ? {
           ...current.mood, trust: Math.min(100, current.mood.trust + 20),
           affection: Math.min(100, current.mood.affection + 15),
         } : current.mood,
-        memory: [...current.memory, { id: `companion:${actor.id}:${now}`, type: 'shared-travel',
-          summary: 'I set out on a short journey with the snake.', source: 'personal' as const,
+        memory: [...current.memory, { id: `companion:${actor.id}:${now}`,
+          type: sharedRooms > 0 ? 'shared-travel' : 'travel-invitation',
+          summary: sharedRooms > 0 ? 'I traveled with the snake for a while.' : 'I offered to travel with the snake.', source: 'personal' as const,
           intensity: 35, roomId: actualRoom, tags: ['travel', 'companion'],
           targetActorIds: [this.getLocalPlayerId()], createdAtRoomNumber: this.getRoomsVisitedCount() }].slice(-32),
         speech: danger ? current.speech : this.createActorSpeech('This is as far as I go. Safe travels.', 'social', 'player', 4_000),
@@ -31791,7 +31796,9 @@ export class SnakeGame implements QuestRuntime {
       if (!danger && actualRoom && actor.goal?.reason === 'travel-companion') this.departEncounterActor(actor.id, actualRoom);
       return;
     }
-    if (crossed) this.setFlag('npc.travelCompanion', { ...state, remaining });
+    if (crossed || newSharedRoom) this.setFlag('npc.travelCompanion', {
+      ...state, remaining, sharedRooms, lastSharedRoomId: newSharedRoom ? room.id : state.lastSharedRoomId,
+    });
     if (actor.goal?.reason !== 'travel-companion' && (actor.goal?.priority ?? 0) > 62) return;
     const kind = actor.currentRoomId === room.id ? 'seekPlayer' : 'travelToRoom';
     if (actor.goal?.kind !== kind || actor.goal.roomId !== room.id || actor.goal.reason !== 'travel-companion') {
@@ -31863,8 +31870,9 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private advanceAmbientEncounter(room: RoomSnapshot, now: number): void {
-    for (const actor of this.actors.getActorsInRoom(room.id)) {
-      if (!actor.flags.ambientEncounterId) continue;
+    for (const snapshot of this.actors.getActorsInRoom(room.id)) {
+      const actor = this.actors.getActor(snapshot.id);
+      if (!actor?.flags.ambientEncounterId) continue;
       const partnerId = actor.flags.ambientPartnerId;
       const partner = typeof partnerId === 'string' ? this.actors.getActor(partnerId) : undefined;
       if (actor.flags.ambientIndex !== 0) {
@@ -31900,6 +31908,11 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private finishAmbientPair(roomId: string, actor: Actor, partner: Actor | undefined, wounded: boolean): void {
+    const latest = this.actors.getActor(actor.id);
+    if (!latest?.flags.ambientEncounterId) return;
+    actor = latest;
+    partner = partner ? this.actors.getActor(partner.id) : undefined;
+    if (partner?.flags.ambientEncounterId !== actor.flags.ambientEncounterId) partner = undefined;
     const robbed = actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0 && Boolean(partner &&
       actor.health?.state !== 'dead' && partner.health?.state !== 'dead' &&
       (actor.health?.current ?? 0) > 1 && (partner.health?.current ?? 3) <= 1 &&
@@ -31916,6 +31929,8 @@ export class SnakeGame implements QuestRuntime {
     for (const current of [actor, partner]) {
       if (!current || current.flags.ambientEncounterId !== actor.flags.ambientEncounterId) continue;
       const other = current.id === actor.id ? partner : actor;
+      const yielded = current.health?.state !== 'dead' && (current.health?.current ?? 3) <= 1;
+      const otherYielded = other && other.health?.state !== 'dead' && (other.health?.current ?? 3) <= 1;
       const kind = String(current.flags.ambientKind ?? 'travelers');
       this.actors.registry.update(current.id, (entry) => ({
         ...entry,
@@ -31926,8 +31941,8 @@ export class SnakeGame implements QuestRuntime {
           summary: robbed ? (current.id === actor.id
             ? `I stole a potion from ${other?.displayName ?? 'a traveler'}.`
             : `${actor.displayName} stole my last healing potion.`)
-            : kind === 'duel' && wounded && other
-              ? `I sparred with ${other.displayName}. ${(current.health?.current ?? 3) <= 1 ? 'I yielded.' : 'They yielded.'}`
+            : kind === 'duel' && wounded && other && (yielded || otherYielded)
+              ? `I sparred with ${other.displayName}. ${yielded ? 'I yielded.' : 'They yielded.'}`
               : other ? `I encountered ${other.displayName} while traveling.` : 'My traveling party was separated.',
           source: 'personal' as const, intensity: wounded ? 45 : 15, roomId,
           targetActorIds: other ? [other.id] : [], tags: ['travel', kind],
@@ -31935,7 +31950,9 @@ export class SnakeGame implements QuestRuntime {
         }].slice(-32),
         speech: entry.health?.state === 'dead' ? entry.speech :
           this.createActorSpeech(robbed ? (current.id === actor.id ? 'Pleasure doing business.' : 'That was my last potion.')
-            : wounded ? 'Enough. I need to get out of here.' : 'Well, we had better get moving.',
+            : kind === 'duel' && yielded ? 'All right! You win. Dinner is on me.'
+              : kind === 'duel' && otherYielded ? 'Good bout. Now, about that dinner...'
+              : wounded ? 'Enough. I need to get out of here.' : 'Well, we had better get moving.',
             'reactive', other?.id, 4_000),
       }));
       if (current.goal?.reason === 'ambient-encounter' && current.playerHostility?.state !== 'hostile' &&
@@ -31950,8 +31967,9 @@ export class SnakeGame implements QuestRuntime {
   private finishAmbientEncounter(roomId: string): void {
     if (this.getPlayers().some((player) => player.id !== this.getLocalPlayerId() &&
         isPlayerInWorld(player) && player.snake.currentRoomId === roomId)) return;
-    for (const actor of this.actors.getActorsInRoom(roomId)) {
-      if (!actor.flags.ambientEncounterId) continue;
+    for (const snapshot of this.actors.getActorsInRoom(roomId)) {
+      const actor = this.actors.getActor(snapshot.id);
+      if (!actor?.flags.ambientEncounterId) continue;
       const partnerId = actor.flags.ambientPartnerId;
       const partner = typeof partnerId === 'string' ? this.actors.getActor(partnerId) : undefined;
       if (actor.flags.ambientIndex !== 0 && partner?.currentRoomId === roomId &&
@@ -32237,15 +32255,16 @@ export class SnakeGame implements QuestRuntime {
     const enemy = this.enemies.spawnHostileNpc(roomId, spawn, actor.displayName,
       max, `nemesis-bandit-${this.hashText(actor.id)}`, hp, actor.id);
     Object.assign(enemy, withBanditArcana(enemy));
-    // Use real enemy equipment and the existing cast/drink/shot telegraphs.
-    // A returning bandit has a stable specialty, not a reroll on every room entry.
+    // Keep one stable training path, and let the existing enemy AI handle
+    // equipment use, spellcasting, telegraphs and drops.
+    const magicalTraining = stableStringHashPositive(actor.id + ':nemesis-training') % 3 === 0;
     if (returns >= 2) {
       enemy.carriedPotion = returns === 2 ? 'potion-shield' : 'potion-speed-boost';
-      if (enemy.arcaneRole !== 'wizard' && this.hashText(actor.id + ':nemesis-training') % 3 !== 0) {
-        enemy.firearmId = 'weapon-shotgun';
+      if (enemy.arcaneRole !== 'wizard' && !magicalTraining) {
+        enemy.firearmId = returns >= 3 ? 'weapon-sniper' : 'weapon-shotgun';
       }
     }
-    if (returns >= 3 && this.hashText(actor.id + ':nemesis-training') % 3 === 0) {
+    if (returns >= 3 && magicalTraining) {
       enemy.arcaneRole = 'wizard';
       enemy.arcaneTome = true;
       enemy.firearmId = null;
@@ -32256,18 +32275,6 @@ export class SnakeGame implements QuestRuntime {
       line = 'Recognize me? I brought a little insurance this time.';
     } else if (returns >= 2) {
       line = 'I have a potion and a PLAN! Mostly a potion.';
-    }
-    // Existing bandit AI owns the actual attacks, potion use, and telegraphs.
-    if (returns >= 2) {
-      enemy.carriedPotion = 'potion-shield';
-      if (returns >= 3 && stableStringHashPositive(actor.id + ':nemesis-training') % 2 === 0) {
-        enemy.arcaneRole = 'wizard';
-        enemy.arcaneTome = true;
-        enemy.firearmId = null;
-      } else {
-        enemy.arcaneRole = 'ordinary';
-        enemy.firearmId = returns >= 3 ? 'weapon-sniper' : 'weapon-shotgun';
-      }
     }
     this.syncActorFromHostileEnemy(enemy);
     this.actors.registry.update(actor.id, (current) => ({
