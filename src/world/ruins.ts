@@ -1,0 +1,323 @@
+import type { GridConfig } from '../config/gameConfig.js';
+import { vectorKey } from '../core/math.js';
+import type { RoomArea, RoomSnapshot } from './types.js';
+import type { RoomGenerationContext } from './generation/types.js';
+import type { MultiRoomStructurePlacement, TownRoomMembership } from './generation/multiRoomStructures.js';
+import type { EdgeSide } from './generation/edgeAccess.js';
+import { formatRoomId, parseRoomId } from './roomAddress.js';
+import { hashChance, hashString } from './generation/worldHash.js';
+import { mergeProtectedCells } from './generation/edgeAccess.js';
+import { TOWN_GATE_WIDTH } from './town.js';
+
+export type RuinKind =
+  | 'house'
+  | 'fort'
+  | 'ancientTemple'
+  | 'church'
+  | 'wizardTower'
+  | 'townBuilding'
+  | 'townOutdoorFeature';
+
+export type RuinProp =
+  | 'rubble'
+  | 'brokenBeam'
+  | 'brokenPillar'
+  | 'brokenPew'
+  | 'ivy'
+  | 'crackedFloor'
+  | 'brokenGate'
+  | 'stainedGlass'
+  | 'rune'
+  | 'altar'
+  | 'headstone'
+  | 'candle'
+  | 'book'
+  | 'bookshelf'
+  | 'crystal'
+  | 'potion'
+  | 'brazier'
+  | 'crate'
+  | 'chest';
+
+export interface RuinDecoration {
+  variant: RuinProp | null;
+  floor?: 'stone' | 'road' | 'arcane';
+}
+
+/** Stable ownership of generated geometry, independent of player-placed structures. */
+export interface RuinSite {
+  id: string;
+  kind: RuinKind;
+  bounds: RoomArea;
+  condition: 'ruined' | 'intact';
+  originalKind?: string;
+  style?: 'chapel' | 'church' | 'desecrated';
+  /** The local cells that can eventually be cleared together. */
+  cells: Array<{ x: number; y: number }>;
+}
+
+export interface RuinedTown {
+  id: string;
+  name?: string;
+  role: TownRoomMembership['role'];
+  district?: TownRoomMembership['district'];
+  footprint: MultiRoomStructurePlacement['bounds'];
+  breachedSides: EdgeSide[];
+  brokenGates: EdgeSide[];
+}
+
+const OFFSETS = {
+  north: [0, -1],
+  south: [0, 1],
+  west: [-1, 0],
+  east: [1, 0],
+} as const;
+
+export function isRuinedTownPlacement(
+  placement: MultiRoomStructurePlacement | undefined | null,
+  terrainVersion: number,
+): boolean {
+  if (!placement || terrainVersion < 4 || placement.anchor.z !== 0) return false;
+  // Preserve the early-game civic network; the condition is town-wide and seed-stable.
+  if (Math.max(Math.abs(placement.anchor.x), Math.abs(placement.anchor.y)) < 10) return false;
+  return hashChance(hashString(`${placement.id}:abandoned:v1`), 12);
+}
+
+function localCells(bounds: RoomArea): Array<{ x: number; y: number }> {
+  const cells: Array<{ x: number; y: number }> = [];
+  for (let y = bounds.top; y < bounds.top + bounds.height; y += 1) {
+    for (let x = bounds.left; x < bounds.left + bounds.width; x += 1) cells.push({ x, y });
+  }
+  return cells;
+}
+
+function siteRoll(id: string, x: number, y: number): number {
+  return hashString(`${id}:${x},${y}`) % 100;
+}
+
+/** Both rooms independently select precisely the same opening on their shared edge. */
+export function ruinedTownBreach(
+  townId: string,
+  roomId: string,
+  side: EdgeSide,
+  grid: Pick<GridConfig, 'cols' | 'rows'>,
+): { start: number; width: number } | undefined {
+  const coord = parseRoomId(roomId);
+  const [dx, dy] = OFFSETS[side];
+  const otherId = formatRoomId({ x: coord.x + dx, y: coord.y + dy, z: coord.z });
+  const pair = [roomId, otherId].sort().join('|');
+  const key = `${townId}:breach:${pair}`;
+  const span = side === 'north' || side === 'south' ? grid.cols : grid.rows;
+  if (span < 18 || !hashChance(hashString(key), 65)) return undefined;
+  const width = 3 + (hashString(`${key}:width`) % 3);
+  const starts = Array.from({ length: span - width - 9 }, (_, i) => i + 5).filter(
+    (start) => start + width < Math.floor(span / 2) - 2 || start > Math.floor(span / 2) + 2,
+  );
+  if (!starts.length) return undefined;
+  return { start: starts[hashString(`${key}:position`) % starts.length]!, width };
+}
+
+function edgeCell(side: EdgeSide, along: number, depth: number, grid: GridConfig) {
+  return {
+    x: side === 'west' ? depth : side === 'east' ? grid.cols - 1 - depth : along,
+    y: side === 'north' ? depth : side === 'south' ? grid.rows - 1 - depth : along,
+  };
+}
+
+/**
+ * Project a normal modular plan into abandoned geometry. Never expose a live TownStructure:
+ * its runtime services, safety, residents, guild and gates must not materialize.
+ */
+export function projectRuinedTown(
+  room: RoomSnapshot,
+  membership: TownRoomMembership,
+  grid: GridConfig,
+  externalSides: readonly EdgeSide[],
+  gateSides: readonly EdgeSide[],
+): RoomSnapshot {
+  const town = room.town;
+  const layout = room.layout.map((row) => [...row]);
+  const decorations: Record<string, RuinDecoration> = {};
+  const sites: RuinSite[] = [];
+  const set = (x: number, y: number, tile: string) => {
+    if (layout[y]?.[x] !== undefined) layout[y]![x] = tile;
+  };
+  const decorate = (x: number, y: number, variant: RuinProp | null, floor?: RuinDecoration['floor']) => {
+    decorations[vectorKey({ x, y })] = { variant, floor };
+  };
+  // E/W and furniture glyphs are tagged safe; preserve their appearance, not their gameplay.
+  if (membership.role === 'inside') {
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) {
+        const tile = layout[y]?.[x];
+        if (!tile || tile === '#' || tile === '~' || tile === '%') continue;
+        if (tile === 'E' || tile === 'W') {
+          decorate(x, y, siteRoll(membership.placement.id, x + grid.cols * parseRoomId(room.id).x, y + grid.rows * parseRoomId(room.id).y) < 9 ? 'crackedFloor' : null, tile === 'E' ? 'road' : 'stone');
+        } else if (tile !== '.') {
+          decorate(x, y, tile === 'P' ? 'ivy' : tile === 'G' || tile === 'N' ? null : 'rubble');
+        }
+        set(x, y, '.');
+      }
+    }
+    for (const building of town?.buildings ?? []) {
+      if (building.roomId !== room.id || building.kind === 'gatehouse' || !building.templateId) continue;
+      const cells = localCells(building.bounds);
+      const id = building.id;
+      sites.push({ id, kind: 'townBuilding', originalKind: building.kind, bounds: { ...building.bounds }, cells, condition: 'ruined' });
+      for (const { x, y } of cells) {
+        const tile = layout[y]?.[x];
+        if (!tile || tile === '~') continue;
+        const roll = siteRoll(id, x, y);
+        const door = x === building.door.x && y === building.door.y;
+        if (tile === '#' && !door && roll >= 34) continue;
+        set(x, y, '.');
+        decorate(x, y, door ? null : tile === '#' ? 'rubble' : roll < 14 ? 'brokenBeam' : roll < 24 ? 'ivy' : roll < 35 ? 'crackedFloor' : null, 'stone');
+      }
+    }
+    for (const feature of town?.modularPlan?.features ?? []) {
+      if (feature.roomId !== room.id) continue;
+      const cells = localCells(feature.bounds);
+      const id = `${town!.id}:feature:${feature.kind}:${room.id}:${feature.bounds.left},${feature.bounds.top}`;
+      sites.push({ id, kind: 'townOutdoorFeature', originalKind: feature.kind, bounds: { ...feature.bounds }, cells, condition: 'ruined' });
+      for (const { x, y } of cells) {
+        const tile = layout[y]?.[x];
+        if (!tile || tile === '~') continue;
+        const roll = siteRoll(id, x, y);
+        if (tile === '#' && roll >= 38) continue;
+        set(x, y, '.');
+        decorate(x, y, feature.kind === 'graveyard' && roll < 22 ? 'headstone' : roll < 24 ? 'ivy' : roll < 37 ? 'rubble' : null, feature.kind === 'garage' ? 'stone' : undefined);
+      }
+    }
+  } else {
+    // Exterior gate guards are stamped into the original template too.
+    for (let y = 0; y < grid.rows; y += 1) {
+      for (let x = 0; x < grid.cols; x += 1) {
+        if (layout[y]?.[x] === 'G') set(x, y, '.');
+      }
+    }
+  }
+  const breachedSides: EdgeSide[] = [];
+  for (const side of externalSides) {
+    const breach = ruinedTownBreach(membership.placement.id, room.id, side, grid);
+    if (!breach) continue;
+    breachedSides.push(side);
+    for (let i = 0; i < breach.width; i += 1) {
+      for (let depth = 0; depth < 5; depth += 1) {
+        const { x, y } = edgeCell(side, breach.start + i, depth, grid);
+        set(x, y, '.');
+        if (depth === 1 && (i === 0 || i === breach.width - 1)) decorate(x, y, 'rubble');
+        else delete decorations[vectorKey({ x, y })];
+      }
+    }
+  }
+  for (const side of gateSides) {
+    const span = side === 'north' || side === 'south' ? grid.cols : grid.rows;
+    const start = Math.floor(span / 2) - Math.floor(TOWN_GATE_WIDTH / 2);
+    for (let i = 0; i < TOWN_GATE_WIDTH; i += 1) {
+      for (let depth = 0; depth < 5; depth += 1) {
+        const { x, y } = edgeCell(side, start + i, depth, grid);
+        set(x, y, '.');
+        decorate(x, y, depth === 1 && (i === 0 || i === TOWN_GATE_WIDTH - 1) ? 'brokenGate' : null, 'road');
+      }
+    }
+  }
+  return {
+    ...room,
+    layout: layout.map((row) => row.join('')),
+    town: undefined,
+    layerEntrances: undefined,
+    garage: undefined,
+    ruins: sites,
+    ruinDecorations: decorations,
+    ruinedTown: {
+      id: membership.placement.id,
+      name: town?.name,
+      role: membership.role,
+      district: membership.district,
+      footprint: { ...membership.placement.bounds },
+      breachedSides,
+      brokenGates: [...gateSides],
+    },
+  };
+}
+
+/** Optional single-room structures stamp only entirely unreserved, empty terrain. */
+export function tryPlaceWorldRuin(
+  context: RoomGenerationContext,
+  seed: string,
+): boolean {
+  const id = `${seed}:ruin:${context.roomId}`;
+  const roll = hashString(id) % 1000;
+  if (roll >= 95) return false;
+  const kind: RuinKind = roll < 8 ? 'wizardTower' : roll < 23 ? 'church' : roll < 40 ? 'fort' : roll < 57 ? 'ancientTemple' : 'house';
+  const width = kind === 'church' ? 15 : kind === 'fort' ? 13 : 11;
+  const height = kind === 'church' ? 17 : kind === 'house' ? 9 : 11;
+  const { cols, rows } = context.grid;
+  if (cols < width + 10 || rows < height + 10) return false;
+  for (let attempt = 0; attempt < 24; attempt += 1) {
+    const left = 5 + hashString(`${id}:x:${attempt}`) % (cols - width - 9);
+    const top = 5 + hashString(`${id}:y:${attempt}`) % (rows - height - 9);
+    const bounds = { left, top, width, height };
+    const cells = localCells(bounds);
+    if (cells.some(({ x, y }) => {
+      const key = vectorKey({ x, y });
+      return context.layout[y]?.[x] !== '.' || context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key);
+    })) continue;
+    const style = kind === 'church' ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3] : undefined;
+    const site: RuinSite = { id: `ruin:${context.roomId}:${hashString(id).toString(36)}`, kind, bounds, condition: kind === 'wizardTower' ? 'intact' : 'ruined', style, cells: [] };
+    const decorations: Record<string, RuinDecoration> = {};
+    const center = Math.floor(width / 2);
+    const inFootprint = (x: number, y: number) => {
+      if (x < 0 || y < 0 || x >= width || y >= height) return false;
+      if (kind === 'wizardTower') return Math.min(x + y, width - 1 - x + y, x + height - 1 - y, width + height - 2 - x - y) >= 3;
+      if (kind === 'church') return (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) || (Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2);
+      return true;
+    };
+    for (const { x, y } of cells) {
+      const lx = x - left;
+      const ly = y - top;
+      const inside = inFootprint(lx, ly);
+      const key = vectorKey({ x, y });
+      if (!inside) {
+        if (kind === 'church' && (lx === 1 || lx === width - 2) && ly >= 3 && ly < height - 2 && ly % 3 === 0) {
+          site.cells.push({ x, y });
+          decorations[key] = { variant: 'headstone' };
+        }
+        continue;
+      }
+      site.cells.push({ x, y });
+      const edge = !inFootprint(lx - 1, ly) || !inFootprint(lx + 1, ly) || !inFootprint(lx, ly - 1) || !inFootprint(lx, ly + 1);
+      const southDoor = lx === center && !inFootprint(lx, ly + 1);
+      const wear = siteRoll(site.id, lx, ly);
+      const floor = kind === 'wizardTower' ? 'arcane' : 'stone';
+      if (edge && !southDoor && (kind === 'wizardTower' || wear >= 32)) {
+        context.canvas.set(x, y, '#');
+        continue;
+      }
+      let variant: RuinProp | null = edge && !southDoor ? 'rubble' : null;
+      if (kind === 'church') {
+        if (ly === 2 && lx === center) variant = 'altar';
+        else if (ly >= 9 && ly <= 13 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
+        else if (style === 'desecrated' && ly === 6 && lx === center) variant = 'rune';
+        else if (style === 'desecrated' && ly === 3 && Math.abs(lx - center) === 1) variant = 'candle';
+        else if (edge && !southDoor && wear < 14) variant = 'stainedGlass';
+      } else if (kind === 'wizardTower') {
+        if (lx === center && ly === Math.floor(height / 2)) variant = 'rune';
+        else if (ly === 3 && Math.abs(lx - center) === 2) variant = 'crystal';
+        else if (ly === 5 && Math.abs(lx - center) === 3) variant = 'bookshelf';
+        else if (ly === 7 && Math.abs(lx - center) === 2) variant = 'brazier';
+        else if (lx === center + 1 && ly === 2) variant = 'potion';
+      } else if (!edge) {
+        if (wear < 9) variant = kind === 'ancientTemple' ? 'brokenPillar' : 'brokenBeam';
+        else if (wear < 17) variant = 'ivy';
+        else if (wear < 24) variant = 'crackedFloor';
+      }
+      decorations[key] = { variant, floor };
+    }
+    context.ruins = [site];
+    context.ruinDecorations = decorations;
+    context.protectedCells = mergeProtectedCells(context.protectedCells, new Set(cells.map(vectorKey)));
+    return true;
+  }
+  return false;
+}

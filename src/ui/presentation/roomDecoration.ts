@@ -48,6 +48,11 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  const ruin = room.ruinDecorations?.[`${x},${y}`];
+  if (ruin) {
+    const floor = ruin.floor === 'stone' ? 0x969387 : ruin.floor === 'road' ? 0x928a77 : ruin.floor === 'arcane' ? 0x675a78 : undefined;
+    return prop(ruin.variant, floor);
+  }
   if (room.town?.modularPlan && !room.layer) {
     const feature = room.town.modularPlan.features.find(
       (entry) => entry.roomId === room.id && inside(entry.bounds, x, y),
@@ -394,6 +399,7 @@ export function structureBarrierMaterial(
   y: number,
 ): 'brick' | 'metal' | 'counter' | undefined {
   if (room.layout[y]?.[x] !== '#') return undefined;
+  if (room.ruins?.some((site) => inside(site.bounds, x, y)) || room.ruinedTown) return 'brick';
   const restaurant = room.snakeMcDonalds ?? room.snakeCanes;
   if (restaurant && inside(restaurant.bounds, x, y)) {
     const lx = x - restaurant.bounds.left;
@@ -417,6 +423,9 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
         ]
       : undefined;
   const fields = [
+    room.ruinDecorations,
+    room.ruins,
+    room.ruinedTown,
     room.wildernessCamp,
     room.goblinCamp,
     room.tenguCamp,

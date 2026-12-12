@@ -169,6 +169,9 @@ export interface RoomSnapshot {
     shopkeeper: WorldHumanoidSpawn;
   };
   town?: TownStructure;
+  ruinedTown?: import('./ruins.js').RuinedTown;
+  ruins?: import('./ruins.js').RuinSite[];
+  ruinDecorations?: Record<string, import('./ruins.js').RuinDecoration>;
   townPerimeter?: {
     townId: string;
     sideFacingTown?: 'north' | 'south' | 'east' | 'west';
