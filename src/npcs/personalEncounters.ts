@@ -1,0 +1,95 @@
+import type { Actor } from '../actors/actorTypes.js';
+
+export interface PersonalHistory {
+  lastDay: number;
+  lastRoomId: string;
+  meetings: number;
+  disposition: number;
+  worstDisposition: number;
+  bestDisposition: number;
+  lastVisitDay?: number;
+}
+
+export interface PendingNemesis {
+  actorId: string;
+  dueDay: number;
+  phase: 'resurrection' | 'revenge';
+}
+
+export function personalDisposition(actor: Actor, playerId: string): number {
+  const opinion = actor.opinions[playerId] ?? actor.opinions.player;
+  return opinion
+    ? Math.round((opinion.trust + opinion.affection + opinion.respect) / 3 - opinion.resentment)
+    : Math.round((actor.mood.trust + actor.mood.affection) / 2 - actor.mood.anger);
+}
+
+export function recordPersonalMeeting(
+  previous: PersonalHistory | undefined,
+  day: number,
+  roomId: string,
+  disposition: number,
+): PersonalHistory {
+  return {
+    lastDay: day,
+    lastRoomId: roomId,
+    meetings: (previous?.meetings ?? 0) +
+      (!previous || previous.lastDay !== day || previous.lastRoomId !== roomId ? 1 : 0),
+    disposition,
+    worstDisposition: Math.min(previous?.worstDisposition ?? disposition, disposition),
+    bestDisposition: Math.max(previous?.bestDisposition ?? disposition, disposition),
+    lastVisitDay: previous?.lastVisitDay,
+  };
+}
+
+export function reunionLine(
+  previous: PersonalHistory | undefined,
+  actor: Actor,
+  playerId: string,
+  day: number,
+): string | undefined {
+  if (!previous || day - previous.lastDay < 1) return undefined;
+  const disposition = personalDisposition(actor, playerId);
+  if (previous.worstDisposition <= -12 && disposition >= 12 && previous.disposition < 12) {
+    return "I'll admit it. I had you pegged wrong. Been telling people that, too.";
+  }
+  if (previous.bestDisposition >= 12 && disposition <= -12 && previous.disposition > -12) {
+    return "I defended you when people said you were dangerous. Made me look like an idiot, didn't you?";
+  }
+  if (disposition <= -12) return 'Oh, absolutely not. I remember you.';
+  if (day - previous.lastDay >= 3 && disposition >= 12) {
+    return actor.personality.includes('kind') || actor.personality.includes('sentimental')
+      ? "THERE you are! I thought something had happened to you."
+      : "Well, look who's still alive. Good to see you.";
+  }
+  return undefined;
+}
+
+export function canPersonalVisit(
+  actor: Actor,
+  history: PersonalHistory | undefined,
+  playerId: string,
+  day: number,
+  roomId: string,
+): boolean {
+  return Boolean(
+    history && history.meetings >= 2 && day - history.lastDay >= 2 &&
+    (history.lastVisitDay === undefined || day - history.lastVisitDay >= 5) &&
+    actor.knownToPlayer && actor.currentRoomId !== roomId &&
+    actor.homeRoomId !== roomId && actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten &&
+    !actor.flags.regionalLawPlayerId && !actor.flags.relationshipId &&
+    actor.goal?.kind !== 'attackActor' && actor.goal?.kind !== 'seekPlayer' &&
+    actor.hostility !== 'hostile' && actor.hostility !== 'fleeing' &&
+    actor.playerHostility?.state !== 'hostile' &&
+    ['human', 'goblin', 'moleman'].includes(actor.species) &&
+    personalDisposition(actor, playerId) >= 12,
+  );
+}
+
+export function dueNemesis(
+  pending: readonly PendingNemesis[],
+  day: number,
+): PendingNemesis | undefined {
+  return pending.filter((entry) => entry.dueDay <= day)
+    .sort((a, b) => a.dueDay - b.dueDay)[0];
+}

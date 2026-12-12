@@ -47,8 +47,6 @@ export interface WandererEncounter {
   startsCardGame?: boolean;
   departure?: 'leave' | 'stay';
   rewardItemId?: string;
-  requestedItemId?: string;
-  requestedItemCount?: number;
   personalActorId?: string;
   personalMotive?: 'concern' | 'reunion' | 'revenge-warning' | 'revenge';
 }
@@ -643,7 +641,7 @@ export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
     oneShot: true,
     departure: 'leave',
     pages: ["\"Excuse me! On a scale of one to ten, how satisfied are you with being a snake?\"","\"No, you don't have to explain. We're primarily interested in the number.\""],
-    acceptLabel: 'Answer survey',
+    acceptLabel: 'Listen',
     rejectLabel: 'Keep moving',
   },
   {
@@ -692,7 +690,7 @@ export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
     oneShot: true,
     departure: 'leave',
     pages: ["\"Excuse me. Do you actually LIKE apples?\"","\"Sorry, I'm conducting research. Nobody ever asks the snakes.\""],
-    acceptLabel: 'Answer',
+    acceptLabel: 'Listen',
     rejectLabel: 'Keep moving',
   },
   {
@@ -775,7 +773,7 @@ export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
     minRoomsVisited: 3,
     oneShot: true,
     departure: 'leave',
-    pages: ["\"I've been walking all morning. Would you happen to have an apple?\"","\"No worries if you don't. I'll find something.\""],
+    pages: ['"I\'ve been walking all morning. Is there a village nearby?"', '"No worries. I\'ll find one eventually."'],
     acceptLabel: 'Wish her luck',
     rejectLabel: 'Leave',
   },
@@ -787,7 +785,7 @@ export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
     minRoomsVisited: 3,
     oneShot: true,
     departure: 'leave',
-    pages: ["\"Hello! I'm giving out free samples. The merchant in town says it'll drum up business.\"","\"You're a snake. I won't pretend I understand your dietary requirements.\""],
+    pages: ['"Hello! I\'m supposed to be handing out samples. Ran out about three rooms back."'],
     acceptLabel: 'Wish her luck',
     rejectLabel: 'No thanks',
   },

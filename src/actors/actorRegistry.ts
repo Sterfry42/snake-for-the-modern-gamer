@@ -86,6 +86,41 @@ export class ActorRegistry {
     return next;
   }
 
+  /** Exceptional resurrection of an explicitly retained, consumed enemy. */
+  resurrectConsumedActor(actorId: string): Actor | undefined {
+    const actor = this.actors.get(actorId);
+    if (!actor || actor.health?.state !== 'dead' || actor.flags.eaten !== true ||
+        actor.flags.nemesisResurrectionPending !== true || actor.remains ||
+        actor.flags.nemesisResurrected) return undefined;
+    const next: Actor = {
+      ...actor,
+      thickness: 'thick',
+      health: { current: Math.max(1, actor.health.max), max: Math.max(1, actor.health.max), state: 'healthy' },
+      hostility: 'neutral',
+      playerHostility: undefined,
+      targetedThreat: undefined,
+      presence: undefined,
+      remains: undefined,
+      goal: undefined,
+      goalStack: undefined,
+      scheduleGoal: undefined,
+      activity: { kind: 'idle', source: 'system' },
+      speech: undefined,
+      flags: {
+        ...actor.flags,
+        dead: undefined,
+        eaten: undefined,
+        nemesisResurrectionPending: undefined,
+        nemesisResurrected: true,
+      },
+    };
+    this.actors.set(actorId, next);
+    this.deadActorIds.delete(actorId);
+    this.reindexActor(actor, next);
+    this.mutationCount += 1;
+    return next;
+  }
+
   remove(actorId: string): void {
     const existing = this.actors.get(actorId);
     if (this.actors.delete(actorId)) {
