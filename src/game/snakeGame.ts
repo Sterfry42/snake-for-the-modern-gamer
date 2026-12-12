@@ -5680,6 +5680,7 @@ export class SnakeGame implements QuestRuntime {
         this.ensureActorsFromRoomContent(occupiedRoom);
         this.tickFrontierRemains(occupiedRoom.id);
         this.tickFrontierParties(occupiedRoom);
+        this.tickWandererDirector(occupiedRoom);
         this.materializeDirtyActorsForRoom(occupiedRoom);
         this.tickFactionEnemyShells(occupiedRoom);
         this.tickNpcBodies(occupiedRoom);
@@ -7178,6 +7179,7 @@ export class SnakeGame implements QuestRuntime {
     this.world.getRoom(newRoomId);
     this.snake.currentRoomId = newRoomId;
     const enteredRoom = this.world.getRoom(newRoomId);
+    this.advanceTravelCompanion(enteredRoom, true);
     getDebugBus()?.emit({
       type: 'room.exited',
       category: 'room',
@@ -14501,7 +14503,14 @@ export class SnakeGame implements QuestRuntime {
         ? canTrackLawPlayer
           ? lawHeadLocal
           : undefined
-        : playerHeadLocal;
+        : typeof actor?.flags.companionPlayerId === 'string' && actor.flags.companionPlayerId !== this.getLocalPlayerId()
+          ? (() => {
+              const companionPlayer = this.getPlayer(actor.flags.companionPlayerId);
+              const head = companionPlayer && isPlayerInWorld(companionPlayer) &&
+                companionPlayer.snake.currentRoomId === room.id ? companionPlayer.snake.bodySegments[0] : undefined;
+              return head ? this.worldToLocalInRoom(room.id, head) : undefined;
+            })()
+          : playerHeadLocal;
       if (actor && encounterSeeking && actor.goal) {
         const track = trackActorTarget(
           room,
@@ -16615,7 +16624,7 @@ export class SnakeGame implements QuestRuntime {
       this.enemies.damageEnemyTarget(roomId, shell.id, damage);
       return true;
     }
-    const sparring = (source?.flags.ambientKind === 'duel' || source?.flags.ambientKind === 'robbery') &&
+    const sparring = source && (source.flags.ambientKind === 'duel' || source.flags.ambientKind === 'robbery') &&
       target.flags.ambientKind === source.flags.ambientKind &&
       source.flags.ambientPartnerId === target.id && source.flags.ambientEncounterId === target.flags.ambientEncounterId;
     const nextCurrent = Math.max(
@@ -23924,7 +23933,9 @@ export class SnakeGame implements QuestRuntime {
           : actor.speech,
       }));
     }
-    if (encounter.actorId && !encounter.personalActorId && (encounter.departure === 'leave' || encounter.relationshipId)) {
+    const travelingTogether = accept && encounter.actorId && encounter.id === 'procedural-traveling-companion' &&
+      this.beginTravelCompanion(encounter.actorId, encounter.roomId);
+    if (encounter.actorId && !travelingTogether && !encounter.personalActorId && (encounter.departure === 'leave' || encounter.relationshipId)) {
       this.departEncounterActor(encounter.actorId, encounter.roomId);
     }
     if (encounter.personalActorId) {
@@ -31705,9 +31716,14 @@ export class SnakeGame implements QuestRuntime {
     if (this.runtimeMode === 'client-replica' || !this.isLocalPlayerInWorld()) return;
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const next = this.getFlag<number>('npc.encounter.nextDirectorMs') ?? 0;
+    const ambientNext = this.getFlag<number>('npc.encounter.nextAmbientMs') ?? 0;
+    if (now >= ambientNext || ambientNext - now > 1_000) {
+      this.setFlag('npc.encounter.nextAmbientMs', now + 1_000);
+      this.advanceAmbientEncounter(room, now);
+      this.advanceTravelCompanion(room);
+    }
     if (now < next && next - now <= 15_000) return;
     this.setFlag('npc.encounter.nextDirectorMs', now + 15_000);
-    this.advanceAmbientEncounter(room, now);
     if (room.town || room.village || room.layer || room.questGiver ||
         !this.isCoordinateRoomId(room.id) || getSpawnPolicy(room).enemies !== 'allow' ||
         this.getFlag('npc.randomEncounter')) return;
@@ -31716,6 +31732,65 @@ export class SnakeGame implements QuestRuntime {
     // Prefer quiet environmental encounters to interrupting the player.
     if (this._rng() < 0.12 && this.beginAmbientEncounter(room, now)) return;
     this.maybeQueueFreakJoeyEncounter(room.id);
+  }
+
+  /** A short voluntary journey; the Actor actually walks rather than following via teleport. */
+  private beginTravelCompanion(actorId: string, roomId: string): boolean {
+    const previous = this.getFlag<{ actorId: string }>('npc.travelCompanion');
+    if (previous) return false;
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.health?.state === 'dead') return false;
+    this.setFlag('npc.travelCompanion', { actorId, remaining: 4,
+      expiresAtMs: Number(this.getFlag<number>('timeMs') ?? 0) + 180_000 });
+    this.actors.registry.update(actorId, (current) => ({
+      ...current, knownToPlayer: true, flags: { ...current.flags, companionPlayerId: this.getLocalPlayerId() },
+      goal: { kind: 'seekPlayer', priority: 62, roomId, reason: 'travel-companion' },
+      speech: this.createActorSpeech('Lead the way!', 'social', 'player', 4_000),
+    }));
+    this.actorMaterializationDirtyRooms.add(roomId);
+    return true;
+  }
+
+  private advanceTravelCompanion(room: RoomSnapshot, crossed = false): void {
+    const state = this.getFlag<{ actorId: string; remaining: number; expiresAtMs: number }>('npc.travelCompanion');
+    if (!state) return;
+    const actor = this.actors.getActor(state.actorId);
+    if (!actor || actor.health?.state === 'dead' || actor.flags.dead) {
+      this.setFlag('npc.travelCompanion', undefined);
+      return;
+    }
+    if (actor.flags.companionPlayerId !== this.getLocalPlayerId()) {
+      this.setFlag('npc.travelCompanion', undefined);
+      return;
+    }
+    const remaining = state.remaining - (crossed ? 1 : 0);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const danger = actor.playerHostility?.state === 'hostile' || actor.hostility === 'hostile';
+    if (remaining <= 0 || now >= state.expiresAtMs || room.town || room.village || room.layer ||
+        danger || !actor.currentRoomId || (actor.health?.current ?? 3) <= 1 ||
+        this.roomIdDistance(actor.currentRoomId, room.id) > 2) {
+      this.setFlag('npc.travelCompanion', undefined);
+      const actualRoom = actor.currentRoomId;
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current, flags: { ...current.flags, companionPlayerId: undefined },
+        memory: [...current.memory, { id: `companion:${actor.id}:${now}`, type: 'shared-travel',
+          summary: 'I set out on a short journey with the snake.', source: 'personal' as const,
+          intensity: 35, roomId: actualRoom, tags: ['travel', 'companion'],
+          targetActorIds: [this.getLocalPlayerId()], createdAtRoomNumber: this.getRoomsVisitedCount() }].slice(-32),
+        speech: danger ? current.speech : this.createActorSpeech('This is as far as I go. Safe travels.', 'social', 'player', 4_000),
+        ...(current.goal?.reason === 'travel-companion'
+          ? { goal: { kind: 'wander' as const, priority: 4, roomId: actualRoom, reason: 'companion-ended' } } : {}),
+      }));
+      if (!danger && actualRoom && actor.goal?.reason === 'travel-companion') this.departEncounterActor(actor.id, actualRoom);
+      return;
+    }
+    if (crossed) this.setFlag('npc.travelCompanion', { ...state, remaining });
+    if (actor.goal?.reason !== 'travel-companion' && (actor.goal?.priority ?? 0) > 62) return;
+    const kind = actor.currentRoomId === room.id ? 'seekPlayer' : 'travelToRoom';
+    if (actor.goal?.kind !== kind || actor.goal.roomId !== room.id || actor.goal.reason !== 'travel-companion') {
+      this.actors.requestGoal(actor.id, { kind, priority: 62, roomId: room.id, reason: 'travel-companion' },
+        { replaceLowerPriority: true });
+    }
   }
 
   /** Two ordinary Actors, no forced dialog, using the normal combat and travel goals. */
@@ -31747,7 +31822,7 @@ export class SnakeGame implements QuestRuntime {
       this.actors.registry.update(actor.id, (current) => ({
         ...current, health: { current: 3, max: 3, state: 'healthy' },
         flags: { ...current.flags, ambientEncounterId: id, ambientKind: kind,
-          ambientPartnerId: `${id}:${1 - index}`, ambientStartsAtMs: now + 15_000,
+          ambientPartnerId: `${id}:${1 - index}`, ambientStartsAtMs: now + 5_000,
           ambientEndsAtMs: now + 60_000, ambientIndex: index },
         relationships: kind === 'travelers' || kind === 'camp' || kind === 'duel'
           ? [...current.relationships, { actorId: `${id}:${1 - index}`, relationship: kind === 'duel' ? 'rival' : 'friend', strength: 45 }]
@@ -32006,11 +32081,16 @@ export class SnakeGame implements QuestRuntime {
         isPlayerInWorld(player) && player.snake.currentRoomId === roomId)) return;
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
     if (pending.length >= 3) return;
-    const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) =>
-      this.isHostileHumanoidEnemy(entry) && Boolean(entry.lastKnownPlayerPosition) &&
-      (entry.currentHearts ?? 1) > 0 && entry.encounterKind !== 'duelist' &&
-      this.actors.getActor(entry.actorId ?? actorIdForEnemy(roomId, entry.id))?.role === 'bandit',
-    );
+    const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) => {
+      if (!this.isHostileHumanoidEnemy(entry) || (entry.currentHearts ?? 1) <= 0 ||
+          entry.encounterKind === 'duelist') return false;
+      const actor = this.actors.getActor(entry.actorId ?? actorIdForEnemy(roomId, entry.id));
+      if (!actor || actor.role !== 'bandit' || actor.flags.relationshipId ||
+          pending.some((item) => item.actorId === actor.id)) return false;
+      const returns = Number(actor.flags.nemesisReturns ?? 0);
+      return (Boolean(entry.lastKnownPlayerPosition) || returns > 0) && returns < 3 &&
+        (!actor.flags.nemesisEscapeRecorded || returns > 0);
+    });
     if (!enemy || this._rng() >= 0.12) return;
     const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
     const actor = this.actors.getActor(actorId);
