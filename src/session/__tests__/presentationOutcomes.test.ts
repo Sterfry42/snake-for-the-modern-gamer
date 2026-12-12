@@ -36,8 +36,8 @@ describe('authoritative presentation and multiplayer combat', () => {
         new QuestRegistry(),
       );
     const game = makeGame();
-    const roomId = '110,18,0';
-    game.getRoom('109,18,0');
+    const roomId = '114,18,0';
+    game.getRoom('113,18,0');
     const room = game.getRoom(roomId);
     const shrine = room.arcaneShrine!;
     const alternate = makeGame();

@@ -11,6 +11,7 @@ import {
   ensureScenarioActor,
   ensureScenarioEnemyActor,
   findGeneratedTownDoor,
+  findGeneratedTownDoors,
   firstWalkableTile,
   offsetPosition,
 } from '../../../test/headless/scenarioFixtures.js';
@@ -2309,10 +2310,10 @@ function generatedTownEntrances(
   room: RoomSnapshot;
   entrance: NonNullable<RoomSnapshot['layerEntrances']>[number];
 }> {
-  return generatedTownRooms(scenario, 8).flatMap((room) =>
-    (room.layerEntrances ?? [])
-      .filter((entrance) => entrance.kind === 'townInterior' && entrance.templateId === templateId)
-      .map((entrance) => ({ room, entrance })),
+  return findGeneratedTownDoors(
+    scenario,
+    { templateId, includeLocked: true },
+    templateId === 'residentialHome' ? 2 : 1,
   );
 }
 

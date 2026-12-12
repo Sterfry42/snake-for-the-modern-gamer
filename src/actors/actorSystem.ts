@@ -15,7 +15,12 @@ import type {
 import type { EnemyInstance } from '../systems/enemies.js';
 import { stableStringHash32 } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { townResidentPresences, type TownResident, type TownStructure } from '../world/town.js';
+import {
+  townResidentPresences,
+  townBuildingLayerId,
+  type TownResident,
+  type TownStructure,
+} from '../world/town.js';
 import type { TownResidentRole } from '../world/townRoles.js';
 import { ActorRegistry } from './actorRegistry.js';
 import { createWildernessActors } from './wildernessActors.js';
@@ -302,7 +307,12 @@ export class ActorSystem {
         serviceInteriorRoomIdForResident(town, resident) ??
         interiorPresenceRoomIdForResident(town, resident.id) ??
         resident.workRoomId;
-      const logicalRoomId = logicalRoomIdForTownResident(town, resident, roomId, workRoomId);
+      const logicalRoomId =
+        town.modularPlan &&
+        atmosphere?.state.dayPhase === 'night' &&
+        resident.homeRoomId?.endsWith(':residentialHome')
+          ? resident.homeRoomId
+          : logicalRoomIdForTownResident(town, resident, roomId, workRoomId);
       const postPosition = initialTownResidentPosition(town, resident, logicalRoomId);
       return this.registry.ensureTownResidentActor({
         actorId: resident.actorId,
@@ -404,12 +414,16 @@ export class ActorSystem {
         nextGoal: compactActorGoal(next.goal),
       });
     }
-    this.emitActorTelemetry('actor.goal_changed', next, reason, {
+    this.recordGoalChange(previous, next, goal);
+    return next;
+  }
+
+  private recordGoalChange(previous: Actor | undefined, next: Actor, goal: ActorGoal): void {
+    this.emitActorTelemetry('actor.goal_changed', next, goal.reason ?? 'goal-request', {
       previousGoal: compactActorGoal(previous?.goal),
       nextGoal: compactActorGoal(next.goal),
       priority: goal.priority,
     });
-    return next;
   }
 
   resumeGoal(actorId: string, reason = 'resume-interrupted-goal'): Actor | undefined {
@@ -429,10 +443,15 @@ export class ActorSystem {
     return next;
   }
 
-  setPresence(actorId: string, presence: ActorPresence, reason: string): Actor | undefined {
+  setPresence(
+    actorId: string,
+    presence: ActorPresence,
+    reason: string,
+    nextTravelAt?: number,
+  ): Actor | undefined {
     const previous = this.registry.get(actorId);
     const mutationsBefore = this.registry.getMutationCount();
-    const next = this.registry.setPresence(actorId, presence);
+    const next = this.registry.setPresence(actorId, presence, nextTravelAt);
     if (!next) {
       return undefined;
     }
@@ -669,9 +688,15 @@ export class ActorSystem {
         actor.goal.reason?.includes('schedule') ||
         actor.goal.kind === actor.scheduleGoal?.kind;
       const scheduleChanged = !actorGoalEquals(previousScheduleGoal, goal);
-      const scheduled = scheduleChanged
-        ? this.registry.update(actor.id, (current) => ({ ...current, scheduleGoal: goal }))
-        : actor;
+      const goalChanged = accepted && !actorGoalEquals(actor.goal, goal);
+      const scheduled =
+        scheduleChanged || goalChanged
+          ? this.registry.update(actor.id, (current) => ({
+              ...current,
+              scheduleGoal: goal,
+              goal: goalChanged ? goal : current.goal,
+            }))
+          : actor;
       if (scheduled && scheduleChanged) {
         this.emitActorTelemetry('actor.schedule_changed', scheduled, goal.reason ?? 'schedule', {
           dayPhase: updateContext.atmosphere?.state.dayPhase,
@@ -690,8 +715,8 @@ export class ActorSystem {
           accepted,
         });
       }
-      if (accepted) {
-        this.requestGoal(actor.id, goal, { replaceLowerPriority: true });
+      if (scheduled && goalChanged) {
+        this.recordGoalChange(actor, scheduled, goal);
       }
     }
     return evaluated;
@@ -986,14 +1011,16 @@ function interiorWorkRoomIdForResident(
   residentId: string,
 ): string | undefined {
   const building = (town.buildings ?? []).find(
-    (entry) => entry.enterable && entry.templateId && entry.ownerResidentId === residentId,
+    (entry) =>
+      entry.enterable &&
+      entry.templateId &&
+      entry.ownerResidentId === residentId &&
+      (!town.modularPlan || entry.kind !== 'residentialHome'),
   );
   if (!building?.templateId) {
     return undefined;
   }
-  return building.kind === 'residentialHome'
-    ? `layer:townInterior:${town.id}:${building.id}:${building.templateId}`
-    : `layer:townInterior:${town.id}:${building.templateId}`;
+  return townBuildingLayerId(building);
 }
 
 function interiorPresenceRoomIdForResident(
@@ -1010,7 +1037,9 @@ function serviceInteriorRoomIdForResident(
   resident: TownResident,
 ): string | undefined {
   const buildingKind =
-    resident.role === 'bartender' || resident.role === 'cardDealer'
+    resident.role === 'bartender' ||
+    resident.role === 'cardDealer' ||
+    (town.modularPlan && resident.role === 'questGiver')
       ? 'tavern'
       : resident.role === 'innkeeper'
         ? 'inn'
@@ -1021,7 +1050,7 @@ function serviceInteriorRoomIdForResident(
     return undefined;
   }
   const building = town.buildings.find((entry) => entry.kind === buildingKind && entry.templateId);
-  return building?.templateId ? `layer:townInterior:${town.id}:${building.templateId}` : undefined;
+  return building ? townBuildingLayerId(building) : undefined;
 }
 
 function logicalRoomIdForTownResident(
@@ -1053,7 +1082,7 @@ function initialTownResidentPosition(
   if (presence) {
     return { x: presence.x, y: presence.y };
   }
-  if (roomId.startsWith('layer:')) {
+  if (roomId.startsWith('layer:') || town.modularPlan) {
     return undefined;
   }
   return { x: resident.x, y: resident.y };

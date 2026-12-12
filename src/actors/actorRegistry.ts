@@ -186,12 +186,17 @@ export class ActorRegistry {
     return this.getAll().filter((actor) => actor.factionId === factionId);
   }
 
-  setPresence(actorId: string, presence: ActorPresence): Actor | undefined {
+  setPresence(actorId: string, presence: ActorPresence, nextTravelAt?: number): Actor | undefined {
     return this.update(actorId, (actor) =>
-      actorPresenceEquals(actor.presence, presence)
+      actorPresenceEquals(actor.presence, presence) &&
+      (nextTravelAt === undefined || nextTravelAt === actor.flags.actorTravelNextAtMs)
         ? actor
         : {
             ...actor,
+            flags:
+              nextTravelAt === undefined
+                ? actor.flags
+                : { ...actor.flags, actorTravelNextAtMs: nextTravelAt },
             currentRoomId: presence.roomId,
             presence,
           },

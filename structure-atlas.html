@@ -37,6 +37,24 @@
       <label><input type="checkbox" id="glyphs" /> Raw glyphs</label>
       <button id="generate">Generate</button>
     </div>
+    <div id="town-controls" hidden>
+      <div class="controls">
+        <label>Town footprint <select id="town-shape">
+          <option value="auto">Seeded</option>
+          <option value="modular-square">Small square</option>
+          <option value="modular-cross">Cross</option>
+          <option value="modular-wide">Wide rectangle</option>
+          <option value="modular-tall">Tall rectangle</option>
+          <option value="modular-large-wide">Large wide</option>
+          <option value="modular-large-tall">Large tall</option>
+          <option value="modular-courtyard">Courtyard</option>
+        </select></label>
+        <label>Inspect district <select id="town-room"></select></label>
+      </div>
+      <p id="town-inventory" class="caption"></p>
+      <canvas id="town-overview" style="max-width:100%;height:auto;image-rendering:pixelated;cursor:pointer"></canvas>
+      <p class="caption">Click a district to inspect it below. This is a forced site preview, not regional biome placement.</p>
+    </div>
     <p id="status" role="status" class="caption"></p>
     <p id="tile-inspector" role="status" class="caption">Select any tile in either preview to inspect its legacy glyph and resolved art.</p>
     <div class="rooms">

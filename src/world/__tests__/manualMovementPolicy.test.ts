@@ -66,7 +66,7 @@ describe('town gate movement', () => {
     const seed = 'gate-policy';
     const identity = createWorldGenerationIdentity(seed);
     const resolver = new MultiRoomStructureResolver(identity, new SeededBiomeMap(identity), grid);
-    const placement = resolver.resolveRegionTown(-2, -1, 0);
+    const placement = resolver.resolveRegionTown(-2, -1, 0) ?? resolver.resolveRegionTown(4, 4, 0);
     if (!placement) throw new Error('Expected a town in the gate fixture region.');
     const generator = new RoomGenerator(grid, defaultGameConfig.world, createRng(seed), identity);
     const town = generator.generate(getHumanTownEntranceRoomId(placement));
