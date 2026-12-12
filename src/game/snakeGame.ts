@@ -11269,6 +11269,12 @@ export class SnakeGame implements QuestRuntime {
       recentConversationKey,
       [result.id, ...recentConversationIds.filter((id) => id !== result.id)].slice(0, 4),
     );
+    const globalVoiceKey = 'actor.conversation.globalRecent';
+    const globalVoiceRaw = this.getFlag<unknown>(globalVoiceKey);
+    const globalVoiceIds = Array.isArray(globalVoiceRaw)
+      ? globalVoiceRaw.filter((item): item is string => typeof item === 'string')
+      : [];
+    this.setFlag(globalVoiceKey, [result.id, ...globalVoiceIds.filter((id) => id !== result.id)].slice(0, 24));
     const lineCountKey = `actor.conversation.count.${actor.id}.${bucket}.${result.id}`;
     const totalCountKey = `actor.conversation.total.${actor.id}.${bucket}`;
     this.setFlag(lineCountKey, Number(this.getFlag<number>(lineCountKey) ?? 0) + 1);
@@ -27614,6 +27620,15 @@ export class SnakeGame implements QuestRuntime {
         random: this._rng,
       });
       this.setFlag(`actor.voice.last.${actor.id}`, line.id);
+      const recentKey = `actor.voice.recent.${actor.id}`;
+      const globalKey = 'actor.voice.globalRecent';
+      for (const key of [recentKey, globalKey]) {
+        const raw = this.getFlag<unknown>(key);
+        const ids = Array.isArray(raw)
+          ? raw.filter((item): item is string => typeof item === 'string')
+          : [];
+        this.setFlag(key, [line.id, ...ids.filter((id) => id !== line.id)].slice(0, key === recentKey ? 6 : 24));
+      }
       return line;
     }
     return selectNpcVoiceLine({
