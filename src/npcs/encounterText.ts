@@ -3,6 +3,8 @@ import { i18n } from '../i18n/i18nManager.js';
 // English is the canonical authored text; dynamic names are interpolated only
 // after translation, so identity checks never depend on translated strings.
 const lines: Record<string, readonly [string, string]> = {
+  "I heard that you helped {name} with a healing potion. Thank you.": ["Me han contado que ayudaste a {name} con una poción curativa. Gracias.", "J'ai entendu dire que tu avais aidé {name} avec une potion de soin. Merci."],
+  "I heard you traveled with {name}. Small world!": ["Me han contado que viajaste con {name}. ¡Qué pequeño es el mundo!", "J'ai entendu dire que tu avais voyagé avec {name}. Le monde est petit !"],
   "Hand over that potion!": ["¡Dame esa poción!", "Donne-moi cette potion !"],
   "I need it for the road!": ["¡La necesito para el camino!", "J'en ai besoin pour la route !"],
   "First one to yield buys dinner.": ["Quien se rinda primero paga la cena.", "Le premier qui cède paie le dîner."],
