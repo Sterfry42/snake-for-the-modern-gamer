@@ -11483,7 +11483,8 @@ export class SnakeGame implements QuestRuntime {
         factionIds: rumor.tags.filter((tag) => tag.includes('-')),
       }));
     const memoryRumors = actor.memory
-      .filter((memory) => memory.source === 'rumor' || memory.tags.includes('rumor'))
+      .filter((memory) => memory.type !== 'personal-gossip' &&
+        (memory.source === 'rumor' || memory.tags.includes('rumor')))
       .slice(-4)
       .map((memory) => ({
         id: memory.id,
@@ -14891,9 +14892,9 @@ export class SnakeGame implements QuestRuntime {
       }))
       .filter((entry): entry is { body: NpcBodyState; actor: Actor } => Boolean(entry.actor));
     for (const entry of actorBodies) {
-      // Memory selection is source-specific, not pair-specific.
-      const memory = chooseShareableMemory(entry.actor);
-      const report = memory ? personalReport(entry.actor, memory) : undefined;
+      // Select a story for the actual listener, but bound memory work to nearby
+      // actors instead of scanning every memory for every actor in the room.
+      const shareable = chooseShareableMemory(entry.actor);
       const links = new Map<string, ActorSocialLink>();
       for (const link of entry.actor.relationships) {
         if (!links.has(link.actorId)) links.set(link.actorId, link);
@@ -14902,21 +14903,20 @@ export class SnakeGame implements QuestRuntime {
       for (const candidate of actorBodies) {
         if (candidate.actor.id === entry.actor.id) continue;
         const link = links.get(candidate.actor.id);
+        const memory = shareable && manhattanDistance(entry.body.position, candidate.body.position) <= 5
+          ? chooseShareableMemory(entry.actor, (item) => {
+              const report = personalReport(entry.actor, item);
+              if (report) return canHearPersonalReport(entry.actor, candidate.actor, report);
+              return item.type !== 'personal-gossip' && item.type !== 'player-aid' && item.type !== 'shared-travel' &&
+                !candidate.actor.memory.some((heard) => heard.summary === item.summary);
+            }) : undefined;
         nearby.push({
           actorId: candidate.actor.id,
           position: { ...candidate.body.position },
           relationship: link?.relationship ?? 'unknown',
           strength: link?.strength ?? 0,
-          hasRumorOpportunity: report ? canHearPersonalReport(entry.actor, candidate.actor, report) : Boolean(
-            memory && memory.type !== 'personal-gossip' &&
-            !candidate.actor.memory.some(
-              (item) =>
-                item.summary === memory.summary &&
-                (item.source === 'heard' ||
-                  item.source === 'rumor' ||
-                  item.tags.includes('gossip')),
-            ),
-          ),
+          hasRumorOpportunity: Boolean(memory),
+          memoryToShare: memory,
           knownToPlayer: link?.knownToPlayer,
         });
       }
@@ -16801,11 +16801,16 @@ export class SnakeGame implements QuestRuntime {
     memoryToShare?: ActorMemory,
   ): void {
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    const selected = memoryToShare ?? chooseShareableMemory(source);
-    const report = selected ? personalReport(source, selected) : undefined;
-    const memory = selected && (report ? canHearPersonalReport(source, target, report) :
-      selected.type !== 'personal-gossip') ? selected : undefined;
-    const reportSummary = report && memory ? encounterText(report.kind === 'player-aid'
+    const eligible = (item: ActorMemory): boolean => {
+      const report = personalReport(source, item);
+      if (report) return canHearPersonalReport(source, target, report);
+      return item.type !== 'personal-gossip' && item.type !== 'player-aid' && item.type !== 'shared-travel' &&
+        !target.memory.some((heard) => heard.summary === item.summary);
+    };
+    const memory = memoryToShare && eligible(memoryToShare)
+      ? memoryToShare : chooseShareableMemory(source, eligible);
+    const report = memory ? personalReport(source, memory) : undefined;
+    const reportSummary = report ? encounterText(report.kind === 'player-aid'
       ? '{name} said the snake helped them with a healing potion.' : '{name} said they traveled with the snake.',
       { name: report.originName }) : undefined;
     const lines = memory
