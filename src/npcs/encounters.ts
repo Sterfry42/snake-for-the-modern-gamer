@@ -386,7 +386,6 @@ export function getEncounterPages(
   encounter: WandererEncounter,
   history: EncounterHistoryEntry | undefined,
 ): string[] {
-  if (encounter.procedural) return encounter.pages;
   const translation = i18n.getNpcEncounter(encounter.id);
 
   if ((history?.seen ?? 0) > 0) {
