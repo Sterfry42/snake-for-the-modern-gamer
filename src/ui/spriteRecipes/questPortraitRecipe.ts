@@ -12,7 +12,8 @@ export type QuestPortraitVariant =
   | 'goblin-neutral'
   | 'goblin-hostile'
   | 'ocean-fisher-neutral'
-  | 'ocean-fisher-happy';
+  | 'ocean-fisher-happy'
+  | 'moleman-neutral';
 
 export interface QuestPortraitPalette {
   frameColor: string;
@@ -32,6 +33,7 @@ const VARIANTS: readonly QuestPortraitVariant[] = [
   'goblin-hostile',
   'ocean-fisher-neutral',
   'ocean-fisher-happy',
+  'moleman-neutral',
 ];
 
 const FRAME = [
@@ -132,6 +134,29 @@ type PortraitLayers = {
 };
 
 const PORTRAITS: Record<QuestPortraitVariant, PortraitLayers> = {
+  'moleman-neutral': {
+    hood: [
+      [5, 3], [6, 3], [7, 3], [8, 3], [9, 3], [10, 3],
+      [4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4], [10, 4], [11, 4],
+      [3, 5], [4, 5], [5, 5], [6, 5], [7, 5], [8, 5], [9, 5], [10, 5], [11, 5], [12, 5],
+    ],
+    face: [
+      [4, 6], [5, 6], [6, 6], [7, 6], [8, 6], [9, 6], [10, 6], [11, 6],
+      [4, 7], [5, 7], [6, 7], [7, 7], [8, 7], [9, 7], [10, 7], [11, 7],
+      [4, 8], [5, 8], [6, 8], [7, 8], [8, 8], [9, 8], [10, 8], [11, 8],
+      [5, 9], [6, 9], [7, 9], [8, 9], [9, 9], [10, 9],
+      [5, 10], [6, 10], [7, 10], [8, 10], [9, 10], [10, 10],
+      [6, 11], [7, 11], [8, 11], [9, 11],
+    ],
+    beard: [[6, 8], [7, 8], [8, 8], [9, 8], [6, 9], [7, 9], [8, 9], [9, 9], [7, 10], [8, 10]],
+    eyes: [[5, 7], [10, 7], [7, 8], [8, 8]],
+    trim: [[7, 3], [8, 3], [7, 4], [8, 4], [7, 11], [8, 11]],
+    hoodColor: '#54706f',
+    faceColor: '#765439',
+    beardColor: '#c99574',
+    eyeColor: '#25190e',
+    trimColor: '#fff2ba',
+  },
   'sage-1': {
     hood: [
       [4, 3],

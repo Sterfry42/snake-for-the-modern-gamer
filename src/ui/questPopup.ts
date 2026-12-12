@@ -16,6 +16,7 @@ import { getDebugBus } from '../debug/debugRuntime.js';
 import { loadDlss5Settings } from './presentation/dlss5/dlss5Settings.js';
 import type { Dlss5PortraitService } from './presentation/dlss5/dlss5PortraitService.js';
 import { resolveDlss5PortraitIdentity } from './presentation/dlss5/portraitResolver.js';
+import { resolveDialoguePortraitVariant } from './presentation/dialoguePortraitResolver.js';
 
 interface QuestPopupOptions {
   size?: { width: number; height: number };
@@ -169,7 +170,10 @@ export class QuestPopup {
     this.hoveredAction = null;
     this.title?.setText(title);
     this.activeDlss5PortraitRequestKey = null;
-    this.portrait?.setTexture(this.resolvePortraitKey(speaker.portraitId)).setVisible(true);
+    this.portrait
+      ?.setTexture(this.resolvePortraitKey(speaker.portraitId, speaker.species))
+      .setDisplaySize(88, 88)
+      .setVisible(true);
     this.startDlss5PortraitLoad(speaker.portraitId, title, speaker);
     this.acceptButton?.setText(labels.acceptLabel ?? (i18n.getCommon('quest.accept') as string));
     this.rejectButton?.setText(labels.rejectLabel ?? (i18n.getCommon('quest.refuse') as string));
@@ -592,31 +596,8 @@ export class QuestPopup {
       .setInteractive({ useHandCursor: true });
   }
 
-  private resolvePortraitKey(portraitId: string | undefined): string {
-    const variant: QuestPortraitVariant =
-      portraitId === 'sage-2' ||
-      portraitId === 'sage-3' ||
-      portraitId === 'bandit-neutral' ||
-      portraitId === 'bandit-hostile' ||
-      portraitId === 'cardwright-neutral' ||
-      portraitId === 'goblin-happy' ||
-      portraitId === 'goblin-neutral' ||
-      portraitId === 'goblin-hostile' ||
-      portraitId === 'ocean-fisher-neutral' ||
-      portraitId === 'ocean-fisher-happy'
-        ? portraitId
-        : portraitId === 'thiefContact' || portraitId === 'thief'
-          ? 'bandit-neutral'
-          : portraitId === 'guard-neutral'
-            ? 'bandit-hostile'
-            : portraitId === 'shopkeeper-neutral' ||
-                portraitId === 'villager-neutral' ||
-                portraitId === 'villager-old-neutral'
-              ? 'sage-2'
-              : portraitId === 'tanuki-neutral'
-                ? 'bandit-neutral'
-                : 'sage-1';
-    return this.portraitTextureKeys[variant];
+  private resolvePortraitKey(portraitId: string | undefined, species?: string): string {
+    return this.portraitTextureKeys[resolveDialoguePortraitVariant(portraitId, species)];
   }
 
   private startDlss5PortraitLoad(

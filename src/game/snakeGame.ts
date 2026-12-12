@@ -267,7 +267,8 @@ import {
   AP_CARD_LOCATION_KEY_BY_CARD_ID,
   AP_ITEM_LOCATION_KEY_BY_ITEM_ID,
 } from '../archipelago/archipelagoCheckManifest.js';
-import type { QuestRuntime } from '../quests/quest.js';
+import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
+import type { CatchEntry } from '../fishing/types.js';
 import {
   chooseWandererEncounter,
   getEncounterPages,
@@ -596,6 +597,7 @@ import {
 } from '../artifacts/artifacts.js';
 import type {
   ArchaeologyRewardBundle,
+  ArchaeologySessionEvent,
   ArchaeologyTuning,
 } from '../archaeology/molemanArchaeology.js';
 import { getFishByBiome } from '../fishing/fishDefinitions.js';
@@ -18512,6 +18514,29 @@ export class SnakeGame implements QuestRuntime {
     return this.getRunArtifacts().some((artifact) => artifact.modifiers.coordinatesAlwaysVisible);
   }
 
+  private incrementArchaeologyQuestCounter(key: string, delta = 1): void {
+    if (delta > 0) this.setFlag(key, Number(this.getFlag<number>(key) ?? 0) + delta);
+  }
+
+  recordArchaeologyStarted(): void {
+    this.incrementArchaeologyQuestCounter('archaeology:enteredDigSite');
+  }
+
+  recordArchaeologyEvent(event: ArchaeologySessionEvent): void {
+    if (event.kind === 'match') {
+      this.incrementArchaeologyQuestCounter('archaeology:matchesMade');
+      this.setFlag(
+        'archaeology:bestChain',
+        Math.max(this.getFlag<number>('archaeology:bestChain') ?? 0, event.chain),
+      );
+    } else if (event.kind === 'raise') {
+      this.setFlag(
+        'archaeology:maxDepth',
+        Math.max(this.getFlag<number>('archaeology:maxDepth') ?? 0, event.depth),
+      );
+    }
+  }
+
   applyArchaeologyRewards(rewards: ArchaeologyRewardBundle): {
     score: number;
     itemCount: number;
@@ -18546,6 +18571,8 @@ export class SnakeGame implements QuestRuntime {
         artifactCount += 1;
       }
     }
+    this.incrementArchaeologyQuestCounter('archaeology:excavationsCompleted');
+    this.incrementArchaeologyQuestCounter('archaeology:artifactsRecovered', artifactCount);
     return {
       score: this.getScore() - scoreBefore,
       itemCount,
@@ -22668,6 +22695,34 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     return markers;
+  }
+
+  getCatchJournal(): CatchJournalAccess {
+    return { getEntries: () => this.getFlag<CatchEntry[]>('fishing.catchJournal') ?? [] };
+  }
+
+  /** One per-player journal write for both local and hosted fishing results. */
+  recordFishingCatch(
+    roomId: string,
+    catchResult: Pick<CatchEntry, 'typeId' | 'biomeId' | 'rarity' | 'weight'>,
+  ): void {
+    const journal = this.getFlag<CatchEntry[]>('fishing.catchJournal') ?? [];
+    this.setFlag('fishing.catchJournal', [
+      ...journal,
+      {
+        ...catchResult,
+        weight: Math.round(catchResult.weight * 100) / 100,
+        id: `catch-${journal.length}`,
+        timestamp: Date.now(),
+      },
+    ]);
+    const caught = this.getFlag<Record<string, number>>('fishing.caughtFish') ?? {};
+    this.setFlag('fishing.caughtFish', {
+      ...caught,
+      [catchResult.typeId]: (caught[catchResult.typeId] ?? 0) + 1,
+    });
+    this.setFlag('fishCaught', true);
+    this.recordFishingDerbyCatch(roomId);
   }
 
   recordFishingDerbyCatch(roomId: string): void {

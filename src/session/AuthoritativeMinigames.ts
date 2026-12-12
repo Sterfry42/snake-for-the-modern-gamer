@@ -4,7 +4,6 @@ import { BaseballRegistry } from '../baseball/baseballRegistry.js';
 import { hasAdjacentWater } from '../fishing/waterDetection.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import { getItem } from '../inventory/itemRegistry.js';
-import type { CatchEntry } from '../fishing/types.js';
 import type { BaseballStats } from '../baseball/types.js';
 import type { MinigameSnapshot } from './MinigameSnapshot.js';
 import type { CommandResult } from './ClientCommand.js';
@@ -153,21 +152,12 @@ export class AuthoritativeMinigames {
       const result = view.result.result;
       const fish = result.fish;
       this.game.addItem(`fish-${fish.typeId}`, 1);
-      const caught = this.game.getFlag<Record<string, number>>('fishing.caughtFish') ?? {};
-      caught[fish.typeId] = (caught[fish.typeId] ?? 0) + 1;
-      this.game.setFlag('fishing.caughtFish', caught);
-      this.game.setFlag('fishCaught', true);
-      this.game.recordFishingDerbyCatch(runtime.roomId);
-      const journal = this.game.getFlag<CatchEntry[]>('fishing.catchJournal') ?? [];
-      journal.push({
-        id: `catch-${journal.length}`,
+      this.game.recordFishingCatch(runtime.roomId, {
         typeId: fish.typeId,
         biomeId: fish.biomeId,
         rarity: fish.rarity,
         weight: result.weight,
-        timestamp: Date.now(),
       });
-      this.game.setFlag('fishing.catchJournal', journal);
       const rarity =
         fish.rarity === 'common'
           ? 0.5

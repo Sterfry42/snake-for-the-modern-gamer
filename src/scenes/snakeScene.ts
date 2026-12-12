@@ -5706,7 +5706,7 @@ export default class SnakeScene extends Phaser.Scene {
     portraitId?: string,
   ): { portraitId?: string; actorId?: string; species?: string } {
     return {
-      portraitId,
+      portraitId: portraitId ?? profile.portraitId,
       actorId: profile.actorId,
       species: profile.species,
     };
@@ -15845,11 +15845,12 @@ export default class SnakeScene extends Phaser.Scene {
     const itemId = `fish-${result.fish.typeId}`;
     this.snakeGame.addItem(itemId, 1);
 
-    // Track fish caught for quest
-    const caughtFish = this.getFlag<Record<string, number>>('fishing.caughtFish') ?? {};
-    caughtFish[result.fish.typeId] = (caughtFish[result.fish.typeId] ?? 0) + 1;
-    this.setFlag('fishing.caughtFish', caughtFish);
-    this.snakeGame.recordFishingDerbyCatch(this.snakeGame.getCurrentRoom().id);
+    this.snakeGame.recordFishingCatch(this.snakeGame.getCurrentRoom().id, {
+      typeId: result.fish.typeId,
+      biomeId: result.fish.biomeId,
+      rarity: result.fish.rarity,
+      weight: result.weight,
+    });
     this.recordAchievementEvent({
       type: 'fishing:caught',
       fishTypeId: result.fish.typeId,
@@ -15857,17 +15858,6 @@ export default class SnakeScene extends Phaser.Scene {
       weight: result.weight,
       biomeId: result.fish.biomeId,
     });
-
-    // Append to catch journal
-    catchJournal.appendCatchEntry(
-      result.fish.typeId,
-      result.fish.biomeId,
-      result.fish.rarity,
-      result.weight,
-    );
-
-    // Update quest tracking
-    this.setFlag('fishCaught', true);
 
     // Calculate adjusted score with fishingMod from equipped rod
     const equippedRodId = this.snakeGame.getInventory().getEquipped('gloves');
@@ -22651,6 +22641,7 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.localArchaeologySession.setI18nResolver((key) => i18n.getFeatureString(key));
     this.archaeologySession = this.localArchaeologySession;
+    this.snakeGame.recordArchaeologyStarted();
     this.beginArchaeologyPresentation(room.id, room.molemanDigSite?.foreman.id ?? null);
   }
 
@@ -22823,6 +22814,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (events.length === 0 && now - this.archaeologyLastPresentationMs < 1000 / 30) return;
     this.archaeologyLastPresentationMs = now;
     for (const event of events) {
+      if (!this.sceneClient) this.snakeGame.recordArchaeologyEvent(event);
       this.emitArchaeologySessionEventDebug(event, eventSnapshot);
       if (event.kind === 'swap') this.juice.archaeologySwap();
       else if (event.kind === 'match') {
@@ -23657,7 +23649,7 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const bark = begun.actorOutcome?.bark;
-    const conversationPortraitId = profile.portraitId ?? bark?.portraitId;
+    const conversationPortraitId = bark?.portraitId ?? profile.portraitId;
     if (!skipBark) {
       this.setChoicePopupVisible(false);
       this.showQuestDialogue(
@@ -25563,11 +25555,8 @@ export default class SnakeScene extends Phaser.Scene {
     const residents = roomIds
       .flatMap((roomId) => this.snakeGame.getPresentRelationshipProfilesForRoom(roomId))
       .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent');
-    if (this.questPopup.isVisible()) {
-      return;
-    }
     residents.forEach((resident, index) => {
-      const sprite = this.ensureVillageResidentSprite(index);
+      const sprite = this.ensureVillageResidentSprite(index).setDepth(24);
       const indicator = this.ensureVillageResidentIndicatorText(index);
       const speechText = this.ensureVillageResidentSpeechText(index);
       const sleepText = this.ensureVillageResidentSleepText(index);
@@ -25705,6 +25694,7 @@ export default class SnakeScene extends Phaser.Scene {
               )
             : textures[prop.kind];
         this.ensureVillageResidentSprite(propIndex++)
+          .setDepth(24)
           .setTexture(texture)
           .setPosition(
             (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,
@@ -25720,9 +25710,25 @@ export default class SnakeScene extends Phaser.Scene {
   private updateResidentFramePresentation(updatePositions: boolean): void {
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
-      if (!target.sprite.visible || !actor?.presence) continue;
-      const entry = this.surveyRooms.find((room) => room.roomId === actor.presence!.roomId);
-      if (this.surveyRooms.length ? !entry : actor.presence.roomId !== this.currentRoomId) continue;
+      if (!target.sprite.visible) continue;
+      const presence = actor?.presence;
+      const entry = this.surveyRooms.find((room) => room.roomId === presence?.roomId);
+      if (
+        !actor ||
+        !presence?.materialized ||
+        (this.surveyRooms.length ? !entry : presence.roomId !== this.currentRoomId)
+      ) {
+        for (const object of [
+          target.sprite,
+          target.indicator,
+          target.sleepText,
+          target.speechText,
+          target.badgeText,
+          target.activityPropSprite,
+        ]) object.setVisible(false);
+        this.residentPresentationKey = '';
+        continue;
+      }
       const scale = entry ? this.surveyScale : 1;
       for (const object of [
         target.sprite,
@@ -25737,7 +25743,7 @@ export default class SnakeScene extends Phaser.Scene {
       }
       const texture = this.actorWorldTextureAt(target.textures, target.blinkOffset);
       if (target.sprite.texture.key !== texture) target.sprite.setTexture(texture);
-      const local = this.tileToWorldLocalInRoom(actor.presence.position);
+      const local = this.tileToWorldLocalInRoom(presence.position);
       const world = {
         x: (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,
         y: (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale,
