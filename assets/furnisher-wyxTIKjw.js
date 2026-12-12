@@ -1,1 +1,0 @@
-import{Q as r}from"./index-mKLlqI99.js";class s extends r{constructor(){super("buy-2-upgrades","Furnisher","Install a home upgrade using the house decoration menu.")}isCompleted(e){return Number(e.getFlag("house.itemsPurchased")??0)>=1}onReward(e){e.addScore(20)}}const o=new s;export{o as default};

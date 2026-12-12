@@ -1,0 +1,1 @@
+import{Q as n,q as t}from"./index-BuL3Bsbz.js";function r(a){return t(a.getFlag("animals.companions")).filter(o=>o.type==="deer").length}class s extends n{constructor(){super("herd-master","Herd Master","Have 3 tamed deer following you at once")}isCompleted(e){return r(e)>=3}onReward(e){e.addScore(50),e.addItem("rope",2),e.addItem("lead",1)}}const m=new s;export{m as default};

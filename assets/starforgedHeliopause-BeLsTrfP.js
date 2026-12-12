@@ -1,0 +1,1 @@
+import{Q as e}from"./index-BuL3Bsbz.js";class t extends e{encounterOnly=!0;constructor(){super("starforged-heliopause","Starforged Heliopause","Find and touch the marked Heliopause Artifact.")}isCompleted(){return!1}}const o=new t;export{o as default};

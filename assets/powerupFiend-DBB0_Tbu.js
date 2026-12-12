@@ -1,1 +1,0 @@
-import{Q as r}from"./index-mKLlqI99.js";class s extends r{constructor(){super("powerup-fiend","Powerup Fiend","Collect 2 powerups")}isCompleted(e){return this.progressSinceAccept(e,"powerupsPicked")>=2}baselineKeys(){return["powerupsPicked"]}onReward(e){e.addScore(20)}}const t=new s;export{t as default};
