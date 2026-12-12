@@ -21,6 +21,11 @@ function createMockScene(): SnakeScene {
       blockBreak: vi.fn(),
       blockPlace: vi.fn(),
     },
+    // Mirrors SnakeScene.tileToWorld for the origin room (cell 24, no offset).
+    tileToWorld: (tile: { x: number; y: number }) => ({
+      x: tile.x * 24 + 12,
+      y: tile.y * 24 + 12,
+    }),
   } as unknown as SnakeScene;
 }
 

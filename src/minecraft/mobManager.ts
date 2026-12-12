@@ -1,5 +1,6 @@
 import type { MobTypeId, MobState, MobDefinition } from './types.js';
 import type { RandomGenerator } from '../core/rng.js';
+import { parseRoomCoordinates } from './roomCoordinates.js';
 import {
   MAX_MOBS_PER_CHUNK,
   MAX_PASSIVE_MOBS_PER_CHUNK,
@@ -76,6 +77,13 @@ const MOB_AI_CONFIG: Record<MobTypeId, { chaseRange: number; fleeRange: number }
   cow: { chaseRange: 0, fleeRange: 5 },
 };
 
+// Mob body colors, keyed to MOB_DEFINITIONS so the render layer and anything
+// else that needs a mob's color reads from one source of truth. The wise old
+// snake used to keep a private copy — one map to rule them all.
+export function getMobColorHex(type: MobTypeId): number {
+  return parseInt(MOB_DEFINITIONS[type].color.slice(1), 16);
+}
+
 export class MobManager {
   private mobs: Map<string, MobState> = new Map();
   private mobIdCounter = 0;
@@ -145,10 +153,21 @@ export class MobManager {
     }
   }
 
+  /**
+   * Spawn mobs into the room's share of the world.
+   *
+   * Mob coordinates live in the same offset-inclusive world-tile space as the
+   * snake head, block overrides, and chunk keys — a room at (2, 3) owns world
+   * tiles x ∈ [2·cols, 3·cols) and y ∈ [3·rows, 4·rows). Spawning in
+   * room-local coordinates stranded every chase, attack, and creeper blast in
+   * rooms away from the origin, and using `cols` for the Y axis dropped mobs
+   * below the floor into dead space that ate the spawn budget.
+   */
   spawnMobsForRoom(
     roomId: string,
     isNight: boolean,
-    gridSize: number,
+    gridCols: number,
+    gridRows: number,
     lightLevelAt: (x: number, y: number, roomId: string) => number,
     playerX: number,
     playerY: number,
@@ -162,6 +181,8 @@ export class MobManager {
       return;
     }
     this.lastSpawnCheck[roomId] = currentTime;
+
+    const [originX, originY] = parseRoomCoordinates(roomId);
 
     const roomMobs = this.getMobsInRoom(roomId);
     const hostileMobs = roomMobs.filter((m) => m.ai === 'hostile');
@@ -179,8 +200,8 @@ export class MobManager {
       for (let i = 0; i < maxAttempts; i++) {
         if (hostileMobs.length >= hostileLimit) break;
 
-        const x = Math.floor(this.rng() * gridSize);
-        const y = Math.floor(this.rng() * gridSize);
+        const x = originX * gridCols + Math.floor(this.rng() * gridCols);
+        const y = originY * gridRows + Math.floor(this.rng() * gridRows);
         const lightLevel = lightLevelAt(x, y, roomId);
 
         if (lightLevel > LIGHT_LEVEL_MOB_SPAWN_THRESHOLD) continue;
@@ -191,8 +212,8 @@ export class MobManager {
 
         const hostileTypes: MobTypeId[] = ['zombie', 'skeleton', 'creeper'];
         const type = hostileTypes[Math.floor(this.rng() * hostileTypes.length)];
-        this.spawnMob(roomId, type, x, y);
-        hostileMobs.push(this.getMob(this.mobs.keys().next().value!)!);
+        const mob = this.spawnMob(roomId, type, x, y);
+        hostileMobs.push(mob);
       }
     } else {
       if (passiveMobs.length >= passiveLimit) {
@@ -203,15 +224,15 @@ export class MobManager {
       for (let i = 0; i < maxAttempts; i++) {
         if (passiveMobs.length >= passiveLimit) break;
 
-        const x = Math.floor(this.rng() * gridSize);
-        const y = Math.floor(this.rng() * gridSize);
+        const x = originX * gridCols + Math.floor(this.rng() * gridCols);
+        const y = originY * gridRows + Math.floor(this.rng() * gridRows);
 
         if (Math.abs(x - playerX) + Math.abs(y - playerY) < 3) continue;
 
         if (this.isPositionOccupied(roomId, x, y, 3)) continue;
 
-        this.spawnMob(roomId, 'cow', x, y);
-        passiveMobs.push(this.getMob(this.mobs.keys().next().value!)!);
+        const mob = this.spawnMob(roomId, 'cow', x, y);
+        passiveMobs.push(mob);
       }
     }
   }

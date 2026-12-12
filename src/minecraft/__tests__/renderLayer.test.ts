@@ -15,6 +15,8 @@ import type SnakeScene from '../../scenes/snakeScene.js';
 interface FakeGraphicsOp {
   op: 'fillStyle' | 'lineStyle' | 'fillRect' | 'strokeRect' | 'clear';
   color?: number;
+  x?: number;
+  y?: number;
 }
 
 interface FakeGraphics {
@@ -57,8 +59,8 @@ function createFakeGraphics(): FakeGraphics {
     fillStyle(color) {
       g.ops.push({ op: 'fillStyle', color });
     },
-    fillRect() {
-      g.ops.push({ op: 'fillRect' });
+    fillRect(x, y) {
+      g.ops.push({ op: 'fillRect', x, y });
     },
     lineStyle(_width, color) {
       g.ops.push({ op: 'lineStyle', color });
@@ -125,13 +127,16 @@ describe('Minecraft render layer depth', () => {
     createdGraphics.length = 0;
     new MinecraftRenderLayer(createScene(), new ChunkManager());
 
-    const [block, hover] = createdGraphics;
+    const [block, hover, mobs] = createdGraphics;
 
     expect(block.depth).toBeLessThan(WALLS_DEPTH);
     expect(hover.depth).toBeLessThan(WALLS_DEPTH);
     // Above the floor but well below the snake (18+) and every interactable.
     expect(block.depth).toBeLessThan(GAMEPLAY_DEPTH);
     expect(hover.depth).toBeLessThan(GAMEPLAY_DEPTH);
+    // Mobs stand on the ground: above the hover outline, below the walls.
+    expect(mobs.depth).toBeGreaterThan(hover.depth);
+    expect(mobs.depth).toBeLessThan(WALLS_DEPTH);
   });
 });
 
@@ -153,18 +158,20 @@ describe('Minecraft render layer clean exit', () => {
 
     // Paint a frame so there is residue to wipe.
     layer.render(createRenderScene(0, 0));
-    const [block, hover] = createdGraphics;
+    const [block, hover, mobs] = createdGraphics;
     expect(block.ops.length).toBeGreaterThan(0);
 
     block.ops.length = 0;
     hover.ops.length = 0;
+    mobs.ops.length = 0;
 
     layer.clear();
 
-    // A clean break: every Graphics object gets a clear() call, so no block or
-    // highlight pixel is left painted over the snake room after exit.
+    // A clean break: every Graphics object gets a clear() call, so no block,
+    // highlight, or mob pixel is left painted over the snake room after exit.
     expect(block.ops.some((o) => o.op === 'clear')).toBe(true);
     expect(hover.ops.some((o) => o.op === 'clear')).toBe(true);
+    expect(mobs.ops.some((o) => o.op === 'clear')).toBe(true);
   });
 });
 
@@ -257,5 +264,96 @@ describe('Minecraft render layer breakability hover', () => {
   it('paints every solid block green in creative mode', () => {
     const color = hoverColorFor([{ x: 0, y: 0, type: 'stone' }], 0, 0, new MinecraftPlayer(), true);
     expect(color).toBe(BREAKABLE);
+  });
+});
+
+describe('Minecraft render layer world coordinates', () => {
+  const globalWithPhaser = globalThis as { Phaser?: unknown };
+  const originalPhaser = globalWithPhaser.Phaser;
+
+  beforeAll(() => {
+    globalWithPhaser.Phaser = { BlendModes: { NORMAL: 0, ADD: 1 } };
+  });
+
+  afterAll(() => {
+    globalWithPhaser.Phaser = originalPhaser;
+  });
+
+  // A scene pinned to an offset room: the head sits at world tile (headX,
+  // headY) inside room `roomId`.
+  function createOffsetScene(headX: number, headY: number, roomId: string): SnakeScene {
+    return {
+      grid: { cell: 24, cols: 16, rows: 16 },
+      snakeGame: {
+        getSnakeBody: () => [{ x: headX, y: headY }],
+        getCurrentRoom: () => ({ id: roomId }),
+      },
+      add: { graphics: () => createFakeGraphics() },
+    } as unknown as SnakeScene;
+  }
+
+  it('draws blocks at room-local positions in offset rooms', () => {
+    createdGraphics.length = 0;
+    const chunkManager = new ChunkManager();
+    // Room '2,3,0' on a 16×16 grid owns world tiles x ∈ [32, 48), y ∈ [48, 64).
+    // World tile (37, 54) is room-local (5, 6).
+    chunkManager.setBlock('2,3,0', 2, 3, 5, 6, 'stone');
+    const scene = createOffsetScene(37, 54, '2,3,0');
+    const layer = new MinecraftRenderLayer(scene, chunkManager);
+    layer.render(scene, { player: null, creativeMode: false });
+
+    const blocks = createdGraphics[0]!;
+    // Screen position: local (5, 6) → (120, 144); the block fill is inset 1px.
+    // Before the offset fix this drew at (888, 1296) — a whole room off-screen.
+    expect(blocks.ops.some((o) => o.op === 'fillRect' && o.x === 121 && o.y === 145)).toBe(true);
+  });
+
+  it('skips fill calls for blocks outside the viewport', () => {
+    createdGraphics.length = 0;
+    const chunkManager = new ChunkManager();
+    // Head near the room edge: chunk range 3 still loads chunks far past the
+    // 16×16 room, and those tiles must not burn fill calls or paint over
+    // whatever room comes next.
+    const scene = createRenderScene(15, 15);
+    const layer = new MinecraftRenderLayer(scene, chunkManager);
+    layer.render(scene, { player: null, creativeMode: false });
+
+    const rects = createdGraphics[0]!.ops.filter((o) => o.op === 'fillRect');
+    expect(rects.length).toBeGreaterThan(0);
+    expect(rects.every((o) => (o.x ?? 0) >= 0 && (o.y ?? 0) >= 0)).toBe(true);
+    expect(rects.every((o) => (o.x ?? 0) < 16 * 24 && (o.y ?? 0) < 16 * 24)).toBe(true);
+  });
+
+  it('draws mobs over the terrain in room-local space', () => {
+    createdGraphics.length = 0;
+    const chunkManager = new ChunkManager();
+    const scene = createRenderScene(0, 0);
+    const layer = new MinecraftRenderLayer(scene, chunkManager);
+    layer.render(scene, {
+      player: null,
+      creativeMode: false,
+      mobs: [
+        {
+          id: 'mob_1',
+          type: 'zombie',
+          x: 3,
+          y: 4,
+          roomId: '0,0,0',
+          health: 10,
+          maxHealth: 20,
+          ai: 'hostile',
+          lastMoveTick: 0,
+          lastAttackTick: 0,
+        },
+      ],
+    });
+
+    // createdGraphics: [blocks, hover, mobs]. The zombie body draws in its
+    // MOB_DEFINITIONS color at room-local (3, 4) → (72, 96), inset 2px.
+    const mobLayer = createdGraphics[2]!;
+    expect(mobLayer.ops.some((o) => o.op === 'fillStyle' && o.color === 0x2d5a1e)).toBe(true);
+    expect(mobLayer.ops.some((o) => o.op === 'fillRect' && o.x === 74 && o.y === 98)).toBe(true);
+    // Half health is not above the 50% line, so the health bar paints red.
+    expect(mobLayer.ops.some((o) => o.op === 'fillStyle' && o.color === 0xff6b6b)).toBe(true);
   });
 });

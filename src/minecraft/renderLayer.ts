@@ -10,13 +10,16 @@ import {
 } from './blockRegistry.js';
 import { getBlockBreakability } from './blockInteraction.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
+import { getMobColorHex } from './mobManager.js';
+import type { MobState } from './types.js';
 
 /** Context the feature hands the renderer so the target highlight can tell the
  *  player, up front, whether the block in front of the snake can actually be
- *  broken with the tool in hand. */
+ *  broken with the tool in hand, and so mobs can be painted over the terrain. */
 export interface RenderContext {
   player: MinecraftPlayer | null;
   creativeMode: boolean;
+  mobs?: MobState[];
 }
 
 // Hover outline colors keyed to breakability, so "can I mine this?" is answered
@@ -37,9 +40,14 @@ const NEUTRAL_HOVER_COLOR = 0xffffff;
 // snake can see every block from up here.
 const MINECRAFT_BLOCK_DEPTH = 12;
 const MINECRAFT_HOVER_DEPTH = 13;
+// Mobs stand on the ground: above the block grid and the hover outline, below
+// the walls (14.99) and every gameplay sprite (18+). Painting them on the
+// scene graphics (depth 10) buried them under the semi-transparent block fill.
+const MINECRAFT_MOB_DEPTH = 13.5;
 
 export class MinecraftRenderLayer {
   private graphics: Phaser.GameObjects.Graphics;
+  private mobGraphics: Phaser.GameObjects.Graphics;
   private chunkManager: ChunkManager;
   private highlightGraphics: Phaser.GameObjects.Graphics | null = null;
   private hoveredBlockX: number = -1;
@@ -52,6 +60,8 @@ export class MinecraftRenderLayer {
       .graphics()
       .setDepth(MINECRAFT_HOVER_DEPTH)
       .setBlendMode(Phaser.BlendModes.ADD);
+    this.mobGraphics = scene.add.graphics().setDepth(MINECRAFT_MOB_DEPTH);
+    this.mobGraphics.setBlendMode(Phaser.BlendModes.NORMAL);
   }
 
   setHoveredBlock(x: number, y: number): void {
@@ -65,6 +75,7 @@ export class MinecraftRenderLayer {
   clear(): void {
     this.graphics.clear();
     this.highlightGraphics?.clear();
+    this.mobGraphics.clear();
   }
 
   render(scene: SnakeScene, context?: RenderContext): void {
@@ -75,25 +86,36 @@ export class MinecraftRenderLayer {
     if (snakeBody.length === 0) return;
 
     const head = snakeBody[0];
-    const [roomX, roomY] = parseRoomCoordinates(scene.snakeGame.getCurrentRoom().id);
-    const centerX = head.x - roomX * scene.grid.cols + scene.grid.cell / 2;
-    const centerY = head.y - roomY * scene.grid.rows + scene.grid.cell / 2;
+    const room = scene.snakeGame.getCurrentRoom();
+    const [roomX, roomY] = parseRoomCoordinates(room.id);
+    // Chunk loading centers on the head's offset-inclusive world tile — the
+    // same space getEffectiveBlock, setBlock, and chunk keys use. The old code
+    // centered on a room-local tile plus a `cell / 2` unit mixup, which loaded
+    // the wrong chunk neighborhood in every room but the origin.
+    const centerX = head.x;
+    const centerY = head.y;
 
-    const chunks = this.chunkManager.getBlocksInRange(
-      scene.snakeGame.getCurrentRoom().id,
-      centerX,
-      centerY,
-      RENDER_DISTANCE,
-    );
+    const chunks = this.chunkManager.getBlocksInRange(room.id, centerX, centerY, RENDER_DISTANCE);
+
+    const cellSize = scene.grid.cell;
+    const screenRight = scene.grid.cols * cellSize;
+    const screenBottom = scene.grid.rows * cellSize;
 
     for (const block of chunks) {
       if (!isMinecraftBlockType(block.type)) continue;
 
       const colorStr = blockIdToColor(block.type);
       const color = hexToNumber(colorStr);
-      const x = block.x * scene.grid.cell;
-      const y = block.y * scene.grid.cell;
-      const cellSize = scene.grid.cell;
+      // Blocks carry offset-inclusive world tiles; the room fills the screen at
+      // local positions, so subtract the room origin before drawing.
+      const x = (block.x - roomX * scene.grid.cols) * cellSize;
+      const y = (block.y - roomY * scene.grid.rows) * cellSize;
+      // Skip anything fully off-screen: neighboring rooms' terrain loads with
+      // the chunk range, but it must not paint over the wrong room or burn
+      // fill calls outside the viewport.
+      if (x + cellSize <= 0 || y + cellSize <= 0 || x >= screenRight || y >= screenBottom) {
+        continue;
+      }
 
       const blockDef = getBlockType(block.type);
       const isLight = blockDef?.kind === 'light';
@@ -134,11 +156,31 @@ export class MinecraftRenderLayer {
         this.highlightGraphics?.strokeRect(x + 0.5, y + 0.5, cellSize - 1, cellSize - 1);
       }
     }
+
+    // Mobs render over the terrain, in the room's local screen space like the
+    // blocks. The feature hands the room's mob list through the render context.
+    this.mobGraphics.clear();
+    for (const mob of context?.mobs ?? []) {
+      const x = (mob.x - roomX * scene.grid.cols) * cellSize;
+      const y = (mob.y - roomY * scene.grid.rows) * cellSize;
+      if (x + cellSize <= 0 || y + cellSize <= 0 || x >= screenRight || y >= screenBottom) {
+        continue;
+      }
+
+      this.mobGraphics.fillStyle(getMobColorHex(mob.type), 0.9);
+      this.mobGraphics.fillRect(x + 2, y + 2, cellSize - 4, cellSize - 4);
+
+      // Health bar — full width when healthy, shrinks as the mob takes hits.
+      const healthPercent = mob.maxHealth > 0 ? mob.health / mob.maxHealth : 0;
+      this.mobGraphics.fillStyle(healthPercent > 0.5 ? 0x5dd6a2 : 0xff6b6b, 0.9);
+      this.mobGraphics.fillRect(x + 1, y - 3, (cellSize - 2) * healthPercent, 2);
+    }
   }
 
   destroy(): void {
     this.graphics.destroy();
     this.highlightGraphics?.destroy();
+    this.mobGraphics.destroy();
   }
 }
 

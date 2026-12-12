@@ -135,10 +135,11 @@ export function tryBreakBlock(
   // Drop granting is owned by the callers (see MinecraftFeature break paths);
   // granting here too would double every drop.
 
-  scene.juice.blockBreak(
-    tileX * scene.grid.cell + scene.grid.cell / 2,
-    tileY * scene.grid.cell + scene.grid.cell / 2,
-  );
+  // Juice draws in screen space, so route through tileToWorld: it strips the
+  // room offset and centers the burst in the tile. Raw `tile * cell` math put
+  // particles a whole room away in anything but the origin room.
+  const burst = scene.tileToWorld({ x: tileX, y: tileY });
+  scene.juice.blockBreak(burst.x, burst.y);
 
   return {
     success: true,
@@ -174,10 +175,8 @@ export function tryBreakBlockCreative(
   }
 
   // No drops in creative mode
-  scene.juice.blockBreak(
-    tileX * scene.grid.cell + scene.grid.cell / 2,
-    tileY * scene.grid.cell + scene.grid.cell / 2,
-  );
+  const burst = scene.tileToWorld({ x: tileX, y: tileY });
+  scene.juice.blockBreak(burst.x, burst.y);
 
   return {
     success: true,
@@ -219,10 +218,8 @@ export function tryPlaceBlock(
       room.minecraftBlocks[`${tileX},${tileY}`] = blockType;
     }
     chunkManager?.setBlock(room.id, chunkX, chunkY, localX, localY, blockType);
-    scene.juice.blockPlace(
-      tileX * scene.grid.cell + scene.grid.cell / 2,
-      tileY * scene.grid.cell + scene.grid.cell / 2,
-    );
+    const burst = scene.tileToWorld({ x: tileX, y: tileY });
+    scene.juice.blockPlace(burst.x, burst.y);
     return { success: true };
   }
 
@@ -246,10 +243,8 @@ export function tryPlaceBlock(
   }
   chunkManager?.setBlock(room.id, chunkX, chunkY, localX, localY, blockType);
 
-  scene.juice.blockPlace(
-    tileX * scene.grid.cell + scene.grid.cell / 2,
-    tileY * scene.grid.cell + scene.grid.cell / 2,
-  );
+  const burst = scene.tileToWorld({ x: tileX, y: tileY });
+  scene.juice.blockPlace(burst.x, burst.y);
 
   return { success: true };
 }
@@ -280,10 +275,8 @@ export function tryPlaceBlockCreative(
   }
   chunkManager?.setBlock(room.id, chunkX, chunkY, localX, localY, blockType);
 
-  scene.juice.blockPlace(
-    tileX * scene.grid.cell + scene.grid.cell / 2,
-    tileY * scene.grid.cell + scene.grid.cell / 2,
-  );
+  const burst = scene.tileToWorld({ x: tileX, y: tileY });
+  scene.juice.blockPlace(burst.x, burst.y);
 
   return { success: true, creativeMode: true };
 }

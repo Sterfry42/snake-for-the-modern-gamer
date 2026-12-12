@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { MobManager } from '../mobManager.js';
+import { MobManager, getMobColorHex } from '../mobManager.js';
 
 describe('Mob Manager', () => {
   it('restores mobs in every room with their identities and allocates distinct new ids', () => {
@@ -118,7 +118,7 @@ describe('Mob Manager', () => {
       const gridSize = 20;
       const lightLevelAt = () => 0;
 
-      manager.spawnMobsForRoom('room1', true, gridSize, lightLevelAt, 10, 10, 10000);
+      manager.spawnMobsForRoom('room1', true, gridSize, gridSize, lightLevelAt, 10, 10, 10000);
 
       const mobs = manager.getMobsInRoom('room1');
       expect(mobs.length).toBeGreaterThan(0);
@@ -134,7 +134,7 @@ describe('Mob Manager', () => {
       const gridSize = 20;
       const lightLevelAt = () => 15;
 
-      manager.spawnMobsForRoom('room1', false, gridSize, lightLevelAt, 10, 10, 10000);
+      manager.spawnMobsForRoom('room1', false, gridSize, gridSize, lightLevelAt, 10, 10, 10000);
 
       const mobs = manager.getMobsInRoom('room1');
       expect(mobs.length).toBeGreaterThan(0);
@@ -150,7 +150,7 @@ describe('Mob Manager', () => {
       const gridSize = 20;
       const lightLevelAt = () => 14;
 
-      manager.spawnMobsForRoom('room1', true, gridSize, lightLevelAt, 10, 10, 10000);
+      manager.spawnMobsForRoom('room1', true, gridSize, gridSize, lightLevelAt, 10, 10, 10000);
 
       const mobs = manager.getMobsInRoom('room1');
       expect(mobs.length).toBe(0);
@@ -165,12 +165,51 @@ describe('Mob Manager', () => {
       const gridSize = 20;
       const lightLevelAt = () => 0;
 
-      manager.spawnMobsForRoom('room1', true, gridSize, lightLevelAt, 10, 10, 10000);
+      manager.spawnMobsForRoom('room1', true, gridSize, gridSize, lightLevelAt, 10, 10, 10000);
       const firstCount = manager.getMobsInRoom('room1').length;
 
-      manager.spawnMobsForRoom('room1', true, gridSize, lightLevelAt, 10, 10, 10050);
+      manager.spawnMobsForRoom('room1', true, gridSize, gridSize, lightLevelAt, 10, 10, 10050);
 
       expect(manager.getMobsInRoom('room1').length).toBe(firstCount);
+
+      manager.destroy();
+    });
+
+    it('spawns mobs inside the room world bounds, not room-local tiles', () => {
+      const manager = new MobManager();
+      manager.init();
+
+      const lightLevelAt = () => 0;
+
+      // Room '2,3' on a 32×24 grid owns world tiles x ∈ [64, 96), y ∈ [72, 96).
+      manager.spawnMobsForRoom('2,3', true, 32, 24, lightLevelAt, 80, 84, 10000);
+
+      const mobs = manager.getMobsInRoom('2,3');
+      expect(mobs.length).toBeGreaterThan(0);
+      for (const mob of mobs) {
+        expect(mob.x).toBeGreaterThanOrEqual(64);
+        expect(mob.x).toBeLessThan(96);
+        expect(mob.y).toBeGreaterThanOrEqual(72);
+        expect(mob.y).toBeLessThan(96);
+      }
+
+      manager.destroy();
+    });
+
+    it('treats non-coordinate room ids as the origin room instead of NaN', () => {
+      const manager = new MobManager();
+      manager.init();
+
+      manager.spawnMobsForRoom('room1', true, 20, 20, () => 0, 10, 10, 10000);
+
+      const mobs = manager.getMobsInRoom('room1');
+      expect(mobs.length).toBeGreaterThan(0);
+      for (const mob of mobs) {
+        expect(Number.isFinite(mob.x)).toBe(true);
+        expect(Number.isFinite(mob.y)).toBe(true);
+        expect(mob.x).toBeGreaterThanOrEqual(0);
+        expect(mob.x).toBeLessThan(20);
+      }
 
       manager.destroy();
     });
@@ -252,6 +291,13 @@ describe('Mob Manager', () => {
       expect(explosionTriggered).toBe(true);
 
       manager.destroy();
+    });
+  });
+
+  describe('getMobColorHex', () => {
+    it('reads mob colors from the shared MOB_DEFINITIONS table', () => {
+      expect(getMobColorHex('zombie')).toBe(0x2d5a1e);
+      expect(getMobColorHex('cow')).toBe(0x8b5a2b);
     });
   });
 });

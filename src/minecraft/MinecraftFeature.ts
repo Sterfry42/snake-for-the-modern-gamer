@@ -197,14 +197,14 @@ export class MinecraftFeature extends Feature {
     if (head && this.dayNight) {
       const currentTime = Math.floor(tick / 100);
       const isNight = this.dayNight.isNight();
-      const gridSize = scene.grid.cols;
       const lightLevelAt = (x: number, y: number, rId: string) =>
         this.lighting?.getLightLevel(x, y, rId) ?? 0;
 
       this.mobManager?.spawnMobsForRoom(
         room.id,
         isNight,
-        gridSize,
+        scene.grid.cols,
+        scene.grid.rows,
         lightLevelAt,
         head.x,
         head.y,
@@ -303,10 +303,12 @@ export class MinecraftFeature extends Feature {
     // before wasting a swing.
     this.updateFacingTarget(scene);
 
-    // Render minecraft layer
+    // Render minecraft layer — mobs ride along in the context so the render
+    // layer paints them in the room's local screen space, over the terrain.
     this.renderLayer?.render(scene, {
       player: this.player ?? null,
       creativeMode: this.creativeMode,
+      mobs: this.mobManager?.getMobsInRoom(scene.snakeGame.getCurrentRoom().id) ?? [],
     });
 
     // Sky overlay
@@ -320,32 +322,6 @@ export class MinecraftFeature extends Feature {
       this.skyOverlay.clear();
       this.skyOverlay.fillStyle(color, alpha);
       this.skyOverlay.fillRect(0, 0, scene.scale.width, scene.scale.height);
-    }
-
-    // Render mobs
-    if (this.mobManager) {
-      const mobs = this.mobManager.getMobsInRoom(scene.snakeGame.getCurrentRoom().id);
-      const cellSize = scene.grid.cell;
-      for (const mob of mobs) {
-        const mobColor = this.getMobColor(mob.type);
-        scene.graphics.fillStyle(mobColor, 0.9);
-        scene.graphics.fillRect(
-          mob.x * cellSize + 2,
-          mob.y * cellSize + 2,
-          cellSize - 4,
-          cellSize - 4,
-        );
-
-        // Health bar
-        const healthPercent = mob.health / mob.maxHealth;
-        scene.graphics.fillStyle(healthPercent > 0.5 ? 0x5dd6a2 : 0xff6b6b, 0.9);
-        scene.graphics.fillRect(
-          mob.x * cellSize + 1,
-          mob.y * cellSize - 3,
-          (cellSize - 2) * healthPercent,
-          2,
-        );
-      }
     }
 
     // Player health/hunger/XP UI
@@ -538,13 +514,10 @@ export class MinecraftFeature extends Feature {
     const worldTileX = localX + roomX * scene.grid.cols;
     const worldTileY = localY + roomY * scene.grid.rows;
 
-    // Clamp to room bounds
-    if (
-      worldTileX < 0 ||
-      worldTileY < 0 ||
-      worldTileX >= scene.grid.cols ||
-      worldTileY >= scene.grid.rows
-    ) {
+    // Clamp to room bounds — in LOCAL tile space. The old check compared
+    // offset-inclusive world tiles against the room width, so every room but
+    // the origin rejected all clicks (world x ≥ cols is always true there).
+    if (localX < 0 || localY < 0 || localX >= scene.grid.cols || localY >= scene.grid.rows) {
       return false;
     }
 
@@ -562,10 +535,8 @@ export class MinecraftFeature extends Feature {
       this.mobManager!.damageMob(mob.id, 5, (mobId, mx, my, mroomId) => {
         this.handleMobDeath(mobId, mx, my, mroomId, scene);
       });
-      scene.juice.mobHit(
-        worldTileX * scene.grid.cell + scene.grid.cell / 2,
-        worldTileY * scene.grid.cell + scene.grid.cell / 2,
-      );
+      const hit = scene.tileToWorld({ x: worldTileX, y: worldTileY });
+      scene.juice.mobHit(hit.x, hit.y);
       return true;
     }
 
@@ -1076,10 +1047,8 @@ export class MinecraftFeature extends Feature {
 
     const result = tryCreateFarmland(room, this.player, x, y, blockType);
     if (result.success) {
-      scene.juice.blockPlace(
-        x * scene.grid.cell + scene.grid.cell / 2,
-        y * scene.grid.cell + scene.grid.cell / 2,
-      );
+      const burst = scene.tileToWorld({ x, y });
+      scene.juice.blockPlace(burst.x, burst.y);
       return 'Tilled farmland! Q on it with seeds to plant.';
     }
     return result.message ?? 'Cannot till here.';
@@ -1141,6 +1110,11 @@ export class MinecraftFeature extends Feature {
     );
     if (placeResult.success) {
       this.player.removeItem(held.item, 1);
+      if (blockType === 'torch') {
+        // Torches are the only light the player can place: seed the lighting
+        // system so the area around them becomes a spawn-safe zone.
+        this.lighting?.addLightSource(x, y, room.id);
+      }
     }
     return placeResult;
   }
@@ -1154,12 +1128,16 @@ export class MinecraftFeature extends Feature {
   ): void {
     if (!this.player) return;
 
+    // Read the mob BEFORE onMobDeath removes it — looking it up afterwards
+    // always fell through to the 'zombie' fallback, handing skeletons,
+    // creepers, and cows zombie loot and zombie XP. The wise old snake
+    // notices these things.
+    const mob = this.mobManager?.getMob(mobId);
+    const mobType = mob?.type ?? 'zombie';
+
     this.mobManager?.onMobDeath(mobId, (itemId, count) => {
       this.player?.addItem(itemId, count);
     });
-
-    const mob = this.mobManager?.getMob(mobId);
-    const mobType = mob?.type ?? 'zombie';
     if (mob) {
       const dropItem = this.getMobDropType(mobType);
       if (dropItem) {
@@ -1181,10 +1159,8 @@ export class MinecraftFeature extends Feature {
     };
     this.player.addXp(xpDrops[mobType] ?? 1);
 
-    scene.juice.mobHit(
-      x * scene.grid.cell + scene.grid.cell / 2,
-      y * scene.grid.cell + scene.grid.cell / 2,
-    );
+    const hit = scene.tileToWorld({ x, y });
+    scene.juice.mobHit(hit.x, hit.y);
   }
 
   private handleCreeperExplosion(scene: SnakeScene, cx: number, cy: number): void {
@@ -1202,25 +1178,26 @@ export class MinecraftFeature extends Feature {
 
         if (room.minecraftBlocks && room.minecraftBlocks[key]) {
           const blockType = room.minecraftBlocks[key];
-          if (!['creeper', 'cow'].includes(blockType)) {
-            const hardness = getBlockHardness(blockType) ?? 1;
-            if (this.rng() < Math.max(0.2, 1 - hardness / 10)) {
-              const chunkX = Math.floor(bx / CHUNK_SIZE);
-              const chunkY = Math.floor(by / CHUNK_SIZE);
-              const localX = bx - chunkX * CHUNK_SIZE;
-              const localY = by - chunkY * CHUNK_SIZE;
-              this.chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
-              delete room.minecraftBlocks[key];
+          // (The old `['creeper', 'cow'].includes(blockType)` guard could never
+          // fire — block ids are never mob ids — so it went to the pyre.)
+          const hardness = getBlockHardness(blockType) ?? 1;
+          if (this.rng() < Math.max(0.2, 1 - hardness / 10)) {
+            const chunkX = Math.floor(bx / CHUNK_SIZE);
+            const chunkY = Math.floor(by / CHUNK_SIZE);
+            const localX = bx - chunkX * CHUNK_SIZE;
+            const localY = by - chunkY * CHUNK_SIZE;
+            this.chunkManager?.removeBlock(room.id, chunkX, chunkY, localX, localY);
+            if (blockType === 'torch') {
+              this.lighting?.removeLightSource(bx, by, room.id);
             }
+            delete room.minecraftBlocks[key];
           }
         }
       }
     }
 
-    scene.juice.blockBreak(
-      cx * scene.grid.cell + scene.grid.cell / 2,
-      cy * scene.grid.cell + scene.grid.cell / 2,
-    );
+    const boom = scene.tileToWorld({ x: cx, y: cy });
+    scene.juice.blockBreak(boom.x, boom.y);
 
     scene.setFlag('ui.questInteraction', { message: 'BOOM! A creeper exploded!' });
   }
@@ -1233,16 +1210,6 @@ export class MinecraftFeature extends Feature {
       cow: 'raw_beef',
     };
     return dropMap[mobType] ?? null;
-  }
-
-  private getMobColor(type: string): number {
-    const colorMap: Record<string, number> = {
-      zombie: Phaser.Display.Color.HexStringToColor('#2D5A1E').color,
-      skeleton: Phaser.Display.Color.HexStringToColor('#E8E4D4').color,
-      creeper: Phaser.Display.Color.HexStringToColor('#5B8C2A').color,
-      cow: Phaser.Display.Color.HexStringToColor('#8B5A2B').color,
-    };
-    return colorMap[type] ?? 0x808080;
   }
 
   private renderCreativePalette(scene: SnakeScene): void {
@@ -1379,15 +1346,47 @@ export class MinecraftFeature extends Feature {
         this.dayNight.day = data.dayNight.day;
         this.dayNight.timeOfDay = data.dayNight.timeOfDay;
       }
-      if (this.chunkManager && data.minecraftBlocks) {
-        this.chunkManager.deserialize(
-          data.minecraftBlocks.map((b) => ({
-            roomId: b.roomId,
-            chunkX: Math.floor(b.x / 16),
-            chunkY: Math.floor(b.y / 16),
-            blocks: [{ x: b.x, y: b.y, blockType: b.blockType }],
-          })),
-        );
+      if (this.chunkManager) {
+        // Group the flat save entries by chunk so one deserialize pass builds
+        // each chunk once: terrain first, then the saved delta merged on top.
+        // The old code fed single-block entries through with a hardcoded /16
+        // and left sparse chunks full of render and walkability holes.
+        const chunks = new Map<
+          string,
+          {
+            roomId: string;
+            chunkX: number;
+            chunkY: number;
+            blocks: Array<{ x: number; y: number; blockType: string }>;
+            removed: Array<{ x: number; y: number }>;
+          }
+        >();
+        const chunkFor = (roomId: string, x: number, y: number) => {
+          const chunkX = Math.floor(x / CHUNK_SIZE);
+          const chunkY = Math.floor(y / CHUNK_SIZE);
+          const key = `${roomId}:${chunkX},${chunkY}`;
+          let entry = chunks.get(key);
+          if (!entry) {
+            entry = { roomId, chunkX, chunkY, blocks: [], removed: [] };
+            chunks.set(key, entry);
+          }
+          return entry;
+        };
+        for (const b of data.minecraftBlocks) {
+          chunkFor(b.roomId, b.x, b.y).blocks.push({ x: b.x, y: b.y, blockType: b.blockType });
+        }
+        for (const r of data.removedBlocks ?? []) {
+          chunkFor(r.roomId, r.x, r.y).removed.push({ x: r.x, y: r.y });
+        }
+        this.chunkManager.deserialize([...chunks.values()]);
+
+        // Torches keep burning across a save/load: re-seed the lighting system
+        // from the restored block entries so spawn-safe zones survive.
+        for (const b of data.minecraftBlocks) {
+          if (b.blockType === 'torch') {
+            this.lighting?.addLightSource(b.x, b.y, b.roomId);
+          }
+        }
       }
       // Restore furnaces
       if (data.furnaces) {
@@ -1435,6 +1434,8 @@ export class MinecraftFeature extends Feature {
     const targetX = head.x + Math.round(facing.x);
     const targetY = head.y + Math.round(facing.y);
 
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
+
     if (this.creativeMode) {
       const creativeResult = tryBreakBlockCreative(
         scene,
@@ -1442,8 +1443,9 @@ export class MinecraftFeature extends Feature {
         targetY,
         this.chunkManager ?? undefined,
       );
-      if (creativeResult.success) {
-        // No drops in creative mode
+      if (creativeResult.success && blockType === 'torch') {
+        // The torch is gone: pull its light out of the lighting system.
+        this.lighting?.removeLightSource(targetX, targetY, room.id);
       }
       if (creativeResult.message) {
         scene.setFlag('ui.questInteraction', { message: creativeResult.message });
@@ -1451,17 +1453,14 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
     if (!blockType) return false;
 
     // Harvest crops
     if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
       const result = tryHarvestCrop(room, this.player, targetX, targetY, blockType);
       if (result.success) {
-        scene.juice.blockBreak(
-          targetX * scene.grid.cell + scene.grid.cell / 2,
-          targetY * scene.grid.cell + scene.grid.cell / 2,
-        );
+        const burst = scene.tileToWorld({ x: targetX, y: targetY });
+        scene.juice.blockBreak(burst.x, burst.y);
         if (result.xp) {
           this.player.addXp(result.xp);
         }
@@ -1481,6 +1480,9 @@ export class MinecraftFeature extends Feature {
       this.chunkManager ?? undefined,
     );
     if (result.success) {
+      if (blockType === 'torch') {
+        this.lighting?.removeLightSource(targetX, targetY, room.id);
+      }
       if (result.droppedItem) {
         const droppedItem = result.droppedItem;
         this.player.addItem(droppedItem, result.droppedCount ?? 1);
@@ -1550,6 +1552,9 @@ export class MinecraftFeature extends Feature {
         blockType,
         this.chunkManager ?? undefined,
       );
+      if (placeResult.success && blockType === 'torch') {
+        this.lighting?.addLightSource(targetX, targetY, room.id);
+      }
       if (placeResult.message) {
         scene.setFlag('ui.questInteraction', { message: placeResult.message });
       }
@@ -1638,6 +1643,11 @@ export class MinecraftFeature extends Feature {
           blockType: block.blockType,
         })),
       );
+    // Mined cells travel as explicit tombstones, or the next load would
+    // resurrect every block the player swung a pickaxe at.
+    const removedBlocks: Array<{ roomId: string; x: number; y: number }> = chunkBlocks.flatMap(
+      (chunk) => chunk.removed.map((cell) => ({ roomId: chunk.roomId, x: cell.x, y: cell.y })),
+    );
     const dirtyChunks = this.chunkManager?.getDirtyChunks() ?? [];
 
     // Include legacy room-local blocks that have not yet been mirrored into chunks.
@@ -1708,6 +1718,7 @@ export class MinecraftFeature extends Feature {
       beds,
       this.creativeMode,
       this.player?.creativePaletteSlot ?? 0,
+      removedBlocks,
     );
 
     scene.setFlag('minecraft.save', saveData);

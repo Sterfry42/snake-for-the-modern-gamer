@@ -42,6 +42,7 @@ export function serializeMinecraftState(
   beds?: Array<{ x: number; y: number; roomId: string; occupied: boolean }>,
   creativeMode: boolean = false,
   creativePaletteSlot: number = 0,
+  removedBlocks: Array<{ roomId: string; x: number; y: number }> = [],
 ): MinecraftSaveData {
   return {
     version: '1.0.0',
@@ -72,6 +73,7 @@ export function serializeMinecraftState(
     beds: beds ?? [],
     creativeMode,
     creativePaletteSlot,
+    removedBlocks,
   };
 }
 
@@ -110,6 +112,7 @@ export function deserializeMinecraftState(data: MinecraftSaveData): MinecraftSav
     beds: data.beds ?? [],
     creativeMode: data.creativeMode ?? false,
     creativePaletteSlot: data.creativePaletteSlot ?? 0,
+    removedBlocks: data.removedBlocks ?? [],
   };
 }
 
@@ -165,6 +168,7 @@ export function migrateMinecraftState(
     beds: [],
     creativeMode: false,
     creativePaletteSlot: 0,
+    removedBlocks: [],
   };
 }
 
@@ -202,5 +206,6 @@ export function getDefaultSaveData(): MinecraftSaveData {
     beds: [],
     creativeMode: false,
     creativePaletteSlot: 0,
+    removedBlocks: [],
   };
 }
