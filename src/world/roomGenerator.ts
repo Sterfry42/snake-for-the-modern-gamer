@@ -329,11 +329,10 @@ export class RoomGenerator implements RoomGenerationOperations {
             return !neighbor || !room.town?.districtByRoomId[neighbor];
           })
         : membership.adjacentSidesFacingTown ?? [];
+      const opposite = { north: 'south', south: 'north', east: 'west', west: 'east' } as const;
       const gateSides = membership.role === 'inside'
         ? room.town?.gates.filter((gate) => gate.townRoomId === room.id).map((gate) => gate.side) ?? []
-        : membership.isEntranceApproach || membership.isExitApproach
-          ? externalSides.filter((side) => side === membership.adjacentSideFacingTown)
-          : [];
+        : room.town?.gates.filter((gate) => gate.approachRoomId === room.id).map((gate) => opposite[gate.side]) ?? [];
       return projectRuinedTown(room, membership, context.grid, externalSides, gateSides);
     }
     return room;
@@ -598,7 +597,6 @@ export class RoomGenerator implements RoomGenerationOperations {
     }
     if (
       (this.worldGenerationIdentity.terrainVersion ?? 0) >= 4 &&
-      !context.temperatureReliefs &&
       tryPlaceWorldRuin(context, this.worldGenerationIdentity.seed)
     ) return;
     const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);

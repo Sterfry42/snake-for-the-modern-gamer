@@ -399,7 +399,7 @@ export function structureBarrierMaterial(
   y: number,
 ): 'brick' | 'metal' | 'counter' | undefined {
   if (room.layout[y]?.[x] !== '#') return undefined;
-  if (room.ruins?.some((site) => inside(site.bounds, x, y)) || room.ruinedTown) return 'brick';
+  if (room.ruins?.some((site) => site.condition !== 'cleared' && inside(site.bounds, x, y)) || room.ruinedTown) return 'brick';
   const restaurant = room.snakeMcDonalds ?? room.snakeCanes;
   if (restaurant && inside(restaurant.bounds, x, y)) {
     const lx = x - restaurant.bounds.left;

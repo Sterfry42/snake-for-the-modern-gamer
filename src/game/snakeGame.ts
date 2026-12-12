@@ -13610,6 +13610,9 @@ export class SnakeGame implements QuestRuntime {
 
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
     if (this.runtimeMode === 'authority' && includeRelationships) {
+      if (room.id === this.snake.currentRoomId && !room.ruinEncounterInitialized) {
+        this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+      }
       if (room.village?.archetype === 'farming')
         this.farming.tendVillage(room, this.atmosphere.getState().season);
       if (room.town?.modularPlan)

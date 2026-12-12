@@ -18,6 +18,8 @@ export type RuinKind =
   | 'townBuilding'
   | 'townOutdoorFeature';
 
+export type StandaloneRuinKind = Exclude<RuinKind, 'townBuilding' | 'townOutdoorFeature'>;
+
 export type RuinProp =
   | 'rubble'
   | 'brokenBeam'
@@ -49,7 +51,7 @@ export interface RuinSite {
   id: string;
   kind: RuinKind;
   bounds: RoomArea;
-  condition: 'ruined' | 'intact';
+  condition: 'ruined' | 'intact' | 'cleared';
   originalKind?: string;
   style?: 'chapel' | 'church' | 'desecrated';
   /** The local cells that can eventually be cleared together. */
@@ -64,6 +66,7 @@ export interface RuinedTown {
   footprint: MultiRoomStructurePlacement['bounds'];
   breachedSides: EdgeSide[];
   brokenGates: EdgeSide[];
+  occupation: 'abandoned' | 'bandits';
 }
 
 const OFFSETS = {
@@ -136,6 +139,7 @@ export function projectRuinedTown(
   gateSides: readonly EdgeSide[],
 ): RoomSnapshot {
   const town = room.town;
+  const coord = parseRoomId(room.id);
   const layout = room.layout.map((row) => [...row]);
   const decorations: Record<string, RuinDecoration> = {};
   const sites: RuinSite[] = [];
@@ -152,7 +156,7 @@ export function projectRuinedTown(
         const tile = layout[y]?.[x];
         if (!tile || tile === '#' || tile === '~' || tile === '%') continue;
         if (tile === 'E' || tile === 'W') {
-          decorate(x, y, siteRoll(membership.placement.id, x + grid.cols * parseRoomId(room.id).x, y + grid.rows * parseRoomId(room.id).y) < 9 ? 'crackedFloor' : null, tile === 'E' ? 'road' : 'stone');
+          decorate(x, y, siteRoll(membership.placement.id, x + grid.cols * coord.x, y + grid.rows * coord.y) < 9 ? 'crackedFloor' : null, tile === 'E' ? 'road' : 'stone');
         } else if (tile !== '.') {
           decorate(x, y, tile === 'P' ? 'ivy' : tile === 'G' || tile === 'N' ? null : 'rubble');
         }
@@ -237,21 +241,31 @@ export function projectRuinedTown(
       footprint: { ...membership.placement.bounds },
       breachedSides,
       brokenGates: [...gateSides],
+      occupation: hashChance(hashString(`${membership.placement.id}:occupation:v1`), 45)
+        ? 'bandits'
+        : 'abandoned',
     },
   };
 }
 
 /** Optional single-room structures stamp only entirely unreserved, empty terrain. */
 export function tryPlaceWorldRuin(
-  context: RoomGenerationContext,
+  context: Pick<
+    RoomGenerationContext,
+    'roomId' | 'grid' | 'layout' | 'canvas' | 'protectedCells' | 'spawnGuard' |
+    'temperatureReliefs' | 'ruins' | 'ruinDecorations'
+  >,
   seed: string,
+  forcedKind?: StandaloneRuinKind,
 ): boolean {
   const id = `${seed}:ruin:${context.roomId}`;
   const roll = hashString(id) % 1000;
-  if (roll >= 95) return false;
-  const kind: RuinKind = roll < 8 ? 'wizardTower' : roll < 23 ? 'church' : roll < 40 ? 'fort' : roll < 57 ? 'ancientTemple' : 'house';
-  const width = kind === 'church' ? 15 : kind === 'fort' ? 13 : 11;
-  const height = kind === 'church' ? 17 : kind === 'house' ? 9 : 11;
+  if (!forcedKind && roll >= 95) return false;
+  const kind: StandaloneRuinKind = forcedKind ??
+    (roll < 8 ? 'wizardTower' : roll < 23 ? 'church' : roll < 40 ? 'fort' : roll < 57 ? 'ancientTemple' : 'house');
+  const style = kind === 'church' ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3] : undefined;
+  const width = kind === 'church' ? (style === 'chapel' ? 11 : 15) : kind === 'fort' ? 15 : 11;
+  const height = kind === 'church' ? (style === 'chapel' ? 13 : 17) : kind === 'fort' ? 13 : kind === 'house' ? 9 : 11;
   const { cols, rows } = context.grid;
   if (cols < width + 10 || rows < height + 10) return false;
   for (let attempt = 0; attempt < 24; attempt += 1) {
@@ -261,16 +275,16 @@ export function tryPlaceWorldRuin(
     const cells = localCells(bounds);
     if (cells.some(({ x, y }) => {
       const key = vectorKey({ x, y });
-      return context.layout[y]?.[x] !== '.' || context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key);
+      return context.layout[y]?.[x] !== '.' || context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key) ||
+        context.temperatureReliefs?.some((relief) => relief.x === x && relief.y === y);
     })) continue;
-    const style = kind === 'church' ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3] : undefined;
     const site: RuinSite = { id: `ruin:${context.roomId}:${hashString(id).toString(36)}`, kind, bounds, condition: kind === 'wizardTower' ? 'intact' : 'ruined', style, cells: [] };
     const decorations: Record<string, RuinDecoration> = {};
     const center = Math.floor(width / 2);
     const inFootprint = (x: number, y: number) => {
       if (x < 0 || y < 0 || x >= width || y >= height) return false;
       if (kind === 'wizardTower') return Math.min(x + y, width - 1 - x + y, x + height - 1 - y, width + height - 2 - x - y) >= 3;
-      if (kind === 'church') return (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) || (Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2);
+      if (kind === 'church') return (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) || (style !== 'chapel' && Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2);
       return true;
     };
     for (const { x, y } of cells) {
@@ -289,15 +303,19 @@ export function tryPlaceWorldRuin(
       const edge = !inFootprint(lx - 1, ly) || !inFootprint(lx + 1, ly) || !inFootprint(lx, ly - 1) || !inFootprint(lx, ly + 1);
       const southDoor = lx === center && !inFootprint(lx, ly + 1);
       const wear = siteRoll(site.id, lx, ly);
+      const cornerTower = kind === 'fort' &&
+        (lx < 3 || lx >= width - 3) && (ly < 3 || ly >= height - 3);
+      const templeColumn = kind === 'ancientTemple' && (lx === 2 || lx === width - 3) && ly % 3 === 2;
       const floor = kind === 'wizardTower' ? 'arcane' : 'stone';
-      if (edge && !southDoor && (kind === 'wizardTower' || wear >= 32)) {
+      if ((edge && !southDoor && (kind === 'wizardTower' || wear >= (style === 'chapel' ? 18 : 32))) ||
+        (cornerTower && wear >= 45)) {
         context.canvas.set(x, y, '#');
         continue;
       }
       let variant: RuinProp | null = edge && !southDoor ? 'rubble' : null;
       if (kind === 'church') {
         if (ly === 2 && lx === center) variant = 'altar';
-        else if (ly >= 9 && ly <= 13 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
+        else if (ly >= (style === 'chapel' ? 5 : 9) && ly < height - 3 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
         else if (style === 'desecrated' && ly === 6 && lx === center) variant = 'rune';
         else if (style === 'desecrated' && ly === 3 && Math.abs(lx - center) === 1) variant = 'candle';
         else if (edge && !southDoor && wear < 14) variant = 'stainedGlass';
@@ -308,7 +326,10 @@ export function tryPlaceWorldRuin(
         else if (ly === 7 && Math.abs(lx - center) === 2) variant = 'brazier';
         else if (lx === center + 1 && ly === 2) variant = 'potion';
       } else if (!edge) {
-        if (wear < 9) variant = kind === 'ancientTemple' ? 'brokenPillar' : 'brokenBeam';
+        if (templeColumn) variant = 'brokenPillar';
+        else if (kind === 'ancientTemple' && lx === center && ly === 2) variant = 'altar';
+        else if (kind === 'fort' && lx === center && ly === 3) variant = 'crate';
+        else if (wear < 9) variant = kind === 'ancientTemple' ? 'brokenPillar' : 'brokenBeam';
         else if (wear < 17) variant = 'ivy';
         else if (wear < 24) variant = 'crackedFloor';
       }
