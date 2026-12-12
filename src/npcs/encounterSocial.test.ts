@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ActorRegistry } from '../actors/actorRegistry.js';
 import type { Actor, ActorMemory } from '../actors/actorTypes.js';
-import { campMeal, campEat, campRest, personalReport, canHearPersonalReport,
+import { ambientCampfire, campMeal, campEat, campRest, personalReport, canHearPersonalReport,
   makePersonalReportMemory, opinionAfterReport, reportKey } from './encounterSocial.js';
 
 function person(id: string): Actor {
@@ -12,6 +12,18 @@ const aid: ActorMemory = { id: 'aid', type: 'player-aid', summary: 'Helped',
   source: 'personal', intensity: 70, tags: ['help'], targetActorIds: ['player-a'] };
 
 describe('camp inventory and recovery', () => {
+  it('exposes a fire only for a living active camp in its actual room', () => {
+    const actor: Actor = { ...person('A'),
+      presence: { roomId: '0,0,0', position: { x: 3, y: 3 }, materialized: true },
+      flags: { ambientKind: 'camp', ambientEncounterId: 'camp:1', ambientCampPhase: 1,
+        ambientCampfire: { x: 4, y: 3 } },
+    };
+    expect(ambientCampfire(actor, '0,0,0')).toEqual({ x: 4, y: 3 });
+    expect(ambientCampfire(actor, '1,0,0')).toBeUndefined();
+    expect(ambientCampfire({ ...actor, flags: { ...actor.flags, ambientCampPhase: 0 } }, '0,0,0')).toBeUndefined();
+    expect(ambientCampfire({ ...actor, flags: { ...actor.flags, ambientEncounterId: undefined } }, '0,0,0')).toBeUndefined();
+    expect(ambientCampfire({ ...actor, health: { current: 0, max: 3, state: 'dead' } }, '0,0,0')).toBeUndefined();
+  });
   it('cooks and eats existing food without creating repeat meals', () => {
     const actor = { ...person('A'), inventory: { 'raw-meat': 1 } };
     const meal = campMeal(actor);
