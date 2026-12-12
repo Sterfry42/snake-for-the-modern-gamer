@@ -1,6 +1,6 @@
 import { i18n } from '../i18n/i18nManager.js';
 import { LIVING_WORLD_VOICE } from '../actors/voice/voicePacks/livingWorldVoice.js';
-import { selectVoiceCandidate } from '../actors/voice/voiceSelection.js';
+import { selectDiverseVoice, selectVoiceCandidate } from '../actors/voice/voiceSelection.js';
 import type { BiomeId } from '../world/biomes.js';
 
 export type NpcVoiceCondition =
@@ -36,7 +36,11 @@ export interface NpcVoiceContext {
 // Legacy fallback for the village shop popup. Actor-backed NPCs use actorVoice instead.
 const SHOPKEEPER_FALLBACK_LINES: readonly NpcVoiceLine[] = [
   ...LIVING_WORLD_VOICE.filter(
-    (entry) => entry.tags.includes('opening') && !entry.personalityTags && !entry.villageArchetypes,
+    (entry) => entry.tags.includes('opening') &&
+      !entry.personalityTags &&
+      !entry.villageArchetypes &&
+      !entry.species &&
+      !entry.biomeIds,
   ).map(
     (entry): NpcVoiceLine => ({
       id: entry.id,
@@ -150,11 +154,18 @@ export function selectNpcVoiceLine(context: NpcVoiceContext): NpcVoiceLine {
     return fallback;
   }
   const selected =
-    selectVoiceCandidate(valid, {
-      key: (line) => line.id,
-      score: (line) => line.priority,
-      random: context.random ?? Math.random,
-    }) ?? fallback;
+    (valid.some((line) => line.priority >= 70)
+      ? selectVoiceCandidate(valid, {
+          key: (line) => line.id,
+          score: (line) => line.priority,
+          random: context.random ?? Math.random,
+        })
+      : selectDiverseVoice(valid, {
+          group: (line) => (line.biomeIds ? 'location' : line.roles ? 'occupation' : 'everyday'),
+          text: (line) => line.text,
+          score: (line) => line.priority,
+          random: context.random ?? Math.random,
+        })) ?? fallback;
   return { ...selected, text: i18n.getActorVoice(selected.id, 'line') ?? selected.text };
 }
 
