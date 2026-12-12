@@ -265,7 +265,7 @@ export function tryPlaceWorldRuin(
     (roll < 8 ? 'wizardTower' : roll < 23 ? 'church' : roll < 40 ? 'fort' : roll < 57 ? 'ancientTemple' : 'house');
   const style = kind === 'church' ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3] : undefined;
   const width = kind === 'church' ? (style === 'chapel' ? 11 : 15) : kind === 'fort' ? 15 : 11;
-  const height = kind === 'church' ? (style === 'chapel' ? 13 : 17) : kind === 'fort' ? 13 : kind === 'house' ? 9 : 11;
+  const height = kind === 'church' ? (style === 'chapel' ? 11 : 14) : kind === 'fort' ? 13 : kind === 'house' ? 9 : 11;
   const { cols, rows } = context.grid;
   if (cols < width + 10 || rows < height + 10) return false;
   for (let attempt = 0; attempt < 24; attempt += 1) {
@@ -315,7 +315,7 @@ export function tryPlaceWorldRuin(
       let variant: RuinProp | null = edge && !southDoor ? 'rubble' : null;
       if (kind === 'church') {
         if (ly === 2 && lx === center) variant = 'altar';
-        else if (ly >= (style === 'chapel' ? 5 : 9) && ly < height - 3 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
+        else if (ly >= (style === 'chapel' ? 5 : 8) && ly < height - 3 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
         else if (style === 'desecrated' && ly === 6 && lx === center) variant = 'rune';
         else if (style === 'desecrated' && ly === 3 && Math.abs(lx - center) === 1) variant = 'candle';
         else if (edge && !southDoor && wear < 14) variant = 'stainedGlass';
