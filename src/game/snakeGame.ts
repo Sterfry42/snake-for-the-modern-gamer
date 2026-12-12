@@ -433,6 +433,9 @@ import {
   type RegionalPursuit,
 } from '../world/regionalLaw.js';
 import { i18n } from '../i18n/i18nManager.js';
+import { encounterText } from '../npcs/encounterText.js';
+import { campMeal, campEat, campRest, personalReport, reportKey, canHearPersonalReport,
+  makePersonalReportMemory, opinionAfterReport } from '../npcs/encounterSocial.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
   getFactionDescription,
@@ -11297,15 +11300,26 @@ export class SnakeGame implements QuestRuntime {
       health.current > 1
       ? reunionLine(previousMeeting, currentActor, playerId, day)
       : undefined;
+    const heardStory = channel === 'spoken' && bucket === 'talk' && !previousMeeting &&
+      currentActor.hostility !== 'hostile' && currentActor.playerHostility?.state !== 'hostile'
+      ? currentActor.memory.find((entry) => entry.type === 'personal-gossip' &&
+          entry.targetActorIds?.includes(playerId)) : undefined;
+    const originName = heardStory?.tags.find((tag) => tag.startsWith('origin-name:'))?.slice('origin-name:'.length);
+    const gossipGreeting: ActorConversationResult | undefined = heardStory && originName
+      ? { id: 'personal-gossip-greeting', bucket: 'talk', topic: 'talk.generic', source: 'memory',
+          line: encounterText(heardStory.tags.includes('personal-kind:player-aid')
+            ? '{name} told me you helped them with a healing potion. Thank you.'
+            : '{name} told me you traveled together. Small world!', { name: originName }),
+          tags: ['history', 'gossip'] } : undefined;
     const reunionResult: ActorConversationResult | undefined = reunion
       ? { id: 'personal-reunion', bucket: 'talk', topic: 'talk.generic', source: 'memory',
-          line: reunion, tags: ['reunion', 'history'],
+          line: encounterText(reunion), tags: ['reunion', 'history'],
           socialLinkActorId: reunion.includes('my spouse')
             ? currentActor.relationships.find((link) => link.relationship === 'spouse')?.actorId
             : undefined }
       : undefined;
     const result =
-      driverConversation ?? acknowledgment ?? reunionResult ??
+      driverConversation ?? acknowledgment ?? reunionResult ?? gossipGreeting ??
       (channel === 'text'
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
@@ -14582,6 +14596,9 @@ export class SnakeGame implements QuestRuntime {
         roomDangerActive,
         random: this._rng,
       });
+      if (actor?.flags.ambientKind === 'camp' && actor.goal?.reason === 'ambient-encounter' &&
+          Number(actor.flags.ambientCampPhase ?? 0) > 0 && decision.kind !== 'fleeThreat' &&
+          !actor.playerHostility && actor.health?.state !== 'dead') continue;
       const huntingTarget =
         actor?.role === 'hunter' &&
         actor.flags.source === 'wilderness-camp' &&
@@ -14876,6 +14893,7 @@ export class SnakeGame implements QuestRuntime {
     for (const entry of actorBodies) {
       // Memory selection is source-specific, not pair-specific.
       const memory = chooseShareableMemory(entry.actor);
+      const report = memory ? personalReport(entry.actor, memory) : undefined;
       const links = new Map<string, ActorSocialLink>();
       for (const link of entry.actor.relationships) {
         if (!links.has(link.actorId)) links.set(link.actorId, link);
@@ -14889,8 +14907,8 @@ export class SnakeGame implements QuestRuntime {
           position: { ...candidate.body.position },
           relationship: link?.relationship ?? 'unknown',
           strength: link?.strength ?? 0,
-          hasRumorOpportunity: Boolean(
-            memory &&
+          hasRumorOpportunity: report ? canHearPersonalReport(entry.actor, candidate.actor, report) : Boolean(
+            memory && memory.type !== 'personal-gossip' &&
             !candidate.actor.memory.some(
               (item) =>
                 item.summary === memory.summary &&
@@ -16783,10 +16801,18 @@ export class SnakeGame implements QuestRuntime {
     memoryToShare?: ActorMemory,
   ): void {
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    const memory = memoryToShare ?? chooseShareableMemory(source);
+    const selected = memoryToShare ?? chooseShareableMemory(source);
+    const report = selected ? personalReport(source, selected) : undefined;
+    const memory = selected && (report ? canHearPersonalReport(source, target, report) :
+      selected.type !== 'personal-gossip') ? selected : undefined;
+    const reportSummary = report && memory ? encounterText(report.kind === 'player-aid'
+      ? '{name} said the snake helped them with a healing potion.' : '{name} said they traveled with the snake.',
+      { name: report.originName }) : undefined;
     const lines = memory
       ? [
-          { speakerId: source.id, text: `Did you hear that ${memory.summary}?` },
+          { speakerId: source.id, text: reportSummary
+            ? encounterText('Did you hear? {story}', { story: reportSummary })
+            : `Did you hear that ${memory.summary}?` },
           { speakerId: target.id, text: this.actorRumorResponse(target, memory) },
           { speakerId: source.id, text: 'Okay, bye.' },
         ]
@@ -17131,6 +17157,21 @@ export class SnakeGame implements QuestRuntime {
     if (!target || target.hostility === 'dead' || target.health?.state === 'dead') {
       return;
     }
+    const report = personalReport(sourceActor, memory);
+    if (report) {
+      if (!canHearPersonalReport(sourceActor, target, report)) return;
+      const heard = makePersonalReportMemory(report, room.id, this.getRoomsVisitedCount());
+      this.actors.registry.update(target.id, (current) => ({
+        ...current,
+        memory: [...current.memory, heard].slice(-40),
+        opinions: { ...current.opinions, [report.subjectId]: opinionAfterReport(current, report) },
+      }));
+      this.actors.recordActorTelemetry('actor.rumor_shared', sourceActor.id, 'personal-report', {
+        targetActorId: target.id, sourceMemoryId: memory.id, eventId: reportKey(report),
+      });
+      return;
+    }
+    if (memory.type === 'personal-gossip' || memory.type === 'player-aid' || memory.type === 'shared-travel') return;
     const eventId = `actor-gossip:${sourceActor.id}:${target.id}:${memory.id}`;
     if (
       target.memory.some(
@@ -23881,10 +23922,10 @@ export class SnakeGame implements QuestRuntime {
         accept = false;
       } else if (encounter.priceScore && this.getScore() < encounter.priceScore) {
         accept = false;
-        this.setFlag('ui.questInteraction', { message: 'Not enough score for this purchase.' });
+        this.setFlag('ui.questInteraction', { message: encounterText('Not enough score for this purchase.') });
       } else if (encounter.requestedItemId && !this.inventory.removeItem(encounter.requestedItemId, 1)) {
         accept = false;
-        this.setFlag('ui.questInteraction', { message: 'You do not have the requested item.' });
+        this.setFlag('ui.questInteraction', { message: encounterText('You do not have the requested item.') });
       } else {
         if (encounter.priceScore) this.addScore(-encounter.priceScore);
         if (encounter.requestedItemId === 'healing-potion') {
@@ -23901,7 +23942,7 @@ export class SnakeGame implements QuestRuntime {
               createdAtRoomNumber: this.getRoomsVisitedCount(),
             }].slice(-32),
           }));
-          this.setFlag('ui.questInteraction', { message: `${visitor.displayName}: Thank you. I owe you one.` });
+          this.setFlag('ui.questInteraction', { message: `${visitor.displayName}: ${encounterText('Thank you. I owe you one.')}` });
         }
       }
     }
@@ -31748,7 +31789,7 @@ export class SnakeGame implements QuestRuntime {
     this.actors.registry.update(actorId, (current) => ({
       ...current, knownToPlayer: true, flags: { ...current.flags, companionPlayerId: this.getLocalPlayerId() },
       goal: { kind: 'seekPlayer', priority: 62, roomId, reason: 'travel-companion' },
-      speech: this.createActorSpeech('Lead the way!', 'social', 'player', 4_000),
+      speech: this.createActorSpeech(encounterText('Lead the way!'), 'social', 'player', 4_000),
     }));
     this.actorMaterializationDirtyRooms.add(roomId);
     return true;
@@ -31789,7 +31830,7 @@ export class SnakeGame implements QuestRuntime {
           summary: sharedRooms > 0 ? 'I traveled with the snake for a while.' : 'I offered to travel with the snake.', source: 'personal' as const,
           intensity: 35, roomId: actualRoom, tags: ['travel', 'companion'],
           targetActorIds: [this.getLocalPlayerId()], createdAtRoomNumber: this.getRoomsVisitedCount() }].slice(-32),
-        speech: danger ? current.speech : this.createActorSpeech('This is as far as I go. Safe travels.', 'social', 'player', 4_000),
+        speech: danger ? current.speech : this.createActorSpeech(encounterText('This is as far as I go. Safe travels.'), 'social', 'player', 4_000),
         ...(current.goal?.reason === 'travel-companion'
           ? { goal: { kind: 'wander' as const, priority: 4, roomId: actualRoom, reason: 'companion-ended' } } : {}),
       }));
@@ -31828,7 +31869,11 @@ export class SnakeGame implements QuestRuntime {
         !this.animals.getAnimalsInRoom(room.id).some((a) => manhattanDistance(a.position, p) === 0) &&
         ![room.apple, room.treasure, room.powerup].some((item) => item && manhattanDistance(item, p) === 0));
     if (!second) return false;
-    const kind = (['robbery', 'duel', 'travelers', 'camp'] as const)[Math.min(3, Math.floor(this._rng() * 4))]!;
+    const phase = this.getAtmosphereState().dayPhase;
+    const kinds = phase === 'night' || phase === 'dusk'
+      ? (['robbery', 'duel', 'travelers', 'camp', 'camp'] as const)
+      : (['robbery', 'duel', 'travelers', 'camp'] as const);
+    const kind = kinds[Math.min(kinds.length - 1, Math.floor(this._rng() * kinds.length))]!;
     const id = `ambient:${room.id}:${now}:${this.getLocalPlayerId()}`;
     const lines = kind === 'robbery' ? ['Hand over that potion!', 'I need it for the road!'] :
       kind === 'duel' ? ['First one to yield buys dinner.', 'Fine. Nothing below the belt.'] :
@@ -31843,22 +31888,25 @@ export class SnakeGame implements QuestRuntime {
         roomId: room.id, createdAtRoomNumber: this.getRoomsVisitedCount(),
       });
       this.actors.registry.update(actor.id, (current) => ({
-        ...current, health: { current: 3, max: 3, state: 'healthy' },
+        ...current, health: kind === 'camp' && index === 1
+          ? { current: 2, max: 3, state: 'wounded' } : { current: 3, max: 3, state: 'healthy' },
+        needs: kind === 'camp' ? { ...current.needs, food: 60, rest: 65 } : current.needs,
         ...(kind === 'duel' || (kind === 'robbery' && index === 0) ? {
           combat: { armed: true, ranged: false, melee: true, canBeEatenWhenHostile: true,
             weapons: [{ id: 'standard-sword', kind: 'sword' as const, label: 'Sword',
               damage: 1, range: 2, cooldownRooms: 2 }] },
         } : {}),
         inventory: kind === 'robbery' && index === 1
-          ? { ...current.inventory, 'healing-potion': 1 } : current.inventory,
-        flags: { ...current.flags, ambientEncounterId: id, ambientKind: kind,
+          ? { ...current.inventory, 'healing-potion': 1 }
+          : kind === 'camp' ? { ...current.inventory, 'raw-meat': 1 } : current.inventory,
+        flags: { ...current.flags, ambientCampPhase: kind === 'camp' ? 0 : undefined, ambientEncounterId: id, ambientKind: kind,
           ambientPartnerId: `${id}:${1 - index}`, ambientStartsAtMs: now + 5_000,
           ambientEndsAtMs: now + 60_000, ambientIndex: index },
         relationships: kind === 'travelers' || kind === 'camp' || kind === 'duel'
           ? [...current.relationships, { actorId: `${id}:${1 - index}`, relationship: kind === 'duel' ? 'rival' : 'friend', strength: 45 }]
           : current.relationships,
         goal: { kind: 'idle', priority: 70, roomId: room.id, reason: 'ambient-encounter' },
-        speech: this.createActorSpeech(lines[index]!, 'social', `${id}:${1 - index}`, 5_000),
+        speech: this.createActorSpeech(encounterText(lines[index]!), 'social', `${id}:${1 - index}`, 5_000),
       }));
       this.actors.setPresence(actor.id, createActorPresence({ roomId: room.id, position, anchor: position,
         wanderRadius: 4 }), 'ambient-encounter');
@@ -31887,6 +31935,10 @@ export class SnakeGame implements QuestRuntime {
         actor.playerHostility?.state !== 'hostile' && partner.playerHostility?.state !== 'hostile' &&
         actor.currentRoomId === room.id && partner.currentRoomId === room.id;
       const kind = actor.flags.ambientKind;
+      if (live && partner && kind === 'camp' && now < Number(actor.flags.ambientEndsAtMs ?? 0)) {
+        if (this.advanceCampActivities(room, actor, partner, now)) this.finishAmbientPair(room.id, actor, partner, false);
+        continue;
+      }
       const combat = kind === 'robbery' || kind === 'duel';
       const wounded = (actor.health?.current ?? 3) <= 1 || (partner?.health?.current ?? 3) <= 1;
       if (!live || now >= Number(actor.flags.ambientEndsAtMs ?? 0) || (combat && wounded)) {
@@ -31905,6 +31957,52 @@ export class SnakeGame implements QuestRuntime {
           targetActorId: target.id, reason: 'ambient-encounter' }, { interrupt: true });
       }
     }
+  }
+
+  /** Timed, interruptible camp stages. The activity is authoritative and
+   * the existing Actor renderer supplies cooking/sleeping/guarding poses. */
+  private advanceCampActivities(room: RoomSnapshot, a: Actor, b: Actor, now: number): boolean {
+    const dangerous = [a, b].some((actor) => actor.goal?.kind === 'flee' ||
+      actor.goal?.kind === 'attackActor' || actor.playerHostility?.state === 'hostile' ||
+      (actor.goal?.priority ?? 0) > 70 ||
+      this.enemies.getEnemiesInRoom(room.id).some((enemy) => actor.presence &&
+        manhattanDistance(enemy.position, actor.presence.position) <= 4));
+    if (dangerous) {
+      for (const actor of [a, b]) this.actors.registry.update(actor.id, (current) => ({
+        ...current, speech: this.createActorSpeech(encounterText("No time for dinner. Let's go!"), 'reactive'),
+      }));
+      return true;
+    }
+    const phase = Number(a.flags.ambientCampPhase ?? 0);
+    const start = Number(a.flags.ambientStartsAtMs ?? now);
+    if (now < start + phase * 8_000) return false;
+    if (phase >= 4) return true;
+    const kind = (index: number): import('../actors/actorTypes.js').ActorActivityKind =>
+      phase === 0 ? 'cooking' : phase === 1 ? 'idle' :
+        phase === 2 ? (index === 0 ? 'sleeping' : 'guarding') :
+        (index === 1 ? 'sleeping' : 'guarding');
+    for (const [index, actor] of [a, b].entries()) {
+      this.actors.registry.update(actor.id, (current) => {
+        const next = phase === 0 ? campMeal(current) : phase === 1 ? campEat(current) :
+          phase === 3 && index === 0 ? campRest(current) : current;
+        return { ...next, flags: { ...next.flags, ambientCampPhase: phase + 1 },
+          activity: { kind: kind(index), source: 'system', startedAtRoomNumber: this.getRoomsVisitedCount() },
+          speech: phase === 0 && index === 0
+            ? this.createActorSpeech(encounterText("I'll put the meat on. Keep an eye out."), 'social', b.id)
+            : phase === 1 && index === 1
+              ? this.createActorSpeech(encounterText('Smells almost like dinner.'), 'social', a.id)
+              : phase === 3 && index === 0
+                ? this.createActorSpeech(encounterText('Your turn to keep watch.'), 'social', b.id)
+                : next.speech };
+      });
+    }
+    if (phase === 1) {
+      for (const [source, target] of [[a, b], [b, a]] as const) {
+        const memory = chooseShareableMemory(source);
+        if (memory) this.shareActorGossip(room, source, target.id, memory);
+      }
+    }
+    return false;
   }
 
   private finishAmbientPair(roomId: string, actor: Actor, partner: Actor | undefined, wounded: boolean): void {
@@ -31932,15 +32030,20 @@ export class SnakeGame implements QuestRuntime {
       const yielded = current.health?.state !== 'dead' && (current.health?.current ?? 3) <= 1;
       const otherYielded = other && other.health?.state !== 'dead' && (other.health?.current ?? 3) <= 1;
       const kind = String(current.flags.ambientKind ?? 'travelers');
+      const finishedRest = kind === 'camp' && Number(current.flags.ambientCampPhase ?? 0) >= 4 &&
+        current.flags.ambientIndex === 1 && Number(current.flags.ambientStartsAtMs ?? 0) + 32_000 <=
+          Number(this.getFlag<number>('timeMs') ?? 0);
       this.actors.registry.update(current.id, (entry) => ({
-        ...entry,
-        flags: { ...entry.flags, ambientEncounterId: undefined, ambientPartnerId: undefined,
+        ...(finishedRest ? campRest(entry) : entry),
+        flags: { ...entry.flags, ambientCampPhase: undefined, ambientEncounterId: undefined, ambientPartnerId: undefined,
           ambientEndsAtMs: undefined, ambientStartsAtMs: undefined, ambientKind: undefined, ambientIndex: undefined },
         memory: [...entry.memory, {
           id: `ambient-memory:${String(current.flags.ambientEncounterId)}`, type: `ambient-${kind}`,
           summary: robbed ? (current.id === actor.id
             ? `I stole a potion from ${other?.displayName ?? 'a traveler'}.`
             : `${actor.displayName} stole my last healing potion.`)
+            : kind === 'camp' && Number(current.flags.ambientCampPhase ?? 0) >= 2
+              ? 'I shared a meal at a roadside camp.'
             : kind === 'duel' && wounded && other && (yielded || otherYielded)
               ? `I sparred with ${other.displayName}. ${yielded ? 'I yielded.' : 'They yielded.'}`
               : other ? `I encountered ${other.displayName} while traveling.` : 'My traveling party was separated.',
@@ -31949,10 +32052,11 @@ export class SnakeGame implements QuestRuntime {
           createdAtRoomNumber: this.getRoomsVisitedCount(),
         }].slice(-32),
         speech: entry.health?.state === 'dead' ? entry.speech :
-          this.createActorSpeech(robbed ? (current.id === actor.id ? 'Pleasure doing business.' : 'That was my last potion.')
+          this.createActorSpeech(encounterText(robbed ? (current.id === actor.id ? 'Pleasure doing business.' : 'That was my last potion.')
             : kind === 'duel' && yielded ? 'All right! You win. Dinner is on me.'
               : kind === 'duel' && otherYielded ? 'Good bout. Now, about that dinner...'
-              : wounded ? 'Enough. I need to get out of here.' : 'Well, we had better get moving.',
+              : kind === 'camp' && finishedRest ? 'A little rest did me good.'
+              : wounded ? 'Enough. I need to get out of here.' : 'Well, we had better get moving.'),
             'reactive', other?.id, 4_000),
       }));
       if (current.goal?.reason === 'ambient-encounter' && current.playerHostility?.state !== 'hostile' &&
@@ -32278,9 +32382,9 @@ export class SnakeGame implements QuestRuntime {
     }
     this.syncActorFromHostileEnemy(enemy);
     this.actors.registry.update(actor.id, (current) => ({
-      ...current, speech: this.createActorSpeech(line, 'reactive', 'player', 4000),
+      ...current, speech: this.createActorSpeech(encounterText(line), 'reactive', 'player', 4000),
     }));
-    this.setFlag('ui.questInteraction', { message: `${actor.displayName}: ${line}` });
+    this.setFlag('ui.questInteraction', { message: `${actor.displayName}: ${encounterText(line)}` });
   }
 
   private queuePersonalEncounter(roomId: string): boolean {
@@ -32328,13 +32432,13 @@ export class SnakeGame implements QuestRuntime {
       } else {
         const pages = next.phase === 'escape'
           ? [
-              `"YOU! Remember me? ${actor.displayName}, the greatest bandit to ever live?"`,
+              encounterText('"YOU! Remember me? {name}, the greatest bandit to ever live?"', { name: actor.displayName }),
               '"Running away was very clever. Next time you won\'t be so lucky."',
               '"Two days. I\'ll be back."',
             ]
           : next.phase === 'grudge'
             ? [
-                `"You. You ate my brother, ${next.victimName ?? 'my only family'}. A bandit, sure, but MY brother."`,
+                encounterText('"You. You ate my brother, {name}. A bandit, sure, but MY brother."', { name: next.victimName ?? 'my only family' }),
                 '"We didn\'t even have anything to bury. You will bleed for this."',
               ]
             : [
@@ -32422,7 +32526,10 @@ export class SnakeGame implements QuestRuntime {
     this.actors.setActivity(actor.id, { kind: 'walking', source: 'brain',
       startedAtRoomNumber: this.getRoomsVisitedCount() }, 'personal-encounter');
     this.setFlag('npc.randomEncounter', {
-      ...encounter, roomId, x: spawn.x, y: spawn.y, actorId: actor.id,
+      ...encounter, pages: encounter.pages.map((page) => encounterText(page)),
+      acceptLabel: encounter.acceptLabel ? encounterText(encounter.acceptLabel) : undefined,
+      rejectLabel: encounter.rejectLabel ? encounterText(encounter.rejectLabel) : undefined,
+      roomId, x: spawn.x, y: spawn.y, actorId: actor.id,
       portraitId: actor.portraitId, statsNote: '',
     });
     this.setFlag('npc.randomEncounter.revealAtMs', Number(this.getFlag<number>('timeMs') ?? 0));
