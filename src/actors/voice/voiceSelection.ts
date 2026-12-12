@@ -50,6 +50,7 @@ interface DiverseVoiceOptions<T> {
   score(choice: T): number;
   recent?: readonly string[];
   globalRecent?: readonly string[];
+  recentGroups?: readonly string[];
   random(): number;
 }
 
@@ -66,7 +67,10 @@ export function selectDiverseVoice<T>(
   const recent = new Set(options.recent ?? []);
   const globalRecent = new Set(options.globalRecent ?? []);
   const fresh = choices.filter((choice) => !recent.has(voiceTextKey(options.text(choice))));
-  const pool = fresh.length > 0 ? fresh : choices;
+  const alternatives = choices.filter(
+    (choice) => voiceTextKey(options.text(choice)) !== options.recent?.[0],
+  );
+  const pool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : choices;
   const groups = new Map<string, Map<string, T>>();
   for (const choice of pool) {
     const group = options.group(choice);
@@ -83,12 +87,18 @@ export function selectDiverseVoice<T>(
   const weight = (choice: T): number =>
     (1 + Math.max(0, Math.min(150, options.score(choice))) / 30) *
     (globalRecent.has(voiceTextKey(options.text(choice))) ? 0.18 : 1);
-  const weightedGroups = [...groups.values()].map((entries) => {
+  const weightedGroups = [...groups.entries()].map(([group, entries]) => {
     const lines = [...entries.values()];
-    return { lines, weight: Math.max(...lines.map(weight)) };
+    const recentIndex = options.recentGroups?.indexOf(group) ?? -1;
+    const novelty = recentIndex < 0 ? 1 : recentIndex === 0 ? 0.2 : 0.55;
+    return { lines, weight: Math.max(...lines.map(weight)) * novelty };
   });
+  // Stable ordering also makes seeded/headless conversations inspectable.
+  weightedGroups.sort((left, right) => right.weight - left.weight);
   const selectedGroup = weightedPick(weightedGroups, (group) => group.weight, options.random);
-  return selectedGroup && weightedPick(selectedGroup.lines, weight, options.random);
+  if (!selectedGroup) return undefined;
+  selectedGroup.lines.sort((left, right) => weight(right) - weight(left));
+  return weightedPick(selectedGroup.lines, weight, options.random);
 }
 
 function weightedPick<T>(
