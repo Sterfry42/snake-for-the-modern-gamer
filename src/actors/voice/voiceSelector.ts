@@ -74,10 +74,16 @@ function conversationGroup(entry: ActorVoiceEntry): string {
   return entry.topic;
 }
 
+export function getEligibleActorVoiceEntries(
+  context: ActorConversationContext,
+): readonly ActorVoiceEntry[] {
+  return ALL_VOICE_ENTRIES.filter((entry) => isEntryValid(entry, context));
+}
+
 export function selectActorConversation(
   context: ActorConversationContext,
 ): ActorConversationResult {
-  const valid = ALL_VOICE_ENTRIES.filter((entry) => isEntryValid(entry, context));
+  const valid = getEligibleActorVoiceEntries(context);
   const fallbackId =
     context.bucket === 'talk'
       ? 'talk-generic-fallback'

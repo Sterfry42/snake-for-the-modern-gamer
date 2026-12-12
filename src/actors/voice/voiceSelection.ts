@@ -1,4 +1,5 @@
 import type { ActorMemory } from '../actorTypes.js';
+import type { ActorConversationResult } from './voiceTypes.js';
 
 /** Shared ranking and repetition policy for every generic NPC voice surface. */
 export interface VoiceSelectionOptions<T, K> {
@@ -138,4 +139,37 @@ export function hasVoiceMemory(
       (!memorySources || memorySources.includes(memory.source)) &&
       (!worldEventTypes || worldEventTypes.includes(memory.type)),
   );
+}
+
+/** Shared authority and headless coverage bookkeeping; old saves need no migration. */
+export function conversationHistoryPatch(
+  flags: Record<string, unknown>,
+  actorId: string,
+  result: ActorConversationResult,
+): Record<string, unknown> {
+  const prefix = `actor.conversation.`;
+  const actorBucket = `${actorId}.${result.bucket}`;
+  const recentKey = `${prefix}recent.${actorBucket}`;
+  const countKey = `${prefix}count.${actorBucket}.${result.id}`;
+  const totalKey = `${prefix}total.${actorBucket}`;
+  const globalKey = `${prefix}globalRecent`;
+  const rotate = (key: string, id: string, limit: number): string[] => {
+    const raw = flags[key];
+    const ids = Array.isArray(raw)
+      ? raw.filter((value): value is string => typeof value === 'string')
+      : [];
+    return [id, ...ids.filter((value) => value !== id)].slice(0, limit);
+  };
+  const patch: Record<string, unknown> = {
+    [`${prefix}last.${actorBucket}`]: result.id,
+    [recentKey]: rotate(recentKey, result.id, 6),
+    [globalKey]: rotate(globalKey, result.id, 24),
+    [countKey]: Number(flags[countKey] ?? 0) + 1,
+    [totalKey]: Number(flags[totalKey] ?? 0) + 1,
+  };
+  if (result.rumorId) {
+    const rumorKey = `${prefix}recentRumors.${actorBucket}`;
+    patch[rumorKey] = rotate(rumorKey, result.rumorId, 4);
+  }
+  return patch;
 }

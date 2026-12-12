@@ -524,6 +524,7 @@ import {
 } from '../actors/actorInteractions.js';
 import { selectActorRadiantBark } from '../actors/actorEnvironment.js';
 import { selectActorConversation } from '../actors/voice/voiceSelector.js';
+import { conversationHistoryPatch } from '../actors/voice/voiceSelection.js';
 import type {
   ActorCivicConversationContext,
   ActorConversationBucket,
@@ -11189,7 +11190,11 @@ export class SnakeGame implements QuestRuntime {
     const driverConversation =
       channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
     const completedWork =
-      bucket === 'talk' && channel === 'spoken'
+      bucket === 'talk' &&
+      channel === 'spoken' &&
+      currentActor.hostility !== 'hostile' &&
+      currentActor.hostility !== 'fleeing' &&
+      currentActor.hostility !== 'surrendering'
         ? [...this.getCompletedQuestIds()].reverse().find(
             (id) =>
               !getStoryQuestDefinition(id) &&
@@ -11267,39 +11272,10 @@ export class SnakeGame implements QuestRuntime {
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
     if (!result) return null;
-    const recentConversationKey = `actor.conversation.recent.${actor.id}.${bucket}`;
-    const recentConversationRaw = this.getFlag<unknown>(recentConversationKey);
-    const recentConversationIds = Array.isArray(recentConversationRaw)
-      ? recentConversationRaw.filter((item): item is string => typeof item === 'string')
-      : [];
-    this.setFlag(`actor.conversation.last.${actor.id}.${bucket}`, result.id);
-    this.setFlag(
-      recentConversationKey,
-      [result.id, ...recentConversationIds.filter((id) => id !== result.id)].slice(0, 4),
-    );
-    const globalVoiceKey = 'actor.conversation.globalRecent';
-    const globalVoiceRaw = this.getFlag<unknown>(globalVoiceKey);
-    const globalVoiceIds = Array.isArray(globalVoiceRaw)
-      ? globalVoiceRaw.filter((item): item is string => typeof item === 'string')
-      : [];
-    this.setFlag(
-      globalVoiceKey,
-      [result.id, ...globalVoiceIds.filter((id) => id !== result.id)].slice(0, 24),
-    );
-    const lineCountKey = `actor.conversation.count.${actor.id}.${bucket}.${result.id}`;
-    const totalCountKey = `actor.conversation.total.${actor.id}.${bucket}`;
-    this.setFlag(lineCountKey, Number(this.getFlag<number>(lineCountKey) ?? 0) + 1);
-    this.setFlag(totalCountKey, Number(this.getFlag<number>(totalCountKey) ?? 0) + 1);
-    if (result.rumorId) {
-      const recentRumorKey = `actor.conversation.recentRumors.${actor.id}.${bucket}`;
-      const recentRumorRaw = this.getFlag<unknown>(recentRumorKey);
-      const recentRumorIds = Array.isArray(recentRumorRaw)
-        ? recentRumorRaw.filter((item): item is string => typeof item === 'string')
-        : [];
-      this.setFlag(
-        recentRumorKey,
-        [result.rumorId, ...recentRumorIds.filter((id) => id !== result.rumorId)].slice(0, 4),
-      );
+    for (const [key, value] of Object.entries(
+      conversationHistoryPatch(this.snake.flags, actor.id, result),
+    )) {
+      this.setFlag(key, value);
     }
     this.applyActorConversationResult(currentActor, result);
     if (channel === 'text') return result;

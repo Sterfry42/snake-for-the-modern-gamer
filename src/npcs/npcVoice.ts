@@ -40,7 +40,10 @@ const SHOPKEEPER_FALLBACK_LINES: readonly NpcVoiceLine[] = [
       !entry.personalityTags &&
       !entry.villageArchetypes &&
       !entry.species &&
-      !entry.biomeIds,
+      !entry.biomeIds &&
+      !entry.activityKinds &&
+      !entry.memoryTags &&
+      !entry.worldEventTypes,
   ).map(
     (entry): NpcVoiceLine => ({
       id: entry.id,
