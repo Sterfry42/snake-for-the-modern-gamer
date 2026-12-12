@@ -389,8 +389,9 @@ export function getEncounterPages(
   if (encounter.procedural) return encounter.pages;
   const translation = i18n.getNpcEncounter(encounter.id);
 
-  if ((history?.seen ?? 0) > 0 && encounter.repeatPages && encounter.repeatPages.length > 0) {
-    return encounter.repeatPages;
+  if ((history?.seen ?? 0) > 0) {
+    const repeat = translation?.repeatPages ?? encounter.repeatPages;
+    if (repeat?.length) return repeat;
   }
   return translation?.pages ?? encounter.pages;
 }

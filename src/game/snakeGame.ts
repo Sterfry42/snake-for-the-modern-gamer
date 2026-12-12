@@ -11292,7 +11292,10 @@ export class SnakeGame implements QuestRuntime {
       : undefined;
     const reunionResult: ActorConversationResult | undefined = reunion
       ? { id: 'personal-reunion', bucket: 'talk', topic: 'talk.generic', source: 'memory',
-          line: reunion, tags: ['reunion', 'history'] }
+          line: reunion, tags: ['reunion', 'history'],
+          socialLinkActorId: reunion.includes('my spouse')
+            ? currentActor.relationships.find((link) => link.relationship === 'spouse')?.actorId
+            : undefined }
       : undefined;
     const result =
       driverConversation ?? acknowledgment ?? reunionResult ??
@@ -23872,7 +23875,7 @@ export class SnakeGame implements QuestRuntime {
             memory: [...actor.memory, {
               id: `personal-aid:${actor.id}:${this.getAtmosphereState().worldDay}`,
               type: 'player-aid', summary: 'The player gave me a healing potion when I was injured.',
-              source: 'personal', intensity: 70, roomId: encounter.roomId, tags: ['help', 'healing', 'gratitude'],
+              source: 'personal' as const, intensity: 70, roomId: encounter.roomId, tags: ['help', 'healing', 'gratitude'],
               createdAtRoomNumber: this.getRoomsVisitedCount(),
             }].slice(-32),
           }));
@@ -31852,13 +31855,13 @@ export class SnakeGame implements QuestRuntime {
     if (this.getPlayers().some((player) => player.id !== this.getLocalPlayerId() &&
         isPlayerInWorld(player) && player.snake.currentRoomId === roomId)) return;
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
-    if (pending.length >= 3 || this._rng() >= 0.12) return;
+    if (pending.length >= 3) return;
     const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) =>
       this.isHostileHumanoidEnemy(entry) && Boolean(entry.lastKnownPlayerPosition) &&
       (entry.currentHearts ?? 1) > 0 && entry.encounterKind !== 'duelist' &&
       this.actors.getActor(entry.actorId ?? actorIdForEnemy(roomId, entry.id))?.role === 'bandit',
     );
-    if (!enemy) return;
+    if (!enemy || this._rng() >= 0.12) return;
     const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
     const actor = this.actors.getActor(actorId);
     if (!actor || actor.flags.nemesisEscapeRecorded || actor.flags.relationshipId ||

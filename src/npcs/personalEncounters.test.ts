@@ -32,8 +32,12 @@ describe('personal encounter history', () => {
   it('requires time before recalling a prior negative opinion', () => {
     const actor = makeActor();
     const previous = recordPersonalMeeting(undefined, 1, '0,0,0', -30);
-    expect(reunionLine(previous, actor, 'player', 1)).toBeUndefined();
-    expect(reunionLine(previous, actor, 'player', 2)).toContain('pegged wrong');
+    expect(reunionLine(previous, actor, 'player', 2)).toBeUndefined();
+    const returned = snapshotPersonalDisposition(previous, -30);
+    expect(reunionLine(returned, actor, 'player', 1)).toBeUndefined();
+    expect(reunionLine(returned, actor, 'player', 2)).toContain('pegged wrong');
+    actor.relationships = [{ actorId: 'spouse', relationship: 'spouse', strength: 90 }];
+    expect(reunionLine(returned, actor, 'player', 2)).toContain('my spouse');
   });
   it('retains disposition changes even when the player leaves without talking', () => {
     const first = recordPersonalMeeting(undefined, 1, '0,0,0', 15);
@@ -41,6 +45,7 @@ describe('personal encounter history', () => {
     expect(snapshot.worstDisposition).toBe(-35);
     expect(snapshot.lastDay).toBe(1);
     expect(snapshot.meetings).toBe(1);
+    expect(snapshot.departed).toBe(true);
   });
   it('gates reunions on absence, familiarity, location, life, and cooldown', () => {
     const actor = makeActor();

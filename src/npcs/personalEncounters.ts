@@ -8,6 +8,7 @@ export interface PersonalHistory {
   worstDisposition: number;
   bestDisposition: number;
   lastVisitDay?: number;
+  departed?: boolean;
 }
 
 export interface PendingNemesis {
@@ -39,6 +40,7 @@ export function recordPersonalMeeting(
     worstDisposition: Math.min(previous?.worstDisposition ?? disposition, disposition),
     bestDisposition: Math.max(previous?.bestDisposition ?? disposition, disposition),
     lastVisitDay: previous?.lastVisitDay,
+    departed: false,
   };
 }
 
@@ -48,10 +50,12 @@ export function reunionLine(
   playerId: string,
   day: number,
 ): string | undefined {
-  if (!previous || day - previous.lastDay < 1) return undefined;
+  if (!previous?.departed || day - previous.lastDay < 1) return undefined;
   const disposition = personalDisposition(actor, playerId);
   if (previous.worstDisposition <= -12 && disposition >= 12 && previous.disposition < 12) {
-    return "I'll admit it. I had you pegged wrong. Been telling people that, too.";
+    return actor.relationships.some((link) => link.relationship === 'spouse')
+      ? "I told my spouse you were trouble. They've been insufferable about how wrong I was."
+      : "I'll admit it. I had you pegged wrong. Been telling people that, too.";
   }
   if (previous.bestDisposition >= 12 && disposition <= -12 && previous.disposition > -12) {
     return "I defended you when people said you were dangerous. Made me look like an idiot, didn't you?";
@@ -73,7 +77,8 @@ export function canPersonalVisit(
   roomId: string,
 ): boolean {
   return Boolean(
-    history && history.meetings >= 2 && day - history.lastDay >= 2 &&
+    history && (history.meetings >= 2 || actor.memory.some((entry) => entry.type === 'player-aid')) &&
+    day - history.lastDay >= 2 &&
     (history.lastVisitDay === undefined || day - history.lastVisitDay >= 5) &&
     actor.knownToPlayer && actor.currentRoomId !== roomId &&
     actor.homeRoomId !== roomId && actor.health?.state !== 'dead' &&
@@ -90,6 +95,7 @@ export function canPersonalVisit(
 export function snapshotPersonalDisposition(history: PersonalHistory, disposition: number): PersonalHistory {
   return {
     ...history,
+    departed: true,
     disposition,
     worstDisposition: Math.min(history.worstDisposition, disposition),
     bestDisposition: Math.max(history.bestDisposition, disposition),

@@ -101,6 +101,7 @@ export class ActorRegistry {
       targetedThreat: undefined,
       presence: undefined,
       remains: undefined,
+      inventory: {},
       goal: undefined,
       goalStack: undefined,
       scheduleGoal: undefined,
