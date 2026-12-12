@@ -1,5 +1,5 @@
 import { npcGivenName } from '../../npcs/npcNames.js';
-import { selectVoiceCandidate } from './voiceSelection.js';
+import { selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voiceSelection.js';
 import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
@@ -55,6 +55,24 @@ const ALL_VOICE_ENTRIES: readonly ActorVoiceEntry[] = [
   ...ROLE_CONTEXT_TALK_VOICE,
 ];
 
+const VOICE_BY_ID = new Map(ALL_VOICE_ENTRIES.map((entry) => [entry.id, entry]));
+
+function recentTextKeys(ids: readonly string[]): string[] {
+  return ids.flatMap((id) => {
+    const entry = VOICE_BY_ID.get(id);
+    return entry ? [voiceTextKey(entry.text)] : [];
+  });
+}
+
+function conversationGroup(entry: ActorVoiceEntry): string {
+  if (entry.tags.includes('folklore') || entry.source === 'lore') return 'lore';
+  if (entry.topic === 'talk.generic') {
+    if (entry.roles || entry.species) return 'identity';
+    return entry.personalityTags ? 'personality' : 'everyday';
+  }
+  return entry.topic;
+}
+
 export function selectActorConversation(
   context: ActorConversationContext,
 ): ActorConversationResult {
@@ -67,18 +85,40 @@ export function selectActorConversation(
   const pool =
     repeatSafe.length > 0 ? repeatSafe : valid.length > 0 ? valid : fallback ? [fallback] : [];
   const recentIds = recentConversationIds(context);
-  const selected =
-    selectVoiceCandidate(pool, {
-      key: (entry) => entry.id,
-      score: (entry) =>
-        entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context),
-      recent: recentIds,
-      nearTop: recentIds.length === 0 ? 0 : 10,
-      expandFreshBy: 40,
-      canExpand: (entry) => !entryUsesRecentlySelectedRumor(entry, context),
-      random: context.random ?? Math.random,
-    }) ?? fallback!;
-  return materialize(selected, context);
+  const random = context.random ?? Math.random;
+  const score = (entry: ActorVoiceEntry) =>
+    entry.priority + priorityBonus(entry, context) - recencyPenalty(entry, recentIds, context);
+  const total = Number(context.flags[`actor.conversation.total.${context.actor.id}.${context.bucket}`] ?? 0);
+  const civic = pool.filter((entry) => entry.civicTags?.length);
+  const freshCivic = civic.filter((entry) => !wasEntryHeard(entry, context));
+  // Preserve the first acknowledgment of a civic situation, not an endless monopoly.
+  const unseenCivicSituation = civic.length > 0 && civic.every((entry) => !wasEntryHeard(entry, context));
+  const health = pool.filter((entry) => entry.topic === 'talk.player.health');
+  const introductions = pool.filter((entry) => entry.tags.includes('introduction'));
+  const urgent = context.bucket === 'talk' && healthBand(context) === 'critical' && health.length > 0;
+  const firstIntroduction = context.bucket === 'talk' && !hasActorTalked(context) && introductions.length > 0;
+  const selected = urgent && (total === 0 || health.every((entry) => !wasEntryHeard(entry, context)))
+    ? selectVoiceCandidate(health, { key: (entry) => entry.id, score, recent: recentIds, nearTop: 10, random })
+    : unseenCivicSituation
+      ? selectVoiceCandidate(freshCivic, { key: (entry) => entry.id, score, recent: recentIds, random })
+      : firstIntroduction
+        ? selectVoiceCandidate(introductions, { key: (entry) => entry.id, score, recent: recentIds, nearTop: 25, random })
+        : total <= 1 && recentIds.length === 0
+          ? selectVoiceCandidate(pool, { key: (entry) => entry.id, score, recent: recentIds, random })
+          : selectDiverseVoice(pool, {
+              group: conversationGroup,
+              text: (entry) => entry.text,
+              score,
+              recent: recentTextKeys(recentIds),
+              globalRecent: recentTextKeys(globalConversationIds(context)),
+              random,
+            });
+  return materialize(selected ?? fallback!, context);
+}
+
+function globalConversationIds(context: ActorConversationContext): string[] {
+  const ids = context.flags['actor.conversation.globalRecent'];
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
 }
 
 function recencyPenalty(
@@ -100,7 +140,7 @@ function recencyPenalty(
         ? ([24, 18, 12, 6][index] ?? 3)
         : ([42, 28, 18, 10][index] ?? 4);
   const recentTopicIndex = recentIds.findIndex((id) => {
-    const recentEntry = ALL_VOICE_ENTRIES.find((candidate) => candidate.id === id);
+    const recentEntry = VOICE_BY_ID.get(id);
     return recentEntry?.topic === entry.topic;
   });
   const topicPenalty =
@@ -129,7 +169,9 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
   const { actor } = context;
   if (entry.bucket !== context.bucket) return false;
   if (entry.topic === 'talk.local.town' && !context.town) return false;
-  if (entry.tags.includes('introduction') && healthBand(context) !== 'steady') return false;
+  if (entry.tags.includes('introduction') && (healthBand(context) !== 'steady' || hasActorTalked(context))) return false;
+  if (!context.town && /\b(?:this|the|our) town\b/i.test(entry.text) && !context.civic) return false;
+  if (entry.tags.includes('goblin') && entry.tags.includes('introduction') && actor.species !== 'goblin' && actor.species !== 'goblinAngel') return false;
   if (entry.roles && !entry.roles.includes(actor.role)) return false;
   if (entry.kinds && !entry.kinds.includes(actor.kind)) return false;
   if (entry.species && !entry.species.includes(actor.species)) return false;
@@ -218,7 +260,7 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
 function priorityBonus(entry: ActorVoiceEntry, context: ActorConversationContext): number {
   let bonus = 0;
   if (entry.oncePerActor && entry.tags.includes('introduction') && context.bucket === 'talk') {
-    bonus += hasActorTalked(context) ? -180 : 90;
+    bonus += 20;
   }
   if (entry.source === 'rumor' && context.rumors.length > 0) {
     const rumor = chooseRumorForEntry(entry, context);
@@ -243,13 +285,13 @@ function priorityBonus(entry: ActorVoiceEntry, context: ActorConversationContext
     entry.id.startsWith('deep-') &&
     entry.personalityTags?.some((tag) => context.actor.personality.includes(tag))
   ) {
-    bonus += 100;
+    bonus += Number(context.flags[`actor.conversation.total.${context.actor.id}.talk`] ?? 0) <= 1 ? 100 : 20;
   }
   if (entry.source === 'soul' && (context.actor.focus ?? 0) >= 8) bonus += 8;
   if (entry.tags.includes('health') && healthBand(context) === 'critical') bonus += 10;
   if (entry.tags.includes('danger') && context.dangerLevel >= 6) bonus += 8;
   if (entry.tags.includes('wanted') && (context.town?.wantedLevel ?? 0) >= 3) bonus += 10;
-  if (entry.civicTags && entry.civicTags.length > 0) bonus += 420;
+  if (entry.civicTags && entry.civicTags.length > 0 && !wasEntryHeard(entry, context)) bonus += 25;
   if (entry.tags.includes('goblin') && context.actor.personality.includes('goblin')) bonus += 4;
   return bonus;
 }
