@@ -270,6 +270,7 @@ import {
 import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
 import type { CatchEntry } from '../fishing/types.js';
 import { pickNpcName } from '../npcs/npcNames.js';
+import { getQuestCompletionLines } from '../quests/questDialogue.js';
 import {
   chooseWandererEncounter,
   getEncounterPages,
@@ -11187,6 +11188,28 @@ export class SnakeGame implements QuestRuntime {
     const playerId = this.getLocalPlayerId();
     const driverConversation =
       channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
+    const completedWork = bucket === 'talk' && channel === 'spoken'
+      ? [...this.getCompletedQuestIds()].reverse().find((id) =>
+          !getStoryQuestDefinition(id) &&
+          this.getFlag<{ actorId?: string }>('quest.giver.' + id)?.actorId === actorId)
+      : undefined;
+    const completedQuest = completedWork ? this.registry.getById(completedWork) : undefined;
+    const acknowledgmentId = completedWork ? 'quest-acknowledged:' + completedWork : undefined;
+    const acknowledgmentCount = acknowledgmentId
+      ? Number(this.getFlag<number>(`actor.conversation.count.${actorId}.talk.${acknowledgmentId}`) ?? 0)
+      : 0;
+    const talkCount = Number(this.getFlag<number>(`actor.conversation.total.${actorId}.talk`) ?? 0);
+    const acknowledgment: ActorConversationResult | undefined =
+      completedQuest && acknowledgmentId && (acknowledgmentCount === 0 || talkCount % 4 === 0)
+        ? {
+            id: acknowledgmentId,
+            bucket: 'talk',
+            topic: 'talk.generic',
+            source: 'memory',
+            line: getQuestCompletionLines(completedQuest)[acknowledgmentCount % getQuestCompletionLines(completedQuest).length]!,
+            tags: ['quest', 'completed'],
+          }
+        : undefined;
     const context: Parameters<typeof selectActorConversation>[0] = {
       actor: currentActor,
       bucket,
@@ -11231,7 +11254,7 @@ export class SnakeGame implements QuestRuntime {
       random: this._rng,
     };
     const result =
-      driverConversation ??
+      driverConversation ?? acknowledgment ??
       (channel === 'text'
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
@@ -22082,6 +22105,13 @@ export class SnakeGame implements QuestRuntime {
       !this.questController.getAcceptedIds().includes('archaeology.museum-curator')
     )
       return this.registry.getById('archaeology.museum-curator') ?? null;
+    if (
+      room.goblinCamp &&
+      (actor.role === 'goblinMerchant' || actor.role === 'goblinClerk') &&
+      !this.questController.getAcceptedIds().includes('goblin-ledger-debt')
+    ) {
+      return this.registry.getById('goblin-ledger-debt') ?? null;
+    }
     const candidates = PROFESSION_QUESTS[actor.role] ?? [];
     const accepted = new Set(this.questController.getAcceptedIds());
     const completed = new Set(this.questController.getCompletedIds());
@@ -22241,6 +22271,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === 'goblin-ledger-debt') return Boolean(this.world.getRoom(giverRoomId).goblinCamp);
     if (questId === MAPPED_TREASURE_ID)
       return Boolean(
         parseCoordinateRoomId(giverRoomId) && this.findMappedTreasureRoom(giverRoomId),
@@ -30325,6 +30356,7 @@ export class SnakeGame implements QuestRuntime {
       actor.presence.roomId === instance.giverRoomId &&
       (actor.role === 'questGiver' ||
         actor.role === 'goblinClerk' ||
+        (instance.questId === 'goblin-ledger-debt' && actor.role === 'goblinMerchant') ||
         (Boolean(this.getFlag<{ actorId?: string }>('quest.giver.' + instance.questId)?.actorId) &&
           ['resident', 'shopkeeper', 'goblinMerchant', 'civicOfficial'].includes(actor.role)))
     );

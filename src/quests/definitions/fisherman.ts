@@ -3,7 +3,7 @@ import type { QuestRuntime } from '../quest.js';
 
 class FishermanQuest extends Quest {
   constructor() {
-    super('fisherman', 'Deep Waters', 'Hunt 5 fish in the sunken ocean');
+    super('fisherman', 'Deep Waters', 'Hunt 5 fish');
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {

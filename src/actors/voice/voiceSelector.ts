@@ -1,3 +1,4 @@
+import { npcGivenName } from '../../npcs/npcNames.js';
 import { selectVoiceCandidate } from './voiceSelection.js';
 import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
@@ -313,7 +314,7 @@ function fillSlots(
   const faction = context.factionEvents[0];
   return text
     .split('{{name}}')
-    .join(context.actor.displayName)
+    .join(npcGivenName(context.actor.displayName))
     .split('{{target}}')
     .join(context.socialTargetName ?? 'someone')
     .split('{{town}}')

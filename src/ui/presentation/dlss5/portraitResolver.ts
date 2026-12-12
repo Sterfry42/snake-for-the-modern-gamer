@@ -24,6 +24,7 @@ const AUTHORED_PORTRAIT_IDS = new Set([
   'goblin_sexy_goblin',
   'ocean-fisher-neutral',
   'ocean-fisher-happy',
+  'moleman-neutral',
   'moleman-foreman',
   'moleman-date',
   'tanuki-neutral',

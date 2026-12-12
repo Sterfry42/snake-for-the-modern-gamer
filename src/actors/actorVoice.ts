@@ -1,3 +1,4 @@
+import { npcGivenName } from '../npcs/npcNames.js';
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
 import type { VillageArchetype } from '../world/village.js';
@@ -633,7 +634,7 @@ function fillActorVoiceSlots(text: string, context: ActorVoiceContext): string {
   const kingLore = rollKingLoreNouns(random);
   return text
     .split('{{name}}')
-    .join(context.actor.displayName)
+    .join(npcGivenName(context.actor.displayName))
     .split('{{town}}')
     .join(context.civic?.townName ?? 'town')
     .split('{{mayor}}')

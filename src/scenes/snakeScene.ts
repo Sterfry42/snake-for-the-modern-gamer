@@ -18261,11 +18261,18 @@ export default class SnakeScene extends Phaser.Scene {
       );
       return true;
     }
-    this.showGoblinShopRoot(shopkeeper.name ?? 'Goblin Clerk');
+    const profile = this.snakeGame.getPresentRelationshipProfilesForRoom(room.id).find(
+      (entry) => entry.id === `resident:${room.id}:${shopkeeper.id}`,
+    );
+    if (!profile) return false;
+    void this.showRelationshipRoot(profile);
     return true;
   }
 
-  private showGoblinShopRoot(shopkeeperName: string): void {
+  private showGoblinShopRoot(
+    shopkeeperName: string,
+    category?: 'ward' | 'style' | 'supply' | 'hire',
+  ): void {
     this.paused = true;
     this.skillTree.hideOverlay();
     const standing = this.snakeGame.getFactionAlignment('goblin-camps').standing;
@@ -18314,7 +18321,6 @@ export default class SnakeScene extends Phaser.Scene {
       title: `Fishing Rod - ${42} score${rodOwned ? ' (owned)' : ''}`,
       description: 'A goblin-modified rod. The line is frayed but serviceable.',
     });
-    const goblinQuest = this.snakeGame.getGoblinLedgerQuestStatus();
     const hasMercenary = this.snakeGame.hasFollowers();
     options.push({
       id: 'hire:goblin-mercenary',
@@ -18323,38 +18329,36 @@ export default class SnakeScene extends Phaser.Scene {
         ? 'Your hired goblin is already following, guarding, and making poor choices nearby.'
         : `A contract fighter follows you, attacks enemies, kills animals, and accepts ${getPrimaryBindingLabelForDisplay('ability.primary')}-slot commands.`,
     });
-    if (goblinQuest === 'available') {
-      options.push({
-        id: 'quest:goblin-ledger-debt',
-        title: 'Ugly Errand',
-        description: 'The clerk needs a missing ledger-stamp found before blame becomes furniture.',
-      });
-    } else if (goblinQuest === 'active') {
-      options.push({
-        id: 'quest:goblin-ledger-active',
-        title: 'Ledger-Stamps First',
-        description: 'The clerk refuses fresh business until the old stupidity is corrected.',
-      });
-    } else if (goblinQuest === 'turn-in') {
-      options.push({
-        id: 'quest:goblin-ledger-turnin',
-        title: 'Return Ledger-Stamp',
-        description:
-          'Hand over the sticky little authority and collect whatever mercy counts as pay.',
-      });
-    } else if (goblinQuest === 'completed') {
-      options.push({
-        id: 'quest:goblin-ledger-completed',
-        title: 'Debt Settled',
-        description: 'The clerk has no more work for you. This is probably mercy.',
-      });
-    }
     options.push({
       id: 'leave',
       title: 'Leave',
       description: 'Step away before the fine print learns your name.',
     });
-    this.villageShopPopup.show(`${shopkeeperName}'s Ward Contracts`, options, async (id) => {
+    if (!category) {
+      this.villageShopPopup.show(
+        `${shopkeeperName}'s Contract Stump`,
+        [
+          { id: 'ward', title: 'Wards & protection', description: 'Contracts against death.' },
+          { id: 'style', title: 'Cosmetics', description: 'Goblin styles.' },
+          { id: 'supply', title: 'Tools & equipment', description: 'Useful merchandise.' },
+          { id: 'hire', title: 'Mercenary services', description: 'Hire a contract fighter.' },
+          { id: 'leave', title: 'Leave', description: 'Step away from the counter.' },
+        ],
+        (id) => {
+          if (id === 'ward' || id === 'style' || id === 'supply' || id === 'hire')
+            this.showGoblinShopRoot(shopkeeperName, id);
+          else this.closeVillageShop();
+        },
+      );
+      return;
+    }
+    const categoryOptions = options.filter((option) => option.id.startsWith(category + ':'));
+    categoryOptions.push({ id: 'back', title: 'Back', description: 'Browse other categories.' });
+    this.villageShopPopup.show(`${shopkeeperName}'s Contract Stump`, categoryOptions, async (id) => {
+      if (id === 'back') {
+        this.showGoblinShopRoot(shopkeeperName);
+        return;
+      }
       if (id === 'leave') {
         this.closeVillageShop();
         return;
@@ -18364,10 +18368,6 @@ export default class SnakeScene extends Phaser.Scene {
         const result = await this.purchaseGoblinStyle();
         this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
         this.showGoblinShopRoot(shopkeeperName);
-        return;
-      }
-      if (id.startsWith('quest:')) {
-        this.handleGoblinShopQuestChoice(id, shopkeeperName);
         return;
       }
       if (id.startsWith('hire:')) {
@@ -20135,48 +20135,6 @@ export default class SnakeScene extends Phaser.Scene {
       hit,
     ]);
     return container;
-  }
-
-  private async handleGoblinShopQuestChoice(id: string, shopkeeperName: string): Promise<void> {
-    if (id === 'quest:goblin-ledger-debt') {
-      const response = await this.gameConnection.send({
-        type: 'specialShopAction',
-        action: 'goblin-quest',
-        playerId: this.snakeGame.getLocalPlayerId(),
-      });
-      const quest = response.ok;
-      this.showQuestHintPopup(
-        quest
-          ? 'Ugly Errand accepted. Find the ledger-stamp.'
-          : 'The clerk cannot start that errand here.',
-        quest ? '#b6ff6a' : '#ff6b6b',
-      );
-      this.showGoblinShopRoot(shopkeeperName);
-      return;
-    }
-    if (id === 'quest:goblin-ledger-turnin') {
-      const response = await this.gameConnection.send({
-        type: 'specialShopAction',
-        action: 'goblin-turnin',
-        playerId: this.snakeGame.getLocalPlayerId(),
-      });
-      const quest = response.ok;
-      this.showQuestHintPopup(
-        quest
-          ? 'Ledger-stamp returned. The debt is settled.'
-          : 'The clerk still wants the ledger-stamp.',
-        quest ? '#b6ff6a' : '#ff6b6b',
-      );
-      this.showGoblinShopRoot(shopkeeperName);
-      return;
-    }
-    if (id === 'quest:goblin-ledger-active') {
-      this.showQuestHintPopup('Find the missing ledger-stamp first.', '#9ad1ff');
-      this.showGoblinShopRoot(shopkeeperName);
-      return;
-    }
-    this.showQuestHintPopup('The ledger is already closed.', '#9ad1ff');
-    this.showGoblinShopRoot(shopkeeperName);
   }
 
   private createCardTableButton(

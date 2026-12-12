@@ -6,6 +6,98 @@ import type { QuestDialogue } from '../i18n/types.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { questRewardPreview } from './questPresentation.js';
 
+const AUTHORED_QUEST_OFFERS: Readonly<Record<string, readonly string[]>> = {
+  "eat-5-apples": [
+    "I've been trying to settle an argument. Do snakes actually like apples, or are you all just following some ancient compulsion?",
+    "Eat five for me. Try to look like you're enjoying yourself."
+  ],
+  "hide-collector": [
+    "My best coat has become a collection of holes with buttons. The tanner says five hides will do.",
+    "Hunt a few animals and bring in the hides. I'll pay you for the trouble."
+  ],
+  "hunt-rabbit": [
+    "We have a dinner rush tonight and the kitchen is down to one suspicious carrot.",
+    "Hunt enough animals to collect three pieces of raw meat. Rabbit is fine; I'm not picky."
+  ],
+  "honey-collector": [
+    "The potion maker says honey is an excellent ingredient. I say it's an excellent breakfast. Either way, we're out.",
+    "Collect three honey from hunted animals. Mind the bees."
+  ],
+  "egg-hunter": [
+    "My neighbor keeps bragging about his omelettes. I intend to destroy him at the next village breakfast.",
+    "Collect three bird eggs from hunted animals."
+  ],
+  "bear-hunter": [
+    "Something enormous has been leaving paw prints outside our homes. I would prefer its next set of prints to be somewhere else.",
+    "Hunt a bear. And please don't bring it back alive."
+  ],
+  "fisherman": [
+    "The fish are tearing holes in our nets. The ordinary fishermen want a week off and a raise.",
+    "Hunt five fish. You'll be doing the whole village a favor."
+  ],
+  "archaeology.museum-curator": [
+    "The museum's centerpiece is a rock that someone swears belonged to a king. It's a rock. We can't keep charging admission for this.",
+    "Work the excavation and recover two distinct artifacts. Finds you've already made count too. I'll reward you for your contribution to history."
+  ],
+  "alchemy-apprentice": [
+    "You made one potion without turning yourself into a stain. That's better than my last apprentice.",
+    "Brew five more potions and use two of them. Knowing what a brew does matters more than knowing what color it is."
+  ],
+  "alchemy-master": [
+    "Every guild thinks its recipe book is the final word on alchemy. Nonsense. The wise old snake once put wasabi in a healing potion.",
+    "Brew twelve potions and use six. Show me you can make useful things and actually put them to work."
+  ],
+  "tame-the-fox": [
+    "A fox has been following my tracks. I think it wants company, although it might just want my lunch.",
+    "Use a rope to tame a fox. A little patience goes a long way."
+  ],
+  "wolf-tamer": [
+    "Everyone warns you about wolves. Nobody tells you how miserable a wolf can look when its pack is gone.",
+    "Tame a wolf using a lead. If you have done it before, that counts."
+  ],
+  "herd-master": [
+    "My three deer wandered off while I was explaining animal husbandry to a customer. It was an exceptionally bad demonstration.",
+    "Show me you can keep three tamed deer following you at the same time."
+  ],
+  "animal-ambassador": [
+    "People say a snake can't make friends with other animals. I think people need to get out more.",
+    "Tame five different species. You don't need to drag them all here at once."
+  ],
+  "find-my-baby": [
+    "My baby is missing. I keep thinking I can hear crying somewhere beyond these rooms.",
+    "Please find the child and bring them back to me. I don't care how many rooms it takes."
+  ],
+  "freak-you": [
+    "AAAAH! A snake! A talking snake! Oh, excellent. That rules out several centuries and raises several much worse possibilities.",
+    "I was attempting to send a sandwich eleven seconds into the future. The sandwich disappeared, my laboratory disappeared, and now a future version of YOU is hunting me backwards through time.",
+    "I would offer you money, but the coins in my pocket feature a president who might not even have been born yet. Please keep me alive."
+  ],
+  "tax-collector-future-body": [
+    "Good afternoon. I'm here regarding the tax liability on your future body. Yes, the one you haven't grown yet.",
+    "Visit the three offices on my list, settle the assessments, and bring the paperwork back. No, shedding your skin does not count as a change of address."
+  ],
+  "green-purchase": [
+    "A dealer far below this forest sells something bright green and very, very illegal. Naturally, I need it for a perfectly legitimate project.",
+    "Find the teleporter, buy the radioactive material at depth 100, and get back before the exposure timer runs out. I refuse to explain the last experiment."
+  ],
+  "goblin-ledger-debt": [
+    "Somebody stole my ledger-stamp. Without it, nobody can prove which of my debts belong to other people. This is a business emergency.",
+    "Find the stamp and bring it back to me. I'll give you a reward that is legally distinct from a bribe."
+  ],
+  "deep-lying-bouquet": [
+    "Flowers are easy. Finding the right flowers for the person you want to spend your life with is harder.",
+    "Follow the wedding plans and bring back the bouquet. Make this something worth remembering."
+  ],
+  "starforged-heliopause": [
+    "There is something beyond the ordinary sky. I have seen a light where no star should be, and I cannot stop thinking about it.",
+    "Find the marked Heliopause artifact and touch it. I cannot promise what happens next."
+  ],
+  "fishing-derby": [
+    "The last derby ended in a shouting match about what counts as a fish. This year we have a clock and a very strict referee.",
+    "Fish this bank for three minutes and beat the other contestants' catches. Keep the spare rod either way."
+  ]
+};
+
 const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
   'buy-2-upgrades': {
     title: 'Furnisher',
@@ -273,8 +365,11 @@ export function getQuestDialogue(
     'alchemy-basics',
     'buy-2-upgrades',
   ].includes(quest.id);
-  const dialogue = (revised ? CUSTOM_DIALOGUES[quest.id] : translation) ??
-    CUSTOM_DIALOGUES[quest.id] ?? {
+  const authored = AUTHORED_QUEST_OFFERS[quest.id];
+  const englishOffer = authored ? { title: quest.label, pages: [...authored] } : undefined;
+  const dialogue = (i18n.getCurrentLanguage() === 'en' ? englishOffer : undefined) ??
+    (revised ? CUSTOM_DIALOGUES[quest.id] : translation) ??
+    englishOffer ?? CUSTOM_DIALOGUES[quest.id] ?? {
       title: i18n.getQuestString(quest.id)?.label ?? quest.label,
       pages: buildFallbackQuestPages(quest),
     };

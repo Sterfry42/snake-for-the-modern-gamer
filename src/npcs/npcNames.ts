@@ -248,3 +248,8 @@ export function inferNpcNameArchetype(name: string): NpcNameArchetype {
   if (/wanderer|fisher|freak|road|farroad/.test(lowered)) return 'wanderer';
   return 'resident';
 }
+
+/** A role suffix is a display title, not part of the speaker's given name. */
+export function npcGivenName(displayName: string): string {
+  return displayName.replace(/\s+the\s+.+$/i, '').trim() || displayName;
+}

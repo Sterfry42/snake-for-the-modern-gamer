@@ -3,7 +3,7 @@ import type { QuestRuntime } from '../quest.js';
 
 class BearHunterQuest extends Quest {
   constructor() {
-    super('bear-hunter', 'Apex', 'Hunt a bear in the elderwood or sable depths');
+    super('bear-hunter', 'Apex', 'Hunt a bear');
   }
 
   override isCompleted(runtime: QuestRuntime): boolean {
