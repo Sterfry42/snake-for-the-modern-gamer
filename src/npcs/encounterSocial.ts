@@ -1,0 +1,88 @@
+import type { Actor, ActorMemory, ActorOpinion } from '../actors/actorTypes.js';
+
+const personalTypes = ['player-aid', 'shared-travel'] as const;
+type PersonalType = typeof personalTypes[number];
+
+export interface PersonalReport {
+  originId: string;
+  originName: string;
+  subjectId: string;
+  kind: PersonalType;
+  hops: number;
+}
+
+/** Only attributable firsthand events or our own bounded reports can become personal gossip. */
+export function personalReport(actor: Actor, memory: ActorMemory): PersonalReport | undefined {
+  if (memory.type === 'personal-gossip') {
+    const tag = (prefix: string) => memory.tags.find((value) => value.startsWith(prefix))?.slice(prefix.length);
+    const originId = tag('origin:');
+    const originName = tag('origin-name:');
+    const subjectId = memory.targetActorIds?.[0];
+    const kind = tag('personal-kind:');
+    const hops = Number(tag('hops:'));
+    if (!originId || !originName || !subjectId || !personalTypes.includes(kind as PersonalType) ||
+        !Number.isInteger(hops) || hops < 1 || hops >= 3) return undefined;
+    return { originId, originName, subjectId, kind: kind as PersonalType, hops };
+  }
+  if (memory.source !== 'personal' || !personalTypes.includes(memory.type as PersonalType) ||
+      memory.targetActorIds?.length !== 1) return undefined;
+  return { originId: actor.id, originName: actor.displayName, subjectId: memory.targetActorIds[0]!,
+    kind: memory.type as PersonalType, hops: 0 };
+}
+
+export function reportKey(report: PersonalReport): string {
+  return `personal-report:${report.originId}:${report.subjectId}:${report.kind}`;
+}
+
+export function canHearPersonalReport(source: Actor, target: Actor, report: PersonalReport): boolean {
+  if (source.id === target.id || target.id === report.originId || target.id === report.subjectId ||
+      target.health?.state === 'dead' || target.health?.state === 'downed' || target.flags.dead ||
+      target.hostility === 'hostile' || target.playerHostility?.state === 'hostile') return false;
+  if (target.memory.some((entry) => entry.id === reportKey(report))) return false;
+  // Firsthand experiences are shared with trusted contacts; secondhand stories
+  // can travel through ordinary acquaintances as well, but lose intensity.
+  const link = source.relationships.find((entry) => entry.actorId === target.id);
+  return Boolean(link && ['family', 'spouse', 'friend', 'lover', 'factionAlly'].includes(link.relationship) &&
+    link.strength >= 25) || (report.hops > 0 && Boolean(link && link.strength >= 10));
+}
+
+export function makePersonalReportMemory(report: PersonalReport, roomId: string, roomNumber: number): ActorMemory {
+  return { id: reportKey(report), type: 'personal-gossip', source: 'heard',
+    summary: report.kind === 'player-aid'
+      ? `${report.originName} said the snake helped them with a healing potion.`
+      : `${report.originName} said they traveled with the snake.`,
+    intensity: Math.max(20, 45 - report.hops * 10), roomId, targetActorIds: [report.subjectId],
+    tags: ['rumor', 'gossip', 'personal-report', `origin:${report.originId}`,
+      `origin-name:${report.originName}`, `personal-kind:${report.kind}`, `hops:${report.hops + 1}`],
+    createdAtRoomNumber: roomNumber };
+}
+
+export function opinionAfterReport(actor: Actor, report: PersonalReport): ActorOpinion {
+  const existing = actor.opinions[report.subjectId];
+  const opinion = existing ?? { targetId: report.subjectId, trust: 0, fear: 0, respect: 0,
+    affection: 0, resentment: 0, attraction: 0, debt: 0 };
+  const bonus = Math.max(1, 6 - report.hops * 2);
+  return { ...opinion, trust: Math.min(100, opinion.trust + bonus),
+    respect: Math.min(100, opinion.respect + bonus) };
+}
+
+/** A camp consumes real inventory; no repeated healing or food creation on each tick. */
+export function campMeal(actor: Actor): Actor {
+  if ((actor.inventory?.['raw-meat'] ?? 0) <= 0) return actor;
+  return { ...actor, inventory: { ...actor.inventory, 'raw-meat': actor.inventory!['raw-meat']! - 1,
+    'cooked-meat': (actor.inventory?.['cooked-meat'] ?? 0) + 1 } };
+}
+
+export function campEat(actor: Actor): Actor {
+  if ((actor.inventory?.['cooked-meat'] ?? 0) <= 0) return actor;
+  return { ...actor, inventory: { ...actor.inventory, 'cooked-meat': actor.inventory!['cooked-meat']! - 1 },
+    needs: { ...actor.needs, food: Math.max(0, actor.needs.food - 45) } };
+}
+
+export function campRest(actor: Actor): Actor {
+  if (!actor.health || actor.health.state === 'dead' || actor.health.state === 'downed' || actor.health.current <= 0) return actor;
+  const current = Math.min(actor.health.max, actor.health.current + 1);
+  return { ...actor, health: { ...actor.health, current, state: current === actor.health.max ? 'healthy' : 'wounded' },
+    needs: { ...actor.needs, rest: Math.max(0, actor.needs.rest - 40), social: Math.max(0, actor.needs.social - 15) },
+    mood: { ...actor.mood, stress: Math.max(0, actor.mood.stress - 10) } };
+}
