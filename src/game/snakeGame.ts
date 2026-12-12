@@ -434,7 +434,7 @@ import {
 } from '../world/regionalLaw.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { encounterText } from '../npcs/encounterText.js';
-import { campMeal, campEat, campRest, personalReport, reportKey, canHearPersonalReport,
+import { ambientCampfire, campMeal, campEat, campRest, personalReport, reportKey, canHearPersonalReport,
   makePersonalReportMemory, opinionAfterReport } from '../npcs/encounterSocial.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -16732,7 +16732,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canActorCasuallySocialize(actor: Actor): boolean {
-    if (actor.goal?.kind === 'travelToRoom') return false;
+    if (actor.goal?.kind === 'travelToRoom' || actor.flags.ambientKind === 'camp') return false;
     if (
       !actorCanSpeakNow(actor) ||
       actor.flags.regionalLawPlayerId ||
@@ -27501,7 +27501,11 @@ export class SnakeGame implements QuestRuntime {
     const localX = head.x - roomX * this.config.grid.cols;
     const localY = head.y - roomY * this.config.grid.rows;
     const tile = room.layout[localY]?.[localX];
-    return tile === 'F' ? 'campfire' : null;
+    if (tile === 'F') return 'campfire';
+    return this.actors.getActorsInRoom(room.id).some((actor) => {
+      const fire = ambientCampfire(actor, room.id);
+      return fire && manhattanDistance(fire, { x: localX, y: localY }) <= 1;
+    }) ? 'campfire' : null;
   }
 
   playTapasMinigame(choiceId: 'bravas' | 'pan-con-tomate' | 'croquetas'): {
@@ -31867,18 +31871,23 @@ export class SnakeGame implements QuestRuntime {
     const first = this.findEncounterSpawn(room.id);
     if (!first || this.enemies.getEnemiesInRoom(room.id).some((e) => manhattanDistance(e.position, first) === 0) ||
         this.animals.getAnimalsInRoom(room.id).some((a) => manhattanDistance(a.position, first) === 0)) return false;
-    const second = [{ x: first.x + 2, y: first.y }, { x: first.x - 2, y: first.y },
-      { x: first.x, y: first.y + 2 }, { x: first.x, y: first.y - 2 }]
-      .find((p) => this.isWalkableUnoccupiedActorTile(room, p) && !this.isPlayerBodyAtLocal(room.id, p) &&
-        !this.enemies.getEnemiesInRoom(room.id).some((e) => manhattanDistance(e.position, p) === 0) &&
-        !this.animals.getAnimalsInRoom(room.id).some((a) => manhattanDistance(a.position, p) === 0) &&
-        ![room.apple, room.treasure, room.powerup].some((item) => item && manhattanDistance(item, p) === 0));
-    if (!second) return false;
+    const safeCampTile = (p: Vector2Like): boolean => this.isWalkableUnoccupiedActorTile(room, p) &&
+      !this.isPlayerBodyAtLocal(room.id, p) &&
+      !this.enemies.getEnemiesInRoom(room.id).some((enemy) =>
+        (enemy.body?.length ? enemy.body : [enemy.position]).some((part) => manhattanDistance(part, p) === 0)) &&
+      !this.animals.getAnimalsInRoom(room.id).some((animal) => manhattanDistance(animal.position, p) === 0) &&
+      ![room.apple, room.treasure, room.powerup].some((item) => item && manhattanDistance(item, p) === 0);
     const phase = this.getAtmosphereState().dayPhase;
     const kinds = phase === 'night' || phase === 'dusk'
       ? (['robbery', 'duel', 'travelers', 'camp', 'camp'] as const)
       : (['robbery', 'duel', 'travelers', 'camp'] as const);
     const kind = kinds[Math.min(kinds.length - 1, Math.floor(this._rng() * kinds.length))]!;
+    const second = [{ x: first.x + 2, y: first.y }, { x: first.x - 2, y: first.y },
+      { x: first.x, y: first.y + 2 }, { x: first.x, y: first.y - 2 }]
+      .find((p) => safeCampTile(p) && (kind !== 'camp' ||
+        safeCampTile({ x: (first.x + p.x) / 2, y: (first.y + p.y) / 2 })));
+    if (!second) return false;
+    const campfire = kind === 'camp' ? { x: (first.x + second.x) / 2, y: (first.y + second.y) / 2 } : undefined;
     const id = `ambient:${room.id}:${now}:${this.getLocalPlayerId()}`;
     const lines = kind === 'robbery' ? ['Hand over that potion!', 'I need it for the road!'] :
       kind === 'duel' ? ['First one to yield buys dinner.', 'Fine. Nothing below the belt.'] :
@@ -31904,7 +31913,8 @@ export class SnakeGame implements QuestRuntime {
         inventory: kind === 'robbery' && index === 1
           ? { ...current.inventory, 'healing-potion': 1 }
           : kind === 'camp' ? { ...current.inventory, 'raw-meat': 1 } : current.inventory,
-        flags: { ...current.flags, ambientCampPhase: kind === 'camp' ? 0 : undefined, ambientEncounterId: id, ambientKind: kind,
+        flags: { ...current.flags, ambientCampPhase: kind === 'camp' ? 0 : undefined,
+          ambientCampfire: index === 0 ? campfire : undefined, ambientEncounterId: id, ambientKind: kind,
           ambientPartnerId: `${id}:${1 - index}`, ambientStartsAtMs: now + 5_000,
           ambientEndsAtMs: now + 60_000, ambientIndex: index },
         relationships: kind === 'travelers' || kind === 'camp' || kind === 'duel'
@@ -32041,7 +32051,7 @@ export class SnakeGame implements QuestRuntime {
           Number(this.getFlag<number>('timeMs') ?? 0);
       this.actors.registry.update(current.id, (entry) => ({
         ...(finishedRest ? campRest(entry) : entry),
-        flags: { ...entry.flags, ambientCampPhase: undefined, ambientEncounterId: undefined, ambientPartnerId: undefined,
+        flags: { ...entry.flags, ambientCampPhase: undefined, ambientCampfire: undefined, ambientEncounterId: undefined, ambientPartnerId: undefined,
           ambientEndsAtMs: undefined, ambientStartsAtMs: undefined, ambientKind: undefined, ambientIndex: undefined },
         memory: [...entry.memory, {
           id: `ambient-memory:${String(current.flags.ambientEncounterId)}`, type: `ambient-${kind}`,
