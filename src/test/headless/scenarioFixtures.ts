@@ -112,31 +112,49 @@ export function offsetPosition(position: { x: number; y: number }, dx: number, d
   return { x: position.x + dx, y: position.y + dy };
 }
 
+interface TownDoorSearch {
+  templateId?: LayerEntrance['templateId'];
+  radius?: number;
+  includeLocked?: boolean;
+}
+
 export function findGeneratedTownDoor(
   scenario: HeadlessScenario,
-  options: {
-    templateId?: LayerEntrance['templateId'];
-    radius?: number;
-    includeLocked?: boolean;
-  } = {},
+  options: TownDoorSearch = {},
 ): { room: RoomSnapshot; entrance: LayerEntrance } {
-  const radius = options.radius ?? 8;
-  for (let y = -radius; y <= radius; y += 1) {
-    for (let x = -radius; x <= radius; x += 1) {
-      const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
-      if (!room) continue;
-      const entrance = room.layerEntrances?.find(
-        (entry) =>
-          entry.kind === 'townInterior' &&
-          (options.includeLocked || !entry.locked) &&
-          (!options.templateId || entry.templateId === options.templateId),
-      );
-      if (room.town && entrance) {
-        return { room, entrance };
+  return findGeneratedTownDoors(scenario, options, 1)[0]!;
+}
+
+/** Optional services may be several towns away. Visit each district at most once. */
+export function findGeneratedTownDoors(
+  scenario: HeadlessScenario,
+  options: TownDoorSearch,
+  count: number,
+) {
+  const limit = options.radius ?? 48;
+  const matches = [];
+  for (let radius = 0; radius <= limit; radius++) {
+    for (let y = -radius; y <= radius; y++) {
+      for (let x = -radius; x <= radius; x++) {
+        if (Math.max(Math.abs(x), Math.abs(y)) !== radius) continue;
+        const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
+        if (!room?.town) continue;
+        for (const entrance of room.layerEntrances ?? []) {
+          if (
+            entrance.kind !== 'townInterior' ||
+            (!options.includeLocked && entrance.locked) ||
+            (options.templateId && entrance.templateId !== options.templateId)
+          )
+            continue;
+          matches.push({ room, entrance });
+          if (matches.length === count) return matches;
+        }
       }
     }
   }
-  throw new Error(`No generated town door found within radius ${radius}.`);
+  throw new Error(
+    `Found ${matches.length} of ${count} ${options.templateId ?? 'town'} doors within radius ${limit}.`,
+  );
 }
 
 export function adjacentWalkableTile(

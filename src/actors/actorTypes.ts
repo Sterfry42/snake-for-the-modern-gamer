@@ -25,6 +25,7 @@ export type ActorKind =
 
 export type ActorRole =
   | 'resident'
+  | 'beggar'
   | 'shopkeeper'
   | 'equipmentMerchant'
   | 'potionMaker'

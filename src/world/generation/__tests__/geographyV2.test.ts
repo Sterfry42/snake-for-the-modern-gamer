@@ -73,7 +73,7 @@ function collect(resolver: TerrainFormationResolver, left = 12, top = 12) {
 describe('geography version 2', () => {
   it('samples bounded continuous regional fields and biases biome palettes without excluding other families', () => {
     const seed = 'geography-field';
-    const identity = createWorldGenerationIdentity(seed);
+    const identity = createWorldGenerationIdentity(seed, 2);
     expect(identity.terrainVersion).toBe(2);
     const field = new GeographyField(identity, flatBiome(seed));
     const same = new GeographyField(identity, flatBiome(seed));
@@ -470,7 +470,7 @@ describe('geography version 2', () => {
 
   it('selects whole town sites outside the immutable geography plan', () => {
     const seed = 'geography-town-sites';
-    const identity = createWorldGenerationIdentity(seed);
+    const identity = createWorldGenerationIdentity(seed, 2);
     const biome = flatBiome(seed);
     const geography = createLandscapeResolver(grid, biome, identity);
     const towns = new MultiRoomStructureResolver(identity, biome, grid, geography);

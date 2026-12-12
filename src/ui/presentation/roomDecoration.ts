@@ -48,6 +48,16 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  if (room.town?.modularPlan && !room.layer) {
+    const feature = room.town.modularPlan.features.find(
+      (entry) => entry.roomId === room.id && inside(entry.bounds, x, y),
+    );
+    if (feature?.kind === 'graveyard' && tile === 'M')
+      return prop('headstone', room.backgroundColor);
+    if (feature?.kind === 'garden' && tile === 'P') return prop('lavender', DIRT);
+    if (feature?.kind === 'stalls' && tile === 'S') return prop('marketStall', STONE);
+    if (feature?.kind === 'detention' && tile === 'M') return prop('documents', STONE);
+  }
   // Transit entrances have dedicated top-down artwork; never render a couch on the coaster.
   if (
     room.rollercoasterStation &&
@@ -291,7 +301,7 @@ export function roomDecorationAt(
 
   if (room.town && !room.layer) {
     const district = room.town.districtByRoomId[room.id];
-    if (tile === 'P' && district === 'residentialStreet') {
+    if (!room.town.modularPlan && tile === 'P' && district === 'residentialStreet') {
       const width = room.layout[y].length;
       const centerY = Math.floor(room.layout.length / 2);
       const upper = y === 3 && ((x >= 2 && x <= 13) || (x >= width - 14 && x <= width - 3));
@@ -303,6 +313,7 @@ export function roomDecorationAt(
       (b) => b.roomId === room.id && inside(b.bounds, x, y),
     );
     if (building && tile === 'R') return prop('window', STONE);
+    if (room.town.modularPlan && building && tile === 'S') return prop(null, STONE);
     // Exterior building fill remains an abstract footprint, not rows of furniture.
     if (building && tile === 'M') {
       const signs: Partial<Record<typeof building.kind, StructurePropVariant>> = {
@@ -401,6 +412,8 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
       ? [
           room.town.districtByRoomId[room.id],
           room.town.buildings.filter((b) => b.roomId === room.id).map((b) => [b.kind, b.bounds]),
+          room.town.modularPlan?.features.filter((feature) => feature.roomId === room.id),
+          room.town.modularPlan?.landmark,
         ]
       : undefined;
   const fields = [

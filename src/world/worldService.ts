@@ -1808,8 +1808,11 @@ function townInteriorResidentsForBuilding(
     case 'mapper':
     case 'wizardShop':
     case 'inn':
-    case 'residentialHome':
       return owner ? [owner] : [];
+    case 'residentialHome':
+      // Modular households use the actor schedule/presence system, not a
+      // fabricated interior work post for the owner.
+      return town.modularPlan ? [] : owner ? [owner] : [];
     case 'tavern': {
       const roles = new Set(['bartender', 'cardDealer', 'questGiver']);
       const social = town.residents.filter((resident) => roles.has(resident.role));

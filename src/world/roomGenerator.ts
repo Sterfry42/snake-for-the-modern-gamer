@@ -249,12 +249,16 @@ export class RoomGenerator implements RoomGenerationOperations {
     const layout = context.canvas.toRows();
     const formation = context.terrainFormation;
     const chasm =
-      this.geographyFirst &&
-      !townRoom &&
-      parseCoordinateRoomId(context.roomId)?.z === 0 &&
-      formation?.waterCells
-        ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
-        : undefined;
+      context.town?.modularPlan?.landmark?.kind === 'chasm' &&
+      context.town.physicalRoomIds.includes(context.roomId) &&
+      layout.some((row) => row.includes('~'))
+        ? { mask: layout.map((row) => [...row].map((tile) => (tile === '~' ? '1' : '0')).join('')) }
+        : this.geographyFirst &&
+            !townRoom &&
+            parseCoordinateRoomId(context.roomId)?.z === 0 &&
+            formation?.waterCells
+          ? buildChasmTerrain(formation.metadata.id, formation.waterCells, layout)
+          : undefined;
     const vegetation = context.vegetation.filter(
       (entry) => !entry.ambientTree || context.layout[entry.y]?.[entry.x] === '#',
     );
@@ -297,7 +301,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       molemanDigSite: townRoom ? undefined : context.molemanDigSite,
       lavenderFarm: townRoom ? undefined : context.lavenderFarm,
       cheeseShop: townRoom ? undefined : context.cheeseShop,
-      garage: townRoom ? undefined : context.garage,
+      garage: townRoom && !context.town?.modularPlan ? undefined : context.garage,
       bulletTrainStation: context.bulletTrainStation,
       rollercoasterStation: context.rollercoasterStation,
       temperatureReliefs: townRoom ? undefined : context.temperatureReliefs,
