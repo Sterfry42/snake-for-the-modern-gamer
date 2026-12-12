@@ -1781,6 +1781,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'wizardShop':
       return 'marketStreet';
     case 'townHall':
+    case 'jail':
       return 'townCenter';
     case 'inn':
       return 'tavernInterior';
@@ -1820,6 +1821,8 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'jail':
+      return [];
     case 'townHall': {
       const roles = new Set(['civicOfficial', 'scribe']);
       const officials = town.residents.filter((resident) => roles.has(resident.role));
@@ -1896,6 +1899,13 @@ function townInteriorPalette(
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
       };
+    case 'jail':
+      return {
+        title: titleOverride ?? 'Jail',
+        backgroundColor: 0x161b20,
+        wallColor: 0x3c454a,
+        wallOutlineColor: 0x939fa3,
+      };
     case 'townHall':
       return {
         title: titleOverride ?? 'Town Hall',
@@ -1936,6 +1946,7 @@ function townInteriorBounds(
   switch (templateId) {
     case 'tavern':
     case 'thievesGuild':
+    case 'jail':
       return full;
     case 'generalStore':
     case 'butcherShop':
@@ -2017,6 +2028,21 @@ function stampTownInteriorTemplate(
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
       break;
+    case 'jail': {
+      // Closed holding cells and a walkable public corridor. No arrest state yet.
+      const cellWidth = Math.floor((bounds.width - 2) / 3);
+      const cellFront = top + Math.floor(bounds.height / 2);
+      for (let index = 0; index < 3; index += 1) {
+        const cellLeft = left + 1 + index * cellWidth;
+        fillTile(cellLeft, cellFront, cellWidth, 1, '#');
+        if (index > 0) fillTile(cellLeft, top + 1, 1, cellFront - top, '#');
+        setTile(cellLeft + 2, top + 2, 'B');
+        setTile(cellLeft + 2, top + 4, 'L');
+      }
+      fillTile(left + 2, bottom - 4, 3, 1, 'A');
+      setTile(right - 3, bottom - 4, 'S');
+      break;
+    }
     case 'townHall':
       fillTile(left + 2, top + 2, bounds.width - 4, 1, 'A');
       fillTile(centerX - 5, centerY - 2, 10, 2, 'S');
@@ -2072,6 +2098,8 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'jail':
+      return [];
     case 'inn':
       return [{ x: centerX, y: bounds.top + 5 }];
     case 'residentialHome':

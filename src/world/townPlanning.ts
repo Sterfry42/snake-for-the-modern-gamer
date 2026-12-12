@@ -4,7 +4,16 @@ import { parseCoordinateRoomId } from './roomAddress.js';
 import type { TownBuilding, TownStructure } from './town.js';
 import type { RoomArea } from './types.js';
 
-export type TownOutdoorKind = 'garden' | 'graveyard' | 'stalls' | 'detention' | 'garage';
+export type TownOutdoorKind =
+  | 'garden'
+  | 'graveyard'
+  | 'stalls'
+  | 'detention'
+  | 'garage'
+  | 'park'
+  | 'ruins'
+  | 'construction'
+  | 'vacant';
 export interface TownOutdoorFeature {
   roomId: string;
   kind: TownOutdoorKind;
@@ -283,7 +292,7 @@ export function planModularTown(
   const hall = buildings.find((building) => building.kind === 'townHall');
   if (hall) plan.board = { roomId: hall.roomId, x: cx + 3, y: cy - 2 };
 
-  // Detention is a reserved civic holding area, not a new arrest system.
+  // The jail is a civic interior; arrests remain a separate future mechanic.
   const placeFeature = (kind: TownOutdoorKind, preferred: TownBuilding['district']) => {
     const candidates = lots
       .filter(
@@ -301,7 +310,24 @@ export function planModularTown(
     plan.features.push({ kind, roomId: lot.roomId, bounds, facesSouth: lot.facesSouth });
     return true;
   };
-  if (!placeFeature('detention', 'townCenter')) throw new Error(`No detention lot in ${town.id}`);
+  const jail: TownBuilding = {
+    id: `${town.id}:building:jail`,
+    townId: town.id,
+    district: 'townCenter',
+    roomId: town.entranceRoomId,
+    kind: 'jail',
+    displayName: `${town.name} Jail`,
+    shortLabel: 'Jail',
+    interiorTitle: `${town.name} Jail`,
+    doorLabel: 'Enter Jail',
+    doorKind: 'civicDoor',
+    door: { x: 0, y: 0 },
+    bounds: { left: 0, top: 0, width: 9, height: 7 },
+    templateId: 'jail',
+    enterable: true,
+    publicAccess: true,
+  };
+  if (!takeLot(jail)) throw new Error(`No jail lot in ${town.id}`);
   const inventoryRng = createRng(`${town.id}:inventory:v1`);
   const garageChance = [0.2, 0.45, 0.75][tier]!;
   if (createRng(`${town.id}:garage:v1`)() < garageChance) placeFeature('garage', 'marketStreet');
@@ -329,6 +355,33 @@ export function planModularTown(
     ['graveyard', [0.25, 0.45, 0.65], 'residentialStreet'],
   ] as const) {
     if (inventoryRng() < chances[tier]) placeFeature(kind, district);
+  }
+  // Account for every buildable lot without forcing identical shops in every town.
+  // A deliberately vacant parcel still receives visible ground treatment.
+  const infillRng = createRng(`${town.id}:infill:v1`);
+  const extraHomeTemplate = homes[0];
+  let infillHome = 0;
+  while (lots.length > 0) {
+    const lot = lots[0]!;
+    const roll = infillRng();
+    if (extraHomeTemplate && lot.district === 'residentialStreet' && roll < 0.35) {
+      const id = `${town.id}:building:home-infill-${infillHome++}`;
+      if (takeLot({
+        ...extraHomeTemplate,
+        id,
+        displayName: 'Residence',
+        interiorTitle: 'Town Home',
+        ownerResidentId: undefined,
+        ownerResidentRole: 'resident',
+      })) continue;
+    }
+    lots.shift();
+    const kind: TownOutdoorKind =
+      roll < 0.05 ? 'vacant' :
+      roll < 0.20 ? 'construction' :
+      roll < 0.35 ? 'ruins' :
+      lot.district === 'residentialStreet' && roll < 0.65 ? 'garden' : 'park';
+    plan.features.push({ kind, roomId: lot.roomId, bounds: { ...lot.bounds }, facesSouth: lot.facesSouth });
   }
   const guild = town.buildings.find((building) => building.kind === 'guildAccess');
   if (guild) {

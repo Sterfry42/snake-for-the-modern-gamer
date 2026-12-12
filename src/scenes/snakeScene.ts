@@ -1312,6 +1312,7 @@ export default class SnakeScene extends Phaser.Scene {
   private surveyAnimating = false;
   private surveyRooms: readonly RoomRenderEntry[] = [];
   private aircraftGraphics: Phaser.GameObjects.Graphics | null = null;
+  private groundVehicleGraphics: Phaser.GameObjects.Graphics | null = null;
   private unsubscribeSnapshot: (() => void) | null = null;
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
@@ -7568,6 +7569,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.longshotScopeKey = '';
     this.aircraftGraphics?.destroy();
     this.aircraftGraphics = null;
+    this.groundVehicleGraphics?.destroy();
+    this.groundVehicleGraphics = null;
     this.surveyViewportTool = null;
     this.surveyScale = 1;
     this.surveyRooms = [];
@@ -12086,6 +12089,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.titleVisible) {
       this.graphics?.clear();
       this.aircraftGraphics?.clear();
+    this.groundVehicleGraphics?.clear();
       this.longshotScope?.setVisible(false);
       this.longshotScopeKey = '';
       this.questHud?.setVisible(false);
@@ -14308,6 +14312,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (predictedMovement) this.gameConnection.recordMovementFrame?.(direction);
     this.drawStructurePlacementPreview(!binocularsView && !firstPersonRendered);
     this.aircraftGraphics?.clear();
+    this.groundVehicleGraphics?.clear();
     if (!firstPersonRendered) {
       if (binocularsView) {
         for (const entry of binocularsView.rooms) {
@@ -17070,9 +17075,9 @@ export default class SnakeScene extends Phaser.Scene {
       this.drawHelicopter(car, occupied || Boolean(car.policeAirborne), center, scale);
       return;
     }
-    const width = CAR_WIDTH_TILES * cell;
-    const height = CAR_HEIGHT_TILES * cell;
-    const g = this.graphics;
+    const width = CAR_WIDTH_TILES * cell * scale;
+    const height = CAR_HEIGHT_TILES * cell * scale;
+    const g = this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
     const impactPulse =
       occupied && this.time.now - this.carLastCollisionFxAtMs < 160
         ? 1 + (160 - (this.time.now - this.carLastCollisionFxAtMs)) / 640
@@ -17082,7 +17087,7 @@ export default class SnakeScene extends Phaser.Scene {
     const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : normalBodyColor;
     const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
     g.save();
-    g.translateCanvas(center.x, center.y);
+    g.translateCanvas(center.x * scale, center.y * scale);
     g.rotateCanvas(car.angle);
     g.fillStyle(0x000000, 0.25);
     g.fillEllipse(0, height * 0.04, width * 1.18, height * 1.04);
@@ -22530,7 +22535,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.paused = false;
       return;
     }
-    const variant = getDigSiteVariant(digSite.variantId);
     this.paused = true;
     this.skillTree.hideOverlay();
     const options: NormalizedChoiceOption[] = [
@@ -22545,11 +22549,6 @@ export default class SnakeScene extends Phaser.Scene {
         description: tArchaeology('talkDescription'),
       },
       {
-        id: 'date',
-        title: tArchaeology('bondTitle'),
-        description: tArchaeology('bondDescription'),
-      },
-      {
         id: 'leave',
         title: tArchaeology('leaveTitle'),
         description: tArchaeology('leaveDescription'),
@@ -22561,27 +22560,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (id === 'talk') {
-        this.showQuestDialogue(
-          digSite.foreman.name,
-          [
-            `"${variant.foremanLine}"`,
-            `"${tArchaeology('foremanHowTo')}"`,
-            `"${tArchaeology('foremanOddFind')}"`,
-          ],
-          {
-            onAccept: () => {
-              this.closeQuestPopup();
-              this.paused = false;
-            },
-          },
-          { acceptLabel: tArchaeology('back'), nextLabel: tArchaeology('more') },
-          { portraitId: 'moleman-foreman' },
-        );
-        return;
-      }
-      if (id === 'date') {
-        const profile = this.getMolemanRelationshipProfile(room);
-        this.showRelationshipRoot(profile);
+        void this.showRelationshipRoot(this.getMolemanRelationshipProfile(room));
         return;
       }
       this.paused = false;
@@ -25694,7 +25673,7 @@ export default class SnakeScene extends Phaser.Scene {
               )
             : textures[prop.kind];
         this.ensureVillageResidentSprite(propIndex++)
-          .setDepth(24)
+          .setDepth(prop.kind === 'body' || prop.kind === 'grave' ? 21 : 24)
           .setTexture(texture)
           .setPosition(
             (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,

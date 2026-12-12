@@ -269,6 +269,7 @@ import {
 } from '../archipelago/archipelagoCheckManifest.js';
 import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
 import type { CatchEntry } from '../fishing/types.js';
+import { pickNpcName } from '../npcs/npcNames.js';
 import {
   chooseWandererEncounter,
   getEncounterPages,
@@ -12926,7 +12927,7 @@ export class SnakeGame implements QuestRuntime {
         this.enemies.spawnHostileNpc(
           room.id,
           position,
-          raider?.displayName ?? `Raid Bandit ${index + 1}`,
+          raider?.displayName ?? pickNpcName('thief', createRng(actorId)),
           raider?.health?.max ?? 1,
           idSuffix,
           raider?.health?.current ?? 1,
@@ -13132,7 +13133,13 @@ export class SnakeGame implements QuestRuntime {
             source: 'witnessed' as const,
             intensity: aftermath.severity,
             roomId: room.id,
-            tags: ['bandit', 'raid', 'aftermath'],
+            tags: [
+              'bandit',
+              'raid',
+              'aftermath',
+              ...(state.banditsEaten > 0 ? ['raid-player-ate-attackers'] :
+                state.banditsKilled > 0 ? ['raid-player-defended'] : []),
+            ],
             createdAtRoomNumber: this.getRoomsVisitedCount(),
           },
         ].slice(current.thickness === 'thick' ? -40 : current.thickness === 'medium' ? -20 : -6),

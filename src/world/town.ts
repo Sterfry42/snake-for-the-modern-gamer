@@ -282,6 +282,7 @@ export type TownBuildingKind =
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'jail'
   | 'residentialHome'
   | 'guildAccess';
 
@@ -1437,6 +1438,9 @@ export function townPublicPointsOfInterest(room: RoomSnapshot): string[] {
     else if (feature.kind === 'graveyard') labels.push('Graveyard');
     else if (feature.kind === 'garage') labels.push('Garage');
     else if (feature.kind === 'detention') labels.push('Guard holding area');
+    else if (feature.kind === 'park') labels.push('Public garden');
+    else if (feature.kind === 'ruins') labels.push('Abandoned ruins');
+    else if (feature.kind === 'construction') labels.push('Construction site');
   }
   if (town.modularPlan?.courtyardRoomId === room.id) labels.push('Public courtyard');
   return [...new Set(labels)];
@@ -2436,7 +2440,18 @@ export function createTownDistrictRoom(args: {
             setTile(layout, x, y, (x - left) % 3 === 1 && (y - top) % 2 === 0 ? 'M' : '.');
           else if (feature.kind === 'stalls')
             setTile(layout, x, y, (x - left) % 3 === 1 && y === top + 1 ? 'S' : '.');
-          else if (feature.kind === 'detention') {
+          else if (feature.kind === 'park') {
+            const border = x === left || x === left + width - 1 || y === top || y === top + height - 1;
+            setTile(layout, x, y, border && (x + y) % 4 === 0 ? 'P' : 'E');
+          } else if (feature.kind === 'ruins') {
+            const brokenWall = (x === left + 1 || y === top + 1) && (x + y) % 4 !== 0;
+            setTile(layout, x, y, brokenWall ? '#' : 'E');
+          } else if (feature.kind === 'construction') {
+            const foundation = (x === left + 1 || y === top + 1) && (x + y) % 3 !== 0;
+            setTile(layout, x, y, foundation ? 'S' : 'W');
+          } else if (feature.kind === 'vacant') {
+            setTile(layout, x, y, 'W');
+          } else if (feature.kind === 'detention') {
             const edge =
               y === top || y === top + height - 1 || x === left || x === left + width - 1;
             const gateY = feature.facesSouth ? top + height - 1 : top;

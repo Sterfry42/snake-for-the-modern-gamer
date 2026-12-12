@@ -12,6 +12,7 @@ export type LayerTemplateId =
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'jail'
   | 'residentialHome';
 
 export type TownDoorKind =
