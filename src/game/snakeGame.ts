@@ -13994,7 +13994,9 @@ export class SnakeGame implements QuestRuntime {
       const encounterActor = this.actors.getActor(actorId);
       addCandidate({
         profile: {
-          id: encounter.personalActorId ? (encounterActor ? this.createActorBodyProfile(encounterActor, room.id).id : actorId) : encounter.relationshipId ?? `wanderer:${encounter.id}`,
+          id: encounter.personalActorId || encounter.procedural
+            ? (encounterActor ? this.createActorBodyProfile(encounterActor, room.id).id : actorId)
+            : encounter.relationshipId ?? `wanderer:${encounter.id}`,
           actorId,
           displayName: encounter.name,
           species: encounterActor ? this.createActorBodyProfile(encounterActor, room.id).species : 'human',
@@ -23849,13 +23851,42 @@ export class SnakeGame implements QuestRuntime {
       return { kind: 'none', accepted: false };
     }
     this.creditKarmaConversation(`wanderer:${encounter.id}`);
+    if (encounter.procedural && accept) {
+      const visitor = encounter.actorId ? this.actors.getActor(encounter.actorId) : undefined;
+      if (!visitor || visitor.health?.state === 'dead' || visitor.flags.dead) {
+        accept = false;
+      } else if (encounter.priceScore && this.getScore() < encounter.priceScore) {
+        accept = false;
+        this.setFlag('ui.questInteraction', { message: 'Not enough score for this purchase.' });
+      } else if (encounter.requestedItemId && !this.inventory.removeItem(encounter.requestedItemId, 1)) {
+        accept = false;
+        this.setFlag('ui.questInteraction', { message: 'You do not have the requested item.' });
+      } else {
+        if (encounter.priceScore) this.addScore(-encounter.priceScore);
+        if (encounter.requestedItemId === 'healing-potion') {
+          this.actors.registry.update(visitor.id, (actor) => ({
+            ...actor,
+            health: { current: actor.health?.max ?? 3, max: actor.health?.max ?? 3, state: 'healthy' },
+            mood: { ...actor.mood, trust: Math.min(100, actor.mood.trust + 35),
+              affection: Math.min(100, actor.mood.affection + 25) },
+            memory: [...actor.memory, {
+              id: `personal-aid:${actor.id}:${this.getAtmosphereState().worldDay}`,
+              type: 'player-aid', summary: 'The player gave me a healing potion when I was injured.',
+              source: 'personal', intensity: 70, roomId: encounter.roomId, tags: ['help', 'healing', 'gratitude'],
+              createdAtRoomNumber: this.getRoomsVisitedCount(),
+            }].slice(-32),
+          }));
+          this.setFlag('ui.questInteraction', { message: `${visitor.displayName}: Thank you. I owe you one.` });
+        }
+      }
+    }
     this.setFlag('npc.randomEncounter', undefined);
     this.setFlag('npc.randomEncounter.prompted', undefined);
     this.setFlag('npc.randomEncounter.promptToken', undefined);
     this.setFlag('npc.randomEncounter.revealAtMs', undefined);
     if (encounter.actorId) {
       const visitingActor = this.actors.getActor(encounter.actorId);
-      this.removeNpcBody(encounter.personalActorId && visitingActor
+      this.removeNpcBody((encounter.personalActorId || encounter.procedural) && visitingActor
         ? this.createActorBodyProfile(visitingActor, encounter.roomId).id
         : encounter.relationshipId ?? `wanderer:${encounter.id}`);
       this.actors.registry.update(encounter.actorId, (actor) => ({
@@ -23932,6 +23963,14 @@ export class SnakeGame implements QuestRuntime {
         color: rel.color,
       });
       return { kind: 'flavor', accepted: accept };
+    }
+    if (encounter.actorId) {
+      const visitor = this.actors.registry.update(encounter.actorId, (actor) => ({ ...actor, knownToPlayer: true }));
+      if (visitor) {
+        const key = `npc.personal.history.${visitor.id}`;
+        this.setFlag(key, recordPersonalMeeting(this.getFlag<PersonalHistory>(key), this.getAtmosphereState().worldDay,
+          encounter.roomId, personalDisposition(visitor, this.getLocalPlayerId())));
+      }
     }
     this.recordWandererOutcome(encounter.id, accept);
     if (!accept) {
@@ -31655,7 +31694,7 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const roomsVisited = Number(this.getFlag<number>('roomsVisited') ?? this.visitedRooms.size);
-    const encounter = chooseWandererEncounter(this._rng, {
+    const template = chooseWandererEncounter(this._rng, {
       roomsVisited,
       zoneTags: getRoomEncounterTags(roomId),
       biomeId: room.biomeId,
@@ -31668,13 +31707,18 @@ export class SnakeGame implements QuestRuntime {
       history: this.wandererHistory,
       recentIds: this.getFlag<string[]>('npc.encounter.recentIds') ?? [],
     });
-    if (!encounter) {
-      return;
-    }
+    if (!template) return;
+    const history = this.wandererHistory.get(template.id);
+    const instanceKey = template.procedural ? `${template.id}:${(history?.seen ?? 0) + 1}` : template.id;
+    const encounter = template.procedural
+      ? { ...template, name: pickNpcName(template.procedural.archetype, createRng(instanceKey)) }
+      : template;
+    const previousActor = this.actors.getActor(actorIdForWanderer(instanceKey));
+    if (previousActor?.health?.state === 'dead' || previousActor?.flags.dead ||
+        (previousActor?.currentRoomId && this.getPlayers().some((player) =>
+          isPlayerInWorld(player) && player.snake.currentRoomId === previousActor.currentRoomId))) return;
     const spawn = this.findEncounterSpawn(roomId);
-    if (!spawn) {
-      return;
-    }
+    if (!spawn) return;
     if (
       encounter.id.startsWith('goblin-') &&
       this.getFactionAlignment('goblin-camps').standing === 'violent'
@@ -31686,7 +31730,6 @@ export class SnakeGame implements QuestRuntime {
       });
       return;
     }
-    const history = this.wandererHistory.get(encounter.id);
     this.recordWandererSeen(encounter.id);
     this.setFlag('npc.encounter.recentIds', [
       encounter.id,
@@ -31694,13 +31737,24 @@ export class SnakeGame implements QuestRuntime {
     ].slice(0, 8));
     this.lastWandererEncounterRoomCount = this.visitedRooms.size;
     const actor = this.actors.registry.ensureWandererActor({
-      actorId: actorIdForWanderer(encounter.id),
+      actorId: actorIdForWanderer(instanceKey),
       encounterId: encounter.id,
       displayName: encounter.name,
+      role: encounter.procedural?.role ?? (encounter.id.startsWith('goblin-') ? 'goblinMerchant' : undefined),
+      species: encounter.id.startsWith('goblin-') ? 'goblin' : 'human',
+      personality: encounter.procedural?.personality,
+      wounded: encounter.procedural?.wounded,
       roomId,
       portraitId: encounter.portraitId,
       createdAtRoomNumber: roomsVisited,
     });
+    if (previousActor?.currentRoomId) {
+      this.actorMaterializationDirtyRooms.add(previousActor.currentRoomId);
+      for (const body of this.getNpcBodiesInRoom(previousActor.currentRoomId)) {
+        if (body.actorId === actor.id) this.removeNpcBody(body.relationshipId);
+      }
+    }
+    this.actorMaterializationDirtyRooms.add(roomId);
     this.actors.setPresence(
       actor.id,
       createActorPresence({
@@ -31716,7 +31770,7 @@ export class SnakeGame implements QuestRuntime {
       priority: 55,
       roomId,
       reason: 'wanderer-encounter',
-    });
+    }, { replaceLowerPriority: true });
     this.actors.setActivity(
       actor.id,
       {

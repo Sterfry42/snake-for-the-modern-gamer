@@ -5,6 +5,8 @@ import { getWandererStats } from './wandererStats.js';
 import type { BiomeId } from '../world/biomes.js';
 import { i18n } from '../i18n/i18nManager.js';
 import type { CardId } from '../cards/cardGame.js';
+import type { ActorRole, ActorPersonalityTag } from '../actors/actorTypes.js';
+import type { NpcNameArchetype } from './npcNames.js';
 
 export type WandererEncounterKind = 'duel' | 'quest' | 'flavor';
 export type EncounterZoneTag = 'surface' | 'depths' | 'upper' | 'lower' | 'east' | 'west';
@@ -47,6 +49,14 @@ export interface WandererEncounter {
   startsCardGame?: boolean;
   departure?: 'leave' | 'stay';
   rewardItemId?: string;
+  priceScore?: number;
+  requestedItemId?: string;
+  procedural?: {
+    archetype: NpcNameArchetype;
+    role: ActorRole;
+    personality: ActorPersonalityTag[];
+    wounded?: boolean;
+  };
   personalActorId?: string;
   personalMotive?: 'concern' | 'reunion' | 'revenge-warning' | 'revenge';
 }
@@ -327,7 +337,13 @@ export function chooseWandererEncounter(
   rng: () => number,
   context: WandererEncounterSelectionContext,
 ): WandererEncounter | null {
-  const allEncounters = [...WANDERER_ENCOUNTERS, ...JADE_PEAK_ENCOUNTERS, ...PROVENCE_ENCOUNTERS, ...EVERYDAY_ENCOUNTERS];
+  const allEncounters = [
+    ...WANDERER_ENCOUNTERS,
+    ...JADE_PEAK_ENCOUNTERS,
+    ...PROVENCE_ENCOUNTERS,
+    ...EVERYDAY_ENCOUNTERS,
+    ...PROCEDURAL_ENCOUNTERS,
+  ];
   const candidates = allEncounters
     .filter((encounter) => {
       if (context.roomsVisited < encounter.minRoomsVisited) {
@@ -370,6 +386,7 @@ export function getEncounterPages(
   encounter: WandererEncounter,
   history: EncounterHistoryEntry | undefined,
 ): string[] {
+  if (encounter.procedural) return encounter.pages;
   const translation = i18n.getNpcEncounter(encounter.id);
 
   if ((history?.seen ?? 0) > 0 && encounter.repeatPages && encounter.repeatPages.length > 0) {
@@ -820,5 +837,106 @@ export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
     pages: ['"Hello! I\'m supposed to be handing out samples. Ran out about three rooms back."'],
     acceptLabel: 'Wish her luck',
     rejectLabel: 'No thanks',
+  },
+];
+
+/** The scenario ID controls repetition; each occurrence gets its own Actor ID. */
+export const PROCEDURAL_ENCOUNTERS: readonly WandererEncounter[] = [
+  {
+    id: 'procedural-injured-hunter',
+    name: 'Injured hunter',
+    kind: 'flavor',
+    weight: 0.8,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'hunter', personality: ['practical', 'kind'], wounded: true },
+    pages: [
+      '"Bloody bear. Thought it was asleep."',
+      '"You haven\'t got a healing potion, have you? I could use one."',
+    ],
+    acceptLabel: 'Give healing potion',
+    rejectLabel: 'Leave',
+    requestedItemId: 'healing-potion',
+  },
+  {
+    id: 'procedural-roadside-apothecary',
+    name: 'Traveling apothecary',
+    kind: 'flavor',
+    weight: 0.8,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: { archetype: 'merchant', role: 'potionMaker', personality: ['practical', 'greedy'] },
+    pages: [
+      '"Hello! Fancy a healing potion? Fifteen score. It\'s properly labeled and everything."',
+      '"Drink it when you\'re hurt. Not before. People keep doing that."',
+    ],
+    acceptLabel: 'Buy potion (15 score)',
+    rejectLabel: 'No thanks',
+    priceScore: 15,
+    rewardItemId: 'healing-potion',
+  },
+  {
+    id: 'procedural-spell-introduction',
+    name: 'Traveling wizard',
+    kind: 'flavor',
+    weight: 0.7,
+    minRoomsVisited: 4,
+    oneShot: true,
+    departure: 'leave',
+    procedural: { archetype: 'mystic', role: 'wizard', personality: ['sharp', 'practical'] },
+    pages: [
+      '"Ever wanted to set something on fire without getting close to it?"',
+      '"Here. Take this firebolt tome. Mind your mana, though. Learned that one the hard way."',
+    ],
+    acceptLabel: 'Take firebolt tome',
+    rejectLabel: 'No thanks',
+    rewardItemId: 'spell-tome-firebolt',
+  },
+  {
+    id: 'procedural-card-traveler',
+    name: 'Traveling card dealer',
+    kind: 'flavor',
+    weight: 0.6,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'merchant', role: 'cardDealer', personality: ['deadpan', 'greedy'] },
+    pages: [
+      '"I sell cards. Ten score for a random one. No peeking."',
+      '"You might get something excellent. You might get something deeply upsetting. That\'s cards."',
+    ],
+    acceptLabel: 'Buy card (10 score)',
+    rejectLabel: 'Pass',
+    priceScore: 10,
+    rewardCardId: 'random',
+  },
+  {
+    id: 'procedural-retired-guard',
+    name: 'Retired guard',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: { archetype: 'guard', role: 'resident', personality: ['lawful', 'cynical'] },
+    pages: [
+      '"No collar. Good. Haven\'t got the patience for royal business anymore."',
+      '"Off for a walk. Nobody can tell me where to stand these days."',
+    ],
+    acceptLabel: 'Wish them well',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'procedural-passing-fisher',
+    name: 'Traveling fisher',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'fisher', personality: ['deadpan', 'practical'] },
+    pages: [
+      '"Know anywhere good to fish around here?"',
+      '"Had three fish yesterday. Two of them got away and one turned out to be a shoe."',
+    ],
+    acceptLabel: 'Wish them luck',
+    rejectLabel: 'Leave',
   },
 ];

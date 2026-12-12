@@ -540,6 +540,10 @@ export interface EnsureRelationshipActorArgs {
 
 export interface EnsureWandererActorArgs {
   actorId?: string;
+  role?: ActorRole;
+  species?: ActorSpecies;
+  personality?: ActorPersonalityTag[];
+  wounded?: boolean;
   encounterId: string;
   displayName: string;
   roomId?: string;
