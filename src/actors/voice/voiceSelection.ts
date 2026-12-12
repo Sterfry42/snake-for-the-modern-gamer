@@ -38,3 +38,69 @@ export function selectVoiceCandidate<T, K>(
   const pool = rotation.length > 0 ? rotation : best;
   return pool[Math.floor(options.random() * pool.length)] ?? pool[0];
 }
+
+/** Normalize authored text, not the line ID, so copy-pasted variants share a cooldown. */
+export function voiceTextKey(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+interface DiverseVoiceOptions<T> {
+  group(choice: T): string;
+  text(choice: T): string;
+  score(choice: T): number;
+  recent?: readonly string[];
+  globalRecent?: readonly string[];
+  random(): number;
+}
+
+/**
+ * Ordinary conversation is a lottery over topics, then lines. A larger voice
+ * pack must not buy itself a larger share of conversations. Urgent reactions
+ * belong in a separate eligible pool chosen by the caller.
+ */
+export function selectDiverseVoice<T>(
+  choices: readonly T[],
+  options: DiverseVoiceOptions<T>,
+): T | undefined {
+  if (choices.length === 0) return undefined;
+  const recent = new Set(options.recent ?? []);
+  const globalRecent = new Set(options.globalRecent ?? []);
+  const fresh = choices.filter((choice) => !recent.has(voiceTextKey(options.text(choice))));
+  const pool = fresh.length > 0 ? fresh : choices;
+  const groups = new Map<string, Map<string, T>>();
+  for (const choice of pool) {
+    const group = options.group(choice);
+    const key = voiceTextKey(options.text(choice));
+    let entries = groups.get(group);
+    if (!entries) {
+      entries = new Map();
+      groups.set(group, entries);
+    }
+    const previous = entries.get(key);
+    if (!previous || options.score(choice) > options.score(previous)) entries.set(key, choice);
+  }
+  // A finite bounded weight, even for the weakest eligible candidate.
+  const weight = (choice: T): number =>
+    (1 + Math.max(0, Math.min(150, options.score(choice))) / 30) *
+    (globalRecent.has(voiceTextKey(options.text(choice))) ? 0.18 : 1);
+  const weightedGroups = [...groups.values()].map((entries) => {
+    const lines = [...entries.values()];
+    return { lines, weight: Math.max(...lines.map(weight)) };
+  });
+  const selectedGroup = weightedPick(weightedGroups, (group) => group.weight, options.random);
+  return selectedGroup && weightedPick(selectedGroup.lines, weight, options.random);
+}
+
+function weightedPick<T>(
+  values: readonly T[],
+  weight: (value: T) => number,
+  random: () => number,
+): T | undefined {
+  const total = values.reduce((sum, value) => sum + weight(value), 0);
+  let roll = random() * total;
+  for (const value of values) {
+    roll -= weight(value);
+    if (roll < 0) return value;
+  }
+  return values[values.length - 1];
+}
