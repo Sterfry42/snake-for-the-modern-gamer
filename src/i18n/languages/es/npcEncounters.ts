@@ -178,4 +178,179 @@ export const NPC_ENCOUNTERS_ES: NpcTranslations = {
     rejectLabel: 'No es mi tipo de agua',
     questId: 'fisherman',
   },
+  "road-survey": {
+    pages: ["\"¡Disculpa! Del uno al diez, ¿qué tan satisfecho estás con ser serpiente?\"","\"No hace falta explicarlo. Nos interesa sobre todo el número.\""],
+    acceptLabel: "Escuchar",
+    rejectLabel: "Seguir camino",
+  },
+  "wrong-maze": {
+    pages: ["\"¡Ah! Perdón. Me equivoqué de partida.\""],
+    acceptLabel: "Adiós",
+    rejectLabel: "Seguir camino",
+  },
+  "lawnmower": {
+    pages: ["\"¿Has visto a la Vieja Serpiente Sabia?\"","\"Me debe un cortacésped. Supuestamente. Mi mujer cree que se lo presté a otro.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "traveling-card-seller": {
+    pages: ["\"Vendo cartas. Muy portátiles. Especialmente útiles si no tienes bolsillos.\"","\"Toma una. Si te gusta, busca un vendedor en el pueblo.\""],
+    acceptLabel: "Tomar carta",
+    rejectLabel: "Seguir camino",
+  },
+  "apple-researcher": {
+    pages: ["\"Disculpa. ¿De verdad te GUSTAN las manzanas?\"","\"Perdón, estoy investigando. Nadie les pregunta a las serpientes.\""],
+    acceptLabel: "Escuchar",
+    rejectLabel: "Seguir camino",
+  },
+  "lost-tourist": {
+    pages: ["\"¿Por aquí se va a Provenza?\"","\"Mi marido dice que debimos girar a la izquierda hace unas diecisiete dimensiones.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "roadside-pilgrim": {
+    pages: ["\"¡Oh! Una serpiente que habla. Mi madre siempre dijo que conocería una.\"","\"También dijo que me casaría con un dentista. De momento, nada.\""],
+    acceptLabel: "Saludar",
+    rejectLabel: "Seguir camino",
+  },
+  "royal-servant": {
+    pages: ["\"¡Oh! ¡Una serpiente!\"","\"Perdón. Hace años que no hago reverencias. Las rodillas aún se acuerdan.\""],
+    acceptLabel: "Hablar",
+    rejectLabel: "Seguir camino",
+  },
+  "ordinary-accountant": {
+    pages: ["\"No tengo nada de raro, colega.\"","\"Solo disfruto del laberinto.\""],
+    acceptLabel: "De acuerdo",
+    rejectLabel: "Seguir camino",
+  },
+  "goblin-investor": {
+    pages: ["\"¿Has oído hablar de SnakeCoin?\"","\"Totalmente descentralizada. Nadie sabe adónde va el dinero.\""],
+    acceptLabel: "No, gracias",
+    rejectLabel: "Seguir camino",
+  },
+  "retired-soldier": {
+    pages: ["\"Antes marchaba por lugares así con otros doce.\"","\"Ahora solo disfruto del paseo. Mucho más tranquilo.\""],
+    acceptLabel: "Desearle lo mejor",
+    rejectLabel: "Seguir camino",
+  },
+  "hungry-traveler": {
+    pages: ["\"Llevo caminando toda la mañana. ¿Hay un pueblo cerca?\"","\"No pasa nada. Ya encontraré alguno.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "free-sample": {
+    pages: ["\"¡Hola! Se supone que reparto muestras. Se me acabaron hace tres salas.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-injured-hunter": {
+    pages: ["\"Maldito oso. Creí que dormía.\"","\"¿No tendrás una poción curativa? Me vendría bien.\""],
+    acceptLabel: "Dar poción curativa",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-roadside-apothecary": {
+    pages: ["\"¡Hola! ¿Una poción curativa? Quince puntos. Hasta tiene etiqueta.\"","\"Bébetela cuando estés herido. No antes. La gente no para de hacerlo.\""],
+    acceptLabel: "Comprar poción (15 puntos)",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-spell-introduction": {
+    pages: ["\"¿Alguna vez has querido prenderle fuego a algo sin acercarte?\"","\"Toma este tomo de rayo de fuego. Vigila tu maná. Lo aprendí por las malas.\""],
+    acceptLabel: "Tomar tomo",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-card-traveler": {
+    pages: ["\"Vendo cartas. Diez puntos por una al azar. Nada de mirar.\"","\"Puede tocarte algo excelente o profundamente inquietante. Así son las cartas.\""],
+    acceptLabel: "Comprar carta (10 puntos)",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-retired-guard": {
+    pages: ["\"Sin collar. Bien. Ya no tengo paciencia para asuntos reales.\"","\"He salido a pasear. Ahora nadie me dice dónde ponerme.\""],
+    acceptLabel: "Desearle lo mejor",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-passing-fisher": {
+    pages: ["\"¿Conoces un buen sitio para pescar por aquí?\"","\"Ayer pesqué tres peces. Dos escaparon y el tercero resultó ser un zapato.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-road-companion": {
+    pages: ["\"¿Te importa si camino contigo un rato? Los caminos son más tranquilos en compañía.\"","\"Hasta el próximo asentamiento. Tengo cosas que hacer.\""],
+    acceptLabel: "Viajar juntos",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-roadside-brewer": {
+    pages: ["\"Antes vendía remedios milagrosos. Resulta que la gente solo quería curarse.\"","\"Diez años de alquimia y solo pongo etiquetas en frascos.\""],
+    acceptLabel: "Escuchar",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-retired-bandit": {
+    pages: ["\"Antes asaltaba viajeros. Tenía un cuchillo muy convincente.\"","\"Ahora tengo una rodilla mala igual de convincente. Qué cosas.\""],
+    acceptLabel: "Desearle lo mejor",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-lost-pilgrim": {
+    pages: ["\"Prometí a los cielos caminar hasta encontrar una respuesta.\"","\"De momento, la respuesta parece ser ampollas.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-traveling-companion": {
+    pages: ["\"¿Te importa si camino contigo un rato? El camino es largo en solitario.\"","\"Nada de grandes expediciones. Hasta el próximo pueblo o unas pocas salas.\""],
+    acceptLabel: "Caminar juntos",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-amateur-wizard": {
+    pages: ["\"Estudio magia. Mi maestro dice que tengo un don natural para generar humo.\"","\"Al parecer el fuego debe ALEJARSE de ti.\""],
+    acceptLabel: "Desearle suerte",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-roadside-gambler": {
+    pages: ["\"¿Una partida? He tenido una mañana excelente y estadísticamente mi suerte tiene que continuar.\""],
+    acceptLabel: "Jugar a las cartas",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-former-bandit": {
+    pages: ["\"Antes asaltaba viajeros. Lo dejé. Demasiado caminar, muy pocos asaltos.\"","\"Resulta que caminar es agradable cuando no llevas un armario robado.\""],
+    acceptLabel: "Hablar",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-royal-theorist": {
+    pages: ["\"¿Has visto al Rey y a la Vieja Serpiente Sabia en la misma sala?\"","\"¿No? Exacto. Yo tampoco, pero ese no es el punto.\""],
+    acceptLabel: "Asentir con educación",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-pilgrim-doubt": {
+    pages: ["\"Oigo historias de ángeles que resucitan a gente. ¿Qué harán con alguien que está muy contento de estar muerto?\"","\"En fin, busco un santuario. Buena suerte ahí fuera.\""],
+    acceptLabel: "Desearle lo mejor",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-roads-scholar": {
+    pages: ["\"Estoy cartografiando los caminos. Cada vez que creo haber terminado, alguien abre una ruta nueva.\"","\"Tu especie debe tener un gran sentido de la orientación. O una memoria terrible.\""],
+    acceptLabel: "Charlar",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-tome-reseller": {
+    pages: ["\"Tomo de rayo de fuego, veinticinco puntos. De segunda mano, pero revisé las páginas importantes.\"","\"Las quemaduras ya estaban cuando lo compré.\""],
+    acceptLabel: "Comprar tomo (25 puntos)",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-secondhand-potioneer": {
+    pages: ["\"Poción curativa, doce puntos. No las fabrico yo, por si preguntabas.\"","\"No, no acepto los frascos vacíos.\""],
+    acceptLabel: "Comprar poción (12 puntos)",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-traveling-musician": {
+    pages: ["\"Escribo una canción sobre estos caminos. El estribillo es «izquierda, izquierda, no, la otra izquierda».\"","\"Pareces alguien a quien le han dedicado algún verso.\""],
+    acceptLabel: "Escuchar",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-insurance-salesman": {
+    pages: ["\"¿Has pensado en un seguro para serpientes? Cubrimos la pérdida repentina de cola, salvo en todas las situaciones en que se suelen perder las colas.\"","\"Ah, sí. Es muy popular en teoría.\""],
+    acceptLabel: "Rechazar amablemente",
+    rejectLabel: "Seguir camino",
+  },
+  "procedural-weary-traveler": {
+    pages: ["\"Buenos días. O buenas tardes. Ya perdí la cuenta.\"","\"Buen día para ir a ninguna parte en particular.\""],
+    acceptLabel: "Saludar",
+    rejectLabel: "Seguir camino",
+  },
 } as const;
