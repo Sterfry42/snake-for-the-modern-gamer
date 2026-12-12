@@ -28,6 +28,7 @@ export interface ActorBrainSocialTarget {
   relationship: string;
   strength?: number;
   hasRumorOpportunity?: boolean;
+  memoryToShare?: ActorMemory;
   knownToPlayer?: boolean;
 }
 
@@ -82,12 +83,13 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
         preferRumorOpportunity: true,
       })
     : undefined;
-  if (shareableMemory && gossipTarget?.hasRumorOpportunity && !context.roomDangerActive && context.random() < 0.35) {
+  const gossipMemory = gossipTarget?.memoryToShare ?? shareableMemory;
+  if (gossipMemory && gossipTarget?.hasRumorOpportunity && !context.roomDangerActive && context.random() < 0.35) {
     return {
       kind: 'shareRumor',
       preferredDirections: isAnchored ? [HOLD] : directionsToward(context.body.position, gossipTarget.position),
       moveCooldown: 4 + Math.floor(context.random() * 4),
-      memoryToShare: shareableMemory,
+      memoryToShare: gossipMemory,
       targetActorId: gossipTarget.actorId,
     };
   }
@@ -123,9 +125,10 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   };
 }
 
-export function chooseShareableMemory(actor: Actor): ActorMemory | undefined {
+export function chooseShareableMemory(actor: Actor, accept: (memory: ActorMemory) => boolean = () => true): ActorMemory | undefined {
   for (let index = actor.memory.length - 1; index >= 0; index--) {
     const memory = actor.memory[index];
+    if (!memory || !accept(memory)) continue;
     if (memory.type === 'personal-gossip' || memory.type === 'player-aid' || memory.type === 'shared-travel') {
       if (personalReport(actor, memory)) return memory;
       continue;
@@ -159,6 +162,7 @@ function chooseNearbySocialTarget(
   let bestScore = -Infinity;
   let bestDistance = Infinity;
   for (const target of context.socialTargets) {
+    if (options.preferRumorOpportunity && !target.hasRumorOpportunity) continue;
     const distance = manhattanDistance(context.body.position, target.position);
     if (distance > (options.requireAdjacent ? 1 : 5)) continue;
     const link = actor.relationships.find(
