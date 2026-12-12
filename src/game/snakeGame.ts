@@ -11300,10 +11300,14 @@ export class SnakeGame implements QuestRuntime {
       health.current > 1
       ? reunionLine(previousMeeting, currentActor, playerId, day)
       : undefined;
-    const heardStory = channel === 'spoken' && bucket === 'talk' && !previousMeeting &&
-      currentActor.hostility !== 'hostile' && currentActor.playerHostility?.state !== 'hostile'
+    const heardStory = channel === 'spoken' && bucket === 'talk' &&
+      (!previousMeeting || (previousMeeting.departed && day > previousMeeting.lastDay)) &&
+      currentActor.hostility !== 'hostile' && currentActor.playerHostility?.state !== 'hostile' &&
+      currentActor.hostility !== 'fleeing' && currentActor.hostility !== 'surrendering' &&
+      health.current > 1
       ? currentActor.memory.find((entry) => entry.type === 'personal-gossip' &&
-          entry.targetActorIds?.includes(playerId)) : undefined;
+          entry.targetActorIds?.includes(playerId) &&
+          !this.getFlag<boolean>(`npc.personal.reportMentioned.${currentActor.id}.${entry.id}`)) : undefined;
     const originName = heardStory?.tags.find((tag) => tag.startsWith('origin-name:'))?.slice('origin-name:'.length);
     const gossipGreeting: ActorConversationResult | undefined = heardStory && originName
       ? { id: 'personal-gossip-greeting', bucket: 'talk', topic: 'talk.generic', source: 'memory',
@@ -11330,6 +11334,9 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag(key, value);
     }
     this.applyActorConversationResult(currentActor, result);
+    if (result.id === 'personal-gossip-greeting' && heardStory) {
+      this.setFlag(`npc.personal.reportMentioned.${currentActor.id}.${heardStory.id}`, true);
+    }
     if (channel === 'text') return result;
     const afterConversation = this.actors.registry.update(actor.id, (entry) =>
       entry.knownToPlayer ? entry : { ...entry, knownToPlayer: true },
@@ -31996,7 +32003,8 @@ export class SnakeGame implements QuestRuntime {
     }
     const phase = Number(a.flags.ambientCampPhase ?? 0);
     const start = Number(a.flags.ambientStartsAtMs ?? now);
-    if (now < start + phase * 8_000) return undefined;
+    const due = Number(a.flags.ambientCampNextAtMs ?? start);
+    if (now < due) return undefined;
     if (phase >= 4) return 'complete';
     const kind = (index: number): import('../actors/actorTypes.js').ActorActivityKind =>
       phase === 0 ? 'cooking' : phase === 1 ? 'idle' :
@@ -32006,7 +32014,7 @@ export class SnakeGame implements QuestRuntime {
       this.actors.registry.update(actor.id, (current) => {
         const next = phase === 0 ? campMeal(current) : phase === 1 ? campEat(current) :
           phase === 3 && index === 0 ? campRest(current) : current;
-        return { ...next, flags: { ...next.flags, ambientCampPhase: phase + 1 },
+        return { ...next, flags: { ...next.flags, ambientCampPhase: phase + 1, ambientCampNextAtMs: now + 8_000 },
           activity: { kind: kind(index), source: 'system', startedAtRoomNumber: this.getRoomsVisitedCount() },
           speech: phase === 0 && index === 0
             ? this.createActorSpeech(encounterText("I'll put the meat on. Keep an eye out."), 'social', b.id)
@@ -32052,11 +32060,11 @@ export class SnakeGame implements QuestRuntime {
       const otherYielded = other && other.health?.state !== 'dead' && (other.health?.current ?? 3) <= 1;
       const kind = String(current.flags.ambientKind ?? 'travelers');
       const finishedRest = campComplete && kind === 'camp' && Number(current.flags.ambientCampPhase ?? 0) >= 4 &&
-        current.flags.ambientIndex === 1 && Number(current.flags.ambientStartsAtMs ?? 0) + 32_000 <=
-          Number(this.getFlag<number>('timeMs') ?? 0);
+        current.flags.ambientIndex === 1;
       this.actors.registry.update(current.id, (entry) => ({
         ...(finishedRest ? campRest(entry) : entry),
-        flags: { ...entry.flags, ambientCampPhase: undefined, ambientCampfire: undefined, ambientEncounterId: undefined, ambientPartnerId: undefined,
+        flags: { ...entry.flags, ambientCampPhase: undefined, ambientCampNextAtMs: undefined,
+          ambientCampfire: undefined, ambientEncounterId: undefined, ambientPartnerId: undefined,
           ambientEndsAtMs: undefined, ambientStartsAtMs: undefined, ambientKind: undefined, ambientIndex: undefined },
         memory: [...entry.memory, {
           id: `ambient-memory:${String(current.flags.ambientEncounterId)}`, type: `ambient-${kind}`,
