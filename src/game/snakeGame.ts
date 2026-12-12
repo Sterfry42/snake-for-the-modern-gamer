@@ -531,6 +531,7 @@ import {
   personalDisposition,
   recordPersonalMeeting,
   reunionLine,
+  snapshotPersonalDisposition,
   type PendingNemesis,
   type PersonalHistory,
 } from '../npcs/personalEncounters.js';
@@ -7171,6 +7172,7 @@ export class SnakeGame implements QuestRuntime {
     if (previousRoomId === newRoomId) {
       return;
     }
+    this.recordEncounterRoomDeparture(previousRoomId);
     this.world.getRoom(newRoomId);
     this.snake.currentRoomId = newRoomId;
     const enteredRoom = this.world.getRoom(newRoomId);
@@ -9516,7 +9518,7 @@ export class SnakeGame implements QuestRuntime {
         : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
       flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
-    if (eaten && awardLoot) this.considerNemesisResurrection(actorId);
+    if (eaten && awardLoot) this.considerNemesisAfterDeath(actorId);
     if (!awardLoot) return;
     this.recoverFarmLoot(enemy.id);
     const arcana = withBanditArcana(enemy);
@@ -11284,6 +11286,7 @@ export class SnakeGame implements QuestRuntime {
     const day = this.getAtmosphereState().worldDay;
     const reunion = channel === 'spoken' && bucket === 'talk' &&
       currentActor.hostility !== 'hostile' && currentActor.playerHostility?.state !== 'hostile' &&
+      currentActor.hostility !== 'fleeing' && currentActor.hostility !== 'surrendering' &&
       health.current > 1
       ? reunionLine(previousMeeting, currentActor, playerId, day)
       : undefined;
@@ -11304,7 +11307,9 @@ export class SnakeGame implements QuestRuntime {
     }
     this.applyActorConversationResult(currentActor, result);
     if (channel === 'text') return result;
-    const afterConversation = this.actors.getActor(actor.id) ?? currentActor;
+    const afterConversation = this.actors.registry.update(actor.id, (entry) =>
+      entry.knownToPlayer ? entry : { ...entry, knownToPlayer: true },
+    ) ?? currentActor;
     this.setFlag(historyKey, recordPersonalMeeting(previousMeeting, day, room.id, personalDisposition(afterConversation, playerId)));
     this.emitWorldEvent({
       type:
@@ -23877,12 +23882,17 @@ export class SnakeGame implements QuestRuntime {
           : actor.speech,
       }));
     }
-    if (encounter.actorId && (encounter.departure === 'leave' || encounter.relationshipId)) {
+    if (encounter.actorId && !encounter.personalActorId && (encounter.departure === 'leave' || encounter.relationshipId)) {
       this.departEncounterActor(encounter.actorId, encounter.roomId);
     }
     if (encounter.personalActorId) {
       const actor = this.actors.getActor(encounter.personalActorId);
       if (actor && actor.health?.state !== 'dead' && !actor.flags.dead) {
+        if (encounter.personalMotive === 'revenge') {
+          const position = actor.presence?.position ?? this.findEncounterSpawn(encounter.roomId);
+          if (position) this.startNemesisCombat(actor, encounter.roomId, position, 'You will bleed for this!');
+          return { kind: 'flavor', accepted: accept };
+        }
         if (encounter.personalMotive === 'revenge-warning') {
           const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
           this.setFlag('npc.personal.pending', [
@@ -31738,18 +31748,21 @@ export class SnakeGame implements QuestRuntime {
   /** End an encounter without deleting the persistent identity or teleporting a visible NPC. */
   private departEncounterActor(actorId: string, roomId: string): void {
     const actor = this.actors.getActor(actorId);
-    if (!actor || actor.health?.state === 'dead' || actor.flags.dead) return;
+    if (!actor || actor.health?.state === 'dead' || actor.flags.dead || actor.presence?.roomId !== roomId) return;
     const room = this.world.getRoom(roomId);
     const destination =
       (actor.homeRoomId !== roomId ? actor.homeRoomId : undefined) ??
-      this.getNeighborRoomIds(roomId).find((id) =>
-        Boolean(this.getLoadedActorTravelLegTarget(actor, room, id)),
-      );
+      room.layer?.parentRoomId ??
+      (this.isCoordinateRoomId(roomId)
+        ? this.getNeighborRoomIds(roomId).find((id) =>
+            Boolean(this.getLoadedActorTravelLegTarget(actor, room, id)),
+          )
+        : undefined);
     this.actors.registry.update(actorId, (current) => ({
       ...current,
       flags: { ...current.flags, actorPlayerDetected: undefined },
       goal: destination
-        ? { kind: 'goHome', priority: 56, roomId: destination, reason: 'encounter-departure' }
+        ? { kind: 'travelToRoom', priority: 56, roomId: destination, reason: 'encounter-departure' }
         : { kind: 'wander', priority: 4, roomId, reason: 'encounter-resolved' },
       activity: { kind: 'walking', source: 'brain', startedAtRoomNumber: this.getRoomsVisitedCount() },
     }));
@@ -31757,20 +31770,63 @@ export class SnakeGame implements QuestRuntime {
 
   private abandonRandomEncounter(): void {
     const encounter = this.getFlag<WandererEncounter & { roomId: string; actorId?: string }>('npc.randomEncounter');
-    if (encounter?.actorId) this.departEncounterActor(encounter.actorId, encounter.roomId);
+    if (encounter?.actorId) {
+      this.departEncounterActor(encounter.actorId, encounter.roomId);
+      if (encounter.personalMotive === 'revenge-warning' || encounter.personalMotive === 'revenge') {
+        const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
+        this.setFlag('npc.personal.pending', [
+          ...pending.filter((entry) => entry.actorId !== encounter.actorId),
+          { actorId: encounter.actorId, dueDay: this.getAtmosphereState().worldDay + 2, phase: 'revenge' },
+        ]);
+      }
+    }
     this.setFlag('npc.randomEncounter', undefined);
     this.setFlag('npc.randomEncounter.prompted', undefined);
     this.setFlag('npc.randomEncounter.promptToken', undefined);
     this.setFlag('npc.randomEncounter.revealAtMs', undefined);
   }
 
-  private considerNemesisResurrection(actorId: string): void {
+  private recordEncounterRoomDeparture(roomId: string): void {
+    const day = this.getAtmosphereState().worldDay;
+    for (const actor of this.actors.getActorsInRoom(roomId)) {
+      const key = `npc.personal.history.${actor.id}`;
+      const history = this.getFlag<PersonalHistory>(key);
+      if (history?.lastRoomId === roomId) {
+        this.setFlag(key, snapshotPersonalDisposition(history, personalDisposition(actor, this.getLocalPlayerId())));
+      }
+    }
+    if (this.getPlayers().some((player) => player.id !== this.getLocalPlayerId() &&
+        isPlayerInWorld(player) && player.snake.currentRoomId === roomId)) return;
+    const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
+    if (pending.length >= 3 || this._rng() >= 0.12) return;
+    const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) =>
+      this.isHostileHumanoidEnemy(entry) && Boolean(entry.lastKnownPlayerPosition) &&
+      (entry.currentHearts ?? 1) > 0 && entry.encounterKind !== 'duelist' &&
+      this.actors.getActor(entry.actorId ?? actorIdForEnemy(roomId, entry.id))?.role === 'bandit',
+    );
+    if (!enemy) return;
+    const actorId = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.flags.nemesisEscapeRecorded || actor.flags.relationshipId ||
+        actor.flags.nemesisResurrected || pending.some((entry) => entry.actorId === actorId)) return;
+    this.actors.registry.update(actorId, (current) => ({
+      ...current, thickness: 'medium', flags: { ...current.flags, nemesisEscapeRecorded: true },
+    }));
+    this.setFlag('npc.personal.pending', [...pending, { actorId, dueDay: day + 2, phase: 'escape' }]);
+  }
+
+  private considerNemesisAfterDeath(actorId: string): void {
     const actor = this.actors.getActor(actorId);
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
     if (!actor || actor.role !== 'bandit' || actor.species !== 'human' ||
         actor.flags.relationshipId || actor.flags.nemesisResurrected ||
         actor.flags.nemesisResurrectionPending || actor.flags.eaten !== true ||
-        pending.length >= 3 || this._rng() >= 0.08) return;
+        pending.length >= 3 || pending.some((entry) => entry.actorId === actorId)) return;
+    const roll = this._rng();
+    if (roll >= 0.08) {
+      if (roll < 0.16) this.queueBereavedBandit(actor, pending);
+      return;
+    }
     this.actors.registry.update(actorId, (current) => ({
       ...current,
       thickness: 'medium',
@@ -31780,6 +31836,47 @@ export class SnakeGame implements QuestRuntime {
       ...pending,
       { actorId, dueDay: this.getAtmosphereState().worldDay + 2, phase: 'resurrection' },
     ]);
+  }
+
+  private queueBereavedBandit(victim: Actor, pending: PendingNemesis[]): void {
+    if (victim.flags.nemesisFamilyCreated || !victim.currentRoomId) return;
+    const relativeId = `nemesis-kin:${victim.id}`;
+    if (this.actors.registry.has(relativeId)) return;
+    const name = pickNpcName('thief', createRng(relativeId));
+    const relative = this.actors.registry.ensureEnemyActor({
+      actorId: relativeId, enemyId: relativeId, roomId: victim.currentRoomId,
+      name: name === victim.displayName ? `${name} Junior` : name,
+      encounterKind: 'enemy', currentHearts: 2, maxHearts: 2,
+      createdAtRoomNumber: this.getRoomsVisitedCount(),
+    });
+    this.actors.registry.update(relative.id, (current) => ({
+      ...current, thickness: 'medium', currentRoomId: undefined, presence: undefined,
+      hostility: 'neutral', personality: ['vengeful', 'sentimental'],
+      relationships: [...current.relationships, { actorId: victim.id, relationship: 'family', strength: 90 }],
+    }));
+    this.actors.registry.update(victim.id, (current) => ({
+      ...current, thickness: 'medium', flags: { ...current.flags, nemesisFamilyCreated: true },
+      relationships: [...current.relationships, { actorId: relative.id, relationship: 'family', strength: 90 }],
+    }));
+    this.setFlag('npc.personal.pending', [...pending, {
+      actorId: relative.id, dueDay: this.getAtmosphereState().worldDay + 2,
+      phase: 'grudge', victimName: victim.displayName,
+    }]);
+  }
+
+  private startNemesisCombat(actor: Actor, roomId: string, spawn: Vector2Like, line: string): void {
+    const hp = Math.max(1, actor.health?.current ?? 1);
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current, hostility: 'hostile',
+      goal: { kind: 'seekPlayer', priority: 90, roomId, reason: 'nemesis-revenge' },
+    }));
+    const enemy = this.enemies.spawnHostileNpc(roomId, spawn, actor.displayName,
+      Math.max(hp, actor.health?.max ?? 1), `nemesis-bandit-${this.hashText(actor.id)}`, hp, actor.id);
+    this.syncActorFromHostileEnemy(enemy);
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current, speech: this.createActorSpeech(line, 'reactive', 'player', 4000),
+    }));
+    this.setFlag('ui.questInteraction', { message: `${actor.displayName}: ${line}` });
   }
 
   private queuePersonalEncounter(roomId: string): boolean {
@@ -31792,14 +31889,18 @@ export class SnakeGame implements QuestRuntime {
     const next = dueNemesis(pending, day);
     if (next) {
       const original = this.actors.getActor(next.actorId);
-      if (!original || (next.phase === 'revenge' && (original.health?.state === 'dead' || original.flags.dead))) {
+      if (!original || (next.phase !== 'resurrection' && (original.health?.state === 'dead' || original.flags.dead))) {
         this.setFlag('npc.personal.pending', pending.filter((entry) => entry !== next));
         return false;
       }
-      if (original.currentRoomId && this.enemies.getEnemiesInRoom(original.currentRoomId)
-          .some((enemy) => enemy.actorId === original.id)) return false;
+      if (original.currentRoomId && this.getPlayers().some((player) =>
+          isPlayerInWorld(player) && player.snake.currentRoomId === original.currentRoomId)) return false;
+      const oldShell = original.currentRoomId ? this.enemies.getEnemiesInRoom(original.currentRoomId)
+        .find((enemy) => (enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id)) === original.id) : undefined;
+      if (oldShell && next.phase !== 'escape') return false;
       const spawn = this.findEncounterSpawn(roomId);
       if (!spawn) return false;
+      if (oldShell) this.enemies.removeEnemy(oldShell.id);
       const actor = next.phase === 'resurrection'
         ? this.actors.registry.resurrectConsumedActor(original.id)
         : original;
@@ -31809,26 +31910,30 @@ export class SnakeGame implements QuestRuntime {
       }
       this.setFlag('npc.personal.pending', pending.filter((entry) => entry !== next));
       if (next.phase === 'revenge') {
-        const hp = Math.max(1, actor.health?.current ?? 1);
-        this.actors.registry.update(actor.id, (current) => ({
-          ...current, hostility: 'hostile',
-          goal: { kind: 'seekPlayer', priority: 90, roomId, reason: 'nemesis-revenge' },
-        }));
-        const enemy = this.enemies.spawnHostileNpc(roomId, spawn, actor.displayName,
-          Math.max(hp, actor.health?.max ?? 1), `nemesis-${this.hashText(actor.id)}`, hp, actor.id);
-        this.syncActorFromHostileEnemy(enemy);
-        this.setFlag('ui.questInteraction', { message: `${actor.displayName}: TWO DAYS, SNAKE! I'M A MAN OF MY WORD!` });
+        this.startNemesisCombat(actor, roomId, spawn, "TWO DAYS, SNAKE! I'M A MAN OF MY WORD!");
       } else {
+        const pages = next.phase === 'escape'
+          ? [
+              `"YOU! Remember me? ${actor.displayName}, the greatest bandit to ever live?"`,
+              '"Running away was very clever. Next time you won\'t be so lucky."',
+              '"Two days. I\'ll be back."',
+            ]
+          : next.phase === 'grudge'
+            ? [
+                `"You. You ate my brother, ${next.victimName ?? 'my only family'}. A bandit, sure, but MY brother."`,
+                '"We didn\'t even have anything to bury. You will bleed for this."',
+              ]
+            : [
+                '"You. Remember me? You ate me WHOLE."',
+                '"An angel granted me another life. And with this life, I intend to end yours."',
+                '"Two days, snake. I will be back."',
+              ];
         this.beginPersonalVisitor(actor, roomId, spawn, {
           id: `nemesis-warning:${actor.id}`, name: actor.displayName, kind: 'flavor',
           weight: 1, minRoomsVisited: 0, departure: 'leave', personalActorId: actor.id,
-          personalMotive: 'revenge-warning',
-          pages: [
-            '"You. Remember me? You ate me WHOLE."',
-            '"An angel granted me another life. And with this life, I intend to end yours."',
-            '"Two days, snake. I will be back."',
-          ],
-          acceptLabel: 'Face the warning', rejectLabel: 'Dismiss',
+          personalMotive: next.phase === 'grudge' ? 'revenge' : 'revenge-warning',
+          pages, acceptLabel: next.phase === 'grudge' ? 'Face them' : 'Face the warning',
+          rejectLabel: next.phase === 'grudge' ? 'Refuse' : 'Dismiss',
         });
       }
       this.lastWandererEncounterRoomCount = this.visitedRooms.size;
@@ -31841,6 +31946,8 @@ export class SnakeGame implements QuestRuntime {
     const candidates = this.actors.registry.getKnownActors().filter((actor) =>
       canPersonalVisit(actor, this.getFlag<PersonalHistory>(`npc.personal.history.${actor.id}`),
         this.getLocalPlayerId(), day, roomId) &&
+      !(typeof actor.flags.relationshipId === 'string' &&
+        this.relationshipController.getState(actor.flags.relationshipId)?.romanceOptIn) &&
       !this.getPlayers().some((player) => isPlayerInWorld(player) && player.snake.currentRoomId === actor.currentRoomId),
     );
     const actor = candidates[Math.floor(this._rng() * candidates.length)];
@@ -31870,14 +31977,24 @@ export class SnakeGame implements QuestRuntime {
   private beginPersonalVisitor(
     actor: Actor, roomId: string, spawn: Vector2Like, encounter: WandererEncounter,
   ): void {
-    if (actor.currentRoomId) this.actorMaterializationDirtyRooms.add(actor.currentRoomId);
+    if (actor.currentRoomId) {
+      this.actorMaterializationDirtyRooms.add(actor.currentRoomId);
+      for (const body of this.getNpcBodiesInRoom(actor.currentRoomId)) {
+        if (body.actorId === actor.id) this.removeNpcBody(body.relationshipId);
+      }
+    }
     this.actorMaterializationDirtyRooms.add(roomId);
+    if (encounter.personalMotive === 'revenge' || encounter.personalMotive === 'revenge-warning') {
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current, hostility: 'neutral', playerHostility: undefined, targetedThreat: undefined,
+      }));
+    }
     this.actors.setPresence(actor.id, createActorPresence({
       roomId, position: spawn, anchor: spawn,
       wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows),
     }), 'personal-encounter');
     this.actors.requestGoal(actor.id, { kind: 'seekPlayer', priority: 55, roomId,
-      reason: 'wanderer-encounter' });
+      reason: 'wanderer-encounter' }, { replaceLowerPriority: true });
     this.actors.setActivity(actor.id, { kind: 'walking', source: 'brain',
       startedAtRoomNumber: this.getRoomsVisitedCount() }, 'personal-encounter');
     this.setFlag('npc.randomEncounter', {

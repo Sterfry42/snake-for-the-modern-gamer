@@ -682,7 +682,10 @@ export class ActorSystem {
       });
       const previousScheduleGoal = actor.scheduleGoal;
       const currentPriority = actor.goal?.priority ?? 0;
+      const departed = actor.goal?.reason === 'encounter-departure' &&
+        actor.currentRoomId === actor.goal.roomId;
       const accepted =
+        departed ||
         !actor.goal ||
         goal.priority >= currentPriority ||
         actor.goal.reason?.includes('schedule') ||

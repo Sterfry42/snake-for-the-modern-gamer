@@ -13,7 +13,8 @@ export interface PersonalHistory {
 export interface PendingNemesis {
   actorId: string;
   dueDay: number;
-  phase: 'resurrection' | 'revenge';
+  phase: 'resurrection' | 'revenge' | 'escape' | 'grudge';
+  victimName?: string;
 }
 
 export function personalDisposition(actor: Actor, playerId: string): number {
@@ -55,7 +56,7 @@ export function reunionLine(
   if (previous.bestDisposition >= 12 && disposition <= -12 && previous.disposition > -12) {
     return "I defended you when people said you were dangerous. Made me look like an idiot, didn't you?";
   }
-  if (disposition <= -12) return 'Oh, absolutely not. I remember you.';
+  if (disposition <= -12 && day - previous.lastDay >= 2) return 'Oh, absolutely not. I remember you.';
   if (day - previous.lastDay >= 3 && disposition >= 12) {
     return actor.personality.includes('kind') || actor.personality.includes('sentimental')
       ? "THERE you are! I thought something had happened to you."
@@ -77,13 +78,22 @@ export function canPersonalVisit(
     actor.knownToPlayer && actor.currentRoomId !== roomId &&
     actor.homeRoomId !== roomId && actor.health?.state !== 'dead' &&
     actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten &&
-    !actor.flags.regionalLawPlayerId && !actor.flags.relationshipId &&
+    !actor.flags.regionalLawPlayerId &&
     actor.goal?.kind !== 'attackActor' && actor.goal?.kind !== 'seekPlayer' &&
     actor.hostility !== 'hostile' && actor.hostility !== 'fleeing' &&
     actor.playerHostility?.state !== 'hostile' &&
     ['human', 'goblin', 'moleman'].includes(actor.species) &&
     personalDisposition(actor, playerId) >= 12,
   );
+}
+
+export function snapshotPersonalDisposition(history: PersonalHistory, disposition: number): PersonalHistory {
+  return {
+    ...history,
+    disposition,
+    worstDisposition: Math.min(history.worstDisposition, disposition),
+    bestDisposition: Math.max(history.bestDisposition, disposition),
+  };
 }
 
 export function dueNemesis(
