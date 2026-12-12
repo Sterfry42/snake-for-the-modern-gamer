@@ -341,4 +341,63 @@ export const NPC_ENCOUNTERS_FR: NpcTranslations = {
     acceptLabel: "Saluer",
     rejectLabel: "Continuer sa route",
   },
+  "goblin-nackle-receipts": {
+    pages: ["Un gobelin est accroupi sur un registre plus grand que son torse, mâchonnant un coin de page avec un profond ressentiment professionnel.","\"Serpent pas de poches. Pas de chaussures. Serpent veut marché honnête ? Ha ! Mauvaise forme pour les affaires.\"","\"Prends carte-reçu. Elle ne prouve rien, donc très pratique. Utilise-la mal, utilise-la méchamment.\""],
+    repeatPages: ["Nackle agite une page humide comme le drapeau d'un petit royaume condamné.","\"Plus de papier gratuit, long ventre. Maintenant ça coûte du sang ou des dents.\""],
+    acceptLabel: "Prendre la carte",
+    rejectLabel: "Siffler",
+  },
+  "goblin-mott-warning": {
+    pages: ["Un gobelin regarde derrière un bouclier de cuisine fendu, avec le sourire de qui voit un piège devenir instructif.","\"Serpent va vite, serpent meurt tout plat. Mott a vu. Mott a ri avec respect.\"","\"Prends miette brillante de points. Achète protection plus tard. Ou pas. Serpents morts font clients silencieux.\""],
+    acceptLabel: "Prendre la miette",
+    rejectLabel: "Ignorer",
+  },
+  "goblin-vellum-debt": {
+    pages: ["Un greffier gobelin se tient près d'un sac d'os triés par taille, tapotant ses dents avec une plume.","\"Mauvaise chose arrivée. Tampon du registre parti. Peut-être a marché. Peut-être volé. Peut-être Vellum-Fang l'a perdu et jamais avouera.\"","\"Serpent trouve tampon, le rapporte. Gobelins arrêtent de dire serpent est tube inutile. Peut-être.\""],
+    repeatPages: ["Vellum-Fang te regarde comme une dette qui aurait appris à marcher.","\"Tampon d'abord. Parler après. Ordre civilisé.\""],
+    acceptLabel: "Accepter la commission",
+    rejectLabel: "Refuser",
+  },
+  "maribel-cardwright": {
+    pages: ["Maribel est assise derrière une mallette fendue remplie de cartes peintes, enveloppées de papier ciré et de vieilles superstitions.","\"Les cartes sont honnêtes comme les couteaux. Elles ne te ruinent que si tu prétends qu'elles ne coupent pas.\"","\"Prends-en une. Constitue un petit jeu. Perds avec élégance, puis apprends avec ce qui te reste de dignité.\""],
+    repeatPages: ["Maribel tapote deux fois la mallette et sourit comme une croupière qui entend le tonnerre approcher.","\"Une autre carte pour la route. Ne dépense pas toute ta prudence en une seule main.\""],
+    acceptLabel: "Prendre la carte",
+    rejectLabel: "Passer",
+  },
+  "osric-window": {
+    pages: ["Osric pose cinq cartes sur un bouclier brisé et mesure l'écart entre elles comme un chirurgien qui décide où l'histoire doit faire mal.","\"Trop peu de points, c'est la lâcheté. Trop de points, la vanité. Seul le bon nombre a des manières.\"","\"Assieds-toi. Une table. Une leçon. Si Freak Dennis écoute, qu'il apprenne la peur par l'arithmétique.\""],
+    repeatPages: ["Osric a déjà distribué les cartes avant ton arrivée.","\"Encore. La fenêtre ne s'ouvre que pour les serpents prêts à viser.\""],
+    acceptLabel: "Jouer",
+    rejectLabel: "Partir",
+  },
+  "lavender-farmer": {
+    pages: ["Une silhouette burinée, en chemise de lin délavée au soleil, s'agenouille parmi les fleurs violettes et fredonne une berceuse aux abeilles.","\"La lavande se souvient de ce que le serpent oublie. Chaque passage renforce son parfum, ou peut-être apprends-tu à écouter.\"","\"Apporte-moi un cadeau de patience. Une pomme tranquille, qui ne court ni ne mord, et je te montrerai ce que les champs enseignent.\""],
+    repeatPages: ["Le fermier se redresse lentement, époussette ses genoux et te regarde avec le calme de qui n'a rien à prouver.","\"Les champs ne se pressent pas. Toi non plus. Enfin, plus facile à dire quand on n'est pas fait d'écailles et de faim.\""],
+    acceptLabel: "Offrir de la patience",
+    rejectLabel: "Écouter en silence",
+  },
+  "wine-merchant": {
+    pages: ["Une silhouette ronde aux lèvres violettes et au gilet de velours se tient près d'un chariot d'amphores, agitant un verre invisible avec gravité théâtrale.","\"Ah ! Un connaisseur ! Ou au moins quelqu'un au cou assez long pour atteindre les bons millésimes. As-tu déjà goûté un raisin qui riposte ?\"","\"Il me faut un échantillon des vignes profondes. En bas, où les racines boivent aux vieilles sources. Rapporte-moi une bouteille qui se souvient du soleil.\""],
+    repeatPages: ["Le marchand boit théâtralement dans un verre vide et acquiesce, comme si l'air lui-même s'était amélioré.","\"Te revoilà. Bien. Les amphores sont patientes, ma curiosité non. As-tu trouvé les vignes profondes ?\""],
+    acceptLabel: "Chercher les vignes profondes",
+    rejectLabel: "Je préfère le cidre",
+  },
+  "heron-spirit": {
+    pages: ["Un grand héron gris reste immobile au bord d'un bassin de pierre, son reflet immobile malgré la lavande qui oscille.","\"Tu marches sur deux pattes et appelles ça le progrès. Je me tiens sur une et appelle ça la patience. Voyons qui est supérieur.\"","\"Frappe juste, petit serpent. Le bassin a avalé bien des gens qui ont pris l'immobilité pour de la faiblesse.\""],
+    repeatPages: ["Le héron ne cligne pas des yeux. Il n'en a pas besoin. Il attend depuis plus longtemps que tu ne vis.","\"Tu combats comme une créature qui n'a jamais connu le silence. Comme c'est épuisant. Comme c'est humain.\""],
+    acceptLabel: "Accepter le défi",
+    rejectLabel: "Hésiter",
+  },
+  "cheese-monger": {
+    pages: ["Une silhouette robuste, à la barbe capable d'abriter une petite famille, se tient derrière un comptoir couvert de meules à divers stades d'affinage.","\"Ah, un serpent ! Enfin quelqu'un qui apprécie la lente transformation. Ton espèce comprend le vieillissement mieux que toute autre.\"","\"Celui-ci s'affine depuis avant que ton arrière-grand-mère ait des opinions. Goûte. Ça a le goût du temps et de l'obstination.\""],
+    repeatPages: ["Le fromager coupe un morceau si vieux qu'il semble soupirer.","\"Tu as l'air d'apprécier la complexité. Cette meule a vu plus de saisons que toute ta lignée.\""],
+    acceptLabel: "Goûter le fromage affiné",
+    rejectLabel: "Passer respectueusement",
+  },
+  "provençal-poet": {
+    pages: ["Une silhouette mince en chemise bleue délavée est assise sur un muret, jouant du luth et composant des vers au vent de lavande.","\"Serpent, serpent, lové et brillant, dis-moi ce que t'offre ce soir la vallée ensoleillée.\"","\"J'écris une épopée. Le Grand Serpent de Provence. Il lui faut un vers sur le courage, ou la faim, ou les deux.\""],
+    repeatPages: ["Le barde joue un accord mélancolique et observe un papillon se poser sur le luth avant de repartir.","\"Ton histoire s'écrit déjà. La lavande enregistre tout, même ce que tu oublies.\""],
+    acceptLabel: "Partager ton histoire",
+    rejectLabel: "Je ne suis pas une muse",
+  },
 } as const;
