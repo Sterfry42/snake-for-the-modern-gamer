@@ -168,8 +168,22 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     id: 'actor-hostile-warning',
     text: 'Back up. I am done making this a conversation.',
     priority: 120,
-    hostility: ['hostile', 'surrendering'],
+    hostility: ['hostile'],
     tags: ['combat', 'hostile'],
+  },
+  {
+    id: 'actor-reaction-surrendering',
+    text: 'Please. Enough.',
+    priority: 120,
+    hostility: ['surrendering'],
+    tags: ['combat', 'reaction'],
+  },
+  {
+    id: 'actor-reaction-fleeing',
+    text: 'Stay away from me!',
+    priority: 120,
+    hostility: ['fleeing', 'afraid'],
+    tags: ['combat', 'reaction'],
   },
   {
     id: 'actor-remembers-hunt-shopkeeper',
@@ -415,6 +429,17 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
   ),
 ];
 
+const ACTOR_VOICE_BY_ID = new Map(ACTOR_VOICE_LINES.map((line) => [line.id, line]));
+
+function actorVoiceGroup(line: ActorVoiceLine): string {
+  if (line.tags?.includes('memory')) return 'memory';
+  if (line.tags?.includes('folklore') || line.tags?.includes('king')) return 'lore';
+  if (line.tags?.includes('civic')) return 'civic';
+  if (line.villageArchetypes || line.biomeIds) return 'location';
+  if (line.actorRoles) return 'identity';
+  return line.personalityTags ? 'personality' : 'everyday';
+}
+
 export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLineResult {
   const valid = ACTOR_VOICE_LINES.filter((line) => isActorLineValid(line, context));
   const fallback =
@@ -428,29 +453,51 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
     const ids = context.flags[key];
     return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
   };
-  const recent = [...history(`actor.voice.recent.${context.actor.id}`), ...(typeof lastId === 'string' ? [lastId] : [])];
-  const global = [...history('actor.voice.globalRecent'), ...history('actor.conversation.globalRecent')];
+  const actorHistory = history(`actor.voice.recent.${context.actor.id}`);
+  const recent = [...actorHistory, ...(typeof lastId === 'string' ? [lastId] : [])];
+  const global = [
+    ...history('actor.voice.globalRecent'),
+    ...history('actor.conversation.globalRecent'),
+  ];
   const textKeys = (ids: readonly string[]): string[] =>
     ids.flatMap((id) => {
-      const line = ACTOR_VOICE_LINES.find((candidate) => candidate.id === id);
+      const line = ACTOR_VOICE_BY_ID.get(id);
       return line ? [voiceTextKey(line.text)] : [];
     });
   const score = (line: ActorVoiceLine) => line.priority + moodPriorityBonus(line, context);
-  const hostile = valid.filter((line) => line.hostility?.includes(context.actor.hostility ?? 'neutral'));
+  const hostile = valid.filter((line) =>
+    line.hostility?.includes(context.actor.hostility ?? 'neutral'),
+  );
   const urgent = valid.filter((line) => line.priority >= 85 && !recent.includes(line.id));
-  const selected =
-    (hostile.length > 0
-      ? selectVoiceCandidate(hostile, { key: (line) => line.id, score, recent, random })
-      : urgent.length > 0
-        ? selectVoiceCandidate(urgent, { key: (line) => line.id, score, recent, nearTop: 5, random })
-        : selectDiverseVoice(valid, {
-            group: (line) => line.tags?.includes('memory') ? 'memory' : line.tags?.includes('folklore') ? 'lore' : line.tags?.includes('civic') ? 'civic' : line.actorRoles || line.species ? 'identity' : line.villageArchetypes || line.biomeIds ? 'location' : 'everyday',
-            text: (line) => line.text,
-            score,
-            recent: textKeys(recent),
-            globalRecent: textKeys(global),
-            random,
-          })) ?? fallback;
+  const ranked = (choices: readonly ActorVoiceLine[]) =>
+    selectVoiceCandidate(choices, { key: (line) => line.id, score, recent, random });
+  const royal = valid.find((line) => line.id === 'actor-secret-royal');
+  const guardLore = valid.find((line) => line.id === 'actor-guard-king');
+  let selected: ActorVoiceLine | undefined;
+  if (hostile.length > 0) {
+    selected = ranked(hostile);
+  } else if (urgent.length > 0) {
+    selected = ranked(urgent);
+  } else if (royal && actorHistory.length === 0 && !global.includes(royal.id)) {
+    // The first telling is deliberately variable within one authored line.
+    selected = royal;
+  } else if (guardLore && recent.length === 0 && !global.includes(guardLore.id)) {
+    selected = guardLore;
+  } else {
+    selected = selectDiverseVoice(valid, {
+      group: actorVoiceGroup,
+      text: (line) => line.text,
+      score,
+      recent: textKeys(recent),
+      globalRecent: textKeys(global),
+      recentGroups: recent.flatMap((id) => {
+        const line = ACTOR_VOICE_BY_ID.get(id);
+        return line ? [actorVoiceGroup(line)] : [];
+      }),
+      random,
+    });
+  }
+  selected ??= fallback;
   const translated = i18n.getActorVoice(selected.id, 'line');
   const text = fillActorVoiceSlots(translated ?? selected.text, context);
   return {
@@ -487,9 +534,10 @@ function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boo
   }
   if (
     line.memoryTags &&
-    !actor.memory.some((memory) =>
-      (!line.memorySources || line.memorySources.includes(memory.source)) &&
-      line.memoryTags?.every((tag) => memory.tags.includes(tag)),
+    !actor.memory.some(
+      (memory) =>
+        (!line.memorySources || line.memorySources.includes(memory.source)) &&
+        line.memoryTags?.every((tag) => memory.tags.includes(tag)),
     )
   ) {
     return false;
