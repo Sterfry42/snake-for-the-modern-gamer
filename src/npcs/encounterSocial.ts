@@ -38,12 +38,18 @@ export function canHearPersonalReport(source: Actor, target: Actor, report: Pers
   if (source.id === target.id || target.id === report.originId || target.id === report.subjectId ||
       target.health?.state === 'dead' || target.health?.state === 'downed' || target.flags.dead ||
       target.hostility === 'hostile' || target.playerHostility?.state === 'hostile') return false;
-  if (target.memory.some((entry) => entry.id === reportKey(report))) return false;
+  if (target.memory.some((entry) => entry.id === reportKey(report)) ||
+      (Array.isArray(target.flags.personalReportsHeard) && target.flags.personalReportsHeard.includes(reportKey(report)))) return false;
   // Firsthand experiences are shared with trusted contacts; secondhand stories
   // can travel through ordinary acquaintances as well, but lose intensity.
   const link = source.relationships.find((entry) => entry.actorId === target.id);
   return Boolean(link && ['family', 'spouse', 'friend', 'lover', 'factionAlly'].includes(link.relationship) &&
-    link.strength >= 25) || (report.hops > 0 && Boolean(link && link.strength >= 10));
+    link.strength >= 25) || (report.hops > 0 && Boolean(link && link.strength >= 10)) ||
+    // Sociable eyewitnesses can tell an ordinary nearby traveler. This still
+    // requires a real conversation, not a broadcast to the registry.
+    (!link && report.hops === 0 && source.personality.some((tag) =>
+      tag === 'kind' || tag === 'nosy' || tag === 'sentimental') &&
+      target.species === source.species && target.mood.fear < 35);
 }
 
 export function makePersonalReportMemory(report: PersonalReport, roomId: string, roomNumber: number): ActorMemory {
@@ -58,7 +64,7 @@ export function makePersonalReportMemory(report: PersonalReport, roomId: string,
 }
 
 export function opinionAfterReport(actor: Actor, report: PersonalReport): ActorOpinion {
-  const existing = actor.opinions[report.subjectId];
+  const existing = actor.opinions[report.subjectId] ?? (report.subjectId === 'player' ? actor.opinions.player : undefined);
   const opinion = existing ?? { targetId: report.subjectId, trust: 0, fear: 0, respect: 0,
     affection: 0, resentment: 0, attraction: 0, debt: 0 };
   const bonus = Math.max(1, 6 - report.hops * 2);
