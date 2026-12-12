@@ -44,6 +44,13 @@ export function recordPersonalMeeting(
   };
 }
 
+/** Events tied to a particular player can drive later visits without farming Talk. */
+function hasPersonalExperience(actor: Actor, playerId: string, type: 'player-aid' | 'shared-travel'): boolean {
+  return actor.memory.some((entry) => entry.type === type &&
+    (entry.targetActorIds?.includes(playerId) ||
+      (type === 'player-aid' && playerId === 'player' && !entry.targetActorIds?.length)));
+}
+
 export function reunionLine(
   previous: PersonalHistory | undefined,
   actor: Actor,
@@ -62,6 +69,14 @@ export function reunionLine(
   }
   if (disposition <= -12 && day - previous.lastDay >= 2) return 'Oh, absolutely not. I remember you.';
   if (day - previous.lastDay >= 3 && disposition >= 12) {
+    if (hasPersonalExperience(actor, playerId, 'player-aid')) {
+      return actor.personality.includes('deadpan')
+        ? 'You again. Still alive, thanks to that potion of yours.'
+        : 'There you are! I never forgot that potion you gave me.';
+    }
+    if (hasPersonalExperience(actor, playerId, 'shared-travel')) {
+      return 'Well, look who it is! Remember when we traveled together?';
+    }
     return actor.personality.includes('kind') || actor.personality.includes('sentimental')
       ? "THERE you are! I thought something had happened to you."
       : "Well, look who's still alive. Good to see you.";
@@ -77,13 +92,15 @@ export function canPersonalVisit(
   roomId: string,
 ): boolean {
   return Boolean(
-    history && (history.meetings >= 2 || actor.memory.some((entry) => entry.type === 'player-aid')) &&
+    history && (history.meetings >= 2 ||
+      hasPersonalExperience(actor, playerId, 'player-aid') ||
+      hasPersonalExperience(actor, playerId, 'shared-travel')) &&
     day - history.lastDay >= 2 &&
     (history.lastVisitDay === undefined || day - history.lastVisitDay >= 5) &&
     actor.knownToPlayer && actor.currentRoomId !== roomId &&
     actor.homeRoomId !== roomId && actor.health?.state !== 'dead' &&
     actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten &&
-    !actor.flags.regionalLawPlayerId &&
+    !actor.flags.regionalLawPlayerId && !actor.flags.companionPlayerId && !actor.flags.ambientEncounterId &&
     actor.goal?.kind !== 'attackActor' && actor.goal?.kind !== 'seekPlayer' &&
     actor.hostility !== 'hostile' && actor.hostility !== 'fleeing' &&
     actor.playerHostility?.state !== 'hostile' &&
