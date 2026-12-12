@@ -3,6 +3,7 @@
  */
 import { CARDINAL_DIRECTIONS, manhattanDistance, shuffle, type Vector2Like } from '../core/math.js';
 import type { Actor, ActorMemory, ActorRole } from './actorTypes.js';
+import { personalReport } from '../npcs/encounterSocial.js';
 import { isStationaryTownRole, isTownGuardRole } from '../world/townRoles.js';
 
 export type ActorBrainIntentKind =
@@ -81,10 +82,10 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
         preferRumorOpportunity: true,
       })
     : undefined;
-  if (shareableMemory && gossipTarget && context.random() < 0.35) {
+  if (shareableMemory && gossipTarget?.hasRumorOpportunity && !context.roomDangerActive && context.random() < 0.35) {
     return {
       kind: 'shareRumor',
-      preferredDirections: [HOLD],
+      preferredDirections: isAnchored ? [HOLD] : directionsToward(context.body.position, gossipTarget.position),
       moveCooldown: 4 + Math.floor(context.random() * 4),
       memoryToShare: shareableMemory,
       targetActorId: gossipTarget.actorId,
@@ -125,6 +126,10 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
 export function chooseShareableMemory(actor: Actor): ActorMemory | undefined {
   for (let index = actor.memory.length - 1; index >= 0; index--) {
     const memory = actor.memory[index];
+    if (memory.type === 'personal-gossip' || memory.type === 'player-aid' || memory.type === 'shared-travel') {
+      if (personalReport(actor, memory)) return memory;
+      continue;
+    }
     if (
       memory.intensity >= 18 &&
       !memory.tags.includes('conversation') &&
