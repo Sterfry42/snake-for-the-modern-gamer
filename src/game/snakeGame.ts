@@ -2315,9 +2315,7 @@ export class SnakeGame implements QuestRuntime {
   clearDeathInteractionState(): void {
     this.rejectOfferedQuest();
     this.cancelStructurePlacement();
-    this.setFlag('npc.randomEncounter.prompted', undefined);
-    this.setFlag('npc.randomEncounter', undefined);
-    this.setFlag('npc.randomEncounter.revealAtMs', undefined);
+    this.abandonRandomEncounter();
     this.setFlag('farm.selectedTool', undefined);
     this.setFlag('alchemy.placementArmed', undefined);
     this.setFlag('traversal.manualResumePending', undefined);
@@ -7210,6 +7208,8 @@ export class SnakeGame implements QuestRuntime {
         this.setFlag('traversal.ladderReturnRoomId', newRoomId);
       }
     }
+    const pendingEncounter = this.getFlag<{ roomId: string }>('npc.randomEncounter');
+    if (pendingEncounter && pendingEncounter.roomId !== newRoomId) this.abandonRandomEncounter();
     if (!this.visitedRooms.has(newRoomId)) {
       this.visitedRooms.add(newRoomId);
       const newRoom = this.world.getRoom(newRoomId);
@@ -23846,6 +23846,9 @@ export class SnakeGame implements QuestRuntime {
           : actor.speech,
       }));
     }
+    if (encounter.actorId && (encounter.departure === 'leave' || encounter.relationshipId)) {
+      this.departEncounterActor(encounter.actorId, encounter.roomId);
+    }
     const relationshipId = encounter.relationshipId;
     if (relationshipId) {
       const rel = this.relationshipController.recordEncounterOutcome(
@@ -23924,6 +23927,7 @@ export class SnakeGame implements QuestRuntime {
     if (encounter.rewardScore) {
       this.addScore(encounter.rewardScore);
     }
+    if (encounter.rewardItemId && getItem(encounter.rewardItemId)) this.addItem(encounter.rewardItemId, 1);
     if (encounter.oneShot) {
       this.resolvedWandererEncounters.add(encounter.id);
     }
@@ -31568,12 +31572,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private maybeQueueFreakJoeyEncounter(roomId: string): void {
-    if (this.getFlag<boolean>('npc.freakJoey.defeated')) {
-      return;
-    }
-    if (this.enemies.hasEnemyWithId('freak-joey')) {
-      return;
-    }
+    if (this.getFlag('npc.randomEncounter')) return;
     const room = this.world.getRoom(roomId);
     if (room.questGiver) {
       return;
@@ -31592,8 +31591,14 @@ export class SnakeGame implements QuestRuntime {
       roomsVisited,
       zoneTags: getRoomEncounterTags(roomId),
       biomeId: room.biomeId,
-      excludedIds: this.resolvedWandererEncounters,
+      excludedIds: new Set([
+        ...this.resolvedWandererEncounters,
+        ...(this.getFlag<boolean>('npc.freakJoey.defeated') || this.enemies.hasEnemyWithId('freak-joey')
+          ? ['freak-joey']
+          : []),
+      ]),
       history: this.wandererHistory,
+      recentIds: this.getFlag<string[]>('npc.encounter.recentIds') ?? [],
     });
     if (!encounter) {
       return;
@@ -31615,6 +31620,10 @@ export class SnakeGame implements QuestRuntime {
     }
     const history = this.wandererHistory.get(encounter.id);
     this.recordWandererSeen(encounter.id);
+    this.setFlag('npc.encounter.recentIds', [
+      encounter.id,
+      ...(this.getFlag<string[]>('npc.encounter.recentIds') ?? []).filter((id) => id !== encounter.id),
+    ].slice(0, 8));
     this.lastWandererEncounterRoomCount = this.visitedRooms.size;
     const actor = this.actors.registry.ensureWandererActor({
       actorId: actorIdForWanderer(encounter.id),
@@ -31666,6 +31675,35 @@ export class SnakeGame implements QuestRuntime {
       roomId,
       id: encounter.id,
     });
+  }
+
+  /** End an encounter without deleting the persistent identity or teleporting a visible NPC. */
+  private departEncounterActor(actorId: string, roomId: string): void {
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.health?.state === 'dead' || actor.flags.dead) return;
+    const room = this.world.getRoom(roomId);
+    const destination =
+      (actor.homeRoomId !== roomId ? actor.homeRoomId : undefined) ??
+      this.getNeighborRoomIds(roomId).find((id) =>
+        Boolean(this.getLoadedActorTravelLegTarget(actor, room, id)),
+      );
+    this.actors.registry.update(actorId, (current) => ({
+      ...current,
+      flags: { ...current.flags, actorPlayerDetected: undefined },
+      goal: destination
+        ? { kind: 'goHome', priority: 56, roomId: destination, reason: 'encounter-departure' }
+        : { kind: 'wander', priority: 4, roomId, reason: 'encounter-resolved' },
+      activity: { kind: 'walking', source: 'brain', startedAtRoomNumber: this.getRoomsVisitedCount() },
+    }));
+  }
+
+  private abandonRandomEncounter(): void {
+    const encounter = this.getFlag<WandererEncounter & { roomId: string; actorId?: string }>('npc.randomEncounter');
+    if (encounter?.actorId) this.departEncounterActor(encounter.actorId, encounter.roomId);
+    this.setFlag('npc.randomEncounter', undefined);
+    this.setFlag('npc.randomEncounter.prompted', undefined);
+    this.setFlag('npc.randomEncounter.promptToken', undefined);
+    this.setFlag('npc.randomEncounter.revealAtMs', undefined);
   }
 
   private queueRelationshipEncounter(roomId: string): boolean {

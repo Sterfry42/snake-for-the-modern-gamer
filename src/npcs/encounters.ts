@@ -45,6 +45,12 @@ export interface WandererEncounter {
   rewardScore?: number;
   rewardCardId?: CardId | 'random';
   startsCardGame?: boolean;
+  departure?: 'leave' | 'stay';
+  rewardItemId?: string;
+  requestedItemId?: string;
+  requestedItemCount?: number;
+  personalActorId?: string;
+  personalMotive?: 'concern' | 'reunion' | 'revenge-warning' | 'revenge';
 }
 
 export interface WandererEncounterSelectionContext {
@@ -53,6 +59,7 @@ export interface WandererEncounterSelectionContext {
   biomeId: BiomeId;
   excludedIds: ReadonlySet<string>;
   history: ReadonlyMap<string, EncounterHistoryEntry>;
+  recentIds?: readonly string[];
 }
 
 export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
@@ -322,7 +329,7 @@ export function chooseWandererEncounter(
   rng: () => number,
   context: WandererEncounterSelectionContext,
 ): WandererEncounter | null {
-  const allEncounters = [...WANDERER_ENCOUNTERS, ...JADE_PEAK_ENCOUNTERS];
+  const allEncounters = [...WANDERER_ENCOUNTERS, ...JADE_PEAK_ENCOUNTERS, ...PROVENCE_ENCOUNTERS, ...EVERYDAY_ENCOUNTERS];
   const candidates = allEncounters
     .filter((encounter) => {
       if (context.roomsVisited < encounter.minRoomsVisited) {
@@ -334,17 +341,15 @@ export function chooseWandererEncounter(
       if (encounter.zoneTags && !encounter.zoneTags.some((tag) => context.zoneTags.has(tag))) {
         return false;
       }
+      if (encounter.biomeIds && !encounter.biomeIds.includes(context.biomeId)) return false;
       return true;
     })
     .map((encounter) => {
       const history = context.history.get(encounter.id);
       const seen = history?.seen ?? 0;
       const rejected = history?.rejected ?? 0;
-      const biomeBias = encounter.biomeIds?.includes(context.biomeId) ? 1.5 : 1;
-      const adjustedWeight = Math.max(
-        0.15,
-        (encounter.weight * biomeBias) / (1 + seen * 0.35 + rejected * 0.25),
-      );
+      const recentPenalty = context.recentIds?.includes(encounter.id) ? 0.04 : 1;
+      const adjustedWeight = (encounter.weight * recentPenalty) / (1 + seen + rejected);
       return { encounter, adjustedWeight };
     });
 
@@ -369,14 +374,10 @@ export function getEncounterPages(
 ): string[] {
   const translation = i18n.getNpcEncounter(encounter.id);
 
-  if (translation && history && translation.pages) {
-    return translation.pages;
-  }
-
   if ((history?.seen ?? 0) > 0 && encounter.repeatPages && encounter.repeatPages.length > 0) {
     return encounter.repeatPages;
   }
-  return encounter.pages;
+  return translation?.pages ?? encounter.pages;
 }
 
 export function getEncounterStatsNote(name: string): string {
@@ -628,5 +629,166 @@ export const PROVENCE_ENCOUNTERS: readonly WandererEncounter[] = [
     acceptLabel: 'Share your tale',
     rejectLabel: 'I am not a muse',
     rewardScore: 14,
+  },
+];
+
+// Small encounters are deliberately not all quests or rewards.
+export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
+  {
+    id: 'road-survey',
+    name: 'Colin Questionnaire',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Excuse me! On a scale of one to ten, how satisfied are you with being a snake?\"","\"No, you don't have to explain. We're primarily interested in the number.\""],
+    acceptLabel: 'Answer survey',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'wrong-maze',
+    name: 'Dennis',
+    kind: 'flavor',
+    weight: 0.08,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Oh! Sorry. Wrong playthrough.\""],
+    acceptLabel: 'Goodbye',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'lawnmower',
+    name: 'Walter Mower',
+    kind: 'flavor',
+    weight: 0.08,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Have you seen the Wise Old Snake?\"","\"He owes me a lawnmower. Allegedly. My wife thinks I lent it to somebody else.\""],
+    acceptLabel: 'Wish him luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'traveling-card-seller',
+    name: 'Penny Pasteboard',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"I sell cards. Very portable. Especially useful if you haven't got pockets.\"","\"Here, have one. If you like it, find yourself a dealer in town.\""],
+    acceptLabel: 'Take card',
+    rejectLabel: 'No thanks',
+    rewardCardId: 'random',
+  },
+  {
+    id: 'apple-researcher',
+    name: 'Dr. Pip',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Excuse me. Do you actually LIKE apples?\"","\"Sorry, I'm conducting research. Nobody ever asks the snakes.\""],
+    acceptLabel: 'Answer',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'lost-tourist',
+    name: 'Martin Wrongturn',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Is this the way to Provence?\"","\"My husband said we should've turned left about seventeen dimensions ago.\""],
+    acceptLabel: 'Wish him luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'roadside-pilgrim',
+    name: 'Nora Bell',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Oh! A talking serpent. My mother always said I'd meet one.\"","\"She also said I'd marry a dentist. No luck there so far.\""],
+    acceptLabel: 'Say hello',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'royal-servant',
+    name: 'Edith Buttons',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Oh! A serpent!\"","\"Sorry. Haven't had to bow in years. Knees still remember, apparently.\""],
+    acceptLabel: 'Talk',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'ordinary-accountant',
+    name: 'Clive Ledger',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Nothing strange about me, mate.\"","\"Just enjoying the maze.\""],
+    acceptLabel: 'Fair enough',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'goblin-investor',
+    name: 'Grubble Interest',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Have you heard about SnakeCoin?\"","\"Completely decentralized. Nobody knows where the money goes.\""],
+    acceptLabel: 'No, thank you',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'retired-soldier',
+    name: 'Frank Boots',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Used to march through places like this with a dozen others.\"","\"These days I just like the walk. Much quieter.\""],
+    acceptLabel: 'Wish him well',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'hungry-traveler',
+    name: 'Doris Crumb',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"I've been walking all morning. Would you happen to have an apple?\"","\"No worries if you don't. I'll find something.\""],
+    acceptLabel: 'Wish her luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'free-sample',
+    name: 'Marnie Sample',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ["\"Hello! I'm giving out free samples. The merchant in town says it'll drum up business.\"","\"You're a snake. I won't pretend I understand your dietary requirements.\""],
+    acceptLabel: 'Wish her luck',
+    rejectLabel: 'No thanks',
   },
 ];
