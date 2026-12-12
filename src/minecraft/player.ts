@@ -109,7 +109,7 @@ export class MinecraftPlayer {
     if (!isMinecraftBlockType(blockId)) return false;
     if (!isSolidBlock(blockId)) return true;
     const tool = this.state.equippedTool;
-    if (!tool) return false;
+    if (!tool) return getMinToolTierForBlock(blockId) <= BARE_HAND_MAX_TIER;
     return canMineBlock(tool, blockId);
   }
 
@@ -322,7 +322,8 @@ export function isWalkable(room: RoomSnapshot, x: number, y: number): boolean {
 
   if (room.minecraftBlocks) {
     const blockType = room.minecraftBlocks[`${x},${y}`];
-    if (blockType && isBlockableBlock(blockType)) return false;
+    // Tilled soil is walkable ground, like vanilla farmland.
+    if (blockType && blockType !== 'farmland' && isBlockableBlock(blockType)) return false;
     // Lava blocks movement
     if (blockType === 'lava') return false;
   }
@@ -385,7 +386,11 @@ export function getToolTier(toolId: string): number {
   return tierMap[toolId] ?? 0;
 }
 
-function getMinToolTierForBlock(blockId: string): number {
+// Bare hands can still muster the softest ground: dirt, grass, sand, wood,
+// leaves, planks, and friends. Everything harder demands a tool.
+const BARE_HAND_MAX_TIER = 1;
+
+export function getMinToolTierForBlock(blockId: string): number {
   const tierMap: Record<string, number> = {
     dirt: 1,
     grass: 1,
@@ -402,6 +407,8 @@ function getMinToolTierForBlock(blockId: string): number {
     wood: 1,
     planks: 1,
     crafting_table: 1,
+    // Hardness 3.5 pickaxe block: bare hands and wood tier are not enough.
+    furnace: 2,
   };
   return tierMap[blockId] ?? 1;
 }

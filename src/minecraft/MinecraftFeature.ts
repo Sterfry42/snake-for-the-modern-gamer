@@ -13,6 +13,7 @@ import {
   tryPlaceBlock,
   tryBreakBlockCreative,
   tryPlaceBlockCreative,
+  getEffectiveBlock,
 } from './blockInteraction.js';
 import { blockCellKey } from './cellKey.js';
 import { parseRoomCoordinates } from './roomCoordinates.js';
@@ -20,8 +21,10 @@ import {
   getRecipeById,
   canCraft,
   craft as craftRecipe,
-  getCraftingTableRecipes,
+  getInventoryRecipes,
+  RECIPES,
 } from './crafting.js';
+import type { CraftingRecipe } from './types.js';
 import type { MinecraftSaveData } from './types.js';
 import { serializeMinecraftState, deserializeMinecraftState } from './save.js';
 import { CHUNK_SIZE, HUNGER_DAMAGE_INTERVAL_TICKS } from './config.js';
@@ -43,7 +46,13 @@ import {
   getChestContents,
 } from './chest.js';
 import { tryPlaceBed, trySleep } from './bed.js';
-import { tryPlantSeeds, tryPlantPumpkin, tickCrops, tryHarvestCrop } from './farming.js';
+import {
+  tryPlantSeeds,
+  tryPlantPumpkin,
+  tickCrops,
+  tryHarvestCrop,
+  tryCreateFarmland,
+} from './farming.js';
 
 export class MinecraftFeature extends Feature {
   private _rng: RandomGenerator | null = null;
@@ -71,6 +80,24 @@ export class MinecraftFeature extends Feature {
   private _rngInjected = false;
   lastActionStep = 0;
   craftingTableNearby = false;
+  private craftingUIMode: 'hand' | 'table' | null = null;
+
+  // Survival placement table: crafting yields item ids (planks_item, torch_item,
+  // pumpkin_item) while the world places block ids (planks, torch, pumpkin).
+  // This mapping is the only bridge between the two vocabularies.
+  private static readonly HELD_BLOCK_SOURCES: ReadonlyArray<{ item: string; block: string }> = [
+    { item: 'dirt', block: 'dirt' },
+    { item: 'cobblestone', block: 'cobblestone' },
+    { item: 'stone', block: 'stone' },
+    { item: 'sand', block: 'sand' },
+    { item: 'planks_item', block: 'planks' },
+    { item: 'torch_item', block: 'torch' },
+    { item: 'furnace', block: 'furnace' },
+    { item: 'chest', block: 'chest' },
+    { item: 'bed', block: 'bed' },
+    { item: 'crafting_table', block: 'crafting_table' },
+    { item: 'pumpkin_item', block: 'pumpkin' },
+  ] as const;
 
   constructor() {
     super('minecraft', 'Minecraft block building mode');
@@ -100,9 +127,14 @@ export class MinecraftFeature extends Feature {
     this.mobManager.init();
     this.dayNight = new DayNightCycle();
     this.lighting = new LightingSystem();
-    this.skyOverlay = scene.add.graphics().setDepth(0).setAlpha(0);
-    this.borderOverlay = scene.add.graphics().setDepth(100).setAlpha(0);
-    this.hudGraphics = scene.add.graphics().setDepth(35);
+    // The day/night sky tint sits just above the opaque room floor (depth 9.99)
+    // but below every obstacle layer (mobs 10, MC blocks 12, walls 15, snake 22),
+    // so it washes the ground without ever hiding a real obstacle.
+    // Screen-space HUD pieces are pinned with scrollFactor(0) so they stay put
+    // while the camera scrolls the world underneath them.
+    this.skyOverlay = scene.add.graphics().setDepth(9.995).setAlpha(0).setScrollFactor(0);
+    this.borderOverlay = scene.add.graphics().setDepth(100).setAlpha(0).setScrollFactor(0);
+    this.hudGraphics = scene.add.graphics().setDepth(35).setScrollFactor(0);
     this.minecraftMode = false;
     this.creativeMode = false;
     this.hungerElapsedTicks = 0;
@@ -196,6 +228,11 @@ export class MinecraftFeature extends Feature {
       this.hudText?.setVisible(false);
       this.paletteText?.setVisible(false);
       this.hudGraphics?.clear();
+      // Clean break: the block grid lives on its own depth-12 Graphics object
+      // that only render() touches, so without this the last frame of Minecraft
+      // blocks stays painted over the snake room after you leave. The wise old
+      // snake leaves no trace.
+      this.renderLayer?.clear();
       return;
     }
 
@@ -228,10 +265,9 @@ export class MinecraftFeature extends Feature {
       height - 110,
       [
         'WASD: Move',
-        'Q: Break | R: Place',
+        'Q: Place | R: Break | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
-        'Right-click: Interact',
         this.creativeMode ? '[/]: Cycle blocks' : '',
       ]
         .filter(Boolean)
@@ -248,10 +284,9 @@ export class MinecraftFeature extends Feature {
     this.controlsText.setText(
       [
         'WASD: Move',
-        'Q: Break | R: Place',
+        'Q: Place | R: Break | X: Craft',
         'E: Eat',
         'F/G/H/J: Armor',
-        'Right-click: Interact',
         this.creativeMode ? '[/]: Cycle blocks' : '',
       ]
         .filter(Boolean)
@@ -259,12 +294,27 @@ export class MinecraftFeature extends Feature {
     );
     this.controlsText.setOrigin(0, 1);
     this.controlsText.setDepth(45);
+    this.controlsText.setScrollFactor(0);
+
+    // The highlight marks the tile directly in front of the snake — the only
+    // tile Q and R can act on. Block editing is facing-based and mouse-free,
+    // so the outline follows the head and direction every frame, and the render
+    // layer tints it by breakability so the player can read "can R break this?"
+    // before wasting a swing.
+    this.updateFacingTarget(scene);
 
     // Render minecraft layer
-    this.renderLayer?.render(scene);
+    this.renderLayer?.render(scene, {
+      player: this.player ?? null,
+      creativeMode: this.creativeMode,
+    });
 
     // Sky overlay
     if (this.dayNight && this.skyOverlay) {
+      // Object alpha is the master on/off switch; getSkyAlpha() supplies the
+      // day/night fill alpha, so the overlay must be enabled while MC mode renders
+      // (it is created at alpha 0 and zeroed again on exit).
+      this.skyOverlay.setAlpha(1);
       const alpha = this.dayNight.getSkyAlpha();
       const color = this.dayNight.getSkyColor();
       this.skyOverlay.clear();
@@ -308,7 +358,8 @@ export class MinecraftFeature extends Feature {
           stroke: '#000000',
           strokeThickness: 3,
         })
-        .setDepth(35);
+        .setDepth(35)
+        .setScrollFactor(0);
 
       this.hudText.setPosition(scene.scale.width - 120, 8).setVisible(true);
       this.hudText.setText(this.buildHUDText());
@@ -349,7 +400,7 @@ export class MinecraftFeature extends Feature {
       scene.setFlag('ui.suppressHud', true);
       scene.setFlag('ui.questInteraction', {
         message:
-          'Minecraft mode: Shift+C to toggle. Shift+M for creative mode. Q to break block, R to place block. WASD to move. E to eat. F/G/H/J to equip armor. Right-click blocks to interact.',
+          'Minecraft mode: Shift+C to toggle. Shift+M for creative mode. Q places or interacts with the tile in front of you, R breaks it. WASD to move. E to eat. F/G/H/J to equip armor.',
       });
 
       // Set player spawn to current position
@@ -360,6 +411,10 @@ export class MinecraftFeature extends Feature {
       }
     } else {
       this.creativeMode = false;
+      // Bank the world on the way out: inventory, blocks, mobs, and time of day
+      // are staged into the save flag so nothing is lost when Minecraft mode
+      // closes. The block grid is wiped on the next onRender (clean break).
+      this.saveToScene(scene);
       // Switch back to snake mode
       scene.setFlag('ui.suppressHud', undefined);
       scene.setFlag('ui.questInteraction', undefined);
@@ -401,33 +456,31 @@ export class MinecraftFeature extends Feature {
     this.player?.cyclePaletteSlot(delta);
   }
 
-  updateHoveredBlock(worldX: number, worldY: number, scene: SnakeScene): void {
+  /**
+   * Points the highlight at the tile directly in front of the snake — the only
+   * tile Q (place) and R (break) can act on. A facing tile outside the room
+   * gets no highlight, matching the no-op it is.
+   */
+  updateFacingTarget(scene: SnakeScene): void {
     if (!this.renderLayer) return;
 
+    const head = scene.snakeGame.getSnakeBody()[0];
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head ? head.x + Math.round(facing.x) : -1;
+    const targetY = head ? head.y + Math.round(facing.y) : -1;
+
+    // Room-local bounds: head coordinates already carry the room offset, so
+    // subtract it before checking the tile against the room grid.
     const room = scene.snakeGame.getCurrentRoom();
     const [roomX, roomY] = parseRoomCoordinates(room.id);
-    const localX = Math.floor(
-      (worldX - roomX * scene.grid.cols * scene.grid.cell) / scene.grid.cell,
-    );
-    const localY = Math.floor(
-      (worldY - roomY * scene.grid.rows * scene.grid.cell) / scene.grid.cell,
-    );
-
-    const worldTileX = localX + roomX * scene.grid.cols;
-    const worldTileY = localY + roomY * scene.grid.rows;
-
-    // Clamp to room bounds
-    if (
-      worldTileX < 0 ||
-      worldTileY < 0 ||
-      worldTileX >= scene.grid.cols ||
-      worldTileY >= scene.grid.rows
-    ) {
+    const localX = targetX - roomX * scene.grid.cols;
+    const localY = targetY - roomY * scene.grid.rows;
+    if (localX < 0 || localY < 0 || localX >= scene.grid.cols || localY >= scene.grid.rows) {
       this.renderLayer.setHoveredBlock(-1, -1);
       return;
     }
 
-    this.renderLayer.setHoveredBlock(worldTileX, worldTileY);
+    this.renderLayer.setHoveredBlock(targetX, targetY);
   }
 
   autoEquipArmorBySlot(slotName: string, scene: SnakeScene): boolean {
@@ -468,6 +521,9 @@ export class MinecraftFeature extends Feature {
 
   handlePointerDown(scene: SnakeScene, worldX: number, worldY: number, button: number): boolean {
     if (!this.minecraftMode || !this.player) return false;
+    // Block editing is facing-tile-only now (Q places, R breaks); the mouse
+    // is left-click mob fighting only, so every other button is ignored.
+    if (button !== 0) return false;
 
     const room: RoomSnapshot = scene.snakeGame.getCurrentRoom();
     const [roomX, roomY] = parseRoomCoordinates(room.id);
@@ -492,154 +548,24 @@ export class MinecraftFeature extends Feature {
       return false;
     }
 
-    const blockType = room.minecraftBlocks?.[`${worldTileX},${worldTileY}`];
-    if (!blockType) return false;
-
-    if (button === 1) {
-      // Left click: check for mobs first, then harvest/break
-      const mobsAtPos = this.mobManager
-        ?.getMobsInRoom(room.id)
-        .filter((m) => m.x === worldTileX && m.y === worldTileY);
-      if (mobsAtPos && mobsAtPos.length > 0) {
-        const mob = mobsAtPos[0];
-        const mobDef = mob.type === 'cow' ? { hostile: false } : { hostile: true };
-        if (!mobDef.hostile) {
-          scene.setFlag('ui.questInteraction', { message: "That's a friendly cow!" });
-          return true;
-        }
-        this.mobManager!.damageMob(mob.id, 5, (mobId, mx, my, mroomId) => {
-          this.handleMobDeath(mobId, mx, my, mroomId, scene);
-        });
-        scene.juice.mobHit(
-          worldTileX * scene.grid.cell + scene.grid.cell / 2,
-          worldTileY * scene.grid.cell + scene.grid.cell / 2,
-        );
+    // Left click: fight mobs standing on the clicked tile.
+    const mobsAtPos = this.mobManager
+      ?.getMobsInRoom(room.id)
+      .filter((m) => m.x === worldTileX && m.y === worldTileY);
+    if (mobsAtPos && mobsAtPos.length > 0) {
+      const mob = mobsAtPos[0];
+      const mobDef = mob.type === 'cow' ? { hostile: false } : { hostile: true };
+      if (!mobDef.hostile) {
+        scene.setFlag('ui.questInteraction', { message: "That's a friendly cow!" });
         return true;
       }
-
-      // Left click: harvest crop or break block
-      if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
-        const result = tryHarvestCrop(room, this.player, worldTileX, worldTileY, blockType);
-        if (result.success) {
-          scene.juice.blockBreak(
-            worldTileX * scene.grid.cell + scene.grid.cell / 2,
-            worldTileY * scene.grid.cell + scene.grid.cell / 2,
-          );
-          if (result.xp) {
-            this.player.addXp(result.xp);
-          }
-        }
-        if (result.message) {
-          scene.setFlag('ui.questInteraction', { message: result.message });
-        }
-        return true;
-      }
-
-      // Break block
-      if (this.creativeMode) {
-        const creativeResult = tryBreakBlockCreative(
-          scene,
-          worldTileX,
-          worldTileY,
-          this.chunkManager ?? undefined,
-        );
-        if (creativeResult.success) {
-          // No drops in creative mode
-        }
-        if (creativeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: creativeResult.message });
-        }
-      } else {
-        const result = tryBreakBlock(
-          scene,
-          this.player,
-          worldTileX,
-          worldTileY,
-          this.chunkManager ?? undefined,
-        );
-        if (result.success) {
-          if (result.droppedItem) {
-            const droppedItem = result.droppedItem;
-            this.player.addItem(droppedItem, result.droppedCount ?? 1);
-            scene.setFlag('loot.itemPicked', {
-              head: { x: worldTileX, y: worldTileY },
-              itemName: getMinecraftItem(droppedItem)?.name ?? droppedItem,
-              itemId: droppedItem,
-            });
-          }
-          if (isPlaceableSpecialBlock(blockType)) {
-            const key = blockCellKey(worldTileX, worldTileY, room.id);
-            if (blockType === 'furnace') this.furnaces.delete(key);
-            if (blockType === 'chest') this.chests.delete(key);
-            if (blockType === 'bed') this.beds.delete(key);
-          }
-        }
-        if (result.message) {
-          scene.setFlag('ui.questInteraction', { message: result.message });
-        }
-      }
-      return true;
-    } else if (button === 2) {
-      // Right click: place block or interact
-      // Try special block interactions first
-      if (blockType === 'furnace') {
-        const result = this.interactWithFurnace(scene, worldTileX, worldTileY);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      if (blockType === 'chest') {
-        const result = this.interactWithChest(scene, worldTileX, worldTileY);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      if (blockType === 'bed') {
-        const result = this.tryBedSleep(scene, worldTileX, worldTileY);
-        scene.setFlag('ui.questInteraction', { message: result });
-        return true;
-      }
-
-      if (blockType === 'crafting_table') {
-        this.toggleCraftingUI(scene);
-        return true;
-      }
-
-      // Try farming interaction
-      if (blockType === 'farmland') {
-        const result = this.tryFarmInteraction(scene, worldTileX, worldTileY, room);
-        if (result) {
-          scene.setFlag('ui.questInteraction', { message: result });
-          return true;
-        }
-        return true;
-      }
-
-      // Place block
-      if (this.creativeMode) {
-        const blockTypeForPlace = this.getCreativeBlockType();
-        const placeResult = tryPlaceBlockCreative(
-          scene,
-          worldTileX,
-          worldTileY,
-          blockTypeForPlace,
-          this.chunkManager ?? undefined,
-        );
-        if (placeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: placeResult.message });
-        }
-      } else {
-        const placeResult = this.tryPlaceBlockWithSelection(scene, worldTileX, worldTileY);
-        if (!placeResult.success && placeResult.message) {
-          scene.setFlag('ui.questInteraction', { message: placeResult.message });
-        }
-      }
+      this.mobManager!.damageMob(mob.id, 5, (mobId, mx, my, mroomId) => {
+        this.handleMobDeath(mobId, mx, my, mroomId, scene);
+      });
+      scene.juice.mobHit(
+        worldTileX * scene.grid.cell + scene.grid.cell / 2,
+        worldTileY * scene.grid.cell + scene.grid.cell / 2,
+      );
       return true;
     }
 
@@ -817,7 +743,7 @@ export class MinecraftFeature extends Feature {
         if (result.success) return 'Planted pumpkin!';
         return result.message ?? null;
       }
-      return 'Right-click farmland with seeds to plant.';
+      return 'Q on farmland with seeds to plant.';
     }
 
     return null;
@@ -828,10 +754,23 @@ export class MinecraftFeature extends Feature {
       this.closeCraftingUI(scene);
       return;
     }
-    this.openCraftingUI(scene);
+    this.openCraftingUI(scene, 'table');
   }
 
-  private openCraftingUI(scene: SnakeScene): void {
+  /**
+   * Hand crafting: the survival-mode crafting surface for recipes that do not
+   * need a table. Without this, the ten basic recipes (including the crafting
+   * table itself) had no way to be reached.
+   */
+  toggleHandCraftingUI(scene: SnakeScene): void {
+    if (this.craftingUIOpen) {
+      this.closeCraftingUI(scene);
+      return;
+    }
+    this.openCraftingUI(scene, 'hand');
+  }
+
+  private openCraftingUI(scene: SnakeScene, mode: 'hand' | 'table'): void {
     if (!this.player) return;
 
     // Remove existing UI if any
@@ -839,7 +778,7 @@ export class MinecraftFeature extends Feature {
       this.craftingUI.destroy();
     }
 
-    const recipes = getCraftingTableRecipes();
+    const recipes: CraftingRecipe[] = mode === 'table' ? [...RECIPES] : getInventoryRecipes();
     const width = 340;
     const entryHeight = 52;
     const headerHeight = 40;
@@ -849,6 +788,9 @@ export class MinecraftFeature extends Feature {
     const y = (scene.scale.height - height) / 2;
 
     const container = scene.add.container(x, y);
+    // The crafting UI is a modal screen-space panel: pin it so it cannot drift
+    // when the camera scrolls while it is open.
+    container.setScrollFactor(0);
 
     // Background
     const bg = scene.add.graphics();
@@ -861,7 +803,7 @@ export class MinecraftFeature extends Feature {
 
     // Title
     const titleText = scene.add
-      .text(width / 2, 22, 'Crafting Table', {
+      .text(width / 2, 22, mode === 'table' ? 'Crafting Table' : 'Hand Crafting', {
         fontFamily: 'monospace',
         fontSize: '16px',
         fontStyle: 'bold',
@@ -1036,7 +978,13 @@ export class MinecraftFeature extends Feature {
 
     this.craftingUI = container;
     this.craftingUIOpen = true;
-    scene.setFlag('ui.questInteraction', { message: 'Crafting table. Click a recipe to craft.' });
+    this.craftingUIMode = mode;
+    scene.setFlag('ui.questInteraction', {
+      message:
+        mode === 'table'
+          ? 'Crafting table. Click a recipe to craft.'
+          : 'Hand crafting. Click a recipe to craft.',
+    });
   }
 
   private closeCraftingUI(scene: SnakeScene): void {
@@ -1045,7 +993,11 @@ export class MinecraftFeature extends Feature {
       this.craftingUI = null;
     }
     this.craftingUIOpen = false;
-    scene.setFlag('ui.questInteraction', { message: 'Crafting table closed.' });
+    const closedMode = this.craftingUIMode;
+    this.craftingUIMode = null;
+    scene.setFlag('ui.questInteraction', {
+      message: closedMode === 'table' ? 'Crafting table closed.' : 'Crafting closed.',
+    });
   }
 
   private buildHUDText(): string {
@@ -1087,7 +1039,7 @@ export class MinecraftFeature extends Feature {
         });
       }
       // Refresh the UI
-      this.openCraftingUI(scene);
+      this.openCraftingUI(scene, this.craftingUIMode ?? 'hand');
     } else {
       scene.setFlag('ui.questInteraction', { message: result.message ?? 'Failed to craft.' });
     }
@@ -1099,25 +1051,38 @@ export class MinecraftFeature extends Feature {
     return blockTypes[slot] ?? blockTypes[0];
   }
 
-  private getHeldBlockType(): string | null {
-    const blockTypes = [
-      'dirt',
-      'cobblestone',
-      'planks',
-      'stone',
-      'sand',
-      'torch',
-      'furnace',
-      'chest',
-      'bed',
-      'pumpkin',
-    ];
-    for (const bt of blockTypes) {
-      if (this.player && this.player.getItemCount(bt) > 0) {
-        return bt;
+  private getHeldBlockType(): { item: string; block: string } | null {
+    if (!this.player) return null;
+    for (const source of MinecraftFeature.HELD_BLOCK_SOURCES) {
+      if (this.player.getItemCount(source.item) > 0) {
+        return source;
       }
     }
-    return 'dirt';
+    return null;
+  }
+
+  private tryTillFarmland(
+    scene: SnakeScene,
+    x: number,
+    y: number,
+    blockType: string,
+    room: RoomSnapshot,
+  ): string | null {
+    if (!this.player) return null;
+    const hasShovel = ['wooden_shovel', 'stone_shovel', 'iron_shovel'].some(
+      (tool) => this.player!.getItemCount(tool) > 0,
+    );
+    if (!hasShovel) return null;
+
+    const result = tryCreateFarmland(room, this.player, x, y, blockType);
+    if (result.success) {
+      scene.juice.blockPlace(
+        x * scene.grid.cell + scene.grid.cell / 2,
+        y * scene.grid.cell + scene.grid.cell / 2,
+      );
+      return 'Tilled farmland! Q on it with seeds to plant.';
+    }
+    return result.message ?? 'Cannot till here.';
   }
 
   private tryPlaceBlockWithSelection(
@@ -1128,18 +1093,20 @@ export class MinecraftFeature extends Feature {
     if (!this.player) return { success: false };
 
     const room = scene.snakeGame.getCurrentRoom();
-    const blockType = this.getHeldBlockType();
+    const held = this.getHeldBlockType();
 
-    if (!blockType) {
-      return { success: false, message: 'No block type to place.' };
+    if (!held) {
+      return { success: false, message: 'No placeable blocks in inventory.' };
     }
+
+    const blockType = held.block;
 
     // Special block placement (furnace, chest, bed)
     if (isPlaceableSpecialBlock(blockType)) {
       if (blockType === 'furnace') {
         const result = tryPlaceFurnace(this.furnaces, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
@@ -1147,7 +1114,7 @@ export class MinecraftFeature extends Feature {
       if (blockType === 'chest') {
         const result = tryPlaceChest(this.chests, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
@@ -1155,15 +1122,27 @@ export class MinecraftFeature extends Feature {
       if (blockType === 'bed') {
         const result = tryPlaceBed(this.beds, x, y, room.id);
         if (result.success) {
-          this.player.removeItem(blockType, 1);
+          this.player.removeItem(held.item, 1);
           return { success: true };
         }
         return result;
       }
     }
 
-    // Regular block placement
-    return tryPlaceBlock(scene, this.player, x, y, blockType, this.chunkManager ?? undefined);
+    // Regular block placement. Consumption is mandatory: placing a block
+    // removes exactly one of the held item, no free construction.
+    const placeResult = tryPlaceBlock(
+      scene,
+      this.player,
+      x,
+      y,
+      blockType,
+      this.chunkManager ?? undefined,
+    );
+    if (placeResult.success) {
+      this.player.removeItem(held.item, 1);
+    }
+    return placeResult;
   }
 
   private handleMobDeath(
@@ -1315,7 +1294,8 @@ export class MinecraftFeature extends Feature {
         align: 'center',
       })
       .setOrigin(0.5)
-      .setDepth(35);
+      .setDepth(35)
+      .setScrollFactor(0);
     this.paletteText
       .setPosition(scene.scale.width / 2, panelY + slotSize + 8)
       .setText(selectedBlock.toUpperCase())
@@ -1448,12 +1428,18 @@ export class MinecraftFeature extends Feature {
     const head = scene.snakeGame.getSnakeBody()[0];
     if (!head) return false;
 
-    // In creative mode, break at head position (snake positions itself to reach blocks)
+    // R mines the tile directly in front of the snake — the same tile the
+    // highlight marks. Block editing is facing-only: the mouse no longer picks
+    // targets, and the snake never mines its own feet.
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head.x + Math.round(facing.x);
+    const targetY = head.y + Math.round(facing.y);
+
     if (this.creativeMode) {
       const creativeResult = tryBreakBlockCreative(
         scene,
-        head.x,
-        head.y,
+        targetX,
+        targetY,
         this.chunkManager ?? undefined,
       );
       if (creativeResult.success) {
@@ -1465,16 +1451,16 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = room.minecraftBlocks?.[`${head.x},${head.y}`];
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
     if (!blockType) return false;
 
     // Harvest crops
     if (blockType === 'wheat_crop' || blockType === 'pumpkin') {
-      const result = tryHarvestCrop(room, this.player, head.x, head.y, blockType);
+      const result = tryHarvestCrop(room, this.player, targetX, targetY, blockType);
       if (result.success) {
         scene.juice.blockBreak(
-          head.x * scene.grid.cell + scene.grid.cell / 2,
-          head.y * scene.grid.cell + scene.grid.cell / 2,
+          targetX * scene.grid.cell + scene.grid.cell / 2,
+          targetY * scene.grid.cell + scene.grid.cell / 2,
         );
         if (result.xp) {
           this.player.addXp(result.xp);
@@ -1490,8 +1476,8 @@ export class MinecraftFeature extends Feature {
     const result = tryBreakBlock(
       scene,
       this.player,
-      head.x,
-      head.y,
+      targetX,
+      targetY,
       this.chunkManager ?? undefined,
     );
     if (result.success) {
@@ -1499,14 +1485,14 @@ export class MinecraftFeature extends Feature {
         const droppedItem = result.droppedItem;
         this.player.addItem(droppedItem, result.droppedCount ?? 1);
         scene.setFlag('loot.itemPicked', {
-          head: { x: head.x, y: head.y },
+          head: { x: targetX, y: targetY },
           itemName: getMinecraftItem(droppedItem)?.name ?? droppedItem,
           itemId: droppedItem,
         });
       }
       // If breaking a furnace, chest, or bed, remove from tracking
       if (isPlaceableSpecialBlock(blockType)) {
-        const key = `${head.x},${head.y},${room.id}`;
+        const key = blockCellKey(targetX, targetY, room.id);
         if (blockType === 'furnace') this.furnaces.delete(key);
         if (blockType === 'chest') this.chests.delete(key);
         if (blockType === 'bed') this.beds.delete(key);
@@ -1548,13 +1534,19 @@ export class MinecraftFeature extends Feature {
     const head = scene.snakeGame.getSnakeBody()[0];
     if (!head) return false;
 
-    // In creative mode with keyboard place: place from palette
+    // Q places on the tile directly in front of the snake — the same tile the
+    // highlight marks. Special-block interactions (furnace, chest, bed,
+    // crafting table, farming) live here too: "use the tile in front of me."
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head.x + Math.round(facing.x);
+    const targetY = head.y + Math.round(facing.y);
+
     if (this.creativeMode) {
       const blockType = this.getCreativeBlockType();
       const placeResult = tryPlaceBlockCreative(
         scene,
-        head.x,
-        head.y,
+        targetX,
+        targetY,
         blockType,
         this.chunkManager ?? undefined,
       );
@@ -1564,11 +1556,11 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
-    const blockType = room.minecraftBlocks?.[`${head.x},${head.y}`];
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
 
     // Try special block interactions first
     if (blockType === 'furnace') {
-      const result = this.interactWithFurnace(scene, head.x, head.y);
+      const result = this.interactWithFurnace(scene, targetX, targetY);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1577,7 +1569,7 @@ export class MinecraftFeature extends Feature {
     }
 
     if (blockType === 'chest') {
-      const result = this.interactWithChest(scene, head.x, head.y);
+      const result = this.interactWithChest(scene, targetX, targetY);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1586,7 +1578,7 @@ export class MinecraftFeature extends Feature {
     }
 
     if (blockType === 'bed') {
-      const result = this.tryBedSleep(scene, head.x, head.y);
+      const result = this.tryBedSleep(scene, targetX, targetY);
       scene.setFlag('ui.questInteraction', { message: result });
       return true;
     }
@@ -1598,7 +1590,7 @@ export class MinecraftFeature extends Feature {
 
     // Try farming interaction
     if (blockType === 'farmland') {
-      const result = this.tryFarmInteraction(scene, head.x, head.y, room);
+      const result = this.tryFarmInteraction(scene, targetX, targetY, room);
       if (result) {
         scene.setFlag('ui.questInteraction', { message: result });
         return true;
@@ -1606,12 +1598,31 @@ export class MinecraftFeature extends Feature {
       return true;
     }
 
+    // Tilling: Q on dirt or grass with a shovel makes farmland.
+    if (!this.creativeMode && (blockType === 'dirt' || blockType === 'grass')) {
+      const tillResult = this.tryTillFarmland(scene, targetX, targetY, blockType, room);
+      if (tillResult !== null) {
+        scene.setFlag('ui.questInteraction', { message: tillResult });
+        return true;
+      }
+    }
+
     // Place block
-    const placeResult = this.tryPlaceBlockWithSelection(scene, head.x, head.y);
+    const placeResult = this.tryPlaceBlockWithSelection(scene, targetX, targetY);
     if (!placeResult.success && placeResult.message) {
       scene.setFlag('ui.questInteraction', { message: placeResult.message });
     }
     return true;
+  }
+
+  /** Inventory count for the player, e.g. for the HUD and the dev/e2e bridge. */
+  getInventoryCount(itemId: string): number {
+    return this.player?.getItemCount(itemId) ?? 0;
+  }
+
+  /** Grant an item straight into the player inventory (dev/e2e bridge). */
+  grantItem(itemId: string, count = 1): void {
+    this.player?.addItem(itemId, count);
   }
 
   saveToScene(scene: SnakeScene): void {

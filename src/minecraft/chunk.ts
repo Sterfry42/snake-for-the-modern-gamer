@@ -70,6 +70,32 @@ export function chunkSeed(roomId: string, chunkX: number, chunkY: number): numbe
   return hashString(`${roomId}:${chunkX},${chunkY}`);
 }
 
+// Trees give survival its opening move: bare hands can fell wood, and the
+// leafy ring drops seeds for the farming loop. Deterministic per chunk seed.
+const TREES_PER_CHUNK = 2;
+
+function plantTrees(blocks: Map<string, string>, seed: number): void {
+  for (let tree = 0; tree < TREES_PER_CHUNK; tree++) {
+    const treeHash = hashString(`${seed}:tree:${tree}`);
+    const lx = 2 + (treeHash % (CHUNK_SIZE - 4));
+    const ly = 2 + (Math.floor(treeHash / CHUNK_SIZE) % (CHUNK_SIZE - 4));
+    const center = blocks.get(`${lx},${ly}`);
+    if (center !== 'grass' && center !== 'dirt') continue;
+
+    blocks.set(`${lx},${ly}`, 'wood');
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        if (dx === 0 && dy === 0) continue;
+        const key = `${lx + dx},${ly + dy}`;
+        const neighbor = blocks.get(key);
+        if (neighbor === 'grass' || neighbor === 'dirt') {
+          blocks.set(key, 'leaves');
+        }
+      }
+    }
+  }
+}
+
 export function generateChunk(roomId: string, chunkX: number, chunkY: number): Map<string, string> {
   const seed = chunkSeed(roomId, chunkX, chunkY);
   const blocks = new Map<string, string>();
@@ -80,6 +106,8 @@ export function generateChunk(roomId: string, chunkX: number, chunkY: number): M
       blocks.set(`${lx},${ly}`, type);
     }
   }
+
+  plantTrees(blocks, seed);
 
   return blocks;
 }

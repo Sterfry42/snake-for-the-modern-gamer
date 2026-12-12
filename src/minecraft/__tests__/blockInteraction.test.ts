@@ -3,6 +3,8 @@ import {
   tryPlaceBlock,
   tryBreakBlockCreative,
   tryPlaceBlockCreative,
+  getBlockBreakability,
+  isBlockBreakable,
 } from '../blockInteraction.js';
 import { MinecraftPlayer } from '../player.js';
 import type { RoomSnapshot, WorldHumanoidSpawn } from '../../world/types.js';
@@ -304,5 +306,48 @@ describe('Creative Block Placement', () => {
     const result = tryPlaceBlockCreative(scene as unknown as SnakeScene, 5, 0, 'furnace');
     expect(result.success).toBe(true);
     expect(room.minecraftBlocks!['5,0']).toBe('furnace');
+  });
+});
+
+// The wise old snake's favorite predicate: one gate, reused by the break path
+// and the render layer so the highlight you see is exactly what Q will hit.
+describe('getBlockBreakability', () => {
+  it('marks non-solid blocks unbreakable regardless of tool', () => {
+    const player = new MinecraftPlayer();
+    expect(getBlockBreakability('water', player, false)).toBe('unbreakable');
+    expect(getBlockBreakability('lava', player, false)).toBe('unbreakable');
+    expect(getBlockBreakability('wheat_crop', player, false)).toBe('unbreakable');
+  });
+
+  it('marks soft blocks breakable bare-handed', () => {
+    const player = new MinecraftPlayer();
+    expect(getBlockBreakability('dirt', player, false)).toBe('breakable');
+    expect(getBlockBreakability('grass', player, false)).toBe('breakable');
+  });
+
+  it('marks hard blocks too-hard bare-handed but breakable with the right pickaxe', () => {
+    const player = new MinecraftPlayer();
+    expect(getBlockBreakability('stone', player, false)).toBe('too-hard');
+    player.state.equippedTool = 'stone_pickaxe';
+    expect(getBlockBreakability('stone', player, false)).toBe('breakable');
+  });
+
+  it('treats torches as breakable even though they are not solid', () => {
+    const player = new MinecraftPlayer();
+    expect(getBlockBreakability('torch', player, false)).toBe('breakable');
+  });
+
+  it('makes every solid block breakable in creative but never non-solid ones', () => {
+    const player = new MinecraftPlayer();
+    expect(getBlockBreakability('stone', player, true)).toBe('breakable');
+    expect(getBlockBreakability('obsidian', player, true)).toBe('breakable');
+    expect(getBlockBreakability('water', player, true)).toBe('unbreakable');
+  });
+
+  it('isBlockBreakable agrees with the breakable state', () => {
+    const player = new MinecraftPlayer();
+    expect(isBlockBreakable('dirt', player)).toBe(true);
+    expect(isBlockBreakable('stone', player)).toBe(false);
+    expect(isBlockBreakable('water', player)).toBe(false);
   });
 });
