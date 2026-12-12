@@ -92,3 +92,16 @@ export function campRest(actor: Actor): Actor {
     needs: { ...actor.needs, rest: Math.max(0, actor.needs.rest - 40), social: Math.max(0, actor.needs.social - 15) },
     mood: { ...actor.mood, stress: Math.max(0, actor.mood.stress - 10) } };
 }
+
+/** A transient camp prop lives on its owning Actor, not on generated terrain. */
+export function ambientCampfire(actor: Actor, roomId: string): { x: number; y: number } | undefined {
+  const fire = actor.flags.ambientCampfire;
+  if (actor.flags.ambientKind !== 'camp' || !actor.flags.ambientEncounterId ||
+      Number(actor.flags.ambientCampPhase ?? 0) < 1 || actor.health?.state === 'dead' ||
+      actor.health?.state === 'downed' || actor.flags.dead || actor.flags.eaten ||
+      actor.presence?.roomId !== roomId || !fire || typeof fire !== 'object' ||
+      !('x' in fire) || !('y' in fire) ||
+      typeof fire.x !== 'number' || typeof fire.y !== 'number' ||
+      !Number.isInteger(fire.x) || !Number.isInteger(fire.y)) return undefined;
+  return { x: fire.x, y: fire.y };
+}
