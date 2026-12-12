@@ -119,6 +119,15 @@ export interface BlockData {
 export interface ChunkState {
   key: ChunkKey;
   blocks: Map<string, string>;
+  // The player-made delta: only cells the player actually placed or mined.
+  // `blocks` holds the full chunk view (generated terrain + edits mirrored in),
+  // but saves only need the delta — generated terrain rebuilds itself from the
+  // chunk seed. Keys are local `${x},${y}` pairs.
+  edits: Map<string, string>;
+  // Tombstones for mined-out cells. The block map alone cannot distinguish
+  // "never edited" from "mined", so removals travel as explicit tombstones and
+  // survive a save/load round trip. Keys are local `${x},${y}` pairs.
+  removed: Set<string>;
   dirty: boolean;
   loaded: boolean;
   lastAccessed: number;
@@ -157,6 +166,9 @@ export interface CraftResult {
 export interface MinecraftSaveData {
   version: string;
   minecraftBlocks: Array<{ roomId: string; x: number; y: number; blockType: string }>;
+  // Tombstones for mined-out cells, mirroring chunk.ts's removed sets. Optional
+  // so legacy saves (no tombstone field) still deserialize.
+  removedBlocks?: Array<{ roomId: string; x: number; y: number }>;
   playerState: {
     health: number;
     maxHealth: number;

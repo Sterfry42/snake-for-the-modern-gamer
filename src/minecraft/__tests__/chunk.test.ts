@@ -144,6 +144,63 @@ describe('Chunk Manager', () => {
 
     manager.destroy();
   });
+
+  it('serializes only player-made deltas, not generated terrain', () => {
+    const manager = new ChunkManager();
+    manager.loadChunk('room1', 0, 0); // clean chunk: pure generated terrain
+    manager.setBlock('room1', 0, 0, 3, 4, 'torch');
+
+    const serialized = manager.serialize();
+    expect(serialized).toHaveLength(1);
+    expect(serialized[0]!.blocks).toEqual([{ x: 3, y: 4, blockType: 'torch' }]);
+    expect(serialized[0]!.removed).toEqual([]);
+
+    manager.destroy();
+  });
+
+  it('keeps mined cells mined across serialize/deserialize', () => {
+    const manager = new ChunkManager();
+    manager.loadChunk('room1', 0, 0);
+    manager.removeBlock('room1', 0, 0, 6, 6);
+    expect(manager.getBlock('room1', 0, 0, 6, 6)).toBeUndefined();
+
+    const serialized = manager.serialize();
+    expect(serialized[0]!.removed).toEqual([{ x: 6, y: 6 }]);
+
+    const manager2 = new ChunkManager();
+    manager2.deserialize(serialized);
+    expect(manager2.getBlock('room1', 0, 0, 6, 6)).toBeUndefined();
+    // Neighbors keep regenerated terrain — a sparse save must not leave holes.
+    expect(manager2.getBlock('room1', 0, 0, 7, 6)).toBe(generateChunk('room1', 0, 0).get('7,6'));
+
+    manager.destroy();
+    manager2.destroy();
+  });
+
+  it('lifts the tombstone when a mined cell is re-placed', () => {
+    const manager = new ChunkManager();
+    manager.loadChunk('room1', 0, 0);
+    manager.removeBlock('room1', 0, 0, 6, 6);
+    manager.setBlock('room1', 0, 0, 6, 6, 'planks');
+
+    const serialized = manager.serialize();
+    expect(serialized[0]!.removed).toEqual([]);
+    expect(serialized[0]!.blocks).toEqual([{ x: 6, y: 6, blockType: 'planks' }]);
+
+    manager.destroy();
+  });
+
+  it('does not tombstone cells that already held no block', () => {
+    const manager = new ChunkManager();
+    manager.loadChunk('room1', 0, 0);
+    manager.removeBlock('room1', 0, 0, 6, 6);
+    manager.removeBlock('room1', 0, 0, 6, 6); // already empty — no phantom
+
+    const serialized = manager.serialize();
+    expect(serialized[0]!.removed).toEqual([{ x: 6, y: 6 }]);
+
+    manager.destroy();
+  });
 });
 
 describe('Chunk Seed', () => {
