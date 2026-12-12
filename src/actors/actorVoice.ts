@@ -4,7 +4,7 @@ import type { BiomeId } from '../world/biomes.js';
 import type { VillageArchetype } from '../world/village.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
-import { selectVoiceCandidate } from './voice/voiceSelection.js';
+import { selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
@@ -32,6 +32,9 @@ export interface ActorVoiceContext {
 
 interface ActorVoiceLine extends ActorVoiceLineResult {
   actorRoles?: ActorRole[];
+  species?: readonly Actor['species'][];
+  biomeIds?: readonly BiomeId[];
+  memorySources?: readonly Actor['memory'][number]['source'][];
   villageArchetypes?: VillageArchetype[];
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
@@ -48,6 +51,7 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     text: 'Those crops were not yours to take. We worked for them.',
     priority: 89,
     memoryTags: ['village-crop-theft'],
+    memorySources: ['witnessed', 'personal'],
     tags: ['memory', 'farm'],
     portraitId: 'villager-neutral',
   },
@@ -56,6 +60,7 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     text: 'I saw what happened in the fields. I hope you needed it more than we did.',
     priority: 89,
     memoryTags: ['village-crop-theft'],
+    memorySources: ['witnessed', 'personal'],
     tags: ['memory', 'farm'],
     portraitId: 'villager-neutral',
   },
@@ -397,6 +402,8 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
       priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
       tags: entry.tags,
       actorRoles: entry.roles,
+      species: entry.species,
+      biomeIds: entry.biomeIds,
       personalityTags: entry.personalityTags,
       villageArchetypes: entry.villageArchetypes,
       portraitId: entry.tags.includes('guard')
@@ -417,13 +424,33 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   }
   const lastId = context.flags[`actor.voice.last.${context.actor.id}`];
   const random = context.random ?? Math.random;
+  const history = (key: string): string[] => {
+    const ids = context.flags[key];
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  };
+  const recent = [...history(`actor.voice.recent.${context.actor.id}`), ...(typeof lastId === 'string' ? [lastId] : [])];
+  const global = [...history('actor.voice.globalRecent'), ...history('actor.conversation.globalRecent')];
+  const textKeys = (ids: readonly string[]): string[] =>
+    ids.flatMap((id) => {
+      const line = ACTOR_VOICE_LINES.find((candidate) => candidate.id === id);
+      return line ? [voiceTextKey(line.text)] : [];
+    });
+  const score = (line: ActorVoiceLine) => line.priority + moodPriorityBonus(line, context);
+  const hostile = valid.filter((line) => line.hostility?.includes(context.actor.hostility ?? 'neutral'));
+  const urgent = valid.filter((line) => line.priority >= 85 && !recent.includes(line.id));
   const selected =
-    selectVoiceCandidate(valid, {
-      key: (line) => line.id,
-      score: (line) => line.priority + moodPriorityBonus(line, context),
-      recent: typeof lastId === 'string' ? [lastId] : [],
-      random,
-    }) ?? fallback;
+    (hostile.length > 0
+      ? selectVoiceCandidate(hostile, { key: (line) => line.id, score, recent, random })
+      : urgent.length > 0
+        ? selectVoiceCandidate(urgent, { key: (line) => line.id, score, recent, nearTop: 5, random })
+        : selectDiverseVoice(valid, {
+            group: (line) => line.tags?.includes('memory') ? 'memory' : line.tags?.includes('folklore') ? 'lore' : line.tags?.includes('civic') ? 'civic' : line.actorRoles || line.species ? 'identity' : line.villageArchetypes || line.biomeIds ? 'location' : 'everyday',
+            text: (line) => line.text,
+            score,
+            recent: textKeys(recent),
+            globalRecent: textKeys(global),
+            random,
+          })) ?? fallback;
   const translated = i18n.getActorVoice(selected.id, 'line');
   const text = fillActorVoiceSlots(translated ?? selected.text, context);
   return {
@@ -439,6 +466,8 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
+  if (line.species && !line.species.includes(actor.species)) return false;
+  if (line.biomeIds && !line.biomeIds.includes(context.biomeId)) return false;
   if (
     line.villageArchetypes &&
     (!context.villageArchetype || !line.villageArchetypes.includes(context.villageArchetype))
@@ -458,7 +487,10 @@ function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boo
   }
   if (
     line.memoryTags &&
-    !actor.memory.some((memory) => line.memoryTags?.some((tag) => memory.tags.includes(tag)))
+    !actor.memory.some((memory) =>
+      (!line.memorySources || line.memorySources.includes(memory.source)) &&
+      line.memoryTags?.every((tag) => memory.tags.includes(tag)),
+    )
   ) {
     return false;
   }
