@@ -11188,11 +11188,17 @@ export class SnakeGame implements QuestRuntime {
     const playerId = this.getLocalPlayerId();
     const driverConversation =
       channel === 'spoken' ? roadDriverConversation(currentActor, bucket, playerId) : undefined;
-    const completedWork = bucket === 'talk' && channel === 'spoken'
-      ? [...this.getCompletedQuestIds()].reverse().find((id) =>
-          !getStoryQuestDefinition(id) &&
-          this.getFlag<{ actorId?: string }>('quest.giver.' + id)?.actorId === actorId)
-      : undefined;
+    const completedWork =
+      bucket === 'talk' && channel === 'spoken'
+        ? [...this.getCompletedQuestIds()].reverse().find(
+            (id) =>
+              !getStoryQuestDefinition(id) &&
+              this.getFlag<{ actorId?: string }>('quest.giver.' + id)?.actorId === actorId &&
+              Number(
+                this.getFlag<number>(`actor.conversation.count.${actorId}.talk.quest-acknowledged:${id}`) ?? 0,
+              ) < 2,
+          )
+        : undefined;
     const completedQuest = completedWork ? this.registry.getById(completedWork) : undefined;
     const acknowledgmentId = completedWork ? 'quest-acknowledged:' + completedWork : undefined;
     const acknowledgmentCount = acknowledgmentId
@@ -11200,7 +11206,9 @@ export class SnakeGame implements QuestRuntime {
       : 0;
     const talkCount = Number(this.getFlag<number>(`actor.conversation.total.${actorId}.talk`) ?? 0);
     const acknowledgment: ActorConversationResult | undefined =
-      completedQuest && acknowledgmentId && (acknowledgmentCount === 0 || talkCount % 4 === 0)
+      completedQuest &&
+      acknowledgmentId &&
+      (acknowledgmentCount === 0 || (acknowledgmentCount < 2 && talkCount % 4 === 0))
         ? {
             id: acknowledgmentId,
             bucket: 'talk',
@@ -11274,7 +11282,10 @@ export class SnakeGame implements QuestRuntime {
     const globalVoiceIds = Array.isArray(globalVoiceRaw)
       ? globalVoiceRaw.filter((item): item is string => typeof item === 'string')
       : [];
-    this.setFlag(globalVoiceKey, [result.id, ...globalVoiceIds.filter((id) => id !== result.id)].slice(0, 24));
+    this.setFlag(
+      globalVoiceKey,
+      [result.id, ...globalVoiceIds.filter((id) => id !== result.id)].slice(0, 24),
+    );
     const lineCountKey = `actor.conversation.count.${actor.id}.${bucket}.${result.id}`;
     const totalCountKey = `actor.conversation.total.${actor.id}.${bucket}`;
     this.setFlag(lineCountKey, Number(this.getFlag<number>(lineCountKey) ?? 0) + 1);
@@ -27584,25 +27595,6 @@ export class SnakeGame implements QuestRuntime {
           tags: ['silent', 'sleeping'],
         };
       }
-      const work = this.getProfessionQuestForActor(actor.id);
-      if (work && this.stableQuestSortValue(actor.id + ':quest-bark') % 3 !== 0) {
-        const lines =
-          work.id === FARM_HELP_ID
-            ? ['My fields are half empty. Could use a hand planting.']
-            : [
-                'I have a little job, if you have a minute.',
-                'There is something you might be able to help me with.',
-                'Interested in a bit of work?',
-              ];
-        return {
-          id: 'actor-quest-offer:' + work.id,
-          text: lines[this.stableQuestSortValue(actor.id) % lines.length],
-          priority: 80,
-          roles: [role],
-          tags: ['quest'],
-          portraitId: actor.portraitId,
-        };
-      }
       const line = selectActorVoiceLine({
         actor,
         biomeId: room.biomeId,
@@ -27619,6 +27611,40 @@ export class SnakeGame implements QuestRuntime {
         ),
         random: this._rng,
       });
+      const work = this.getProfessionQuestForActor(actor.id);
+      const hintKey = work ? `actor.questBark.${actor.id}.${work.id}` : undefined;
+      const previousHint = hintKey ? this.getFlag<number>(hintKey) : undefined;
+      const roomNumber = this.getRoomsVisitedCount();
+      // An available job is an invitation, not a replacement for the NPC's personality.
+      if (
+        work &&
+        hintKey &&
+        line.priority < 85 &&
+        (actor.hostility === 'neutral' || actor.hostility === 'friendly' || !actor.hostility) &&
+        (previousHint === undefined || roomNumber - previousHint >= 12)
+      ) {
+        this.setFlag(hintKey, roomNumber);
+        const lines =
+          work.id === FARM_HELP_ID
+            ? [
+                'My fields are half empty. Could use a hand planting.',
+                'Got a minute? I have seeds and not enough hands.',
+                'Fancy doing a little planting? You can keep the tools.',
+              ]
+            : [
+                'I have a little job, if you have a minute.',
+                'There is something you might be able to help me with.',
+                'Interested in a bit of work?',
+              ];
+        return {
+          id: 'actor-quest-offer:' + work.id,
+          text: lines[(this.stableQuestSortValue(actor.id) + roomNumber) % lines.length],
+          priority: 80,
+          roles: [role],
+          tags: ['quest'],
+          portraitId: actor.portraitId,
+        };
+      }
       this.setFlag(`actor.voice.last.${actor.id}`, line.id);
       const recentKey = `actor.voice.recent.${actor.id}`;
       const globalKey = 'actor.voice.globalRecent';
@@ -27627,7 +27653,10 @@ export class SnakeGame implements QuestRuntime {
         const ids = Array.isArray(raw)
           ? raw.filter((item): item is string => typeof item === 'string')
           : [];
-        this.setFlag(key, [line.id, ...ids.filter((id) => id !== line.id)].slice(0, key === recentKey ? 6 : 24));
+        this.setFlag(
+          key,
+          [line.id, ...ids.filter((id) => id !== line.id)].slice(0, key === recentKey ? 6 : 24),
+        );
       }
       return line;
     }
