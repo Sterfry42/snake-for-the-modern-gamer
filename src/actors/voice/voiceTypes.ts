@@ -5,7 +5,9 @@ import type { WorldEventType } from '../../events/worldEventTypes.js';
 import type { RelationshipStage } from '../../relationships/relationshipTypes.js';
 import type {
   Actor,
+  ActorActivityKind,
   ActorHostilityState,
+  ActorMemorySource,
   ActorKind,
   ActorPersonalityTag,
   ActorRole,
@@ -150,7 +152,9 @@ export interface ActorVoiceEntry {
   snakeLengthBands?: SnakeLengthBand[];
   healthBands?: PlayerHealthBand[];
   memoryTags?: string[];
+  memorySources?: ActorMemorySource[];
   worldEventTypes?: WorldEventType[];
+  activityKinds?: ActorActivityKind[];
   factionStates?: FactionRelationState[];
   townMoodTags?: string[];
   civicTags?: ActorCivicContextTag[];

@@ -1,5 +1,5 @@
 import { npcGivenName } from '../../npcs/npcNames.js';
-import { selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voiceSelection.js';
+import { hasVoiceMemory, selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voiceSelection.js';
 import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
@@ -33,7 +33,6 @@ import type {
   PlayerHealthBand,
   SnakeLengthBand,
 } from './voiceTypes.js';
-import type { WorldEventType } from '../../events/worldEventTypes.js';
 import { i18n } from '../../i18n/i18nManager.js';
 
 const ALL_VOICE_ENTRIES: readonly ActorVoiceEntry[] = [
@@ -67,7 +66,8 @@ function recentTextKeys(ids: readonly string[]): string[] {
 function conversationGroup(entry: ActorVoiceEntry): string {
   if (entry.tags.includes('folklore') || entry.source === 'lore') return 'lore';
   if (entry.topic === 'talk.generic') {
-    if (entry.memoryTags) return 'memory';
+    if (entry.memoryTags || entry.worldEventTypes) return 'memory';
+    if (entry.activityKinds) return 'activity';
     if (entry.roles || (entry.species && entry.species.length < 6)) return 'identity';
     return entry.personalityTags ? 'personality' : 'everyday';
   }
@@ -101,7 +101,13 @@ export function selectActorConversation(
     return entry ? [conversationGroup(entry)] : [];
   });
   const ranked = (choices: readonly ActorVoiceEntry[], nearTop = 0) =>
-    selectVoiceCandidate(choices, { key: (entry) => entry.id, score, recent: recentIds, nearTop, random });
+    selectVoiceCandidate(choices, {
+      key: (entry) => entry.id,
+      score,
+      recent: recentIds,
+      nearTop,
+      random,
+    });
   const varied = (choices: readonly ActorVoiceEntry[]) =>
     selectDiverseVoice(choices, {
       group: conversationGroup,
@@ -127,7 +133,7 @@ export function selectActorConversation(
       bucket: context.bucket,
       topic: fallback.topic,
       source: 'fallback',
-      line,
+      line: i18n.getActorVoice(`actor-reaction-${hostility}`, 'line') ?? line,
       tags: ['combat', 'reaction'],
     };
   }
@@ -285,15 +291,8 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
   )
     return false;
   if (entry.healthBands && !entry.healthBands.includes(healthBand(context))) return false;
-  if (
-    entry.memoryTags &&
-    !actor.memory.some((memory) => entry.memoryTags?.every((tag) => memory.tags.includes(tag)))
-  )
-    return false;
-  if (
-    entry.worldEventTypes &&
-    !actor.memory.some((memory) => entry.worldEventTypes?.includes(memory.type as WorldEventType))
-  ) {
+  if (!hasVoiceMemory(actor.memory, entry, context.roomsVisited)) return false;
+  if (entry.activityKinds && (!actor.activity || !entry.activityKinds.includes(actor.activity.kind))) {
     return false;
   }
   if (
@@ -713,6 +712,8 @@ export function selectPhonePersonalConversation(
       !entry.snakeLengthBands &&
       !entry.worldEventTypes &&
       !entry.memoryTags &&
+      !entry.memorySources &&
+      !entry.activityKinds &&
       !entry.factionStates &&
       !/\b(here|look at you|in front of me|this room|your face)\b/i.test(entry.text) &&
       isEntryValid(entry, context),

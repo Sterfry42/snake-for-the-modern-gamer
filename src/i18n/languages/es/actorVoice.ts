@@ -6356,4 +6356,36 @@ export const ACTOR_VOICE_ES: ActorVoiceTranslations = {
   'depth-state-raid-eaten-b': { line: '¿Se han ido, verdad? ¿Todos? No, no me digas dónde.' },
   'depth-state-raid-proud': { line: 'Lo teníamos bajo control. Pero agradecemos tu ayuda.' },
   'depth-state-crop': { line: '¡Esos cultivos eran nuestros! Trabajamos para cultivarlos.' },
+  'depth-activity-fish': {
+    line: 'No te acerques demasiado al sedal. Lo último que quiero pescar eres tú.',
+  },
+  'depth-activity-guard': {
+    line: 'Si me necesitas, estoy aquí. Si no, estoy muy ocupado pareciendo oficial.',
+  },
+  'depth-activity-alchemy': {
+    line: 'Un momento. Si se pone azul, bien. Si en vez de cambiar de color hace ruido, corre.',
+  },
+  'depth-activity-cook': { line: '¡Un segundo! Se me va a quemar algo.' },
+  'depth-activity-repair': { line: 'Dijeron que tardaría cinco minutos. No fue hoy.' },
+  'depth-activity-map': {
+    line: 'Espera un momento. He vuelto a poner el norte en la esquina equivocada.',
+  },
+  'depth-activity-drink': {
+    line: 'Salud. Ah, claro. No puedo brindar contigo chocando vasos, ¿verdad?',
+  },
+  'depth-activity-cards': {
+    line: 'No preguntes por qué está pegajosa la baraja. Ha sido un turno largo.',
+  },
+  'depth-event-crash': { line: 'Ese choque tenía mala pinta. ¿Están todos bien?' },
+  'depth-event-crash-heard': {
+    line: 'Oí un estruendo horrible antes. Espero que solo fueran los muebles de alguien.',
+  },
+  'depth-event-carjacking': { line: 'Alguien se va a ir andando a casa.' },
+  'depth-event-explosion': { line: '¡DIOS MÍO! ¿¡Qué ha sido eso!?' },
+  'depth-event-thunder': { line: 'Ese trueno casi me saca de la piel.' },
+  'depth-event-tame': { line: 'Vaya, mira eso. No creía que ese animal se fuera a tranquilizar.' },
+  'depth-event-harvest': { line: 'Buena pinta tiene esa cosecha. Espero que sirva para algo.' },
+  'actor-reaction-hostile': { line: 'Atrás. Se acabó la conversación.' },
+  'actor-reaction-surrendering': { line: 'Por favor. Basta.' },
+  'actor-reaction-fleeing': { line: '¡Aléjate de mí!' },
 } as const;

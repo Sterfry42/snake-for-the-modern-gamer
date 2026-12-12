@@ -1,3 +1,5 @@
+import type { ActorMemory } from '../actorTypes.js';
+
 /** Shared ranking and repetition policy for every generic NPC voice surface. */
 export interface VoiceSelectionOptions<T, K> {
   key(choice: T): K;
@@ -113,4 +115,27 @@ function weightedPick<T>(
     if (roll < 0) return value;
   }
   return values[values.length - 1];
+}
+
+/** A witnessed claim must match the same memory as its event and tags. */
+export function hasVoiceMemory(
+  memories: readonly ActorMemory[],
+  requirements: {
+    memoryTags?: readonly string[];
+    memorySources?: readonly ActorMemory['source'][];
+    worldEventTypes?: readonly string[];
+  },
+  roomNumber?: number,
+): boolean {
+  const { memoryTags, memorySources, worldEventTypes } = requirements;
+  if (!memoryTags && !memorySources && !worldEventTypes) return true;
+  return memories.some(
+    (memory) =>
+      (roomNumber === undefined ||
+        memory.expiresAtRoomNumber === undefined ||
+        memory.expiresAtRoomNumber >= roomNumber) &&
+      (!memoryTags || memoryTags.every((tag) => memory.tags.includes(tag))) &&
+      (!memorySources || memorySources.includes(memory.source)) &&
+      (!worldEventTypes || worldEventTypes.includes(memory.type)),
+  );
 }

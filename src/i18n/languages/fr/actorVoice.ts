@@ -6358,4 +6358,40 @@ export const ACTOR_VOICE_FR: ActorVoiceTranslations = {
   'depth-state-raid-eaten-b': { line: 'Ils sont partis, hein ? Tous ? Non, ne me dis pas où.' },
   'depth-state-raid-proud': { line: 'On maîtrisait la situation. Mais ton aide a été appréciée.' },
   'depth-state-crop': { line: "C'étaient nos récoltes ! On a travaillé pour les faire pousser." },
+  'depth-activity-fish': {
+    line: "Ne t'approche pas trop de la ligne. La dernière chose que je veux pêcher, c'est toi.",
+  },
+  'depth-activity-guard': {
+    line: "Si tu as besoin de moi, je suis là. Sinon, je suis très occupé à avoir l'air officiel.",
+  },
+  'depth-activity-alchemy': {
+    line: "Attends. Si ça devient bleu, tout va bien. Si au lieu d'une couleur, on a un bruit, cours.",
+  },
+  'depth-activity-cook': { line: 'Une seconde ! Quelque chose va brûler.' },
+  'depth-activity-repair': {
+    line: "On m'avait dit que ça prendrait cinq minutes. Ce n'était pas aujourd'hui.",
+  },
+  'depth-activity-map': {
+    line: "Attends une seconde. J'ai encore mis le nord dans le mauvais coin.",
+  },
+  'depth-activity-drink': {
+    line: 'Santé. Ah, oui. Je ne peux pas vraiment trinquer avec toi, hein ?',
+  },
+  'depth-activity-cards': {
+    line: 'Ne me demande pas pourquoi les cartes collent. La journée a été longue.',
+  },
+  'depth-event-crash': { line: "Cet accident avait l'air sérieux. Tout le monde va bien ?" },
+  'depth-event-crash-heard': {
+    line: "J'ai entendu un bruit terrible tout à l'heure. J'espère que c'était juste les meubles de quelqu'un.",
+  },
+  'depth-event-carjacking': { line: "Quelqu'un va rentrer à pied." },
+  'depth-event-explosion': { line: "OH MON DIEU ! C'était quoi, ça ?!" },
+  'depth-event-thunder': { line: "Ce coup de tonnerre m'a presque fait sortir de ma peau." },
+  'depth-event-tame': { line: 'Eh bien, regarde ça. Je ne pensais pas que celui-là se calmerait.' },
+  'depth-event-harvest': {
+    line: "Elle a bonne allure, cette récolte. J'espère qu'elle servira à quelque chose.",
+  },
+  'actor-reaction-hostile': { line: 'Recule. La conversation est terminée.' },
+  'actor-reaction-surrendering': { line: "S'il te plaît. Ça suffit." },
+  'actor-reaction-fleeing': { line: "Ne t'approche pas de moi !" },
 } as const;

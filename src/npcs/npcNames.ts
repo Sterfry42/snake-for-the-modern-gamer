@@ -275,6 +275,24 @@ export const WANDERER_NAMES = [
   'Nobody in Particular',
 ] as const;
 
+export const MOLEMAN_FOREMAN_NAMES = [
+  'Foreman Grub',
+  'Foreman Nib',
+  'Foreman Toma',
+  'Foreman Rusk',
+  'Foreman Peb',
+  'Foreman Dugg',
+  'Foreman Clod',
+  'Foreman Burrowby',
+  'Foreman Gravel',
+  'Foreman Shovelton',
+  'Foreman Ernest Earth',
+  'Foreman Mudd',
+  'Foreman Deepwell',
+  'Foreman Pickett',
+  'Foreman Drilbert',
+] as const;
+
 export const NPC_NAME_POOLS: Record<NpcNameArchetype, readonly string[]> = {
   resident: HUMAN_RESIDENT_NAMES,
   guard: GUARD_NAMES,

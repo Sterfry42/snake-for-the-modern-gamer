@@ -1,6 +1,7 @@
 import { chooseDigSiteVariant } from '../archaeology/molemanArchaeology.js';
 import type { GridConfig } from '../config/gameConfig.js';
 import type { RandomGenerator } from '../core/rng.js';
+import { MOLEMAN_FOREMAN_NAMES } from '../npcs/npcNames.js';
 import { createHumanoidSpawn } from './humanoidSpawn.js';
 import {
   fillRect,
@@ -10,14 +11,6 @@ import {
   type StructureBounds,
 } from './structurePlacement.js';
 import type { RoomSnapshot } from './types.js';
-
-const FOREMAN_NAMES = [
-  'Foreman Grub',
-  'Foreman Nib',
-  'Foreman Toma',
-  'Foreman Rusk',
-  'Foreman Peb',
-] as const;
 
 export function tryPlaceMolemanDigSite(
   layout: string[][],
@@ -43,7 +36,7 @@ export function tryPlaceMolemanDigSite(
     name: `${variant.i18nNameKey} Site`,
     variantId: variant.id,
     foreman: {
-      ...createHumanoidSpawn(pickOne(FOREMAN_NAMES, rng), foremanX, foremanY, 'moleman-foreman'),
+      ...createHumanoidSpawn(pickOne(MOLEMAN_FOREMAN_NAMES, rng), foremanX, foremanY, 'moleman-foreman'),
       id: `moleman-foreman-${bounds.left}-${bounds.top}`,
     },
     bounds,

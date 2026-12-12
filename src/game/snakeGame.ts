@@ -27604,6 +27604,7 @@ export class SnakeGame implements QuestRuntime {
         snakeLength: this.snake.bodySegments.length,
         flags: this.snake.flags,
         recentEvents,
+        roomsVisited: this.getRoomsVisitedCount(),
         civic: this.getActorCivicConversationContext(actor),
         villageArchetype: villageArchetypeAt(
           room.village,

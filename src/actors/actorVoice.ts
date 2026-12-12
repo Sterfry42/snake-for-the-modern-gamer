@@ -4,7 +4,7 @@ import type { BiomeId } from '../world/biomes.js';
 import type { VillageArchetype } from '../world/village.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
-import { selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voice/voiceSelection.js';
+import { hasVoiceMemory, selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
@@ -27,6 +27,7 @@ export interface ActorVoiceContext {
   recentEvents: string[];
   civic?: ActorCivicConversationContext;
   villageArchetype?: VillageArchetype;
+  roomsVisited?: number;
   random?(): number;
 }
 
@@ -35,6 +36,8 @@ interface ActorVoiceLine extends ActorVoiceLineResult {
   species?: readonly Actor['species'][];
   biomeIds?: readonly BiomeId[];
   memorySources?: readonly Actor['memory'][number]['source'][];
+  worldEventTypes?: readonly string[];
+  activityKinds?: readonly NonNullable<Actor['activity']>['kind'][];
   villageArchetypes?: VillageArchetype[];
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
@@ -413,11 +416,22 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     (entry): ActorVoiceLine => ({
       id: entry.id,
       text: entry.text,
-      priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
+      priority:
+        entry.worldEventTypes || entry.memoryTags
+          ? entry.priority
+          : entry.tags.includes('guard')
+            ? 48
+            : entry.roles || entry.villageArchetypes || entry.activityKinds
+              ? 10
+              : 1,
       tags: entry.tags,
       actorRoles: entry.roles,
       species: entry.species,
       biomeIds: entry.biomeIds,
+      activityKinds: entry.activityKinds,
+      memoryTags: entry.memoryTags,
+      memorySources: entry.memorySources,
+      worldEventTypes: entry.worldEventTypes,
       personalityTags: entry.personalityTags,
       villageArchetypes: entry.villageArchetypes,
       portraitId: entry.tags.includes('guard')
@@ -433,6 +447,7 @@ const ACTOR_VOICE_BY_ID = new Map(ACTOR_VOICE_LINES.map((line) => [line.id, line
 
 function actorVoiceGroup(line: ActorVoiceLine): string {
   if (line.tags?.includes('memory')) return 'memory';
+  if (line.activityKinds) return 'activity';
   if (line.tags?.includes('folklore') || line.tags?.includes('king')) return 'lore';
   if (line.tags?.includes('civic')) return 'civic';
   if (line.villageArchetypes || line.biomeIds) return 'location';
@@ -532,14 +547,8 @@ function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boo
   ) {
     return false;
   }
-  if (
-    line.memoryTags &&
-    !actor.memory.some(
-      (memory) =>
-        (!line.memorySources || line.memorySources.includes(memory.source)) &&
-        line.memoryTags?.every((tag) => memory.tags.includes(tag)),
-    )
-  ) {
+  if (!hasVoiceMemory(actor.memory, line, context.roomsVisited)) return false;
+  if (line.activityKinds && (!actor.activity || !line.activityKinds.includes(actor.activity.kind))) {
     return false;
   }
   if (line.minimumFocus && (actor.focus ?? 0) < line.minimumFocus) {
