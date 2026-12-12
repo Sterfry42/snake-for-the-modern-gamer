@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { ActorRegistry } from '../actors/actorRegistry.js';
+import type { Actor, ActorMemory } from '../actors/actorTypes.js';
+import { campMeal, campEat, campRest, personalReport, canHearPersonalReport,
+  makePersonalReportMemory, opinionAfterReport, reportKey } from './encounterSocial.js';
+
+function person(id: string): Actor {
+  return new ActorRegistry().ensureWandererActor({ actorId: id, encounterId: 'test',
+    displayName: id, personality: ['kind'], roomId: '0,0,0' });
+}
+const aid: ActorMemory = { id: 'aid', type: 'player-aid', summary: 'Helped',
+  source: 'personal', intensity: 70, tags: ['help'], targetActorIds: ['player-a'] };
+
+describe('camp inventory and recovery', () => {
+  it('cooks and eats existing food without creating repeat meals', () => {
+    const actor = { ...person('A'), inventory: { 'raw-meat': 1 } };
+    const meal = campMeal(actor);
+    expect(meal.inventory?.['raw-meat']).toBe(0);
+    expect(meal.inventory?.['cooked-meat']).toBe(1);
+    expect(campMeal(meal)).toBe(meal);
+    const fed = campEat(meal);
+    expect(fed.inventory?.['cooked-meat']).toBe(0);
+    expect(fed.needs.food).toBeLessThan(actor.needs.food);
+    expect(campEat(fed)).toBe(fed);
+  });
+  it('rest heals one heart but never revives dead or downed actors', () => {
+    const actor: Actor = { ...person('A'), health: { current: 2, max: 3, state: 'wounded' } };
+    expect(campRest(actor).health).toEqual({ current: 3, max: 3, state: 'healthy' });
+    expect(campRest(campRest(actor)).health?.current).toBe(3);
+    for (const state of ['dead', 'downed'] as const) {
+      const incapacitated: Actor = { ...actor, health: { current: 0, max: 3, state } };
+      expect(campRest(incapacitated)).toBe(incapacitated);
+    }
+  });
+});
+
+describe('personal gossip', () => {
+  it('retains origin and subject through three hops without claiming firsthand knowledge', () => {
+    const a = person('A');
+    const b = person('B');
+    const c = person('C');
+    const d = person('D');
+    a.relationships = [{ actorId: b.id, relationship: 'friend', strength: 60 }];
+    b.relationships = [{ actorId: c.id, relationship: 'friend', strength: 60 }];
+    c.relationships = [{ actorId: d.id, relationship: 'family', strength: 60 }];
+    const first = personalReport(a, aid)!;
+    expect(canHearPersonalReport(a, b, first)).toBe(true);
+    const heard = makePersonalReportMemory(first, '0,0,0', 1);
+    expect(heard.source).toBe('heard');
+    expect(heard.targetActorIds).toEqual(['player-a']);
+    b.memory = [heard];
+    expect(canHearPersonalReport(a, b, first)).toBe(false);
+    const second = personalReport(b, heard)!;
+    expect(second.originId).toBe(a.id);
+    expect(reportKey(second)).toBe(reportKey(first));
+    expect(canHearPersonalReport(b, a, second)).toBe(false);
+    expect(canHearPersonalReport(b, c, second)).toBe(true);
+    const third = personalReport(c, makePersonalReportMemory(second, '1,0,0', 2))!;
+    expect(canHearPersonalReport(c, d, third)).toBe(true);
+    expect(personalReport(d, makePersonalReportMemory(third, '2,0,0', 3))).toBeUndefined();
+  });
+  it('does not fabricate attribution for old or ambiguous memories', () => {
+    const actor = person('A');
+    expect(personalReport(actor, { ...aid, targetActorIds: undefined })).toBeUndefined();
+    expect(personalReport(actor, { ...aid, targetActorIds: ['one', 'two'] })).toBeUndefined();
+    expect(personalReport(actor, { ...aid, source: 'heard' })).toBeUndefined();
+  });
+  it('does not repeat opinion gains when the report has been evicted from memory', () => {
+    const a = person('A');
+    const b = person('B');
+    a.relationships = [{ actorId: b.id, relationship: 'friend', strength: 70 }];
+    const report = personalReport(a, aid)!;
+    b.flags.personalReportsHeard = [reportKey(report)];
+    expect(canHearPersonalReport(a, b, report)).toBe(false);
+    const opinion = opinionAfterReport(b, report);
+    expect(opinion.targetId).toBe('player-a');
+    expect(opinion.trust).toBe(6);
+    expect(b.opinions['player-b']).toBeUndefined();
+  });
+});
