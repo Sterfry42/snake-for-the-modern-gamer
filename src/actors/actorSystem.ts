@@ -850,7 +850,7 @@ export class ActorSystem {
   emitWorldEvent(input: CreateWorldEventInput): WorldEvent {
     const witnessActorIds =
       input.witnessActorIds ??
-      (input.roomId
+      (input.tags?.includes('unwitnessed') ? [] : input.roomId
         ? this.getActorsInRoom(input.roomId)
             .map((actor) => actor.id)
             .filter(

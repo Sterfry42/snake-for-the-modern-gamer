@@ -585,7 +585,7 @@ export class EnemyManager {
     const existing = (this.enemies.get(roomId) ?? []).find((enemy) => enemy.id === id);
     if (existing) {
       existing.actorId = actorId ?? existing.actorId;
-      existing.position = { ...position };
+      existing.name = name;
       existing.currentHearts = Math.min(
         existing.currentHearts ?? currentHearts,
         Math.max(1, currentHearts),

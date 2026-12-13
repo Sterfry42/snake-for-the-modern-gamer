@@ -680,6 +680,8 @@ interface BanditRaidRuntimeState {
   banditsKilled: number;
   banditsEaten: number;
   banditsDefeatedByNpc?: number;
+  defeatedEnemyIds?: string[];
+  banditActorIds?: string[];
   startedAtRoom: number;
   aftermathRecorded?: boolean;
 }
@@ -5479,11 +5481,11 @@ export class SnakeGame implements QuestRuntime {
     for (const actor of this.actors.registry.getByRoom(room.id)) {
       if (
         actor.role !== 'bandit' ||
-        !actor.id.startsWith('frontier-party:') ||
+        !(actor.id.startsWith('frontier-party:') || actor.flags.approachingRaidId) ||
         !actor.presence?.materialized ||
         actor.health?.state === 'dead' ||
         actor.hostility === 'dead' ||
-        actor.hostility === 'downed'
+        actor.hostility === 'downed' || actor.hostility === 'surrendering' || actor.hostility === 'fleeing'
       )
         continue;
       const existing = enemies.find((enemy) => enemy.actorId === actor.id);
@@ -5495,7 +5497,6 @@ export class SnakeGame implements QuestRuntime {
       if (actor.hostility === 'neutral' || actor.hostility === undefined) {
         this.actors.registry.update(actor.id, (current) => ({ ...current, hostility: 'hostile' }));
       }
-      if (actor.goal?.kind === 'sleep') continue;
       // Faction combat must not grant a bandit immunity from noticing the player.
       const track = trackActorTarget(
         room,
@@ -5505,7 +5506,6 @@ export class SnakeGame implements QuestRuntime {
         encounterSightRadius(this.config.grid.cols),
         (position) => this.isActorVisionBlocked(room, position),
       );
-      if (!track.visible) continue;
       const enemy = this.enemies.spawnHostileNpc(
         room.id,
         actor.presence.position,
@@ -5515,7 +5515,7 @@ export class SnakeGame implements QuestRuntime {
         actor.health?.current ?? 3,
         actor.id,
       );
-      enemy.lastKnownPlayerPosition = track.lastKnown;
+      enemy.lastKnownPlayerPosition = track.visible ? track.lastKnown : undefined;
       this.syncActorFromHostileEnemy(enemy);
     }
   }
@@ -12652,6 +12652,7 @@ export class SnakeGame implements QuestRuntime {
     };
     this.setFlag(this.banditRaidFlagKey(raid.eventId), nextState);
     this.setFlag(this.approachingRaidFlagKey(raid.townId), nextRaid);
+    this.factionEvents.resolveEvent(raid.eventId, this.getRoomsVisitedCount());
     this.resolveBanditRaidDefenders(aftermath, room, nextState);
     this.recordRumorFromFactionEvent(aftermath);
     this.setFlag('factions.v2.save', this.factionEvents.save());
@@ -13115,7 +13116,7 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const count = event.severity >= 62 ? 4 : event.severity >= 48 ? 3 : 2;
-    const roster = raiders.filter((actor) => actor.presence && actor.health?.state !== 'dead');
+    const roster = raiders.filter((actor) => actor.presence?.roomId === room.id && actor.health?.state !== 'dead' && actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten);
     const spawns =
       roster.length > 0
         ? roster.map((actor) => actor.presence!.position)
@@ -13124,6 +13125,7 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const banditEnemyIds: string[] = [];
+    const banditActorIds: string[] = [];
     spawns.forEach((position, index) => {
       const raider = roster[index];
       const idSuffix = raider
@@ -13147,6 +13149,7 @@ export class SnakeGame implements QuestRuntime {
       enemy.fireCooldown = Math.min(enemy.fireCooldown, 1 + index);
       enemy.moveCooldown = Math.min(enemy.moveCooldown, 1);
       banditEnemyIds.push(enemy.id);
+      banditActorIds.push(actorId);
       if (raider) {
         this.syncActorFromHostileEnemy(enemy);
       } else {
@@ -13161,11 +13164,15 @@ export class SnakeGame implements QuestRuntime {
           createdAtRoomNumber: this.getRoomsVisitedCount(),
         });
       }
+      this.actors.registry.update(actorId, (actor) => ({ ...actor, flags: { ...actor.flags, activeRaidId: event.id } }));
+      this.syncActorFromHostileEnemy(enemy);
     });
     this.setFlag(raidKey, {
       eventId: event.id,
       roomId: room.id,
       banditEnemyIds,
+      banditActorIds,
+      defeatedEnemyIds: [],
       banditsKilled: 0,
       banditsEaten: 0,
       startedAtRoom: this.getRoomsVisitedCount(),
@@ -13177,7 +13184,7 @@ export class SnakeGame implements QuestRuntime {
     this.emitWorldEvent({
       type: 'bandit-raid-started',
       roomId: room.id,
-      targetActorIds: banditEnemyIds,
+      targetActorIds: banditActorIds,
       severity: event.severity,
       loudness: 55,
       tags: ['bandit', 'raid', 'combat', 'faction'],
@@ -13205,6 +13212,7 @@ export class SnakeGame implements QuestRuntime {
       banditsEaten: state.banditsEaten,
       playerHelped: state.banditsKilled + state.banditsEaten > 0,
     });
+    this.factionEvents.resolveEvent(event.id, this.getRoomsVisitedCount());
     this.resolveBanditRaidDefenders(aftermath, room, state);
     this.recordRumorFromFactionEvent(aftermath);
     this.setFlag(raidKey, { ...state, aftermathRecorded: true } satisfies BanditRaidRuntimeState);
@@ -13229,11 +13237,12 @@ export class SnakeGame implements QuestRuntime {
       }
       const key = this.banditRaidFlagKey(event.id);
       const state = this.getFlag<BanditRaidRuntimeState>(key);
-      if (!state?.banditEnemyIds.includes(enemy.id)) {
+      if (!state?.banditEnemyIds.includes(enemy.id) || state.aftermathRecorded || state.defeatedEnemyIds?.includes(enemy.id)) {
         continue;
       }
       this.setFlag(key, {
         ...state,
+        defeatedEnemyIds: [...(state.defeatedEnemyIds ?? []), enemy.id],
         banditsKilled: state.banditsKilled + (creditedToPlayer && !eaten ? 1 : 0),
         banditsEaten: state.banditsEaten + (creditedToPlayer && eaten ? 1 : 0),
         banditsDefeatedByNpc: (state.banditsDefeatedByNpc ?? 0) + (creditedToPlayer ? 0 : 1),
@@ -13307,7 +13316,11 @@ export class SnakeGame implements QuestRuntime {
     state: BanditRaidRuntimeState,
   ): void {
     for (const building of room.town?.buildings ?? []) {
-      this.setFlag(`town.doorClosure.${building.id}`, undefined);
+      if (this.getFlag(`town.doorClosure.${building.id}`) === 'Closed during the raid')
+        this.setFlag(`town.doorClosure.${building.id}`, undefined);
+    }
+    for (const id of state.banditActorIds ?? []) {
+      this.actors.registry.update(id, (actor) => ({ ...actor, flags: { ...actor.flags, activeRaidId: undefined } }));
     }
     for (const actor of this.actors.registry.getByRoom(room.id)) {
       if (actor.flags.activeFactionEventId !== state.eventId) {
@@ -13533,8 +13546,19 @@ export class SnakeGame implements QuestRuntime {
       raid.phase === 'inside' ? raid.targetRoomId : raid.routeRoomIds[raid.currentRouteIndex]!;
     const room = this.world.getRoom(roomId);
     const livingBanditIds = raid.banditActorIds.slice(0, raid.strength);
+    for (const actorId of raid.banditActorIds.slice(raid.strength)) {
+      const actor = this.actors.getActor(actorId);
+      if (!actor || actor.health?.state === 'dead') continue;
+      if (actor.currentRoomId) {
+        for (const enemy of this.enemies.getEnemiesInRoom(actor.currentRoomId))
+          if (enemy.actorId === actorId) this.enemies.removeEnemy(enemy.id);
+        this.actorMaterializationDirtyRooms.add(actor.currentRoomId);
+      }
+      this.actors.registry.update(actorId, (entry) => ({ ...entry, hostility: 'dead', health: { current: 0, max: entry.health?.max ?? 1, state: 'dead' }, flags: { ...entry.flags, dead: true } }));
+    }
     for (const [index, actorId] of livingBanditIds.entries()) {
       const position = this.findTownPatrolPosition(room, index + 3);
+      if (this.actors.getActor(actorId)?.health?.state === 'dead') continue;
       this.actors.registry.ensureEnemyActor({
         actorId,
         enemyId: actorId,
@@ -13616,8 +13640,13 @@ export class SnakeGame implements QuestRuntime {
     };
     this.setFlag(this.approachingRaidFlagKey(inside.townId), inside);
     this.recordRumorFromFactionEvent(active);
-    this.spawnBanditRaidForEvent(active, room);
     this.materializeApproachingRaid(inside);
+    const roster = active.actorIds.flatMap((id) => {
+      const actor = this.actors.getActor(id);
+      return actor && actor.health?.state !== 'dead' ? [actor] : [];
+    });
+    if (roster.length) this.spawnBanditRaidForEvent(active, room, roster);
+    else this.factionEvents.resolveEvent(active.id, this.getRoomsVisitedCount());
     this.setFlag('factions.v2.save', this.factionEvents.save());
     return inside;
   }
@@ -25156,6 +25185,16 @@ export class SnakeGame implements QuestRuntime {
     source: 'shot' | 'blast' | 'impact' | 'melee' = 'shot',
     roomId = this.snake.currentRoomId,
   ): void {
+    const existingActor = profile.actorId ? this.actors.getActor(profile.actorId) : undefined;
+    if (existingActor?.role === 'bandit' && !existingActor.flags.playerInitiatedCombat &&
+        (existingActor.hostility === 'hostile' || existingActor.flags.ambientKind === 'robbery' && existingActor.flags.ambientIndex === 0) &&
+        existingActor.health?.state !== 'dead' && existingActor.health?.state !== 'downed') {
+      const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) => entry.actorId === existingActor.id) ??
+        this.enemies.spawnHostileNpc(roomId, position, existingActor.displayName, existingActor.health?.max ?? 3,
+          `frontierBandit-${this.hashText(existingActor.id)}`, existingActor.health?.current ?? 3, existingActor.id);
+      this.syncActorFromHostileEnemy(enemy);
+      return;
+    }
     const state = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
     const actorId = this.ensureRelationshipActorForProfile(profile, state);
     this.actors.setPlayerHostility(
@@ -25869,12 +25908,11 @@ export class SnakeGame implements QuestRuntime {
     if (enemy.encounterKind !== 'npc-hostile' || !enemy.actorId) {
       return;
     }
-    this.actors.setPlayerHostility(
-      enemy.actorId,
-      'hostile',
-      'legacy-hostile-npc-combat-shell',
-      this.getRoomsVisitedCount(),
-    );
+    const previous = this.actors.getActor(enemy.actorId);
+    if (!previous || previous.health?.state === 'dead' || previous.flags.dead || previous.flags.eaten) return;
+    enemy.name = persistentPartyName(previous.id, previous.displayName);
+    if (previous.playerHostility?.state !== 'hostile' && previous.hostility !== 'surrendering' && previous.hostility !== 'fleeing')
+      this.actors.setPlayerHostility(enemy.actorId, 'hostile', previous.playerHostility?.reason ?? 'legacy-hostile-npc-combat-shell', this.getRoomsVisitedCount());
     const next = this.actors.registry.update(enemy.actorId, (actor) => ({
       ...actor,
       currentRoomId: enemy.roomId,
@@ -25889,12 +25927,7 @@ export class SnakeGame implements QuestRuntime {
               ? 'wounded'
               : 'healthy',
       },
-      speech: {
-        text: 'Back up.',
-        targetActorId: 'player',
-        createdAtRoomNumber: this.getRoomsVisitedCount(),
-        expiresAtRoomNumber: this.getRoomsVisitedCount() + 1,
-      },
+      speech: actor.speech,
     }));
     if (!next) {
       return;
@@ -32462,7 +32495,7 @@ export class SnakeGame implements QuestRuntime {
       if (!this.isHostileHumanoidEnemy(entry) || (entry.currentHearts ?? 1) <= 0 ||
           entry.encounterKind === 'duelist') return false;
       const actor = this.actors.getActor(entry.actorId ?? actorIdForEnemy(roomId, entry.id));
-      if (!actor || actor.role !== 'bandit' || actor.flags.relationshipId ||
+      if (!actor || actor.role !== 'bandit' || actor.flags.relationshipId || actor.flags.activeRaidId || actor.flags.approachingRaidId || actor.flags.frontierParty || this.isRaidEnemy(entry) ||
           pending.some((item) => item.actorId === actor.id)) return false;
       const returns = Number(actor.flags.nemesisReturns ?? 0);
       return (Boolean(entry.lastKnownPlayerPosition) || returns > 0) && returns < 3 &&
