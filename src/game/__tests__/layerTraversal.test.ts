@@ -14,6 +14,18 @@ import { TerrainCanvas } from '../../world/generation/terrainCanvas.js';
 import { attachWizardTowerEntrance, tryPlaceWorldRuin } from '../../world/ruins.js';
 
 describe('SnakeGame layer traversal', () => {
+  it('creates a valid death diagnostic for a cave without generating overworld neighbors', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const roomId = 'cave:2,-11,0:0';
+    const room = game.getRoom(roomId);
+    expect(room.cave).toBeDefined();
+    const local = room.cave!.spawn;
+    game.setFlag('internal.lastDeathPosition', { roomId, local, world: local });
+    const snapshot = game.createDeathDebugSnapshot('bullet');
+    expect(snapshot.roomId).toBe(roomId);
+    expect(snapshot.local).toEqual(local);
+    expect(snapshot.rooms.map((entry) => entry.roomId)).toEqual([roomId]);
+  });
   it('ascends both tower stairs and returns to the exact preceding floor on each descent', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     const room = game.getRoom('0,0,0');

@@ -57,6 +57,7 @@ const WEATHER_LABELS: Record<GlobalWeather, string> = {
 const SKY_EVENT_LABELS: Record<SkyEvent, string> = {
   none: 'skyNone',
   bloodMoon: 'skyBloodMoon',
+  arcaneMoon: 'skyArcaneMoon',
   eclipse: 'skyEclipse',
   meteorShower: 'skyMeteorShower',
   aurora: 'skyAurora',

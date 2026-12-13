@@ -204,6 +204,7 @@ export class FactionEventSystem {
 
     if (
       event.tags.includes('goblin') &&
+      !event.tags.includes('defensive-violence') &&
       (event.tags.includes('crime') || event.tags.includes('eaten'))
     ) {
       created.push(
