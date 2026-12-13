@@ -102,6 +102,7 @@ export function canPersonalVisit(
     actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten &&
     !actor.flags.regionalLawPlayerId && !actor.flags.companionPlayerId && !actor.flags.ambientEncounterId &&
     actor.goal?.kind !== 'attackActor' && actor.goal?.kind !== 'seekPlayer' &&
+    (actor.goal?.priority ?? 0) < 55 && actor.hostility !== 'surrendering' &&
     actor.hostility !== 'hostile' && actor.hostility !== 'fleeing' &&
     actor.playerHostility?.state !== 'hostile' &&
     ['human', 'goblin', 'moleman'].includes(actor.species) &&

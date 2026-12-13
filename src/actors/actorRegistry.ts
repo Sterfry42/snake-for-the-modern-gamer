@@ -248,7 +248,9 @@ export class ActorRegistry {
             ...actor,
             goal,
             goalStack:
-              interrupt && actor.goal ? [...(actor.goalStack ?? []), actor.goal] : actor.goalStack,
+              interrupt && actor.goal && actor.goal.reason !== goal.reason
+                ? [...(actor.goalStack ?? []), actor.goal].slice(-8)
+                : actor.goalStack,
           },
     );
   }
@@ -257,14 +259,30 @@ export class ActorRegistry {
     return this.update(actorId, (actor) => {
       const stack = actor.goalStack ?? [];
       if (stack.length === 0) {
-        return actor;
+        const goal = actor.scheduleGoal ?? { kind: 'wander' as const, priority: 1, roomId: actor.currentRoomId, reason: 'routine' };
+        return actorGoalEquals(actor.goal, goal) ? actor : { ...actor, goal };
       }
-      const goal = stack[stack.length - 1] ?? actor.goal;
+      const goal = stack[stack.length - 1]!;
       return {
         ...actor,
         goal,
         goalStack: stack.slice(0, -1),
       };
+    });
+  }
+
+  /** Finish one named commitment without cancelling a newer interruption. */
+  completeGoal(actorId: string, reason: string): Actor | undefined {
+    return this.update(actorId, (actor) => {
+      if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.hostility === 'dead') return actor;
+      const stack = actor.goalStack ?? [];
+      const remaining = stack.filter((goal) => goal.reason !== reason);
+      if (actor.goal?.reason !== reason) {
+        return remaining.length === stack.length ? actor : { ...actor, goalStack: remaining };
+      }
+      const goal = remaining.pop() ?? actor.scheduleGoal ??
+        { kind: 'wander' as const, priority: 1, roomId: actor.currentRoomId, reason: 'routine' };
+      return { ...actor, goal, goalStack: remaining };
     });
   }
 

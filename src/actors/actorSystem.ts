@@ -403,8 +403,8 @@ export class ActorSystem {
     if (
       previous?.goal &&
       options?.interrupt !== true &&
-      options?.replaceLowerPriority !== true &&
-      goal.priority < (previous.goal.priority ?? 0)
+      goal.priority < (previous.goal.priority ?? 0) &&
+      !(options?.replaceLowerPriority && previous.goal.reason === goal.reason)
     ) {
       return previous;
     }
@@ -681,7 +681,7 @@ export class ActorSystem {
       if (!actor?.schedule) {
         continue;
       }
-      if (actor.health?.state === 'dead' || actor.hostility === 'dead') {
+      if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.hostility === 'dead' || actor.hostility === 'surrendering') {
         continue;
       }
       evaluated += 1;
@@ -698,7 +698,7 @@ export class ActorSystem {
         !actor.goal ||
         goal.priority >= currentPriority ||
         actor.goal.reason?.includes('schedule') ||
-        actor.goal.kind === actor.scheduleGoal?.kind;
+        actorGoalEquals(actor.goal, previousScheduleGoal);
       const scheduleChanged = !actorGoalEquals(previousScheduleGoal, goal);
       const goalChanged = accepted && !actorGoalEquals(actor.goal, goal);
       const scheduled =

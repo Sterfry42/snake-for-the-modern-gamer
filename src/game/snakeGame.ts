@@ -435,7 +435,7 @@ import {
 } from '../world/regionalLaw.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { encounterText } from '../npcs/encounterText.js';
-import { ambientCampfire, campMeal, campEat, campRest, personalReport, reportKey, canHearPersonalReport,
+import { ambientCampfire, campMeal, campEat, campRest, creditPersonalExperience, takeActorItem, personalReport, reportKey, canHearPersonalReport,
   makePersonalReportMemory, opinionAfterReport } from '../npcs/encounterSocial.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -8024,13 +8024,9 @@ export class SnakeGame implements QuestRuntime {
       if (actor.goalStack?.length) {
         this.actors.resumeGoal(actor.id, 'law-search-ended');
       } else if (actor.scheduleGoal) {
-        this.actors.requestGoal(actor.id, actor.scheduleGoal, { replaceLowerPriority: true });
+        this.actors.registry.completeGoal(actor.id, 'regional-law');
       } else {
-        this.actors.requestGoal(
-          actor.id,
-          { kind: 'idle', priority: 0 },
-          { replaceLowerPriority: true },
-        );
+        this.actors.registry.completeGoal(actor.id, 'regional-law');
       }
     }
   }
@@ -20304,7 +20300,7 @@ export class SnakeGame implements QuestRuntime {
         this.actors.requestGoal(
           officer.id,
           { kind: 'goHome', priority: 10, roomId: officer.homeRoomId, reason: 'patrol-return' },
-          { replaceLowerPriority: true },
+          { interrupt: true },
         );
       }
     }
@@ -24332,8 +24328,11 @@ export class SnakeGame implements QuestRuntime {
     this.creditKarmaConversation(`wanderer:${encounter.id}`);
     if (encounter.procedural && accept) {
       const visitor = encounter.actorId ? this.actors.getActor(encounter.actorId) : undefined;
-      if (!visitor || visitor.health?.state === 'dead' || visitor.flags.dead) {
+      if (!visitor || visitor.health?.state === 'dead' || visitor.health?.state === 'downed' || visitor.flags.dead || visitor.flags.eaten || actorIsHostileToPlayer(visitor, this.localPlayerId)) {
         accept = false;
+      } else if (encounter.rewardItemId && (visitor.inventory?.[encounter.rewardItemId] ?? 0) < 1) {
+        accept = false;
+        this.setFlag('ui.questInteraction', { message: encounterText('They no longer have that item.') });
       } else if (encounter.priceScore && this.getScore() < encounter.priceScore) {
         accept = false;
         this.setFlag('ui.questInteraction', { message: encounterText('Not enough score for this purchase.') });
@@ -24342,12 +24341,11 @@ export class SnakeGame implements QuestRuntime {
         this.setFlag('ui.questInteraction', { message: encounterText('You do not have the requested item.') });
       } else {
         if (encounter.priceScore) this.addScore(-encounter.priceScore);
+        if (encounter.rewardItemId) this.actors.registry.update(visitor.id, (actor) => takeActorItem(actor, encounter.rewardItemId!) ?? actor);
         if (encounter.requestedItemId === 'healing-potion') {
           this.actors.registry.update(visitor.id, (actor) => ({
-            ...actor,
+            ...creditPersonalExperience(actor, this.getLocalPlayerId(), 35, 25),
             health: { current: actor.health?.max ?? 3, max: actor.health?.max ?? 3, state: 'healthy' },
-            mood: { ...actor.mood, trust: Math.min(100, actor.mood.trust + 35),
-              affection: Math.min(100, actor.mood.affection + 25) },
             memory: [...actor.memory, {
               id: `personal-aid:${actor.id}:${this.getAtmosphereState().worldDay}`,
               type: 'player-aid', summary: 'The player gave me a healing potion when I was injured.',
@@ -24370,21 +24368,11 @@ export class SnakeGame implements QuestRuntime {
         ? this.createActorBodyProfile(visitingActor, encounter.roomId).id
         : encounter.relationshipId ?? `wanderer:${encounter.id}`);
       this.actors.registry.update(encounter.actorId, (actor) => ({
-        ...actor,
-        flags: { ...actor.flags, actorPlayerDetected: undefined },
-        goal: {
-          kind: 'wander',
-          priority: 4,
-          roomId: actor.currentRoomId,
-          reason: 'encounter-resolved',
-        },
-        activity: {
-          kind: 'idle',
-          source: 'brain',
-          startedAtRoomNumber: this.getRoomsVisitedCount(),
-        },
-        speech: actor.speech,
+        ...actor, flags: { ...actor.flags, actorPlayerDetected: undefined },
       }));
+      this.actors.registry.completeGoal(encounter.actorId, 'wanderer-encounter');
+      this.actors.registry.completeGoal(encounter.actorId, 'relationship-encounter');
+      this.actorMaterializationDirtyRooms.add(encounter.roomId);
     }
     const travelingTogether = accept && encounter.actorId &&
       (encounter.id === 'procedural-traveling-companion' || encounter.id === 'procedural-road-companion') &&
@@ -24408,11 +24396,12 @@ export class SnakeGame implements QuestRuntime {
           ]);
         } else {
           if (accept && encounter.rewardItemId && getItem(encounter.rewardItemId)) {
-            this.addItem(encounter.rewardItemId, 1);
-            this.actors.registry.update(actor.id, (current) => ({
-              ...current,
-              flags: { ...current.flags, personalConcernGiftGiven: true },
-            }));
+            const remaining = takeActorItem(actor, encounter.rewardItemId);
+            if (remaining) {
+              this.actors.registry.update(actor.id, () => ({ ...remaining,
+                flags: { ...remaining.flags, personalConcernGiftGiven: true } }));
+              this.addItem(encounter.rewardItemId, 1);
+            }
           }
           const key = `npc.personal.history.${actor.id}`;
           const day = this.getAtmosphereState().worldDay;
@@ -32130,14 +32119,15 @@ export class SnakeGame implements QuestRuntime {
     if (previous) return false;
     const actor = this.actors.getActor(actorId);
     if (!actor || actor.health?.state === 'dead' || actor.health?.state === 'downed' ||
-        actor.flags.dead || actor.flags.eaten || actor.flags.companionPlayerId) return false;
+        actor.flags.dead || actor.flags.eaten || actor.flags.companionPlayerId ||
+        actorIsHostileToPlayer(actor, this.localPlayerId) || (actor.goal?.priority ?? 0) > 62) return false;
     this.setFlag('npc.travelCompanion', { actorId, remaining: 4, originRoomId: roomId, sharedRooms: 0,
       expiresAtMs: Number(this.getFlag<number>('timeMs') ?? 0) + 180_000 });
     this.actors.registry.update(actorId, (current) => ({
       ...current, knownToPlayer: true, flags: { ...current.flags, companionPlayerId: this.getLocalPlayerId() },
-      goal: { kind: 'seekPlayer', priority: 62, roomId, reason: 'travel-companion' },
       speech: this.createActorSpeech(encounterText('Lead the way!'), 'social', 'player', 4_000),
     }));
+    this.actors.requestGoal(actorId, { kind: 'seekPlayer', priority: 62, roomId, reason: 'travel-companion' }, { interrupt: true });
     this.actorMaterializationDirtyRooms.add(roomId);
     return true;
   }
@@ -32167,27 +32157,24 @@ export class SnakeGame implements QuestRuntime {
       room.id !== state.lastSharedRoomId;
     const sharedRooms = (state.sharedRooms ?? 0) + (newSharedRoom ? 1 : 0);
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
-    const danger = actor.playerHostility?.state === 'hostile' || actor.hostility === 'hostile';
+    const danger = actorIsHostileToPlayer(actor, this.localPlayerId) || actor.hostility === 'surrendering';
     if (remaining <= 0 || now >= state.expiresAtMs || room.town || room.village || room.layer ||
         danger || !actor.currentRoomId || (actor.health?.current ?? 3) <= 1 ||
         this.roomIdDistance(actor.currentRoomId, room.id) > 2) {
       this.setFlag('npc.travelCompanion', undefined);
       const actualRoom = actor.currentRoomId;
       this.actors.registry.update(actor.id, (current) => ({
-        ...current, flags: { ...current.flags, companionPlayerId: undefined },
-        mood: !danger && sharedRooms > 0 ? {
-          ...current.mood, trust: Math.min(100, current.mood.trust + 20),
-          affection: Math.min(100, current.mood.affection + 15),
-        } : current.mood,
+        ...(!danger && sharedRooms > 0 ? creditPersonalExperience(current, this.getLocalPlayerId(), 20, 15) : current),
+        flags: { ...current.flags, companionPlayerId: undefined },
         memory: [...current.memory, { id: `companion:${actor.id}:${now}`,
           type: sharedRooms > 0 ? 'shared-travel' : 'travel-invitation',
           summary: sharedRooms > 0 ? 'I traveled with the snake for a while.' : 'I offered to travel with the snake.', source: 'personal' as const,
           intensity: 35, roomId: actualRoom, tags: ['travel', 'companion'],
           targetActorIds: [this.getLocalPlayerId()], createdAtRoomNumber: this.getRoomsVisitedCount() }].slice(-32),
         speech: danger ? current.speech : this.createActorSpeech(encounterText('This is as far as I go. Safe travels.'), 'social', 'player', 4_000),
-        ...(current.goal?.reason === 'travel-companion'
-          ? { goal: { kind: 'wander' as const, priority: 4, roomId: actualRoom, reason: 'companion-ended' } } : {}),
+
       }));
+      this.actors.registry.completeGoal(actor.id, 'travel-companion');
       if (!danger && actualRoom && actor.goal?.reason === 'travel-companion') this.departEncounterActor(actor.id, actualRoom);
       return;
     }
@@ -32507,7 +32494,8 @@ export class SnakeGame implements QuestRuntime {
       ? { ...template, name: pickNpcName(template.procedural.archetype, createRng(instanceKey)) }
       : template;
     const previousActor = this.actors.getActor(actorIdForWanderer(instanceKey));
-    if (previousActor?.health?.state === 'dead' || previousActor?.flags.dead ||
+    if (previousActor?.health?.state === 'dead' || previousActor?.health?.state === 'downed' || previousActor?.flags.dead ||
+        (previousActor && (actorIsHostileToPlayer(previousActor, this.localPlayerId) || (previousActor.goal?.priority ?? 0) >= 55)) ||
         (previousActor?.currentRoomId && this.getPlayers().some((player) =>
           isPlayerInWorld(player) && player.snake.currentRoomId === previousActor.currentRoomId))) return;
     const spawn = this.findEncounterSpawn(roomId);
@@ -32541,6 +32529,11 @@ export class SnakeGame implements QuestRuntime {
       portraitId: encounter.portraitId,
       createdAtRoomNumber: roomsVisited,
     });
+    if (!previousActor && encounter.rewardItemId && encounter.procedural) {
+      this.actors.registry.update(actor.id, (entry) => ({ ...entry, inventory: {
+        ...entry.inventory, [encounter.rewardItemId!]: 1,
+      } }));
+    }
     if (previousActor?.currentRoomId) {
       this.actorMaterializationDirtyRooms.add(previousActor.currentRoomId);
       for (const body of this.getNpcBodiesInRoom(previousActor.currentRoomId)) {
@@ -32563,7 +32556,7 @@ export class SnakeGame implements QuestRuntime {
       priority: 55,
       roomId,
       reason: 'wanderer-encounter',
-    }, { replaceLowerPriority: true });
+    }, { interrupt: true });
     this.actors.setActivity(
       actor.id,
       {
@@ -32599,6 +32592,10 @@ export class SnakeGame implements QuestRuntime {
     const actor = this.actors.getActor(actorId);
     if (!actor || actor.health?.state === 'dead' || actor.health?.state === 'downed' ||
         actor.flags.dead || actor.flags.eaten || actor.presence?.roomId !== roomId) return;
+    this.actors.registry.completeGoal(actorId, 'wanderer-encounter');
+    this.actors.registry.completeGoal(actorId, 'relationship-encounter');
+    const active = this.actors.getActor(actorId);
+    if ((active?.goal?.priority ?? 0) >= 56 || actorIsHostileToPlayer(actor, this.localPlayerId) || actor.hostility === 'surrendering') return;
     const room = this.world.getRoom(roomId);
     const destination =
       (actor.homeRoomId !== roomId ? actor.homeRoomId : undefined) ??
@@ -32869,6 +32866,7 @@ export class SnakeGame implements QuestRuntime {
     const rememberedTravel = actor.memory.some((entry) => entry.type === 'shared-travel' &&
       entry.targetActorIds?.includes(this.getLocalPlayerId()));
     const concerned = health.current < health.max && !actor.flags.personalConcernGiftGiven &&
+      (actor.inventory?.['healing-potion'] ?? 0) > 0 &&
       (actor.personality.includes('kind') || actor.personality.includes('softhearted') ||
         actor.personality.includes('sentimental'));
     this.beginPersonalVisitor(actor, roomId, spawn, {
@@ -32912,7 +32910,7 @@ export class SnakeGame implements QuestRuntime {
       wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows),
     }), 'personal-encounter');
     this.actors.requestGoal(actor.id, { kind: 'seekPlayer', priority: 55, roomId,
-      reason: 'wanderer-encounter' }, { replaceLowerPriority: true });
+      reason: 'wanderer-encounter' }, { interrupt: true });
     this.actors.setActivity(actor.id, { kind: 'walking', source: 'brain',
       startedAtRoomNumber: this.getRoomsVisitedCount() }, 'personal-encounter');
     this.setFlag('npc.randomEncounter', {

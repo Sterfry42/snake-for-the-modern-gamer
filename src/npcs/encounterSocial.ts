@@ -1,5 +1,29 @@
 import type { Actor, ActorMemory, ActorOpinion } from '../actors/actorTypes.js';
 
+/** Apply a real social experience to the durable opinion, not only a transient mood. */
+export function creditPersonalExperience(actor: Actor, playerId: string, trust: number, affection: number): Actor {
+  const prior = actor.opinions[playerId] ?? actor.opinions.player ?? {
+    targetId: playerId, trust: actor.mood.trust, affection: actor.mood.affection,
+    respect: 0, fear: actor.mood.fear, resentment: actor.mood.anger, attraction: 0, debt: 0,
+  };
+  const clamp = (value: number) => Math.max(-100, Math.min(100, value));
+  return { ...actor, mood: { ...actor.mood, trust: clamp(actor.mood.trust + trust),
+    affection: clamp(actor.mood.affection + affection) },
+    opinions: { ...actor.opinions, [playerId]: { ...prior, targetId: playerId,
+      trust: clamp(prior.trust + trust), affection: clamp(prior.affection + affection),
+      respect: clamp(prior.respect + Math.round(trust / 2)) } } };
+}
+
+/** Remove only actual possessions. Invalid or insufficient requests do nothing. */
+export function takeActorItem(actor: Actor, itemId: string, count = 1): Actor | undefined {
+  if (!Number.isSafeInteger(count) || count <= 0 || (actor.inventory?.[itemId] ?? 0) < count) return undefined;
+  const inventory = { ...actor.inventory };
+  const remaining = (inventory[itemId] ?? 0) - count;
+  if (remaining === 0) delete inventory[itemId];
+  else inventory[itemId] = remaining;
+  return { ...actor, inventory };
+}
+
 const personalTypes = ['player-aid', 'shared-travel'] as const;
 type PersonalType = typeof personalTypes[number];
 
