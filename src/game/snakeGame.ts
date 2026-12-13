@@ -5008,7 +5008,7 @@ export class SnakeGame implements QuestRuntime {
       entranceId: entrance.id,
       returnPosition: { ...entrance.returnPosition },
       templateId: instance.templateId,
-      roomStack: [...(parentRuntime?.layerId === entrance.parentRoomId ? parentRuntime.roomStack : []), instance.id],
+      roomStack: [...(parentRuntime?.layerId === entrance.parentRoomId ? parentRuntime.roomStack ?? [parentRuntime.layerId] : []), instance.id],
     };
     this.setFlag('layers.active', runtime);
     this.setFlag('traversal.manualResumePending', true);
@@ -5063,7 +5063,7 @@ export class SnakeGame implements QuestRuntime {
       entranceId: parentLayer.entranceId,
       returnPosition: { ...parentLayer.returnPosition },
       templateId: parentLayer.templateId,
-      roomStack: runtime.roomStack.slice(0, -1),
+      roomStack: runtime.roomStack?.slice(0, -1) ?? [parentLayer.id],
     } satisfies LayerRuntimeState : undefined);
     this.setFlag('traversal.manualResumePending', true);
     this.setFlag('traversal.exitDirectionLockTicks', undefined);
@@ -9113,6 +9113,9 @@ export class SnakeGame implements QuestRuntime {
     }
     const x = local.x + (action.target?.dx ?? 0);
     const y = local.y + (action.target?.dy ?? 0);
+    const groundStructure = this.construction.getStructureAt(room.id, x, y);
+    if (action.action === 'till' && (groundStructure?.blueprintId === 'paved-path' || groundStructure?.blueprintId === 'reclaimed-house'))
+      return { ok: false, message: 'Remove the paved or built surface before tilling.' };
     const crop = this.farming.get(room.id, x, y)?.crop;
     const previousCrop = crop?.cropId;
     const villageTheft = action.action === 'harvest' && isVillageFarmPlot(room, x, y);
@@ -9526,17 +9529,27 @@ export class SnakeGame implements QuestRuntime {
   private completeWizardTower(roomId: string): void {
     const summit = this.world.peekCachedRoom(roomId);
     const tower = summit?.wizardTower;
-    if (!tower || tower.floor !== 3 || tower.defeated) return;
+    if (!tower || tower.floor !== 3) return;
     const root = this.world.peekCachedRoom(tower.rootRoomId);
     if (!root?.wizardTower) return;
-    summit.wizardTower = { ...tower, defeated: true };
-    root.wizardTower = { ...root.wizardTower, defeated: true };
+    const newlyDefeated = !tower.defeated;
+    if (newlyDefeated) {
+      summit.wizardTower = { ...tower, defeated: true };
+      root.wizardTower = { ...root.wizardTower, defeated: true };
+    }
     const servants = this.world.peekCachedRoom(wizardTowerLayerId(root.id, 2));
-    if (!servants?.wizardTowerCaptives) return;
+    if (!servants?.wizardTowerCaptives?.length) return;
+    // Open the two cell doors on the actual layout, not just in presentation.
+    const cx = Math.floor(this.config.grid.cols / 2);
+    const doors = [cx - 5, cx + 5];
+    const row = servants.layout[10];
+    if (row) servants.layout[10] = [...row].map((tile, x) => doors.includes(x) && tile === 'x' ? '.' : tile).join('');
     const blocked = new Set([
       ...this.collectActorOccupancy(root.id),
-      ...this.collectEnemyOccupancy(root.id),
+      ...this.enemies.getEnemiesInRoom(root.id).flatMap((enemy) => enemy.body?.length ? enemy.body : [enemy.position]),
       ...this.collectBossOccupancy(root.id),
+      ...this.getPlayers().filter((player) => isPlayerInWorld(player) && player.snake.currentRoomId === root.id)
+        .flatMap((player) => player.snake.bodySegments.map((point) => this.worldToLocal(root.id, point))),
     ].map(vectorKey));
     const site = root.ruins?.find((entry) => entry.id === tower.siteId);
     const candidates: Vector2Like[] = [];
@@ -9575,7 +9588,8 @@ export class SnakeGame implements QuestRuntime {
     servants.wizardTowerCaptives = remaining.length ? remaining : undefined;
     this.actorMaterializationDirtyRooms.add(servants.id);
     this.actorMaterializationDirtyRooms.add(root.id);
-    this.setFlag('ui.questInteraction', { message: 'The wizard has fallen. His surviving servants are free.' });
+    if (newlyDefeated || remaining.length === 0)
+      this.setFlag('ui.questInteraction', { message: remaining.length ? 'The wizard has fallen. The servants’ cells are open.' : 'The wizard has fallen. His surviving servants are free.' });
   }
 
   /** Every open merchant buys saleable inventory; their specialty can improve the quote. */
@@ -13731,6 +13745,10 @@ export class SnakeGame implements QuestRuntime {
         : undefined,
       roomNumber,
     });
+    if (this.runtimeMode === 'authority' && includeRelationships && room.wizardTower?.floor === 2 && room.wizardTowerCaptives?.length) {
+      const summit = this.world.peekCachedRoom(wizardTowerLayerId(room.wizardTower.rootRoomId, 3));
+      if (summit?.wizardTower?.defeated) this.completeWizardTower(summit.id);
+    }
     if (this.actors.registry.getMutationCount() !== mutationsBefore) {
       this.actorMaterializationDirtyRooms.add(room.id);
     }

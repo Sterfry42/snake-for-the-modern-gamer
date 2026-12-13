@@ -234,6 +234,8 @@ export class ConstructionState {
         const tile = context.room.layout[cell.localY]?.[cell.localX];
         if (
           (cell.solid ||
+            context.plan.blueprintId === 'paved-path' ||
+            context.plan.blueprintId === 'reclaimed-house' ||
             getStructureBlueprint(context.plan.blueprintId)?.agriculture?.climateControlled) &&
           (isSolidTile(tile) || tile === '~')
         )

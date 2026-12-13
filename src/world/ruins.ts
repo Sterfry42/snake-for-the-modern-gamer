@@ -162,7 +162,7 @@ export function projectRuinedTown(
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
         const tile = layout[y]?.[x];
-        if (!tile || tile === '#' || tile === '~' || tile === '%') continue;
+        if (!tile || tile === '#' || tile === '~' || tile === '%' || tile === 'O') continue;
         if (tile === 'E' || tile === 'W') {
           decorate(x, y, siteRoll(membership.placement.id, x + grid.cols * coord.x, y + grid.rows * coord.y) < 9 ? 'crackedFloor' : null, tile === 'E' ? 'road' : 'stone');
         } else if (tile !== '.') {
@@ -453,7 +453,11 @@ export function attachWizardTowerEntrance(room: RoomSnapshot): void {
   const entrance = wizardTowerStairs(room.id, room.id, 2, x, y);
   room.layout[y] = room.layout[y]!.slice(0, x) + LAYER_ENTRANCE_TILE + room.layout[y]!.slice(x + 1);
   room.layerEntrances = [...(room.layerEntrances ?? []), entrance];
-  if (room.ruinDecorations) delete room.ruinDecorations[vectorKey({ x, y })];
+  if (room.ruinDecorations) {
+    const decorations = { ...room.ruinDecorations };
+    delete decorations[vectorKey({ x, y })];
+    room.ruinDecorations = decorations;
+  }
   room.wizardTower = { siteId: site.id, rootRoomId: room.id, floor: 1 };
 }
 
@@ -482,14 +486,15 @@ export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnap
     if (rows[y]?.[x] === '.') decorations[vectorKey({ x, y })] = { variant, floor: floor === 3 ? 'arcane' : 'stone' };
   };
   const entrances: LayerEntrance[] = [];
-  const captives: RoomSnapshot['wizardTowerCaptives'] = [];
+  const captives: NonNullable<RoomSnapshot['wizardTowerCaptives']> = [];
   if (floor === 2) {
     // Two cell bays flank a broad, unobstructed route to the upstairs door.
     for (const side of [-1, 1]) {
       const outerX = cx + side * 8;
       const innerX = cx + side * 5;
       for (let y = 6; y <= 15; y += 1) {
-        if (y !== 10 && rows[y]?.[innerX] === '.') rows[y]![innerX] = '#';
+        if (rows[y]?.[innerX] === '.') rows[y]![innerX] = y === 10 ? 'x' : '#';
+        if (rows[y]?.[outerX] === '.') rows[y]![outerX] = '#';
       }
       for (const y of [6, 15]) {
         for (let x = Math.min(outerX, innerX); x <= Math.max(outerX, innerX); x += 1) {
@@ -538,4 +543,27 @@ export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnap
     wizardTower: { siteId, rootRoomId, floor },
     wizardTowerCaptives: captives.length ? captives : undefined,
   };
+}
+
+/** Authored caches use the ordinary treasure lifecycle; no separate reward inventory. */
+export function findRuinTreasure(room: RoomSnapshot): { x: number; y: number } | undefined {
+  const sites = (room.ruins ?? []).filter((site) =>
+    site.condition === 'ruined' && hashChance(hashString(site.id + ':cache:v1'),
+      site.kind === 'fort' || site.kind === 'ancientTemple' ? 75 :
+      site.kind === 'townBuilding' || site.kind === 'townOutdoorFeature' ? 15 : 35),
+  );
+  for (const site of sites) {
+    const candidates = site.cells.filter(({ x, y }) =>
+      room.layout[y]?.[x] === '.' &&
+      !room.ruinDecorations?.[vectorKey({ x, y })]?.variant &&
+      !room.portals.some((p) => p.x === x && p.y === y) &&
+      !room.layerEntrances?.some((p) => p.x === x && p.y === y) &&
+      !room.caveEntrances?.some((p) => p.x === x && p.y === y),
+    );
+    if (candidates.length) {
+      const point = candidates[hashString(site.id + ':cache-position') % candidates.length]!;
+      return { ...point };
+    }
+  }
+  return undefined;
 }

@@ -52,7 +52,7 @@ import type {
 } from './rollercoasterTypes.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { assertValidRoomId } from './roomAddress.js';
-import { createWizardTowerFloor, ruinSiteAt, wizardTowerFloorDoorTiles } from './ruins.js';
+import { createWizardTowerFloor, findRuinTreasure, ruinSiteAt, wizardTowerFloorDoorTiles } from './ruins.js';
 import {
   describeDebugRoomPurpose,
   describeDebugRoomRewardTier,
@@ -537,8 +537,11 @@ export class WorldService {
       this.registerRoomIndexes(room);
       this.addReciprocalPortalsFromExistingRooms(room);
       const suppressPickupSpawns = Boolean(room.town || room.townPerimeter);
+      // Authored ruin caches use the existing chest lifecycle.
+      room.treasure ??= findRuinTreasure(room);
       // Small chance to spawn a treasure chest in new rooms
       if (
+        !room.treasure &&
         !suppressPickupSpawns &&
         this.rng() < (this.pickupChanceProvider.getTreasureChance?.() ?? 0.1)
       ) {
@@ -2077,6 +2080,9 @@ function townInteriorResidentPositions(
   const centerX = bounds.left + Math.floor(bounds.width / 2);
   const centerY = bounds.top + Math.floor(bounds.height / 2);
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return [];
     case 'tavern':
       return [
         { x: centerX - 8, y: bounds.top + 4 },

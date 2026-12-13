@@ -411,6 +411,18 @@ export function structureBarrierMaterial(
   return undefined;
 }
 
+// Generated decoration maps are immutable after publication; demolition replaces the map.
+const ruinDecorationSignatures = new WeakMap<NonNullable<RoomSnapshot['ruinDecorations']>, string>();
+function ruinDecorationSignature(room: RoomSnapshot): string | undefined {
+  const decorations = room.ruinDecorations;
+  if (!decorations) return undefined;
+  const cached = ruinDecorationSignatures.get(decorations);
+  if (cached !== undefined) return cached;
+  const signature = JSON.stringify(decorations);
+  ruinDecorationSignatures.set(decorations, signature);
+  return signature;
+}
+
 /** Include only authored decoration inputs, not mutable inventories, NPC mood or time. */
 export function roomDecorationSignature(room: RoomSnapshot): string {
   const town =
@@ -423,9 +435,10 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
         ]
       : undefined;
   const fields = [
-    room.ruinDecorations,
-    room.ruins,
-    room.ruinedTown,
+    ruinDecorationSignature(room),
+    room.ruins?.map((site) => [site.id, site.kind, site.bounds, site.condition]),
+    room.ruinedTown?.id,
+    room.wizardTower?.floor,
     room.wildernessCamp,
     room.goblinCamp,
     room.tenguCamp,
