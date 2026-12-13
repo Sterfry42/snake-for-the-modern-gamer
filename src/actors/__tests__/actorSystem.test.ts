@@ -389,7 +389,7 @@ describe('ActorSystem', () => {
     );
   });
 
-  it('applies relationship death to an existing Actor and rejects stale living refreshes', () => {
+  it('keeps physical death authoritative over stale relationship refreshes', () => {
     const actors = new ActorSystem();
     const profile = {
       relationshipId: 'relationship:marta',
@@ -398,7 +398,16 @@ describe('ActorSystem', () => {
       homeRoomId: '0,0,0',
     };
     const original = actors.registry.ensureRelationshipActor({ ...profile, stage: 'crush' });
-    const dead = actors.registry.ensureRelationshipActor({ ...profile, stage: 'dead' });
+    expect(
+      actors.registry.ensureRelationshipActor({ ...profile, stage: 'dead' }).health?.state,
+    ).toBe('healthy');
+    actors.registry.update(original.id, (actor) => ({
+      ...actor,
+      health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
+      hostility: 'dead',
+      flags: { ...actor.flags, dead: true },
+    }));
+    const dead = actors.registry.ensureRelationshipActor(profile);
     expect(dead.id).toBe(original.id);
     expect(dead.health?.state).toBe('dead');
     expect(dead.health?.current).toBe(0);

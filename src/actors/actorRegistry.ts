@@ -420,12 +420,16 @@ export class ActorRegistry {
     if (!existing) {
       return this.upsert(incoming);
     }
-    const dead =
-      args.stage === 'dead' ||
-      existing.health?.state === 'dead' ||
-      existing.hostility === 'dead' ||
-      existing.flags.relationshipStage === 'dead';
-    const stage = dead ? 'dead' : (args.stage ?? existing.flags.relationshipStage ?? existing.flags.stage);
+    // Registration is not a damage event. Existing physical state is authoritative.
+    const dead = existing.health?.state === 'dead' || existing.hostility === 'dead';
+    const previousStage = existing.flags.relationshipStage ?? existing.flags.stage;
+    const stage = dead
+      ? 'dead'
+      : args.stage && args.stage !== 'dead'
+        ? args.stage
+        : previousStage === 'dead'
+          ? undefined
+          : previousStage;
     const next: Actor = {
       ...existing,
       thickness:
@@ -438,10 +442,6 @@ export class ActorRegistry {
       homeRoomId: existing.homeRoomId ?? args.homeRoomId,
       factionId: existing.factionId ?? args.factionId,
       brainId: existing.brainId === 'none' || !existing.brainId ? 'romance' : existing.brainId,
-      health: dead
-        ? { current: 0, max: existing.health?.max ?? 1, state: 'dead' }
-        : existing.health,
-      hostility: dead ? 'dead' : existing.hostility,
       flags: {
         ...existing.flags,
         relationshipId: args.relationshipId,
