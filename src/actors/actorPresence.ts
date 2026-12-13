@@ -391,6 +391,7 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.role !== 'duelist' &&
       actor.role !== 'guard' &&
       actor.role !== 'gateGuard' &&
+      !(actor.flags.source === 'enemy' && actor.combat?.armed) &&
       actor.flags.raidDefender !== true
     ) {
       continue;

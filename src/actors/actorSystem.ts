@@ -638,8 +638,9 @@ export class ActorSystem {
       );
     }
     const materializations = context.materializeLoadedActors?.() ?? 0;
-    const factionInteractions = this.resolveFactionConflicts(context.loadedRoomId);
+    // Commit new combat intent after movement; execute it on the next tick.
     const loadedWork = context.processLoadedActors?.() ?? {};
+    const factionInteractions = this.resolveFactionConflicts(context.loadedRoomId);
     const combatInteractions = (loadedWork.combatInteractions ?? 0) + factionInteractions;
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
     this.expireSpeech(context.nowMs, context.roomNumber);

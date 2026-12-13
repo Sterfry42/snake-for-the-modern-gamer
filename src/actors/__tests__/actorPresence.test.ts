@@ -106,6 +106,10 @@ describe('actor presence simulation', () => {
     const bandit = actor('actor:bandit', 'bandits');
     goblin.currentRoomId = '0,0,0';
     bandit.currentRoomId = '0,0,0';
+    goblin.role = 'guard';
+    bandit.role = 'bandit';
+    goblin.presence = createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } });
+    bandit.presence = createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } });
 
     const updates = findFactionConflictGoals([goblin, bandit]);
 

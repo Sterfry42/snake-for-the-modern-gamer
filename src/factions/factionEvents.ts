@@ -221,7 +221,7 @@ export class FactionEventSystem {
       );
     }
 
-    if ((event.tags.includes('bandit') || event.tags.includes('hostile-kill')) &&
+    if (!event.tags.includes('conversation') && (event.tags.includes('bandit') || event.tags.includes('hostile-kill')) &&
         !event.tags.includes('raid') && !event.tags.includes('defensive-violence') && event.type !== 'bandit-raid-started' && event.type !== 'bandit-raid-ended') {
       created.push(
         this.createEvent({
