@@ -101,13 +101,13 @@ export function opinionAfterReport(actor: Actor, report: PersonalReport): ActorO
 
 /** A camp consumes real inventory; no repeated healing or food creation on each tick. */
 export function campMeal(actor: Actor): Actor {
-  if ((actor.inventory?.['raw-meat'] ?? 0) <= 0) return actor;
+  if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.flags.dead || actor.flags.eaten || (actor.inventory?.['raw-meat'] ?? 0) <= 0) return actor;
   return { ...actor, inventory: { ...actor.inventory, 'raw-meat': actor.inventory!['raw-meat']! - 1,
     'cooked-meat': (actor.inventory?.['cooked-meat'] ?? 0) + 1 } };
 }
 
 export function campEat(actor: Actor): Actor {
-  if ((actor.inventory?.['cooked-meat'] ?? 0) <= 0) return actor;
+  if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.flags.dead || actor.flags.eaten || (actor.inventory?.['cooked-meat'] ?? 0) <= 0) return actor;
   return { ...actor, inventory: { ...actor.inventory, 'cooked-meat': actor.inventory!['cooked-meat']! - 1 },
     needs: { ...actor.needs, food: Math.max(0, actor.needs.food - 45) } };
 }
@@ -119,6 +119,23 @@ export function campRest(actor: Actor): Actor {
   return { ...actor, health: { ...actor.health, current, state: current === actor.health.max ? 'healthy' : 'wounded' },
     needs: { ...actor.needs, rest: Math.max(0, actor.needs.rest - 40), social: Math.max(0, actor.needs.social - 15) },
     mood: { ...actor.mood, stress: Math.max(0, actor.mood.stress - 10) } };
+}
+
+/** A nightly camp action is counted once. Both ambient travelers and frontier
+ * parties use the same inventory/recovery primitives. */
+export function recoverAtFrontierCamp(actor: Actor, day: number, sentry: boolean): Actor {
+  if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.flags.dead || actor.flags.eaten ||
+      actor.hostility === 'surrendering' || actor.goal?.reason !== 'frontier-camp') return actor;
+  let next = actor;
+  if (actor.flags.frontierMealDay !== day) {
+    next = actor.needs.food >= 25 ? campEat(campMeal(actor)) : actor;
+    next = { ...next, flags: { ...next.flags, frontierMealDay: day } };
+  }
+  if (!sentry && actor.flags.frontierRestDay !== day && actor.activity?.kind === 'sleeping') {
+    next = campRest(next);
+    next = { ...next, flags: { ...next.flags, frontierRestDay: day } };
+  }
+  return next;
 }
 
 /** A transient camp prop lives on its owning Actor, not on generated terrain. */

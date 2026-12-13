@@ -435,7 +435,7 @@ import {
 } from '../world/regionalLaw.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { encounterText } from '../npcs/encounterText.js';
-import { ambientCampfire, campMeal, campEat, campRest, creditPersonalExperience, takeActorItem, personalReport, reportKey, canHearPersonalReport,
+import { ambientCampfire, campMeal, campEat, campRest, recoverAtFrontierCamp, creditPersonalExperience, takeActorItem, personalReport, reportKey, canHearPersonalReport,
   makePersonalReportMemory, opinionAfterReport } from '../npcs/encounterSocial.js';
 import {
   DEFAULT_FACTION_ALIGNMENT,
@@ -5277,6 +5277,7 @@ export class SnakeGame implements QuestRuntime {
       this.actors.registry.update(actorId, (current) => ({
         ...current,
         schedule: undefined,
+        inventory: { ...current.inventory, 'raw-meat': 2 },
         hostility: role === 'bandit' ? 'hostile' : current.hostility,
         goal: { kind: 'wander', priority: 35, roomId: room.id, reason: 'frontier-party-travel' },
         flags: {
@@ -5359,7 +5360,7 @@ export class SnakeGame implements QuestRuntime {
     this.maybeStartFrontierSkirmish(room);
     if (now >= this.frontierPartyTickMs && now - this.frontierPartyTickMs < 1_000) return;
     this.frontierPartyTickMs = now;
-    const phase = this.getAtmosphereState().dayPhase;
+    const { dayPhase: phase, worldDay } = this.getAtmosphereState();
     const camp = phase === 'night' || phase === 'dusk';
     const groups = new Map<string, Actor[]>();
     for (const actor of this.actors.registry.getForWork('frontier-party')) {
@@ -5383,7 +5384,8 @@ export class SnakeGame implements QuestRuntime {
       const gathered = group.every((actor) => actor.currentRoomId === oldDestination);
       const partyRoom = this.world.peekCachedRoom(oldDestination);
       const busy = group.some(
-        (actor) => actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' || actor.playerHostility?.state === 'hostile',
+        (actor) => actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' || actor.playerHostility?.state === 'hostile' ||
+          actor.activity?.kind === 'combat-ranged' || actor.activity?.kind === 'combat-melee' || actor.hostility === 'surrendering',
       );
       if (busy) continue;
       if (
@@ -5448,8 +5450,14 @@ export class SnakeGame implements QuestRuntime {
             actor.goal.kind === nextKind &&
             existing?.x === position.x &&
             existing.y === position.y
-          )
+          ) {
+            const arrived = actor.presence?.roomId === oldDestination &&
+              actor.presence.position.x === position.x && actor.presence.position.y === position.y;
+            if (arrived && phase === 'night') {
+              this.actors.registry.update(actor.id, (entry) => recoverAtFrontierCamp(entry, worldDay, isSentry));
+            }
             continue;
+          }
           this.actors.requestGoal(
             actor.id,
             {
@@ -5483,6 +5491,9 @@ export class SnakeGame implements QuestRuntime {
           continue;
         this.actors.registry.update(actor.id, (current) => ({
           ...current,
+          needs: current.flags.frontierDestination !== target
+            ? { ...current.needs, food: Math.min(100, current.needs.food + 12), rest: Math.min(100, current.needs.rest + 10) }
+            : current.needs,
           flags: {
             ...current.flags,
             frontierDestination: target,
@@ -10051,10 +10062,11 @@ export class SnakeGame implements QuestRuntime {
       };
     }
     if (actorIsHostileToPlayer(actor, this.localPlayerId)) return null;
-    if (actor.hostility === 'surrendering') return buildActorInteractionMenu(actor);
+    if (actor.hostility === 'surrendering') return buildActorInteractionMenu(actor, { playerId: this.localPlayerId });
     const room = this.world.getRoom(this.snake.currentRoomId);
     const canPickpocket = Boolean(room.town) && this.canPickpocketForCurrentTownGuild();
     const menu = buildActorInteractionMenu(actor, {
+      playerId: this.localPlayerId,
       crime: {
         thievesGuildUnlocked: Boolean(room.town?.thievesGuild?.discovered),
         canPickpocket,
@@ -28319,6 +28331,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   isRelationshipNpcCombatHostile(profile: RelationshipCandidateProfile): boolean {
+    const actor = this.actors.getActor(profile.actorId ?? actorIdForRelationship(profile.id));
+    if (actor) return actorIsHostileToPlayer(actor, this.localPlayerId);
     const roomId = profile.homeRoomId ?? this.snake.currentRoomId;
     const enemies = this.replicaSnapshot
       ? (this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])

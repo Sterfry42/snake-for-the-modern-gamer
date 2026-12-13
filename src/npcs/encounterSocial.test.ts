@@ -3,7 +3,7 @@ import { ActorRegistry } from '../actors/actorRegistry.js';
 import type { Actor, ActorMemory } from '../actors/actorTypes.js';
 import { canShareMemoryWith, chooseShareableMemory } from '../actors/actorBrains.js';
 import { ambientCampfire, campMeal, campEat, campRest, personalReport, canHearPersonalReport,
-  makePersonalReportMemory, opinionAfterReport, reportKey, creditPersonalExperience, takeActorItem } from './encounterSocial.js';
+  makePersonalReportMemory, opinionAfterReport, reportKey, creditPersonalExperience, takeActorItem, recoverAtFrontierCamp } from './encounterSocial.js';
 
 function person(id: string): Actor {
   return new ActorRegistry().ensureWandererActor({ actorId: id, encounterId: 'test',
@@ -120,5 +120,18 @@ describe('durable experiences and possessions', () => {
     const next = takeActorItem(actor, 'healing-potion')!;
     expect(takeActorItem(next, 'healing-potion')).toBeUndefined();
     expect(actor.inventory['healing-potion']).toBe(1);
+  });
+});
+
+describe('frontier camp recovery', () => {
+  it('consumes actual rations and only rests once per night', () => {
+    const actor: Actor = { ...person('camp'), goal: { kind: 'sleep', reason: 'frontier-camp', priority: 35 },
+      activity: { kind: 'sleeping', source: 'schedule' }, health: { current: 1, max: 3, state: 'wounded' },
+      inventory: { 'raw-meat': 2 }, needs: { ...person('camp').needs, food: 65, rest: 70 } };
+    const rested = recoverAtFrontierCamp(actor, 4, false);
+    expect(rested.inventory?.['raw-meat']).toBe(1);
+    expect(rested.health?.current).toBe(2);
+    expect(recoverAtFrontierCamp(rested, 4, false)).toBe(rested);
+    expect(recoverAtFrontierCamp(actor, 4, true).health?.current).toBe(1);
   });
 });

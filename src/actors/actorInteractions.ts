@@ -56,6 +56,7 @@ export interface ActorInteractionMenuModel {
 }
 
 export interface ActorInteractionContext {
+  playerId?: string;
   base?: ActorBaseInteractionContext;
   services?: ActorServiceInteractionContext;
   social?: ActorSocialInteractionContext;
@@ -105,7 +106,7 @@ export function buildActorInteractionMenu(
   actor: Actor,
   context: ActorInteractionContext = {},
 ): ActorInteractionMenuModel {
-  if (actorIsHostileToPlayer(actor)) return menu(actor, []);
+  if (actorIsHostileToPlayer(actor, context.playerId)) return menu(actor, []);
   if (actor.hostility === 'surrendering') {
     return menu(actor, [
       { id: 'talk', label: tActor('talk'), enabled: true, priority: 90 },
@@ -117,7 +118,7 @@ export function buildActorInteractionMenu(
     ]);
   }
   const normalized = normalizeInteractionContext(context);
-  const baseOptions = buildBaseInteractionOptions(actor);
+  const baseOptions = buildBaseInteractionOptions(actor, context.playerId);
   if (baseOptions.some((option) => option.id === 'wake')) {
     return menu(actor, baseOptions);
   }
@@ -135,9 +136,9 @@ export function buildActorInteractionMenu(
   return menu(actor, options);
 }
 
-function buildBaseInteractionOptions(actor: Actor): ActorInteractionOption[] {
+function buildBaseInteractionOptions(actor: Actor, playerId?: string): ActorInteractionOption[] {
   const options: ActorInteractionOption[] = [];
-  const hostile = actorIsHostileToPlayer(actor);
+  const hostile = actorIsHostileToPlayer(actor, playerId);
   const humanoid =
     actor.species === 'human' ||
     actor.species === 'goblin' ||
