@@ -127,7 +127,6 @@ export function buildActorInteractionMenu(
     ...buildServiceInteractionOptions(actor, normalized.services),
     ...buildSocialInteractionOptions(actor, normalized.social),
     ...buildCrimeInteractionOptions(actor, normalized.crime),
-    ...buildCombatInteractionOptions(actor),
     ...buildCivicInteractionOptions(actor, normalized.civic),
   ];
   if (!options.some((option) => option.id === 'leave')) {
@@ -260,7 +259,7 @@ function buildSocialInteractionOptions(
     });
   }
 
-  if (humanoid && (actor.mood.anger >= 35 || actor.opinions.player?.resentment >= 20)) {
+  if (humanoid && (actor.opinions.player?.resentment ?? 0) >= 20) {
     options.push({
       id: 'apologize',
       label: tActor('apologize'),
@@ -293,16 +292,6 @@ function buildCrimeInteractionOptions(
     });
   }
   return options;
-}
-
-function buildCombatInteractionOptions(actor: Actor): ActorInteractionOption[] {
-  const humanoid = actor.species === 'human' || actor.species === 'goblin' ||
-    actor.species === 'moleman' || actor.species === 'angel' || actor.species === 'goblinAngel';
-  const grievance = actor.hostility === 'suspicious' || actor.hostility === 'afraid' ||
-    actor.mood.anger >= 35 || (actor.opinions.player?.resentment ?? 0) >= 20;
-  return humanoid && grievance
-    ? [{ id: 'parley', label: tActor('parley'), enabled: true, priority: 82 }]
-    : [];
 }
 
 function buildCivicInteractionOptions(

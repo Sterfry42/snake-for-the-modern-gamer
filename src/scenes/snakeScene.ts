@@ -5508,7 +5508,12 @@ export default class SnakeScene extends Phaser.Scene {
     if (result.status !== 'dead') {
       return false;
     }
-    this.reportDeathDebug(result.deathReason);
+    try {
+      this.reportDeathDebug(result.deathReason);
+    } catch (error) {
+      // Diagnostics must never interrupt life consumption or the death sequence.
+      console.warn('Death debug snapshot failed', error);
+    }
     if (this.wasKilledByInsultedAngel(result.deathReason)) {
       this.clearAllLifeSources();
       this.startDeathSequence('game-over', result.deathReason, { slainByAngel: true });

@@ -22,7 +22,8 @@ describe('Actor hostility is independent of detection and disposition', () => {
       goal: { kind: 'attackActor', priority: 75, targetActorId: 'other-person' } };
     expect(actorIsHostileToPlayer(actor)).toBe(false);
     expect(actorCanBeEatenOnContact(actor)).toBe(false);
-    expect(buildActorInteractionMenu(actor).options.some((option) => option.id === 'parley' && option.enabled)).toBe(true);
+    expect(buildActorInteractionMenu(actor).options.some((option) => option.id === 'parley' && option.enabled)).toBe(false);
+    expect(buildActorInteractionMenu({ ...actor, mood: { ...actor.mood, anger: 90 } }).options.some((option) => option.id === 'apologize')).toBe(false);
   });
   it('allows deliberate consumption after surrender, never contact consumption', () => {
     const actor: Actor = { ...resident(), hostility: 'surrendering',

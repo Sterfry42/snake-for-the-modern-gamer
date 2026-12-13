@@ -14017,7 +14017,9 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private getNeighborRoomIds(roomId: string): string[] {
-    const [x, y, z = 0] = roomId.split(',').map(Number);
+    const address = parseCoordinateRoomId(roomId);
+    if (!address) return [];
+    const { x, y, z } = address;
     return [`${x + 1},${y},${z}`, `${x - 1},${y},${z}`, `${x},${y + 1},${z}`, `${x},${y - 1},${z}`];
   }
 
@@ -17988,26 +17990,24 @@ export class SnakeGame implements QuestRuntime {
     const fallbackHead = this.snake.bodySegments[0] ?? { x: 0, y: 0 };
     const fallbackRoomId = this.snake.currentRoomId;
     const roomId = death?.roomId ?? fallbackRoomId;
-    const [roomX = 0, roomY = 0, roomZ = 0] = roomId.split(',').map(Number);
+    const address = parseCoordinateRoomId(roomId);
     const world = death?.world ?? fallbackHead;
-    const local = death?.local ?? {
-      x: world.x - roomX * this.config.grid.cols,
-      y: world.y - roomY * this.config.grid.rows,
-    };
+    const local = death?.local ?? this.worldToLocalInRoom(roomId, world);
     const room = this.world.getRoom(roomId);
     const tile = death?.tile ?? room.layout[local.y]?.[local.x];
     const rooms: DeathDebugRoomSnapshot[] = [];
-    for (let dy = -1; dy <= 1; dy += 1) {
-      for (let dx = -1; dx <= 1; dx += 1) {
-        const neighborId = `${roomX + dx},${roomY + dy},${roomZ}`;
-        const neighbor = this.world.getRoom(neighborId);
-        rooms.push({
-          roomId: neighbor.id,
-          biomeId: neighbor.biomeId,
-          biomeTitle: neighbor.biomeTitle,
-          layout: neighbor.layout,
-        });
+    const roomIds = [roomId];
+    if (address) {
+      for (let dy = -1; dy <= 1; dy += 1) {
+        for (let dx = -1; dx <= 1; dx += 1) {
+          if (dx || dy) roomIds.push(`${address.x + dx},${address.y + dy},${address.z}`);
+        }
       }
+    }
+    for (const id of roomIds) {
+      const neighbor = id === roomId ? room : this.world.getRoom(id);
+      rooms.push({ roomId: neighbor.id, biomeId: neighbor.biomeId,
+        biomeTitle: neighbor.biomeTitle, layout: neighbor.layout });
     }
     return {
       reason,
