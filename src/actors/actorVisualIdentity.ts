@@ -13,5 +13,6 @@ export function actorVisualIdentity(actor: Actor): ActorVisualIdentity | undefin
   if (actor.species !== 'human' && actor.species !== 'goblin' && actor.species !== 'moleman') {
     return undefined;
   }
-  return { id: actor.id, species: actor.species, factionId: actor.factionId, role: actor.role };
+  return { id: actor.id, species: actor.species, factionId: actor.factionId, role: actor.role,
+    ...(actor.combat?.specialization?.spell ? { wizard: true } : {}) };
 }

@@ -5,6 +5,10 @@ import { actorIsHostileToPlayer } from './actorSpeech.js';
 type ActorIndicatorKind =
   | 'alert'
   | 'aiming'
+  | 'casting'
+  | 'potion'
+  | 'shielded'
+  | 'chilled'
   | 'quest'
   | 'romance'
   | 'spouse'
@@ -22,6 +26,19 @@ export interface ActorIndicator {
 
 export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const indicators: ActorIndicator[] = [];
+  const kit = actor.combat?.specialization;
+  const living = actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing';
+  if (living && kit?.arcaneWindup?.kind === 'firebolt') {
+    indicators.push({ kind: 'casting', glyph: '✦', priority: 110, label: 'Casting firebolt' });
+  } else if (living && kit?.arcaneWindup?.kind === 'drink') {
+    indicators.push({ kind: 'potion', glyph: '♧', priority: 110, label: 'Drinking potion' });
+  }
+  if (living && (actor.combat?.chillTicks ?? 0) > 0) {
+    indicators.push({ kind: 'chilled', glyph: '❄', priority: 115, label: 'Frozen' });
+  } else if (living && kit?.potionEffect === 'shield' && (kit.potionTicks ?? 0) > 0) {
+    indicators.push({ kind: 'shielded', glyph: '◇', priority: 105, label: 'Shielded' });
+  }
   const aim = actor.combat?.firearmWindup?.direction;
   if (aim && actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
       actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing') {

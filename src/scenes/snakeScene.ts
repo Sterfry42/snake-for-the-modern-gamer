@@ -178,6 +178,7 @@ import {
   type QuestGiverSpritePalette,
 } from '../ui/spriteRecipes/questGiverRecipe.js';
 import { actorIdForTownResident } from '../actors/actorFactory.js';
+import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import { getActorPresentation } from '../actors/actorPresentation.js';
 import {
   actorActivityPropRecipe,
@@ -25601,8 +25602,9 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       this.prewarmDlss5PortraitForResident(resident);
-      const palette = actorWorldPalette(actor);
-      const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actor, this.grid.cell);
+      const identity = actorVisualIdentity(actor) ?? actor;
+      const palette = actorWorldPalette(identity);
+      const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, identity, this.grid.cell);
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
@@ -25819,7 +25821,7 @@ export default class SnakeScene extends Phaser.Scene {
         if (relationshipState?.stage === 'dead') {
           return [];
         }
-        const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actor, 64);
+        const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actorVisualIdentity(actor) ?? actor, 64);
         return [
           {
             id: profile.actorId,

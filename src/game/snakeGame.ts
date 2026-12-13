@@ -5562,7 +5562,7 @@ export class SnakeGame implements QuestRuntime {
     return {
       ...(kit ? { arcaneRole: kit.spell ? 'wizard' as const : 'ordinary' as const, arcaneTome: kit.spellTome,
         carriedPotion: kit.carriedPotion, firearmId: kit.lootWeaponId ?? null } : {}),
-      id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
+      id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true || actor.flags.nativeNemesis === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
       position: { ...actor.presence.position }, name: actor.displayName,
       currentHearts: actor.health?.current ?? 1, maxHearts: actor.health?.max ?? 1,
       encounterKind: actor.species === 'snake' ? 'rival-snake' : (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) ? 'enemy' : 'npc-hostile',
@@ -33060,8 +33060,11 @@ export class SnakeGame implements QuestRuntime {
         (!actor.flags.nemesisEscapeRecorded || returns > 0);
     });
     const native = this.actors.getActorsInRoom(roomId).find((actor) =>
-      actor.flags.nativeWilderness === true && actor.goal?.reason === 'hostile-player' &&
-      !actor.flags.nemesisEscapeRecorded && !pending.some((entry) => entry.actorId === actor.id));
+      (actor.flags.nativeWilderness === true || actor.flags.nativeNemesis === true) &&
+      actor.goal?.reason === 'hostile-player' && actorIsHostileToPlayer(actor, this.localPlayerId) &&
+      Number(actor.flags.nemesisReturns ?? 0) < 3 &&
+      (!actor.flags.nemesisEscapeRecorded || Number(actor.flags.nemesisReturns ?? 0) > 0) &&
+      !pending.some((entry) => entry.actorId === actor.id));
     const actorId = enemy ? (enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)) : native?.id;
     if (!actorId) return;
     const actor = this.actors.getActor(actorId);
@@ -33135,20 +33138,27 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     this.actorMaterializationDirtyRooms.add(roomId);
+    const enemyId = `npc-hostile:nemesis-bandit-${this.hashText(actor.id)}`;
     this.actors.registry.update(actor.id, (current) => ({
-      ...current, hostility: 'hostile',
-      flags: { ...current.flags, nemesisReturns: returns },
+      ...current, hostility: 'hostile', currentRoomId: roomId,
+      flags: { ...current.flags, nemesisReturns: returns, nativeNemesis: true, nativeWilderness: false, enemyId,
+        actorAttackCooldownUntilMs: Number(this.getFlag<number>('timeMs') ?? 0) + 300 },
       health: { current: hp, max, state: 'healthy' },
       memory: [...current.memory, { id: `nemesis-return:${actor.id}:${returns}`, type: 'nemesis-return',
         summary: 'I returned to settle my score with the snake.', source: 'personal' as const,
         intensity: 60, roomId, tags: ['revenge'], createdAtRoomNumber: this.getRoomsVisitedCount() }].slice(-32),
-      goal: { kind: 'seekPlayer', priority: 90, roomId, reason: 'nemesis-revenge' },
+      goal: { kind: 'seekPlayer', priority: 85, roomId, reason: 'hostile-player' },
     }));
-    const enemy = this.enemies.spawnHostileNpc(roomId, spawn, actor.displayName,
-      max, `nemesis-bandit-${this.hashText(actor.id)}`, hp, actor.id);
-    Object.assign(enemy, withBanditArcana(enemy));
-    // Keep one stable training path, and let the existing enemy AI handle
-    // equipment use, spellcasting, telegraphs and drops.
+    this.actors.setPresence(actor.id, createActorPresence({ roomId, position: spawn,
+      wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }), 'nemesis-return');
+    this.actors.setPlayerHostility(actor.id, 'hostile', 'nemesis-revenge', this.getRoomsVisitedCount());
+    // A receipt is only a migration/loadout value; it is never enrolled in EnemyManager.
+    const enemy: EnemyInstance = withBanditArcana({
+      id: enemyId, actorId: actor.id, roomId, position: spawn, name: actor.displayName,
+      currentHearts: hp, maxHearts: max, encounterKind: 'npc-hostile',
+      fireCooldown: 3, moveCooldown: 2, aimDirection: { x: 0, y: 1 }, flashTicks: 0,
+    });
+    // Keep the stable training path on the returning Actor.
     const magicalTraining = stableStringHashPositive(actor.id + ':nemesis-training') % 3 === 0;
     if (returns >= 2) {
       enemy.carriedPotion = returns === 2 ? 'potion-shield' : 'potion-speed-boost';
@@ -33168,7 +33178,7 @@ export class SnakeGame implements QuestRuntime {
     } else if (returns >= 2) {
       line = 'I have a potion and a PLAN! Mostly a potion.';
     }
-    this.syncActorFromHostileEnemy(enemy);
+    this.adoptBanditCombatKit(this.actors.getActor(actor.id) ?? actor, enemy);
     this.actors.registry.update(actor.id, (current) => ({
       ...current, speech: this.createActorSpeech(encounterText(line), 'reactive', 'player', 4000),
     }));
