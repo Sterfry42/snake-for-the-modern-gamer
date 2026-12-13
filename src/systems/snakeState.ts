@@ -20,7 +20,7 @@ import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import { physicalRoomNeighbor, roomTileToWorld } from '../world/roomTileMovement.js';
 import { reciprocalPortal, resolveTraversalArrival } from '../world/traversalArrival.js';
-import { connectionAt } from '../world/roomConnections.js';
+import { connectionAt, type PortalReturn } from '../world/roomConnections.js';
 
 export interface SnakeStepOutcome {
   status: 'alive' | 'dead';
@@ -35,6 +35,7 @@ export interface SnakeStepOutcome {
     | 'predator-collision';
   appleEaten?: boolean;
   traversal?: 'blocked' | 'transitioned';
+  portalReturn?: PortalReturn;
 }
 
 export interface SnakeStepDependencies {
@@ -679,7 +680,15 @@ export class SnakeState {
       this.flags['traversal.exitDirectionLockTicks'] = exitDirectionLockTicks - 1;
     }
 
-    return { status: 'alive', appleEaten };
+    const sourceHead = previousSnapshot.body[0];
+    const portalReturn = portal?.kind === 'portal' && sourceHead && previousSnapshot.roomId !== this.roomId
+      ? {
+          sourceRoomId: previousSnapshot.roomId,
+          destinationRoomId: this.roomId,
+          position: { x: sourceHead.x - roomX * this.grid.cols, y: sourceHead.y - roomY * this.grid.rows },
+          direction: { x: sourceHead.x - roomX * this.grid.cols - portal.from.x, y: sourceHead.y - roomY * this.grid.rows - portal.from.y },
+        } : undefined;
+    return { status: 'alive', appleEaten, portalReturn };
   }
 
   private markDeathPosition(

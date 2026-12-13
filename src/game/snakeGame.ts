@@ -61,7 +61,7 @@ import {
  */
 import { findSafePlayerSpawn, SpawnAreaUnavailable } from '../players/safePlayerSpawn.js';
 import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
-import { actorRoomConnection } from '../world/roomConnections.js';
+import { actorRoomConnection, type PortalReturn } from '../world/roomConnections.js';
 import { FarmingState } from '../farming/farmingState.js';
 import { processFarmDawn } from '../farming/farmingIncidents.js';
 import { applyFarmContact, farmCreatureTarget } from '../farming/farmingCreatures.js';
@@ -2356,6 +2356,7 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('alchemy.placementArmed', undefined);
     this.setFlag('traversal.manualResumePending', undefined);
     this.setFlag('traversal.ladderReturnRoomId', undefined);
+    this.setFlag('traversal.portalReturn', undefined);
     this.maneuvers.reset();
     this.lethalStepHoldKey = null;
     this.lethalStepHoldTicks = 0;
@@ -3192,6 +3193,7 @@ export class SnakeGame implements QuestRuntime {
       return this.createNoopActionStepResult(appleBeforeStep, roomsChanged);
     }
     this.setFlag('traversal.ladderReturnRoomId', undefined);
+    this.setFlag('traversal.portalReturn', undefined);
     if (this.constructionPlacement) {
       return this.createNoopActionStepResult(appleBeforeStep, roomsChanged);
     }
@@ -3277,6 +3279,10 @@ export class SnakeGame implements QuestRuntime {
 
     const roomHasChanged = previousRoom !== this.snake.currentRoomId;
     if (roomHasChanged) {
+      if (outcome.portalReturn?.destinationRoomId === this.snake.currentRoomId) {
+        this.setFlag('traversal.portalReturn', outcome.portalReturn);
+        this.setFlag('traversal.manualResumePending', true);
+      }
       this.handlePlayerRoomTransition(previousRoom, this.snake.currentRoomId, {
         mode: 'snake',
         direction: this.snake.directionVector,
@@ -15755,7 +15761,7 @@ export class SnakeGame implements QuestRuntime {
         actor.goal.roomId !== room.id &&
         !formation &&
         travelTarget &&
-        this.actorReachedLoadedTransitionTarget(room, body.position, travelTarget)
+        this.actorReachedLoadedTransitionTarget(body.position, travelTarget)
       ) {
         const goalRoomId = actor.goal.roomId;
         const nextRoomId = this.selectNextActorTravelRoomForActor(actor, room, goalRoomId);
@@ -15766,6 +15772,14 @@ export class SnakeGame implements QuestRuntime {
         const arrival = logical
           ? undefined
           : this.resolveActorTransitionArrival(room, nextRoomId, body.position);
+        if (!logical && !arrival) {
+          this.actors.setPresence(actor.id, createActorPresence({
+            roomId: room.id, position: body.position, anchor: body.anchor,
+            wanderRadius: body.wanderRadius, stationary: body.stationary,
+          }), 'actor-arrival-blocked');
+          this.scheduleActorTravelRetry(actor.id, nowMs, 'arrival-blocked');
+          continue;
+        }
         this.removeNpcBody(body.relationshipId);
         if (!arrival) {
           this.moveActorToLogicalRoom(actor.id, nextRoomId);
@@ -16293,7 +16307,7 @@ export class SnakeGame implements QuestRuntime {
           }
         : { ...body.position };
       const nextTravelAt = nowMs + ACTOR_TRAVEL_MOVE_COOLDOWN_MS;
-      if (this.actorReachedLoadedTransitionTarget(currentRoom, nextPosition, travelTarget)) {
+      if (this.actorReachedLoadedTransitionTarget(nextPosition, travelTarget)) {
         const arrival = this.resolveOffscreenActorTransitionArrival(
           currentRoom,
           nextRoomId,
@@ -16707,13 +16721,20 @@ export class SnakeGame implements QuestRuntime {
     sourceRoom: RoomSnapshot,
     destinationRoomId: string,
     sourcePosition?: Vector2Like,
-  ): Vector2Like {
+  ): Vector2Like | undefined {
     const link = actorRoomConnection(sourceRoom, destinationRoomId);
     const resolvedDestinationRoomId = link?.kind === 'layer-entry'
       ? this.world.ensureLayerInstance(link.entrance).id : destinationRoomId;
     const destinationRoom = this.world.getRoom(resolvedDestinationRoomId);
     const desired = this.resolveOffscreenActorTransitionArrival(sourceRoom, destinationRoomId, sourcePosition);
-    return this.nearestValidActorArrival(destinationRoom, desired);
+    const occupied = this.traversalOccupancy(destinationRoom.id);
+    const safe = (point: Vector2Like) => this.isWalkableUnoccupiedActorTile(destinationRoom, point) &&
+      !occupied.has(vectorKey(point)) && !this.isPlayerBodyAtLocal(destinationRoom.id, point);
+    return resolveTraversalArrival({
+      room: destinationRoom, position: desired, direction: { x: 0, y: -1 },
+      radius: 4, manualStop: true, allowConnectionLanding: true,
+      isBlocked: (point) => !safe(point),
+    })?.position;
   }
 
   private nearestValidActorArrival(room: RoomSnapshot, desired: Vector2Like): Vector2Like {
@@ -17165,20 +17186,10 @@ export class SnakeGame implements QuestRuntime {
     return target;
   }
 
-  private actorReachedLoadedTransitionTarget(
-    room: RoomSnapshot,
-    position: Vector2Like,
-    travelTarget: Vector2Like,
-  ): boolean {
-    if (position.x === travelTarget.x && position.y === travelTarget.y) {
-      return true;
-    }
-    const interactionTargets = [
-      room.layer?.exit,
-      ...(room.layerEntrances ?? []),
-      ...room.portals,
-    ].filter((target): target is Vector2Like => Boolean(target));
-    return interactionTargets.some((target) => manhattanDistance(position, target) <= 1);
+  private actorReachedLoadedTransitionTarget(position: Vector2Like, travelTarget: Vector2Like): boolean {
+    // The selected target already represents a reachable doorway approach.
+    // Proximity to an unrelated door is not a completed travel leg.
+    return position.x === travelTarget.x && position.y === travelTarget.y;
   }
 
   private reachableActorPlayerApproachTile(
@@ -34220,7 +34231,8 @@ export class SnakeGame implements QuestRuntime {
     if (!this.getFlag<boolean>('traversal.manualResumePending')) return false;
     const room = this.getCurrentRoom();
     return Boolean(
-      room.layer || room.cave || this.getFlag<string>('traversal.ladderReturnRoomId') === room.id,
+      room.layer || room.cave || this.getFlag<PortalReturn>('traversal.portalReturn')?.destinationRoomId === room.id ||
+      this.getFlag<string>('traversal.ladderReturnRoomId') === room.id,
     );
   }
 
@@ -34228,6 +34240,19 @@ export class SnakeGame implements QuestRuntime {
     if (!this.canReturnFromManualResumePause())
       return { ok: false, reason: 'There is no entrance to return through right now.' };
     const roomId = this.snake.currentRoomId;
+    const connection = this.getFlag<PortalReturn>('traversal.portalReturn');
+    if (connection?.destinationRoomId === roomId) {
+      const source = this.world.getRoom(connection.sourceRoomId);
+      const arrival = this.resolvePlayerTraversalArrival(source, connection.position, connection.direction, undefined, true);
+      if (!arrival) return { ok: false, reason: 'The return landing is blocked.' };
+      this.snake.teleportTo(source.id, arrival.position, arrival.direction);
+      this.handlePlayerRoomTransition(roomId, source.id, { mode: 'snake', direction: arrival.direction });
+      this.setFlag('traversal.manualResumePending', true);
+      this.setFlag('traversal.ladderReturnRoomId', undefined);
+      this.setFlag('traversal.portalReturn', undefined);
+      this.setFlag('ui.questInteraction', { message: 'You step back through the ladder.' });
+      return { ok: true };
+    }
     if (this.getCurrentRoom().layer) return this.exitCurrentLayer(new Set(), 'interaction');
     const caveRuntime = this.getFlag<CaveRuntimeState>('caves.active');
     if (caveRuntime && this.getCurrentRoom().cave?.id === caveRuntime.caveId) {
@@ -34248,6 +34273,7 @@ export class SnakeGame implements QuestRuntime {
     });
     this.setFlag('traversal.manualResumePending', true);
     this.setFlag('traversal.ladderReturnRoomId', undefined);
+    this.setFlag('traversal.portalReturn', undefined);
     this.setFlag('ui.questInteraction', { message: 'You step back through the ladder.' });
     return { ok: true };
   }

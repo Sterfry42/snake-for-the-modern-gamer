@@ -1,6 +1,7 @@
 import type { Vector2Like } from '../core/math.js';
 import type { LayerEntrance } from '../layers/layerTypes.js';
 import type { RoomSnapshot } from './types.js';
+import { CAVE_EXIT_TILE } from '../caves/caveTypes.js';
 
 export type RoomConnection =
   | { kind: 'portal'; from: Vector2Like; destinationRoomId: string; arrival: Vector2Like }
@@ -27,7 +28,7 @@ export function roomConnections(room: RoomSnapshot): RoomConnection[] {
     kind: 'cave-entry', from: { x: entrance.x, y: entrance.y },
     destinationRoomId: entrance.entryRoomId ?? entrance.caveId,
   });
-  if (room.cave) links.push({
+  if (room.cave && room.layout[room.cave.exit.y]?.[room.cave.exit.x] === CAVE_EXIT_TILE) links.push({
     kind: 'cave-exit', from: room.cave.exit, destinationRoomId: room.cave.parentRoomId,
   });
   return links;
@@ -40,4 +41,12 @@ export function connectionAt(room: RoomSnapshot, position: Vector2Like, kind?: R
 export function actorRoomConnection(room: RoomSnapshot, destinationRoomId: string): RoomConnection | undefined {
   return roomConnections(room).find(link => link.destinationRoomId === destinationRoomId &&
     (link.kind === 'portal' || link.kind === 'layer-entry' || link.kind === 'layer-exit'));
+}
+
+/** Immediate backtracking is a new physical transition, not a simulation rewind. */
+export interface PortalReturn {
+  sourceRoomId: string;
+  destinationRoomId: string;
+  position: Vector2Like;
+  direction: Vector2Like;
 }

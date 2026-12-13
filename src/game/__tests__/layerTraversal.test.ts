@@ -82,6 +82,22 @@ describe('SnakeGame layer traversal', () => {
     expect(game.getDirection()).toEqual({ x: 0, y: -1 });
   });
 
+  it('returns through an explicit portal without restoring an old body snapshot', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const origin = game.getRoom('0,0,0');
+    const upper = game.getRoom('0,0,1');
+    origin.layout = origin.layout.map(row => '.'.repeat(row.length));
+    upper.layout = upper.layout.map(row => '.'.repeat(row.length));
+    origin.portals = [{ x: 6, y: 12, destRoomId: upper.id, destX: 5, destY: 12 }];
+    game.placeSnakeBodyAtLocal(origin.id, { x: 5, y: 12 }, { x: 1, y: 0 });
+    expect(game.actionStep(false)).toMatchObject({ status: 'alive', roomChanged: true });
+    game.setFlag('internal.previousSnapshot', undefined);
+    expect(game.returnFromManualResumePause()).toEqual({ ok: true });
+    expect(game.getCurrentRoom().id).toBe(origin.id);
+    expect(game.getSnakeBody()[0]).toEqual({ x: 5, y: 12 });
+    expect(game.getDirection()).toEqual({ x: -1, y: 0 });
+  });
+
   it.each([...Object.values(TOWN_INTERIORS).map(({ templateId }) => templateId), 'inn' as const])(
     'returns from %s on a first visit, from the exit tile and from the interaction',
     (templateId) => {
