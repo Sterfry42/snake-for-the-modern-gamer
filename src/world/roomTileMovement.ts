@@ -1,6 +1,7 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import { formatRoomId, parseCoordinateRoomId } from './roomAddress.js';
+import { racetrackNeighbor } from './subworldAddress.js';
 
 type TileGrid = Pick<GridConfig, 'cols' | 'rows'>;
 
@@ -41,4 +42,11 @@ export function resolveRoomTileStep(
     roomId: formatRoomId({ x: room.x + dx, y: room.y + dy, z: room.z }),
     position: { x: x - dx * grid.cols, y: y - dy * grid.rows },
   };
+}
+
+/** Explicit physical seam: world grids and the bounded racetrack, never arbitrary instances. */
+export function physicalRoomNeighbor(roomId: string, dx: number, dy: number): string | undefined {
+  if (!dx && !dy) return roomId;
+  const room = parseCoordinateRoomId(roomId);
+  return room ? formatRoomId({ x: room.x + dx, y: room.y + dy, z: room.z }) : racetrackNeighbor(roomId, dx, dy);
 }

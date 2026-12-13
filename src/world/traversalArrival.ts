@@ -2,6 +2,7 @@ import { CARDINAL_DIRECTIONS, manhattanDistance, type Vector2Like } from '../cor
 import { isChasmTile } from './chasms.js';
 import { isSolidTile, tileHasTag } from './tiles.js';
 import type { RoomSnapshot } from './types.js';
+import { connectionAt, roomConnections } from './roomConnections.js';
 
 export interface TraversalArrival {
   position: Vector2Like;
@@ -13,11 +14,7 @@ function sameTile(a: Vector2Like, b: Vector2Like): boolean {
 }
 
 function isConnection(room: RoomSnapshot, position: Vector2Like): boolean {
-  return room.portals.some((portal) => sameTile(portal, position)) ||
-    Boolean(room.layerEntrances?.some((entry) => sameTile(entry, position))) ||
-    Boolean(room.caveEntrances?.some((entry) => !entry.collapsed && sameTile(entry, position))) ||
-    Boolean(room.layer?.exit && sameTile(room.layer.exit, position)) ||
-    Boolean(room.cave?.exit && sameTile(room.cave.exit, position));
+  return Boolean(connectionAt(room, position));
 }
 
 /** Resolve local arrival geometry before mutating a body or any traversal state.
@@ -29,15 +26,17 @@ export function resolveTraversalArrival(options: {
   direction: Vector2Like;
   returnConnection?: Vector2Like;
   radius?: number;
+  /** Manual arrivals stop before the next step; only the landing must be available. */
+  manualStop?: boolean;
   allowConnectionLanding?: boolean;
   isBlocked?: (position: Vector2Like) => boolean;
   canClearTerrain?: (position: Vector2Like) => boolean;
 }): TraversalArrival | undefined {
   const { room, position, direction, returnConnection } = options;
   if (!Number.isInteger(position.x) || !Number.isInteger(position.y)) return undefined;
-  const canStand = (point: Vector2Like) => {
+  const canStand = (point: Vector2Like, checkOccupancy = true) => {
     const tile = room.layout[point.y]?.[point.x];
-    if (!tile || isChasmTile(room, point.x, point.y) || options.isBlocked?.(point)) return false;
+    if (!tile || isChasmTile(room, point.x, point.y) || (checkOccupancy && options.isBlocked?.(point))) return false;
     if (options.canClearTerrain?.(point) && tile === '#') return true;
     return !isSolidTile(tile) && !tileHasTag(tile, 'townBlocking') && !tileHasTag(tile, 'liquid');
   };
@@ -59,16 +58,17 @@ export function resolveTraversalArrival(options: {
       Boolean(value && Math.abs(value.x) + Math.abs(value.y) === 1));
     for (const facing of facings) {
       const next = { x: point.x + facing.x, y: point.y + facing.y };
-      if (canStand(next) && !isConnection(room, next)) {
+      if (canStand(next, !options.manualStop) && !isConnection(room, next)) {
         return { position: { ...point }, direction: { ...facing } };
       }
     }
+    if (options.manualStop && facings.length) return { position: { ...point }, direction: { ...facings[0]! } };
   }
   return undefined;
 }
 
 /** Match a return portal to the arrival, not merely the first portal in a chamber. */
 export function reciprocalPortal(room: RoomSnapshot, sourceRoomId: string, arrival: Vector2Like): Vector2Like | undefined {
-  return room.portals.filter((portal) => portal.destRoomId === sourceRoomId)
-    .sort((a, b) => manhattanDistance(a, arrival) - manhattanDistance(b, arrival))[0];
+  return roomConnections(room).filter((link) => link.kind === 'portal' && link.destinationRoomId === sourceRoomId)
+    .sort((a, b) => manhattanDistance(a.from, arrival) - manhattanDistance(b.from, arrival))[0]?.from;
 }

@@ -61,6 +61,7 @@ import {
  */
 import { findSafePlayerSpawn, SpawnAreaUnavailable } from '../players/safePlayerSpawn.js';
 import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
+import { actorRoomConnection } from '../world/roomConnections.js';
 import { FarmingState } from '../farming/farmingState.js';
 import { processFarmDawn } from '../farming/farmingIncidents.js';
 import { applyFarmContact, farmCreatureTarget } from '../farming/farmingCreatures.js';
@@ -5141,10 +5142,18 @@ export class SnakeGame implements QuestRuntime {
     return { ok: true };
   }
 
-  private traversalOccupancy(roomId: string): Set<string> {
+  private traversalOccupancy(roomId: string, allowFriendlyAt?: Vector2Like): Set<string> {
     return new Set([
       ...[
-        ...this.collectActorOccupancy(roomId),
+        ...this.actors.getActorsInRoom(roomId).flatMap((actor) => {
+          const position = actor.presence?.position;
+          if (!position || !actor.presence?.materialized || actor.health?.state === 'dead' || actor.hostility === 'dead') return [];
+          // Ordinary manual town movement permits harmless NPC contact. Preserve
+          // the exact authored exterior return tile without relocating residents.
+          if (allowFriendlyAt && vectorKey(allowFriendlyAt) === vectorKey(position) &&
+              !actorIsHostileToPlayer(actor, this.localPlayerId)) return [];
+          return [position];
+        }),
         ...this.enemies.getEnemiesInRoom(roomId).flatMap((enemy) => enemy.body?.length ? enemy.body : [enemy.position]),
         ...this.collectBossOccupancy(roomId),
         ...this.layerPeerOccupancy(roomId).flat(),
@@ -5160,9 +5169,9 @@ export class SnakeGame implements QuestRuntime {
     returnConnection?: Vector2Like,
     allowConnectionLanding = false,
   ): TraversalArrival | undefined {
-    const occupied = this.traversalOccupancy(room.id);
+    const occupied = this.traversalOccupancy(room.id, allowConnectionLanding && room.town ? position : undefined);
     return resolveTraversalArrival({
-      room, position, direction, returnConnection, allowConnectionLanding,
+      room, position, direction, returnConnection, allowConnectionLanding, manualStop: true,
       radius: allowConnectionLanding ? 0 : 2,
       isBlocked: (point) => occupied.has(vectorKey(point)) ||
         this.isEffectivelySolidCell(room, point.x, point.y),
@@ -16684,19 +16693,9 @@ export class SnakeGame implements QuestRuntime {
     destinationRoomId: string,
     sourcePosition?: Vector2Like,
   ): Vector2Like {
-    const layerEntrance = sourceRoom.layerEntrances?.find(
-      (entry) => entry.layerId === destinationRoomId,
-    );
-    if (layerEntrance) {
-      return { ...this.world.ensureLayerInstance(layerEntrance).spawn };
-    }
-    if (sourceRoom.layer?.parentRoomId === destinationRoomId) {
-      return { ...sourceRoom.layer.returnPosition };
-    }
-    const portal = sourceRoom.portals.find((entry) => entry.destRoomId === destinationRoomId);
-    if (portal) {
-      return { x: portal.destX, y: portal.destY };
-    }
+    const link = actorRoomConnection(sourceRoom, destinationRoomId);
+    if (link?.kind === 'layer-entry') return { ...this.world.ensureLayerInstance(link.entrance).spawn };
+    if (link?.kind === 'layer-exit' || link?.kind === 'portal') return { ...link.arrival };
     return (
       this.edgeArrivalForNeighbor(sourceRoom.id, destinationRoomId, sourcePosition) ?? {
         x: Math.floor(this.config.grid.cols / 2),
@@ -16710,33 +16709,12 @@ export class SnakeGame implements QuestRuntime {
     destinationRoomId: string,
     sourcePosition?: Vector2Like,
   ): Vector2Like {
-    const layerEntrance = sourceRoom.layerEntrances?.find(
-      (entry) => entry.layerId === destinationRoomId,
-    );
-    const resolvedDestinationRoomId = layerEntrance
-      ? this.world.ensureLayerInstance(layerEntrance).id
-      : destinationRoomId;
+    const link = actorRoomConnection(sourceRoom, destinationRoomId);
+    const resolvedDestinationRoomId = link?.kind === 'layer-entry'
+      ? this.world.ensureLayerInstance(link.entrance).id : destinationRoomId;
     const destinationRoom = this.world.getRoom(resolvedDestinationRoomId);
-    if (layerEntrance && destinationRoom.layer?.spawn) {
-      return this.nearestValidActorArrival(destinationRoom, destinationRoom.layer.spawn);
-    }
-    if (sourceRoom.layer?.parentRoomId === resolvedDestinationRoomId) {
-      return this.nearestValidActorArrival(destinationRoom, sourceRoom.layer.returnPosition);
-    }
-    const portal = sourceRoom.portals.find(
-      (entry) => entry.destRoomId === resolvedDestinationRoomId,
-    );
-    if (portal) {
-      return this.nearestValidActorArrival(destinationRoom, { x: portal.destX, y: portal.destY });
-    }
-    return this.nearestValidActorArrival(
-      destinationRoom,
-      this.edgeArrivalForNeighbor(sourceRoom.id, destinationRoomId, sourcePosition) ??
-        destinationRoom.layer?.spawn ?? {
-          x: Math.floor(this.config.grid.cols / 2),
-          y: Math.floor(this.config.grid.rows / 2),
-        },
-    );
+    const desired = this.resolveOffscreenActorTransitionArrival(sourceRoom, destinationRoomId, sourcePosition);
+    return this.nearestValidActorArrival(destinationRoom, desired);
   }
 
   private nearestValidActorArrival(room: RoomSnapshot, desired: Vector2Like): Vector2Like {
@@ -17251,17 +17229,8 @@ export class SnakeGame implements QuestRuntime {
     if (nextRoomId === room.id) {
       return undefined;
     }
-    if (room.layer?.parentRoomId === nextRoomId && room.layer.exit) {
-      return this.reachableActorInteractionTile(room, actor, room.layer.exit);
-    }
-    const layerEntrance = room.layerEntrances?.find((entry) => entry.layerId === nextRoomId);
-    if (layerEntrance) {
-      return this.reachableActorInteractionTile(room, actor, layerEntrance);
-    }
-    const portal = room.portals.find((entry) => entry.destRoomId === nextRoomId);
-    if (portal) {
-      return this.reachableActorInteractionTile(room, actor, portal);
-    }
+    const link = actorRoomConnection(room, nextRoomId);
+    if (link) return this.reachableActorInteractionTile(room, actor, link.from);
     return this.reachableActorEdgeTarget(room, actor, nextRoomId);
   }
 

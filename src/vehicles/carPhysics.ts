@@ -1,7 +1,8 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import { clamp, smoothstep, type Vector2Like } from '../core/math.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
-import { racetrackAddress, racetrackNeighbor } from '../world/subworldAddress.js';
+import { racetrackAddress } from '../world/subworldAddress.js';
+import { physicalRoomNeighbor } from '../world/roomTileMovement.js';
 import type { VehicleTraction } from './vehicleTerrain.js';
 import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from './car.js';
 
@@ -125,7 +126,7 @@ export function resolveCarRoomPosition<T extends CarPhysicsState>(
   } else if (boundarySides.includes('south')) {
     y -= grid.rows;
   }
-  const roomId = track ? racetrackNeighbor(current.roomId, roomX - parsed.x, roomY - parsed.y) : `${roomX},${roomY},${parsed.z}`;
+  const roomId = physicalRoomNeighbor(current.roomId, roomX - parsed.x, roomY - parsed.y);
   if (!roomId) return { car: next, transitioned: false, boundarySides, occupiedCellsBefore, occupiedCellsAfter: occupiedCellsBefore };
   const pose = { ...next, roomId, x, y };
   return {
@@ -158,7 +159,7 @@ export function getCarCollisionRooms(
     const dx = Math.floor(cell.x / grid.cols);
     const dy = Math.floor(cell.y / grid.rows);
     const key = `${dx},${dy}`;
-    if (!neighbors.has(key)) neighbors.set(key, track ? racetrackNeighbor(car.roomId, dx, dy) : `${coordinate.x + dx},${coordinate.y + dy},${coordinate.z}`);
+    if (!neighbors.has(key)) neighbors.set(key, physicalRoomNeighbor(car.roomId, dx, dy));
     const destination = neighbors.get(key);
     const roomId = destination ?? car.roomId;
     // An unconnected boundary remains outside the room and therefore solid.

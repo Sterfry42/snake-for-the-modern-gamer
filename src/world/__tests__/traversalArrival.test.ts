@@ -26,6 +26,13 @@ describe('traversal arrival', () => {
     expect(room.layout[3]).toBe('#.H.#');
   });
 
+  it('allows a manual stop even when every forward tile is occupied', () => {
+    const position = { x: 2, y: 2 };
+    const options = { room, position, direction: { x: 0, y: -1 }, isBlocked: (point: { x: number; y: number }) => point.x !== position.x || point.y !== position.y };
+    expect(resolveTraversalArrival(options)).toBeUndefined();
+    expect(resolveTraversalArrival({ ...options, manualStop: true })).toEqual({ position, direction: options.direction });
+  });
+
   it('can choose a clear direction without stepping onto the return ladder', () => {
     expect(resolveTraversalArrival({
       room, position: { x: 2, y: 2 }, direction: { x: 0, y: 1 },

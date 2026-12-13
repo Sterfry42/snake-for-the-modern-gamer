@@ -18,9 +18,9 @@ import { isSolidTile } from '../world/tiles.js';
 import { getSafeZoneRules } from '../world/safeZones.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
-import { racetrackNeighbor } from '../world/subworldAddress.js';
-import { roomTileToWorld } from '../world/roomTileMovement.js';
+import { physicalRoomNeighbor, roomTileToWorld } from '../world/roomTileMovement.js';
 import { reciprocalPortal, resolveTraversalArrival } from '../world/traversalArrival.js';
+import { connectionAt } from '../world/roomConnections.js';
 
 export interface SnakeStepOutcome {
   status: 'alive' | 'dead';
@@ -415,7 +415,7 @@ export class SnakeState {
       ) {
         const dx = Math.floor(localHeadX / this.grid.cols);
         const dy = Math.floor(localHeadY / this.grid.rows);
-        const next = racetrackNeighbor(this.roomId, dx, dy);
+        const next = physicalRoomNeighbor(this.roomId, dx, dy);
         if (!next) {
           this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
           return { status: 'dead', reason: 'wall' };
@@ -436,14 +436,14 @@ export class SnakeState {
     }
     const portal = currentRoom.layer || portalTransition
       ? undefined
-      : currentRoom.portals.find((p) => p.x === localHeadX && p.y === localHeadY);
-    if (portal) {
+      : connectionAt(currentRoom, { x: localHeadX, y: localHeadY }, 'portal');
+    if (portal?.kind === 'portal') {
       const sourceAddress = parseCoordinateRoomId(this.roomId);
-      const destinationAddress = parseCoordinateRoomId(portal.destRoomId);
+      const destinationAddress = parseCoordinateRoomId(portal.destinationRoomId);
       verticalRoomChanged = Boolean(sourceAddress && destinationAddress && sourceAddress.z !== destinationAddress.z);
-      const destination = deps.getRoom(portal.destRoomId);
+      const destination = deps.getRoom(portal.destinationRoomId);
       deps.prepareRoomForCollision?.(destination.id);
-      const desired = { x: portal.destX, y: portal.destY };
+      const desired = portal.arrival;
       const canClearTerrain = (position: Vector2Like) => verticalRoomChanged &&
         Math.abs(position.x - desired.x) <= 1 && Math.abs(position.y - desired.y) <= 1 &&
         destination.layout[position.y]?.[position.x] === '#';
@@ -466,7 +466,7 @@ export class SnakeState {
       this.direction = arrival.direction;
       this.nextDirection = arrival.direction;
       this.bufferedDirection = null;
-      this.roomId = portal.destRoomId;
+      this.roomId = portal.destinationRoomId;
       roomChanged = true;
       portalTransition = true;
     }
