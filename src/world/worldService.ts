@@ -1800,6 +1800,8 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
       return 'tavernInterior';
     case 'residentialHome':
       return 'residentialStreet';
+    default:
+      return undefined;
   }
 }
 

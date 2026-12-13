@@ -26510,7 +26510,20 @@ export class SnakeGame implements QuestRuntime {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: hit.hit };
     }
-    if (tile && tile !== '#' && tile !== '%') this.materializeBanditAt(roomId, adjacent);
+    if (tile && tile !== '#' && tile !== '%') {
+      const actor = this.actors.getActorsInRoom(roomId).find((entry) =>
+        entry.presence?.materialized && entry.presence.roomId === roomId &&
+        entry.presence.position.x === adjacent.x && entry.presence.position.y === adjacent.y &&
+        actorIsHostileToPlayer(entry, this.localPlayerId));
+      if (actor && !this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id)) {
+        const hit = this.applyCombatDamage({
+          target: { kind: 'enemy', id: actor.id, actorId: actor.id, roomId, position: adjacent },
+          hearts: 1, source: 'spell',
+        });
+        this.recordArcanePresentation('firebolt', undefined, direction);
+        return { fired: true, directHit: hit.hit };
+      }
+    }
     const before = this.enemies.getEnemiesInRoom(roomId);
     const beforeIds = new Set(before.map((enemy) => enemy.id));
     const directHit = before.some(
