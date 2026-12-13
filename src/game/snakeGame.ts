@@ -4428,7 +4428,7 @@ export class SnakeGame implements QuestRuntime {
     const predationState = this.ensurePredationState();
     predationState.lastRoomId = previousRoom;
 
-    const skittishRooms = this.apples.moveApples(snakeSegments);
+    const skittishRooms = this.apples.moveApples(snakeSegments, previousRoom);
     skittishRooms.forEach((roomId) => roomsChanged.add(roomId));
     return advanceBombs && this.tickBombs(roomsChanged) ? 'bomb' : null;
   }
