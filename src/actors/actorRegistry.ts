@@ -1,3 +1,4 @@
+import { persistentPartyName } from '../npcs/npcNames.js';
 import { AnimalRegistry } from '../animals/animalRegistry.js';
 import { townBusinessPolicyForRole } from '../world/townBusinessPolicy.js';
 import { actorGoalEquals } from './actorTypes.js';
@@ -499,7 +500,7 @@ export class ActorRegistry {
         continue;
       }
       const kind = actor.flags.encounterKind;
-      let restored = actor;
+      let restored = { ...actor, displayName: persistentPartyName(id, actor.displayName) };
       if (actor.flags.source === 'enemy' && (kind === 'rival-snake' || kind === 'roaming-snake')) {
         const canonical = createActorFromEnemy({
           actorId: id,
@@ -755,7 +756,8 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
     kind: preserveIdentity ? existing.kind : incoming.kind,
     role: preserveIdentity ? existing.role : incoming.role,
     species: preserveIdentity ? existing.species : incoming.species,
-    personality: preserveIdentity ? existing.personality : incoming.personality,
+    displayName: persistentPartyName(existing.id, existing.displayName),
+    personality: existing.personality,
     knownToPlayer: existing.knownToPlayer || incoming.knownToPlayer,
     focus: Math.max(existing.focus ?? 0, incoming.focus ?? 0),
     mood: existing.mood,

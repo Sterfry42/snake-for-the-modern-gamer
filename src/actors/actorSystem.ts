@@ -1120,6 +1120,18 @@ function applyEventConsequences(
       };
     }
     if (isWitness) {
+      if (event.tags.includes('defensive-violence') && actor.factionId !== 'bandits') {
+        const squeamish = actor.personality.includes('softhearted') || actor.personality.includes('cowardly');
+        return {
+          ...actor,
+          mood: shiftMood(actor.mood, { fear: squeamish ? 8 : -6, stress: squeamish ? 6 : -4, trust: 8 }),
+          opinions: updateOpinion(actor.opinions, 'player', {
+            ...playerOpinion,
+            trust: shift(playerOpinion?.trust ?? 0, 10),
+            respect: shift(playerOpinion?.respect ?? 0, 8),
+          }),
+        };
+      }
       return {
         ...actor,
         hostility: actor.hostility === 'friendly' ? 'suspicious' : actor.hostility,

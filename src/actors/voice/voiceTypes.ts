@@ -152,6 +152,7 @@ export interface ActorVoiceEntry {
   snakeLengthBands?: SnakeLengthBand[];
   healthBands?: PlayerHealthBand[];
   memoryTags?: string[];
+  excludedMemoryTags?: string[];
   memorySources?: ActorMemorySource[];
   worldEventTypes?: WorldEventType[];
   activityKinds?: ActorActivityKind[];

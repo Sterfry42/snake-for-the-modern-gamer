@@ -42,6 +42,7 @@ interface ActorVoiceLine extends ActorVoiceLineResult {
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
   memoryTags?: string[];
+  excludedMemoryTags?: string[];
   minimumFocus?: number;
   requiresSoul?: 'wound' | 'secret' | 'insecurity';
   requiresKingLore?: boolean;
@@ -312,6 +313,7 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     text: 'People are not food. The fact that I had to say that has changed the room.',
     priority: 110,
     memoryTags: ['eaten'],
+    excludedMemoryTags: ['defensive-violence', 'raid', 'hostile-kill'],
     tags: ['memory', 'fear'],
     portraitId: 'villager-old-neutral',
   },

@@ -127,19 +127,21 @@ export function hasVoiceMemory(
   memories: readonly ActorMemory[],
   requirements: {
     memoryTags?: readonly string[];
+    excludedMemoryTags?: readonly string[];
     memorySources?: readonly ActorMemory['source'][];
     worldEventTypes?: readonly string[];
   },
   roomNumber?: number,
 ): boolean {
-  const { memoryTags, memorySources, worldEventTypes } = requirements;
-  if (!memoryTags && !memorySources && !worldEventTypes) return true;
+  const { memoryTags, memorySources, worldEventTypes, excludedMemoryTags } = requirements;
+  if (!memoryTags && !memorySources && !worldEventTypes && !excludedMemoryTags) return true;
   return memories.some(
     (memory) =>
       (roomNumber === undefined ||
         memory.expiresAtRoomNumber === undefined ||
         memory.expiresAtRoomNumber >= roomNumber) &&
       (!memoryTags || memoryTags.every((tag) => memory.tags.includes(tag))) &&
+      (!excludedMemoryTags || !excludedMemoryTags.some((tag) => memory.tags.includes(tag))) &&
       (!memorySources || memorySources.includes(memory.source)) &&
       (!worldEventTypes || worldEventTypes.includes(memory.type)),
   );

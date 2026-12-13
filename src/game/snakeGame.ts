@@ -270,7 +270,7 @@ import {
 } from '../archipelago/archipelagoCheckManifest.js';
 import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
 import type { CatchEntry } from '../fishing/types.js';
-import { pickNpcName } from '../npcs/npcNames.js';
+import { persistentPartyName, pickNpcName } from '../npcs/npcNames.js';
 import { getQuestCompletionLines } from '../quests/questDialogue.js';
 import {
   chooseWandererEncounter,
@@ -3740,6 +3740,7 @@ export class SnakeGame implements QuestRuntime {
           enemyId: enemyEat.enemy?.id ?? 'unknown-enemy',
           method: 'eaten',
         });
+        const defensiveEating = enemyEat.enemy ? this.isDefensiveEnemyDefeat(enemyEat.enemy) : false;
         if (enemyEat.enemy) {
           this.markEnemyActorDefeated(enemyEat.enemy, true);
           this.noteBanditRaidDefeat(enemyEat.enemy, true);
@@ -3808,10 +3809,8 @@ export class SnakeGame implements QuestRuntime {
               'combat',
               'eaten',
               enemyEat.enemy.encounterKind ?? 'enemy',
-              ...(enemyEat.enemy.id.startsWith('npc-hostile:raidBandit-')
-                ? ['bandit', 'raid']
-                : []),
-              ...(eatenHumanoid ? ['hostile-kill', 'healing', 'humanoid'] : []),
+              ...(this.isRaidEnemy(enemyEat.enemy) ? ['bandit', 'raid'] : []),
+              ...(eatenHumanoid ? ['healing', 'humanoid', defensiveEating ? 'defensive-violence' : 'unjustified-violence'] : []),
             ],
             summary: eatenName
               ? `${eatenName} was eaten.`
@@ -5230,7 +5229,7 @@ export class SnakeGame implements QuestRuntime {
       const actor = this.actors.registry.ensureTownResidentActor({
         actorId,
         residentId: actorId,
-        name: `${factionId === 'goblin-camps' ? 'Goblin ' : ''}${role === 'bandit' ? 'Bandit' : role === 'guard' ? 'Patrol Guard' : role === 'hunter' ? 'Hunter' : 'Angler'} ${slot + 1}`,
+        name: pickNpcName(factionId === 'goblin-camps' ? 'goblin' : role === 'bandit' ? 'thief' : role === 'guard' ? 'guard' : 'resident', createRng(actorId)),
         role,
         factionId,
         townId: id,
@@ -13012,6 +13011,22 @@ export class SnakeGame implements QuestRuntime {
       });
   }
 
+  private isRaidEnemy(enemy: EnemyInstance): boolean {
+    return this.factionEvents.getEventsForRoom(enemy.roomId, 12).some((event) =>
+      event.type === 'raid-active' &&
+      this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(event.id))?.banditEnemyIds.includes(enemy.id),
+    );
+  }
+
+  /** Capture before death: a combat shell alone is not evidence of aggression. */
+  private isDefensiveEnemyDefeat(enemy: EnemyInstance): boolean {
+    const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id));
+    if (actor?.hostility === 'surrendering' || actor?.hostility === 'fleeing' ||
+        actor?.health?.state === 'downed' || actor?.flags.playerInitiatedCombat === true) return false;
+    return this.isRaidEnemy(enemy) || (actor?.role === 'bandit' &&
+      (actor.hostility === 'hostile' || actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0));
+  }
+
   private isHostileHumanoidEnemy(enemy?: EnemyInstance): boolean {
     return (
       enemy?.encounterKind === 'enemy' ||
@@ -13123,7 +13138,7 @@ export class SnakeGame implements QuestRuntime {
         this.enemies.spawnHostileNpc(
           room.id,
           position,
-          raider?.displayName ?? pickNpcName('thief', createRng(actorId)),
+          raider ? persistentPartyName(actorId, raider.displayName) : pickNpcName('thief', createRng(actorId)),
           raider?.health?.max ?? 1,
           idSuffix,
           raider?.health?.current ?? 1,
@@ -13524,7 +13539,7 @@ export class SnakeGame implements QuestRuntime {
         actorId,
         enemyId: actorId,
         roomId,
-        name: `Approaching Raider ${index + 1}`,
+        name: pickNpcName('thief', createRng(actorId)),
         encounterKind: 'bandit',
         currentHearts: 1,
         maxHearts: 1,
@@ -13706,13 +13721,13 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private applyFactionReportsForEvent(event: WorldEvent): void {
-    if (event.tags.includes('goblin') && event.tags.includes('eaten')) {
+    if (event.tags.includes('goblin') && event.tags.includes('eaten') && !event.tags.includes('defensive-violence')) {
       this.adjustFactionAlignment('goblin-camps', -8);
     }
     if (event.type === 'town-crime' && event.tags.includes('witnessed')) {
       this.adjustFactionAlignment('hearthbound-remnant', -2);
     }
-    if (event.type === 'humanoid-eaten' && event.tags.includes('humanoid')) {
+    if (event.type === 'humanoid-eaten' && event.tags.includes('humanoid') && !event.tags.includes('defensive-violence')) {
       this.adjustFactionAlignment('hearthbound-remnant', -4);
     }
     if (event.tags.includes('marriage')) {
@@ -25157,6 +25172,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
+      flags: { ...actor.flags, playerInitiatedCombat: true },
       mood: {
         ...actor.mood,
         anger: Math.min(100, actor.mood.anger + 28),
