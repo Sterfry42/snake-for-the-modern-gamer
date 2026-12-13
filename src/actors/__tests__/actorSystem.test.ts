@@ -593,6 +593,17 @@ describe('ActorSystem', () => {
     expect(actors.getActor(target.id)?.health?.state).toBe('dead');
   });
 
+  it('distinguishes a goblin rescued from a bandit from a bandit ally witnessing the same act', () => {
+    const actors = new ActorSystem();
+    const victim = actors.registry.ensureEnemyActor({ enemyId: 'raider', roomId: '0,0,0', encounterKind: 'npc-hostile', currentHearts: 1 });
+    const goblin = actors.registry.ensureTownResidentActor({ residentId: 'goblin', name: 'Nackle', role: 'guard', factionId: 'goblin-camps', townId: 'camp', currentRoomId: '0,0,0' });
+    const ally = actors.registry.ensureTownResidentActor({ residentId: 'ally', name: 'Raider', role: 'bandit', factionId: 'bandits', townId: 'camp', currentRoomId: '0,0,0' });
+    actors.emitWorldEvent({ type: 'humanoid-eaten', roomId: '0,0,0', targetActorIds: [victim.id], witnessActorIds: [goblin.id, ally.id], severity: 65, tags: ['combat', 'humanoid', 'eaten', 'defensive-violence'], summary: 'The raider was stopped.' });
+    expect(actors.getActor(goblin.id)?.opinions.player?.trust).toBeGreaterThan(0);
+    expect(actors.getActor(goblin.id)?.opinions.player?.resentment ?? 0).toBe(0);
+    expect(actors.getActor(ally.id)?.opinions.player?.resentment).toBeGreaterThan(0);
+  });
+
   it('does not invent witnesses for an explicitly unwitnessed crime', () => {
     const actors = new ActorSystem();
     const guard = actors.registry.ensureTownResidentActor({ residentId: 'nina', name: 'Nina', role: 'guard', factionId: 'hearthbound-remnant', townId: 'eastmere', currentRoomId: '0,0,0' });

@@ -1,4 +1,5 @@
 import { AnimalRegistry } from '../animals/animalRegistry.js';
+import { actorPrimaryFaction, relationBetweenFactions } from '../factions/factionRelations.js';
 import { actorGoalEquals } from './actorTypes.js';
 import type { AnimalInstance } from '../animals/types.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
@@ -895,6 +896,11 @@ export class ActorSystem {
   }
 
   private applyEventMemory(event: WorldEvent): void {
+    // Resolve victims once, before any witness or victim state is mutated.
+    const victims = event.targetActorIds.flatMap((id) => {
+      const actor = this.registry.get(id);
+      return actor ? [actor] : [];
+    });
     const actorIds = new Set<string>([
       ...(event.sourceActorId ? [event.sourceActorId] : []),
       ...event.targetActorIds,
@@ -924,6 +930,7 @@ export class ActorSystem {
           },
           event,
           memorySource,
+          victims,
         );
       });
     }
@@ -1112,12 +1119,21 @@ function applyEventConsequences(
   actor: Actor,
   event: WorldEvent,
   source: ActorMemory['source'],
+  victims: readonly Actor[],
 ): Actor {
   const isTarget = event.targetActorIds.includes(actor.id);
   const isWitness = source === 'witnessed';
   const playerOpinion = actor.opinions.player;
+  const defensive = event.tags.includes('defensive-violence');
+  const faction = actorPrimaryFaction(actor);
+  const relations = victims.map((victim) => relationBetweenFactions(faction, actorPrimaryFaction(victim)));
+  const alliedVictim = relations.some((relation) => relation === 'allied' || relation === 'friendly') ||
+    actor.relationships.some((link) => victims.some((victim) => victim.id === link.actorId) &&
+      (link.relationship === 'family' || link.relationship === 'friend' || link.relationship === 'spouse'));
+  const supportsDefense = defensive && !alliedVictim &&
+    (relations.length ? relations.some((relation) => relation === 'hostile' || relation === 'war') : faction !== 'bandits');
 
-  if (event.type === 'enemy-defeated' && isWitness && event.tags.includes('defensive-violence') && actor.factionId !== 'bandits') {
+  if (event.type === 'enemy-defeated' && isWitness && supportsDefense) {
     return { ...actor, mood: shiftMood(actor.mood, { trust: 6, fear: -4, stress: -4 }), opinions: updateOpinion(actor.opinions, 'player', { ...playerOpinion, trust: shift(playerOpinion?.trust ?? 0, 8), respect: shift(playerOpinion?.respect ?? 0, 8) }) };
   }
 
@@ -1132,7 +1148,7 @@ function applyEventConsequences(
       };
     }
     if (isWitness) {
-      if (event.tags.includes('defensive-violence') && actor.factionId !== 'bandits') {
+      if (supportsDefense) {
         const squeamish = actor.personality.includes('softhearted') || actor.personality.includes('cowardly');
         return {
           ...actor,
@@ -1143,6 +1159,10 @@ function applyEventConsequences(
             respect: shift(playerOpinion?.respect ?? 0, 8),
           }),
         };
+      }
+      if (defensive && !alliedVictim) {
+        // A disturbing sight is not a personal grievance or a crime.
+        return { ...actor, mood: shiftMood(actor.mood, { fear: 8, stress: 6 }) };
       }
       return {
         ...actor,
