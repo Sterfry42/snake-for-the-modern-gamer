@@ -191,8 +191,19 @@ export interface ActorCombatProfile {
   canBeEatenWhenHostile: boolean;
   weapons?: ActorWeaponEntry[];
   activeWeaponId?: string;
+  firearmWindup?: ActorFirearmWindup;
   slashCooldown?: number;
   surrenderChance?: number;
+}
+
+/** A committed shot belongs to the firing Actor, not its render body. */
+export interface ActorFirearmWindup {
+  roomId: string;
+  weapon: ActorWeaponEntry;
+  direction: { x: number; y: number };
+  ticks: number;
+  duration: number;
+  targetActorId?: string;
 }
 
 export interface ActorWeaponEntry {

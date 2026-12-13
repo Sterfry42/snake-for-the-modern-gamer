@@ -4,6 +4,7 @@ import { actorIsHostileToPlayer } from './actorSpeech.js';
 
 type ActorIndicatorKind =
   | 'alert'
+  | 'aiming'
   | 'quest'
   | 'romance'
   | 'spouse'
@@ -21,6 +22,14 @@ export interface ActorIndicator {
 
 export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const indicators: ActorIndicator[] = [];
+  const aim = actor.combat?.firearmWindup?.direction;
+  if (aim && actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
+      actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing') {
+    const glyph = Math.abs(aim.x) >= Math.abs(aim.y)
+      ? (aim.x >= 0 ? '→' : '←')
+      : (aim.y >= 0 ? '↓' : '↑');
+    indicators.push({ kind: 'aiming', glyph, priority: 110, label: 'Aiming' });
+  }
 
   const lawMode = actor.flags.regionalLawPlayerId
     ? lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0))

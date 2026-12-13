@@ -155,6 +155,7 @@ import {
   type CombatDamageResult,
 } from '../systems/combatDamage.js';
 import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { advanceActorFirearmWindup, beginActorFirearmWindup } from '../actors/actorFirearmCombat.js';
 import {
   normalizedAim,
   resolveProjectileRoomCell,
@@ -12807,6 +12808,7 @@ export class SnakeGame implements QuestRuntime {
     if (!source.presence || source.presence.roomId !== room.id ||
         source.health?.state === 'dead' || source.health?.state === 'downed' ||
         source.hostility === 'surrendering') return false;
+    if (source.combat?.firearmWindup) return true;
     const origin = source.presence.position;
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const cooldown = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > now;
@@ -12836,6 +12838,23 @@ export class SnakeGame implements QuestRuntime {
     const definition = getAdvancedFirearm(weapon?.id);
     if (!weapon && ((!target && !source.flags.bloodMoonFrenzy) || sword || firearms.length > 0 || distance > 1)) return false;
     if (cooldown) return true;
+    if (weapon && definition && source.combat) {
+      const action = beginActorFirearmWindup(room.id, weapon, direction, target?.id);
+      if (!action) return false;
+      this.actors.registry.update(source.id, (actor) => ({
+        ...actor,
+        combat: actor.combat
+          ? { ...actor.combat, activeWeaponId: weapon.id, firearmWindup: action }
+          : actor.combat,
+      }));
+      this.actors.setActivity(source.id, {
+        kind: 'combat-ranged',
+        source: 'combat',
+        targetActorId: target?.id,
+        startedAtRoomNumber: this.getRoomsVisitedCount(),
+      }, 'actor-firearm-windup');
+      return true;
+    }
     if (weapon) {
       const flight = definition
         ? { ...firearmFlight(definition), remaining: weapon.range, damage: weapon.damage }
@@ -12869,6 +12888,43 @@ export class SnakeGame implements QuestRuntime {
       if (player && result?.status === 'dead') player.alive = false;
     }
     return true;
+  }
+
+  /** Advance only on the loaded Actor clock, independently of target acquisition. */
+  private tickActorFirearmWindup(actor: Actor, room: RoomSnapshot): boolean {
+    const action = actor.combat?.firearmWindup;
+    if (!action || !actor.presence) return false;
+    const outcome = advanceActorFirearmWindup(action, room.id);
+    const cancelled = outcome.kind === 'cancel' || actor.health?.state === 'dead' ||
+      actor.health?.state === 'downed' || actor.hostility === 'surrendering' ||
+      actor.hostility === 'fleeing' || actor.flags.dead || actor.flags.eaten;
+    const definition = getAdvancedFirearm(action.weapon.id);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const waiting = !cancelled && outcome.kind === 'wait';
+    const firing = !cancelled && outcome.kind === 'fire' && definition;
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current,
+      combat: current.combat ? {
+        ...current.combat,
+        firearmWindup: !cancelled && outcome.kind === 'wait' ? outcome.action : undefined,
+        activeWeaponId: cancelled ? undefined : current.combat.activeWeaponId,
+      } : current.combat,
+      flags: firing ? {
+        ...current.flags,
+        actorAttackCooldownUntilMs: now + Math.max(1000, firing.cooldownMs * 2),
+      } : current.flags,
+    }));
+    if (firing) {
+      const flight = { ...firearmFlight(firing), remaining: action.weapon.range, damage: action.weapon.damage };
+      for (const direction of firearmDirections(firing, action.direction, action.direction)) {
+        if (action.targetActorId) {
+          this.enemies.fireActorProjectile(room.id, actor.presence.position, direction, flight, actor.id, action.targetActorId);
+        } else {
+          this.enemies.fireNpcProjectile(room.id, actor.presence.position, direction, flight, actor.id);
+        }
+      }
+    }
+    return waiting || Boolean(firing);
   }
 
   chooseActorAttackAgainstPlayer(actorId: string): ActorAttackDecision | null {
@@ -12983,6 +13039,7 @@ export class SnakeGame implements QuestRuntime {
         ? {
             ...actor.combat,
             activeWeaponId: undefined,
+            firearmWindup: undefined,
           }
         : actor.combat,
       flags: {
@@ -15100,6 +15157,7 @@ export class SnakeGame implements QuestRuntime {
         this.removeNpcBody(body.relationshipId);
         continue;
       }
+      if (actor && this.tickActorFirearmWindup(actor, room)) continue;
       if (actor?.hostility === 'surrendering' || actor?.health?.state === 'downed') continue;
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
       const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
@@ -17270,7 +17328,7 @@ export class SnakeGame implements QuestRuntime {
         goalStack: undefined,
         activity: { kind: 'idle', source: 'system' },
         speech: this.createActorSpeech('I surrender!', 'reactive', 'player', 4000),
-        combat: actor.combat ? { ...actor.combat, activeWeaponId: undefined } : undefined,
+        combat: actor.combat ? { ...actor.combat, activeWeaponId: undefined, firearmWindup: undefined } : undefined,
       }));
     }
     if (nextCurrent <= 0) {
