@@ -156,6 +156,7 @@ import {
 } from '../systems/combatDamage.js';
 import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
 import { advanceActorFirearmWindup, beginActorFirearmWindup } from '../actors/actorFirearmCombat.js';
+import { adoptBanditCombatProfile, advanceActorCombatSpecialization } from '../actors/actorCombatSpecialization.js';
 import {
   normalizedAim,
   resolveProjectileRoomCell,
@@ -3777,7 +3778,7 @@ export class SnakeGame implements QuestRuntime {
         if (enemyEat.enemy) {
           const victim = directActor ?? this.actors.getActor(enemyEat.enemy.actorId ??
             actorIdForEnemy(roomId, enemyEat.enemy.id));
-          if (victim) this.consumeLivingActor(victim, enemyEat.enemy, !directActor || victim.flags.nativeWilderness === true || victim.flags.raidNative === true);
+          if (victim) this.consumeLivingActor(victim, enemyEat.enemy, !directActor || victim.flags.nativeWilderness === true || victim.flags.raidNative === true || Boolean(victim.role === 'bandit' && victim.combat?.specialization));
           else this.markEnemyActorDefeated(enemyEat.enemy, true);
           this.noteBanditRaidDefeat(enemyEat.enemy, true);
         }
@@ -5365,7 +5366,7 @@ export class SnakeGame implements QuestRuntime {
   private tickFrontierParties(room: RoomSnapshot): void {
     this.seedFrontierSettlement(room);
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
-    this.prepareSpecialistBanditCombat(room);
+    this.prepareFrontierBanditCombat(room);
     this.maybeStartFrontierSkirmish(room);
     if (now >= this.frontierPartyTickMs && now - this.frontierPartyTickMs < 1_000) return;
     this.frontierPartyTickMs = now;
@@ -5525,39 +5526,31 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  /** Ordinary frontier bandits use native Actor combat. Keep the specialized
-   * weapon, potion and magic action clock until its renderer is migrated. */
-  private prepareSpecialistBanditCombat(room: RoomSnapshot): void {
-    const head = this.getPhysicalSnakeBody()[0];
-    if (!head) return;
-    const local = this.worldToLocalInRoom(room.id, head);
+  /** Assign frontier combat equipment once, independent of player hostility. */
+  private prepareFrontierBanditCombat(room: RoomSnapshot): void {
     const enemies = this.enemies.getEnemiesInRoom(room.id);
     for (const actor of this.actors.registry.getByRoom(room.id)) {
       if (actor.role !== 'bandit' || !(actor.id.startsWith('frontier-party:') || actor.flags.approachingRaidId) ||
-          !actor.presence?.materialized || actor.flags.activeRaidId) continue;
+          !actor.presence?.materialized || actor.flags.activeRaidId || actor.health?.state === 'dead') continue;
       const existing = enemies.find((enemy) => enemy.actorId === actor.id);
-      const receipt = this.actorConsumptionReceipt(actor, room.id);
-      if (!receipt) continue;
-      const kit = withBanditArcana(receipt);
-      const specialist = kit.arcaneRole === 'wizard' || Boolean(kit.carriedPotion || getBanditFirearm(kit) ||
-        existing?.arcaneAction || existing?.firearmAction || existing?.potionEffect);
-      if (existing && !specialist && !this.farming.carrying(existing.id)) {
-        this.syncActorFromHostileEnemy(existing);
-        this.enemies.removeEnemy(existing.id);
-        this.actorMaterializationDirtyRooms.add(room.id);
-        continue;
-      }
-      if (existing || !specialist || !actorIsHostileToPlayer(actor, this.localPlayerId) ||
-          actor.goal?.kind === 'sleep' || actor.activity?.kind === 'sleeping') continue;
-      const track = trackActorTarget(room, actor.presence.position, local, undefined,
-        encounterSightRadius(this.config.grid.cols), (position) => this.isActorVisionBlocked(room, position));
-      if (!track.visible) continue;
-      const enemy = this.enemies.spawnHostileNpc(room.id, actor.presence.position, actor.displayName,
-        actor.health?.max ?? 3, `frontierBandit-${this.hashText(actor.id)}`, actor.health?.current ?? 3, actor.id);
-      Object.assign(enemy, withBanditArcana(enemy));
-      enemy.lastKnownPlayerPosition = track.lastKnown;
-      this.syncActorFromHostileEnemy(enemy);
+      if (actor.combat?.specialization && !existing) continue;
+      if (existing && this.farming.carrying(existing.id)) continue;
+      const receipt = existing ?? this.actorConsumptionReceipt(actor, room.id);
+      if (receipt) this.adoptBanditCombatKit(actor, receipt, existing);
     }
+  }
+
+  private adoptBanditCombatKit(actor: Actor, receipt: EnemyInstance, existing?: EnemyInstance): void {
+    if (!actor.combat || actor.health?.state === 'dead' || actor.flags.dead || actor.flags.eaten) return;
+    if (existing) this.syncActorFromHostileEnemy(existing);
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current,
+      combat: current.combat ? adoptBanditCombatProfile(current.combat, receipt) : current.combat,
+      flags: existing ? { ...current.flags, actorAttackCooldownUntilMs: now + Math.max(0, existing.fireCooldown) * 100 } : current.flags,
+    }));
+    if (existing) this.enemies.removeEnemy(existing.id);
+    this.actorMaterializationDirtyRooms.add(receipt.roomId);
   }
 
   /** A defeat receipt is a value, not an enrolled enemy or a second character. */
@@ -5565,7 +5558,10 @@ export class SnakeGame implements QuestRuntime {
     if (!actor.presence || actor.presence.roomId !== roomId) return undefined;
     const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === actor.id);
     if (existing) return existing;
+    const kit = actor.combat?.specialization;
     return {
+      ...(kit ? { arcaneRole: kit.spell ? 'wizard' as const : 'ordinary' as const, arcaneTome: kit.spellTome,
+        carriedPotion: kit.carriedPotion, firearmId: kit.lootWeaponId ?? null } : {}),
       id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
       position: { ...actor.presence.position }, name: actor.displayName,
       currentHearts: actor.health?.current ?? 1, maxHearts: actor.health?.max ?? 1,
@@ -9614,7 +9610,7 @@ export class SnakeGame implements QuestRuntime {
     const arcana = withBanditArcana(enemy);
     if (arcana.carriedPotion) this.addItem(arcana.carriedPotion, 1);
     if (arcana.arcaneTome) this.addItem('spell-tome-firebolt', 1);
-    const firearm = getBanditFirearm(enemy);
+    const firearm = enemy.firearmId !== undefined ? getAdvancedFirearm(enemy.firearmId) : getBanditFirearm(enemy);
     if (firearm) this.addItem(firearm.id, 1);
   }
 
@@ -12808,10 +12804,23 @@ export class SnakeGame implements QuestRuntime {
     if (!source.presence || source.presence.roomId !== room.id ||
         source.health?.state === 'dead' || source.health?.state === 'downed' ||
         source.hostility === 'surrendering') return false;
-    if (source.combat?.firearmWindup) return true;
+    if (source.combat?.firearmWindup || source.combat?.specialization?.arcaneWindup || (source.combat?.chillTicks ?? 0) > 0) return true;
     const origin = source.presence.position;
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const cooldown = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > now;
+    const kit = source.combat?.specialization;
+    const distanceToTarget = manhattanDistance(origin, destination);
+    const visible = !meleeOnly && distanceToTarget > 1 && this.canLawSee(room, origin, destination, encounterSightRadius(this.config.grid.cols));
+    if (kit && visible && kit.carriedPotion) {
+      this.actors.registry.update(source.id, (actor) => ({
+        ...actor, combat: actor.combat?.specialization ? {
+          ...actor.combat, activeWeaponId: undefined,
+          specialization: { ...actor.combat.specialization, arcaneWindup: { kind: 'drink', roomId: room.id, ticks: 3 } },
+        } : actor.combat,
+      }));
+      this.actors.setActivity(source.id, { kind: 'alchemy', source: 'combat', targetActorId: target?.id }, 'actor-drink-potion');
+      return true;
+    }
     const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
     if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
       if (!cooldown) {
@@ -12827,7 +12836,23 @@ export class SnakeGame implements QuestRuntime {
       return true;
     }
     const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
-    const distance = manhattanDistance(origin, destination);
+    const distance = distanceToTarget;
+    if (!meleeOnly && kit?.spell === 'firebolt') {
+      if (!visible || (direction.x !== 0 && direction.y !== 0)) return false;
+      if (cooldown) return true;
+      this.actors.registry.update(source.id, (actor) => ({
+        ...actor, combat: actor.combat?.specialization ? {
+          ...actor.combat, activeWeaponId: undefined,
+          specialization: { ...actor.combat.specialization, arcaneWindup: {
+            kind: 'firebolt', roomId: room.id, ticks: 4,
+            direction: { x: Math.sign(direction.x), y: Math.sign(direction.y) },
+            targetActorId: target?.id,
+          } },
+        } : actor.combat,
+      }));
+      this.actors.setActivity(source.id, { kind: 'combat-ranged', source: 'combat', targetActorId: target?.id }, 'actor-firebolt-windup');
+      return true;
+    }
     const firearms = meleeOnly ? [] : (source.combat?.weapons?.filter((entry) => entry.kind === 'firearm') ?? []);
     const weapon = firearms.find((entry) => {
       const definition = getAdvancedFirearm(entry.id);
@@ -12838,7 +12863,7 @@ export class SnakeGame implements QuestRuntime {
     const definition = getAdvancedFirearm(weapon?.id);
     if (!weapon && ((!target && !source.flags.bloodMoonFrenzy) || sword || firearms.length > 0 || distance > 1)) return false;
     if (cooldown) return true;
-    if (weapon && definition && source.combat) {
+    if (weapon && definition && source.combat && !this.enemies.getEnemiesInRoom(room.id).some((enemy) => (enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)) === source.id)) {
       const action = beginActorFirearmWindup(room.id, weapon, direction, target?.id);
       if (!action) return false;
       this.actors.registry.update(source.id, (actor) => ({
@@ -12890,6 +12915,35 @@ export class SnakeGame implements QuestRuntime {
     return true;
   }
 
+  /** Advance potion, frost and spell state on the same clock as firearms. */
+  private tickActorSpecializedCombat(actor: Actor, room: RoomSnapshot): boolean {
+    const combat = actor.combat;
+    if (!combat || (!combat.specialization && !(combat.chillTicks ?? 0))) return false;
+    const cancelled = actor.health?.state === 'dead' || actor.health?.state === 'downed' ||
+      actor.hostility === 'dead' || actor.hostility === 'surrendering' || actor.hostility === 'fleeing' ||
+      actor.playerHostility?.state === 'surrendering' || actor.flags.dead || actor.flags.eaten;
+    const chilled = !cancelled && (combat.chillTicks ?? 0) > 0;
+    const result = combat.specialization ? advanceActorCombatSpecialization(combat.specialization, room.id, Boolean(cancelled), chilled) : undefined;
+    if (chilled || (result && result.kit !== combat.specialization)) {
+      const now = Number(this.getFlag<number>('timeMs') ?? 0);
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current, combat: current.combat ? {
+          ...current.combat, chillTicks: chilled ? (combat.chillTicks ?? 0) - 1 : current.combat.chillTicks,
+          specialization: result?.kit ?? current.combat.specialization,
+        } : current.combat,
+        flags: result?.firebolt ? { ...current.flags, actorAttackCooldownUntilMs: now + 1400 } : current.flags,
+      }));
+    }
+    if (result?.firebolt && actor.presence) {
+      const direction = result.firebolt.direction;
+      const origin = actor.presence.position;
+      const next = { x: origin.x + direction.x, y: origin.y + direction.y };
+      if (room.layout[next.y]?.[next.x] && !this.isActorVisionBlocked(room, next))
+        this.enemies.fireActorMagicProjectile(room.id, origin, direction, actor.id, result.firebolt.targetActorId);
+    }
+    return !cancelled && (chilled || Boolean(result?.hold));
+  }
+
   /** Advance only on the loaded Actor clock, independently of target acquisition. */
   private tickActorFirearmWindup(actor: Actor, room: RoomSnapshot): boolean {
     const action = actor.combat?.firearmWindup;
@@ -12897,7 +12951,7 @@ export class SnakeGame implements QuestRuntime {
     const outcome = advanceActorFirearmWindup(action, room.id);
     const cancelled = outcome.kind === 'cancel' || actor.health?.state === 'dead' ||
       actor.health?.state === 'downed' || actor.hostility === 'surrendering' ||
-      actor.hostility === 'fleeing' || actor.flags.dead || actor.flags.eaten;
+      actor.hostility === 'fleeing' || actor.hostility === 'dead' || actor.playerHostility?.state === 'surrendering' || actor.flags.dead || actor.flags.eaten;
     const definition = getAdvancedFirearm(action.weapon.id);
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const waiting = !cancelled && outcome.kind === 'wait';
@@ -13040,6 +13094,7 @@ export class SnakeGame implements QuestRuntime {
             ...actor.combat,
             activeWeaponId: undefined,
             firearmWindup: undefined,
+            specialization: actor.combat.specialization ? { ...actor.combat.specialization, arcaneWindup: undefined } : undefined,
           }
         : actor.combat,
       flags: {
@@ -13344,7 +13399,7 @@ export class SnakeGame implements QuestRuntime {
       }));
       banditEnemyIds.push(enemyId);
       banditActorIds.push(actorId);
-      this.materializeRaidCombatant(room, this.actors.getActor(actor.id) ?? actor, enemyId, index);
+      this.materializeRaidCombatant(room, this.actors.getActor(actor.id) ?? actor, enemyId);
 
     });
     this.setFlag(raidKey, {
@@ -13376,39 +13431,21 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  /** Ordinary raiders need no enrolled Enemy; only specialist action clocks do. */
-  private materializeRaidCombatant(room: RoomSnapshot, actor: Actor, enemyId: string, index: number): void {
-    const receipt = this.actorConsumptionReceipt(actor, room.id);
-    if (!receipt) return;
-    const kit = withBanditArcana({ ...receipt, id: enemyId });
+  /** Raiding is a goal and accounting identity, not a separate combat representation. */
+  private materializeRaidCombatant(room: RoomSnapshot, actor: Actor, enemyId: string): void {
     const existing = this.enemies.getEnemiesInRoom(room.id).find((enemy) => enemy.actorId === actor.id);
-    const specialist = kit.arcaneRole === 'wizard' || Boolean(kit.carriedPotion || getBanditFirearm(kit) ||
-      existing?.arcaneAction || existing?.firearmAction || existing?.potionEffect ||
-      (existing && this.farming.carrying(existing.id)));
-    if (!specialist) {
-      if (existing) {
-        this.syncActorFromHostileEnemy(existing);
-        this.enemies.removeEnemy(existing.id);
-      }
-      if (actor.flags.raidNative !== true || existing) {
-        this.actors.registry.update(actor.id, (current) => ({
-          ...current, flags: { ...current.flags, raidNative: true, raidCombatId: enemyId },
-        }));
-        this.actorMaterializationDirtyRooms.add(room.id);
-      }
-      return;
+    const receipt = existing ?? this.actorConsumptionReceipt(actor, room.id);
+    if (!receipt || !actor.combat || (existing && this.farming.carrying(existing.id))) return;
+    if (!actor.combat.specialization || existing) this.adoptBanditCombatKit(actor, { ...receipt, id: enemyId }, existing);
+    if (actor.flags.raidNative !== true || existing) {
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current, flags: { ...current.flags, raidNative: true, raidCombatId: enemyId },
+      }));
+      this.actorMaterializationDirtyRooms.add(room.id);
     }
-    if (existing) return;
-    const enemy = this.enemies.spawnHostileNpc(room.id, receipt.position, actor.displayName,
-      actor.health?.max ?? 1, enemyId.slice('npc-hostile:'.length), actor.health?.current ?? 1, actor.id);
-    Object.assign(enemy, withBanditArcana(enemy));
-    enemy.fireCooldown = Math.min(enemy.fireCooldown, 1 + index);
-    enemy.moveCooldown = Math.min(enemy.moveCooldown, 1);
-    this.syncActorFromHostileEnemy(enemy);
-    this.actorMaterializationDirtyRooms.add(room.id);
   }
 
-  /** Rehydrate only specialist action clocks; Actor identity and health survive loading. */
+  /** Adopt old raid bodies while preserving saved native combat equipment. */
   private restoreRaidCombatBodies(room: RoomSnapshot, state: BanditRaidRuntimeState): void {
     const candidates = this.actors.registry.getByRoom(room.id);
     for (const [index, enemyId] of state.banditEnemyIds.entries()) {
@@ -13423,7 +13460,7 @@ export class SnakeGame implements QuestRuntime {
         this.actors.registry.update(actor.id, (entry) => ({
           ...entry, flags: { ...entry.flags, activeRaidId: state.eventId, raidCombatId: enemyId },
         }));
-      this.materializeRaidCombatant(room, this.actors.getActor(actor.id) ?? actor, enemyId, index);
+      this.materializeRaidCombatant(room, this.actors.getActor(actor.id) ?? actor, enemyId);
     }
   }
 
@@ -14132,7 +14169,7 @@ export class SnakeGame implements QuestRuntime {
       roomNumber,
     });
     if (this.runtimeMode === 'authority') {
-      this.adoptOrdinaryWildernessBandits(room);
+      this.adoptWildernessBandits(room);
       this.ensureCaveDenActors(room, this.snake.currentRoomId === room.id ? this.snake.bodySegments : []);
     }
     if (this.runtimeMode === 'authority' && includeRelationships && room.wizardTower?.floor === 2 && room.wizardTowerCaptives?.length) {
@@ -14221,26 +14258,24 @@ export class SnakeGame implements QuestRuntime {
     }) || this.enemies.getEnemiesInRoom(roomId).length > 0;
   }
 
-  /** Preserve the generated identity and spawn position, then discard the redundant
-   * ordinary wilderness combat body. Authored encounters and specialist kits still
-   * use their existing runtime until their distinct mechanics are migrated. */
-  private adoptOrdinaryWildernessBandits(room: RoomSnapshot): void {
+  /** Preserve generated identity, position and combat equipment; authored encounters remain distinct. */
+  private adoptWildernessBandits(room: RoomSnapshot): void {
     if (room.cave || room.layer || room.town || room.village || room.goblinCamp || room.ruins?.length) return;
     for (const enemy of [...this.enemies.getEnemiesInRoom(room.id)]) {
       if (enemy.encounterKind !== 'enemy' || !enemy.id.startsWith('enemy-') || enemy.body?.length) continue;
-      const kit = withBanditArcana(enemy);
-      if (kit.arcaneRole !== 'ordinary' || kit.carriedPotion || getBanditFirearm(kit) ||
-          enemy.arcaneAction || enemy.firearmAction || enemy.potionEffect || enemy.chillTicks ||
-          this.farming.carrying(enemy.id)) continue;
+      if (this.farming.carrying(enemy.id)) continue;
       const actorId = enemy.actorId ?? actorIdForEnemy(room.id, enemy.id);
       const actor = this.actors.getActor(actorId);
-      if (!actor || actor.role !== 'bandit' || actor.health?.state === 'dead' ||
+      if (!actor || !actor.combat || actor.role !== 'bandit' || actor.health?.state === 'dead' ||
           actor.flags.dead || actor.flags.eaten || actor.flags.activeRaidId) continue;
+      const now = Number(this.getFlag<number>('timeMs') ?? 0);
       this.actors.registry.update(actorId, (current) => ({
         ...current,
         health: { current: enemy.currentHearts ?? 1, max: enemy.maxHearts ?? 1,
           state: (enemy.currentHearts ?? 1) < (enemy.maxHearts ?? 1) ? 'wounded' : 'healthy' },
-        flags: { ...current.flags, nativeWilderness: true, enemyId: enemy.id },
+        combat: current.combat ? adoptBanditCombatProfile(current.combat, { ...enemy, actorId }) : current.combat,
+        flags: { ...current.flags, nativeWilderness: true, enemyId: enemy.id,
+          actorAttackCooldownUntilMs: now + Math.max(0, enemy.fireCooldown) * 100 },
       }));
       this.actors.setPresence(actorId, createActorPresence({
         roomId: room.id, position: enemy.position,
@@ -15157,6 +15192,8 @@ export class SnakeGame implements QuestRuntime {
         this.removeNpcBody(body.relationshipId);
         continue;
       }
+      if (actor && this.tickActorSpecializedCombat(actor, room)) continue;
+      if (actor) actor = this.actors.getActor(actor.id) ?? actor;
       if (actor && this.tickActorFirearmWindup(actor, room)) continue;
       if (actor?.hostility === 'surrendering' || actor?.health?.state === 'downed') continue;
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
@@ -15458,6 +15495,9 @@ export class SnakeGame implements QuestRuntime {
         body.moveCooldown = 0;
       }
       body.moveCooldown -= 1;
+      const speedKit = actor?.combat?.specialization;
+      if (speedKit?.potionEffect === 'speed' && (speedKit.potionTicks ?? 0) > 0 &&
+          (speedKit.potionTicks ?? 0) % 3 === 0) body.moveCooldown -= 1;
       if (body.moveCooldown > 0) {
         if (actor) {
           this.actors.setActivity(
@@ -17280,7 +17320,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const nowRoom = this.getRoomsVisitedCount();
     const nativeRaidReceipt = target.flags.raidNative === true && target.flags.activeRaidId ? this.actorConsumptionReceipt(target, roomId) : undefined;
-    const nativeDefeatReceipt = nativeRaidReceipt ?? (target.flags.nativeWilderness === true ? this.actorConsumptionReceipt(target, roomId) : undefined);
+    const nativeDefeatReceipt = nativeRaidReceipt ?? (target.flags.nativeWilderness === true || (target.role === 'bandit' && target.combat?.specialization) ? this.actorConsumptionReceipt(target, roomId) : undefined);
     const defensive = actorIsHostileToPlayer(target, this.localPlayerId) && !target.flags.playerInitiatedCombat;
     const shell = this.enemies
       .getEnemiesInRoom(roomId)
@@ -17289,6 +17329,14 @@ export class SnakeGame implements QuestRuntime {
     if (shell && shell.potionEffect === 'shield' && (shell.potionTicks ?? 0) > 0) {
       // Consume the same shield used by all other enemy damage paths.
       this.enemies.damageEnemyTarget(roomId, shell.id, damage);
+      return true;
+    }
+    if (!shell && target.combat?.specialization?.potionEffect === 'shield' && (target.combat.specialization.potionTicks ?? 0) > 0) {
+      this.actors.registry.update(target.id, (actor) => ({
+        ...actor, combat: actor.combat?.specialization ? {
+          ...actor.combat, specialization: { ...actor.combat.specialization, potionTicks: 0, potionEffect: undefined },
+        } : actor.combat,
+      }));
       return true;
     }
     const nextCurrent = Math.max(0, (shell?.currentHearts ?? target.health?.current ?? max) - damage);
@@ -17306,6 +17354,8 @@ export class SnakeGame implements QuestRuntime {
         state: nextCurrent <= 0 ? 'dead' : 'wounded',
       },
       hostility: nextCurrent <= 0 ? 'dead' : actor.hostility,
+      combat: nextCurrent <= 0 && actor.combat ? { ...actor.combat, firearmWindup: undefined,
+        specialization: actor.combat.specialization ? { ...actor.combat.specialization, arcaneWindup: undefined } : undefined } : actor.combat,
       activity:
         nextCurrent <= 0
           ? { kind: 'dead', source: 'combat', startedAtRoomNumber: nowRoom }
@@ -17328,7 +17378,8 @@ export class SnakeGame implements QuestRuntime {
         goalStack: undefined,
         activity: { kind: 'idle', source: 'system' },
         speech: this.createActorSpeech('I surrender!', 'reactive', 'player', 4000),
-        combat: actor.combat ? { ...actor.combat, activeWeaponId: undefined, firearmWindup: undefined } : undefined,
+        combat: actor.combat ? { ...actor.combat, activeWeaponId: undefined, firearmWindup: undefined,
+          specialization: actor.combat.specialization ? { ...actor.combat.specialization, arcaneWindup: undefined } : undefined } : undefined,
       }));
     }
     if (nextCurrent <= 0) {
@@ -26930,8 +26981,15 @@ export class SnakeGame implements QuestRuntime {
       if (hit.hit) affected.push(target.position);
       if (hit.defeated) defeated.push(target.id);
     }
-    // Ordinary enemies retain chill; special boss movement/phase timers are untouched.
+    // Freeze native Actors and legacy enemies; boss phase clocks remain untouched.
     this.enemies.applyChill(roomId, head, FROST_NOVA_RADIUS, FROST_NOVA_CHILL_TICKS);
+    for (const target of targets) {
+      if (!target.actorId) continue;
+      this.actors.registry.update(target.actorId, (actor) =>
+        actor.health?.state !== 'dead' && actor.combat
+          ? { ...actor, combat: { ...actor.combat, chillTicks: Math.max(actor.combat.chillTicks ?? 0, FROST_NOVA_CHILL_TICKS) } }
+          : actor);
+    }
     return {
       chilled: targets.filter((target) => target.kind === 'enemy').length,
       affected,

@@ -998,7 +998,7 @@ describe('actor conversations', () => {
     expect(game.getPresentActorRenderProfilesForRoom(room.id).some((entry) => entry.actorId === id)).toBe(true);
   });
 
-  it('keeps ordinary raiders native and preserves specialized raider action clocks', () => {
+  it('keeps ordinary and wizard raiders native with persistent specialized loadouts', () => {
     const game = createGame();
     const room = game.getCurrentRoom();
     room.layout = room.layout.map((row) => '.'.repeat(row.length));
@@ -1032,10 +1032,13 @@ describe('actor conversations', () => {
     game.startBanditRaidForCurrentRoom(55, [ordinary, wizard]);
     expect(system.getActor(ordinary.id)?.flags.raidNative).toBe(true);
     expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
-    expect(game.getEnemies(room.id).find((enemy) => enemy.actorId === wizard.id)?.arcaneRole).toBe('wizard');
+    expect(system.getActor(wizard.id)?.flags.raidNative).toBe(true);
+    expect(system.getActor(wizard.id)?.combat?.specialization?.spell).toBe('firebolt');
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === wizard.id)).toBe(false);
     (game as unknown as SnakeGamePrivate).tickFactionRaidGameplay();
     expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
-    expect(game.getEnemies(room.id).filter((enemy) => enemy.actorId === wizard.id)).toHaveLength(1);
+    expect(game.getEnemies(room.id).filter((enemy) => enemy.actorId === wizard.id)).toHaveLength(0);
+    expect(system.getActor(wizard.id)?.combat?.specialization?.spell).toBe('firebolt');
   });
 
   it('marks local shopkeepers and guards as raid responders while shops close', () => {

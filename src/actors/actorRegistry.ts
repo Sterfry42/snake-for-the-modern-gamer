@@ -786,6 +786,7 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
       existing.relationships.length > 0 ? existing.relationships : incoming.relationships,
     memory: existing.memory.length > 0 ? existing.memory : incoming.memory,
     health: existingDead ? existing.health : (incoming.health ?? existing.health),
+    combat: existing.combat?.specialization || existing.combat?.firearmWindup ? existing.combat : (incoming.combat ?? existing.combat),
     hostility: existingDead
       ? 'dead'
       : incomingHostile

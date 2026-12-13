@@ -1612,6 +1612,15 @@ export class EnemyManager {
     });
   }
 
+  /** Classic grid firebolts retain the same source attribution as other Actor projectiles. */
+  fireActorMagicProjectile(roomId: string, origin: Vector2Like, direction: Vector2Like, sourceActorId: string, targetActorId?: string): void {
+    const bullets = this.bullets.get(roomId) ?? [];
+    bullets.push({ id: `bullet-${this.idCounter++}`, roomId, position: { ...origin },
+      direction: { ...direction }, owner: 'enemy', style: 'npc-hostile', magic: 'firebolt',
+      actorShot: { sourceActorId, targetActorId } });
+    this.bullets.set(roomId, bullets);
+  }
+
   fireActorProjectile(
     roomId: string,
     origin: Vector2Like,
