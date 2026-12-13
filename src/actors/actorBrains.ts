@@ -65,10 +65,10 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     actor?.hostility === 'surrendering';
   const shouldFlee =
     context.threats.length > 0 &&
-    !isHostile &&
     !actor?.flags.bloodMoonFrenzy &&
-    !isCombatDutyRole(actor?.role) &&
-    (context.roomDangerActive || fear >= 30 || stress >= 30 || actor?.flags.raidShelter === true);
+    (actor?.goal?.reason === 'witnessed-violence-flee' ||
+      (!isHostile && !isCombatDutyRole(actor?.role) &&
+        (context.roomDangerActive || fear >= 30 || stress >= 30 || actor?.flags.raidShelter === true)));
 
   if (shouldFlee) {
     return {

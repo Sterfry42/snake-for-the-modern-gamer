@@ -555,6 +555,8 @@ import {
   actorCanSpeakNow, actorEmergencyLine, actorIsHostileToPlayer, actorCanBeEatenOnContact,
   actorCanBeEatenByChoice, isBanditAggressor,
 } from '../actors/actorSpeech.js';
+import { actorViolenceReaction, isPlayerViolenceEvent } from '../actors/actorViolenceReaction.js';
+import { actorPrimaryFaction } from '../factions/factionRelations.js';
 import {
   createRoadDriver,
   roadDriverConversation,
@@ -5367,6 +5369,7 @@ export class SnakeGame implements QuestRuntime {
     this.seedFrontierSettlement(room);
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
     this.prepareFrontierBanditCombat(room);
+    this.applyGoblinFactionHostility(room);
     this.maybeStartFrontierSkirmish(room);
     if (now >= this.frontierPartyTickMs && now - this.frontierPartyTickMs < 1_000) return;
     this.frontierPartyTickMs = now;
@@ -12278,6 +12281,9 @@ export class SnakeGame implements QuestRuntime {
 
   emitWorldEvent(input: CreateWorldEventInput): WorldEvent {
     const event = this.actors.emitWorldEvent(input);
+    if (input.witnessActorIds && isPlayerViolenceEvent(event)) {
+      this.reactToWitnessedPlayerViolence(event);
+    }
     this.recordRumorFromWorldEvent(event);
     const factionEvents = this.factionEvents.createEventsFromWorldEvent(
       event,
@@ -12291,6 +12297,69 @@ export class SnakeGame implements QuestRuntime {
     this.applyFactionReportsForEvent(event);
     this.applyKarmaForWorldEvent(event);
     return event;
+  }
+
+  private reactToWitnessedPlayerViolence(event: WorldEvent): void {
+    if (!event.roomId || event.roomId !== this.snake.currentRoomId) return;
+    const roomId = event.roomId;
+    const victims = event.targetActorIds.flatMap((id) => {
+      const victim = this.actors.getActor(id);
+      return victim ? [victim] : [];
+    });
+    if (!victims.length) return;
+    const head = this.snake.bodySegments[0];
+    const playerPosition = head ? this.worldToLocalInRoom(roomId, head) : undefined;
+    const shells = new Set(
+      this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)),
+    );
+    for (const id of event.witnessActorIds) {
+      const actor = this.actors.getActor(id);
+      if (!actor?.presence?.materialized || actor.presence.roomId !== roomId || shells.has(id)) continue;
+      const reaction = actorViolenceReaction(actor, victims);
+      if (!reaction) continue;
+      const reason = 'witnessed-allied-violence';
+      this.actors.setTargetThreat(id, undefined, reason);
+      if (actor.goal?.reason === 'faction-conflict') this.actors.registry.completeGoal(id, 'faction-conflict');
+      const language = i18n.getCurrentLanguage();
+      const line = reaction === 'retaliate'
+        ? language === 'es' ? '¡Vas a pagar por eso!' : language === 'fr' ? 'Tu vas payer pour ça !' : "You'll pay for that!"
+        : reaction === 'flee'
+          ? language === 'es' ? '¡Tenemos que huir!' : language === 'fr' ? 'Il faut fuir !' : 'We need to run!'
+          : language === 'es' ? '¡Me rindo!' : language === 'fr' ? 'Je me rends !' : 'I surrender!';
+      this.actors.setPlayerHostility(
+        id,
+        reaction === 'retaliate' ? 'hostile' : reaction === 'flee' ? 'fleeing' : 'surrendering',
+        reason,
+        event.createdAtRoomNumber,
+      );
+      if (reaction === 'retaliate') {
+        this.actors.requestGoal(id, {
+          kind: 'seekPlayer', priority: 85, roomId, reason: 'hostile-player',
+          targetPosition: playerPosition,
+        }, { interrupt: true });
+      } else if (reaction === 'flee') {
+        this.actors.requestGoal(id, {
+          kind: 'flee', priority: 85, roomId, reason: 'witnessed-violence-flee',
+        }, { interrupt: true });
+      }
+      this.actors.registry.update(id, (current) => ({
+        ...current,
+        flags: { ...current.flags, playerInitiatedCombat: reaction === 'retaliate' && !event.tags.includes('defensive-violence') ? true : current.flags.playerInitiatedCombat },
+        speech: this.createActorSpeech(line, 'reactive', 'player', 4000),
+        ...(reaction === 'surrender' ? {
+          goal: { kind: 'idle' as const, priority: 90, roomId, reason: 'combat-surrender' },
+          goalStack: undefined,
+          activity: { kind: 'idle' as const, source: 'system' as const },
+        } : {}),
+        combat: current.combat ? {
+          ...current.combat,
+          firearmWindup: undefined,
+          specialization: current.combat.specialization ? {
+            ...current.combat.specialization, arcaneWindup: undefined,
+          } : undefined,
+        } : undefined,
+      }));
+    }
   }
 
   getKarmaView(): KarmaView {
@@ -15330,6 +15399,15 @@ export class SnakeGame implements QuestRuntime {
         }
       }
       const threats = this.threatsForActor(actor, body.position, room, roomThreats);
+      if (actor?.goal?.reason === 'witnessed-violence-flee') {
+        if (playerHeadLocal && this.canLawSee(room, body.position, playerHeadLocal, 8)) {
+          threats.push(playerHeadLocal);
+        } else {
+          this.actors.setPlayerHostility(actor.id, 'afraid', 'escaped-witnessed-violence', this.getRoomsVisitedCount());
+          this.actors.registry.completeGoal(actor.id, 'witnessed-violence-flee');
+          actor = this.actors.getActor(actor.id) ?? actor;
+        }
+      }
       const roomDangerActive = threats.length > 0 || actor?.flags.raidShelter === true || actor?.flags.raidDefender === true;
       const actorConversation = actor ? this.getActorConversationRuntime(actor) : undefined;
       if (actor && actorConversation?.endsAtMs) {
@@ -17990,7 +18068,8 @@ export class SnakeGame implements QuestRuntime {
     const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
     // Combat pursuit is not restricted to a resident's idle post or inner grid.
     const combatPursuit = actor?.goal?.kind === 'attackActor' || actor?.goal?.reason === 'hostile-player';
-    const margin = combatPursuit ? 0 : 1;
+    const emergencyMovement = combatPursuit || actor?.goal?.reason === 'witnessed-violence-flee';
+    const margin = emergencyMovement ? 0 : 1;
     if (
       position.x < margin ||
       position.x >= this.config.grid.cols - margin ||
@@ -18010,7 +18089,7 @@ export class SnakeGame implements QuestRuntime {
       return false;
     }
     if (
-      combatPursuit || actor?.goal?.kind === 'seekPlayer' ||
+      emergencyMovement || actor?.goal?.kind === 'seekPlayer' ||
       (actor?.goal?.roomId && actor.goal.roomId !== room.id) ||
       (actor?.goal?.roomId === room.id && actor.goal.targetPosition)
     ) {
@@ -33522,14 +33601,24 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     this.ensureActorsFromRoomContent(room, true);
-    for (const guard of room.goblinCamp.guards) {
-      const actorId = actorIdForTownResident(room.goblinCamp.id, guard.id, 'guard');
-      const actor = this.actors.getActor(actorId);
-      if (!actor || actor.health?.state === 'dead' || actor.flags.eaten ||
-          actor.hostility === 'surrendering' || actorIsHostileToPlayer(actor, this.localPlayerId)) continue;
-      this.actors.setPlayerHostility(actorId, 'hostile', 'goblin-camp-violence', this.getRoomsVisitedCount());
-    }
+    this.applyGoblinFactionHostility(room);
     this.actorMaterializationDirtyRooms.add(roomId);
+  }
+
+  private applyGoblinFactionHostility(room: RoomSnapshot): void {
+    if (this.getFactionAlignment('goblin-camps').standing !== 'violent') return;
+    for (const actor of this.actors.getActorsInRoom(room.id)) {
+      if (
+        actorPrimaryFaction(actor) !== 'goblin-camps' ||
+        !isTownGuardRole(actor.role) ||
+        !(actor.townId === room.goblinCamp?.id || typeof actor.flags.frontierParty === 'string') ||
+        actor.health?.state === 'dead' || actor.health?.state === 'downed' ||
+        actor.flags.eaten || actor.flags.dead ||
+        actor.hostility === 'surrendering' || actor.hostility === 'fleeing' ||
+        actorIsHostileToPlayer(actor, this.localPlayerId)
+      ) continue;
+      this.actors.setPlayerHostility(actor.id, 'hostile', 'goblin-camp-violence', this.getRoomsVisitedCount());
+    }
   }
 
   private isNpcInLineOfFire(

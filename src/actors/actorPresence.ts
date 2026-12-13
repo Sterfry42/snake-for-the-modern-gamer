@@ -397,6 +397,10 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       continue;
     }
     const actorFaction = actorPrimaryFaction(actor);
+    if (actor.hostility === 'fleeing' ||
+        (actor.playerHostility?.state === 'hostile' &&
+          actor.playerHostility.reason === 'witnessed-allied-violence' &&
+          actor.goal?.reason === 'hostile-player')) continue;
     // Preserve a committed non-faction fight instead of stealing its target.
     if (actor.goal?.kind === 'attackActor' && actor.goal.reason !== 'faction-conflict') continue;
     const candidates = liveActors.filter((candidate) => {
