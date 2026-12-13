@@ -38,6 +38,8 @@ export interface EnemyInstance {
   visualIdentity?: ActorVisualIdentity;
   /** Player-relative presentation only; Actor remains the disposition authority. */
   hostileToPlayer?: boolean;
+  /** Render and interact through the Actor presentation, not a second Enemy sprite. */
+  presentAsActor?: boolean;
   roomId: string;
   position: Vector2Like;
   body?: Vector2Like[];

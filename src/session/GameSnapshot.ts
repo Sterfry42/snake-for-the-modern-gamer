@@ -26,7 +26,9 @@ export function isViewportNpc(actor: Actor): boolean {
     actor.hostility !== 'dead' &&
     !actor.flags.dead &&
     !actor.flags.eaten &&
-    !['enemy', 'animal', 'boss', 'follower', 'summon'].includes(actor.kind),
+    (!['enemy', 'animal', 'boss', 'follower', 'summon'].includes(actor.kind) ||
+      (actor.kind === 'enemy' && ['human', 'goblin', 'moleman'].includes(actor.species) &&
+        actor.playerHostility !== undefined && actor.playerHostility.state !== 'hostile')),
   );
 }
 

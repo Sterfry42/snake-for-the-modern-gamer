@@ -4241,6 +4241,7 @@ export class SnakeRenderer {
   ): number {
     let spriteIndex = startIndex;
     enemies.forEach((enemy) => {
+      if (enemy.presentAsActor) return;
       if (
         (enemy.encounterKind === 'rival-snake' || enemy.encounterKind === 'roaming-snake') &&
         enemy.body?.length

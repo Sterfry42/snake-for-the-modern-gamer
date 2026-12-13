@@ -14865,10 +14865,9 @@ export class SnakeGame implements QuestRuntime {
 
   /** The legacy sprite path owns only enrolled bodies, never hostility itself. */
   getPresentActorRenderProfilesForRoom(roomId = this.snake.currentRoomId): PresentRelationshipProfile[] {
-    const enemies = this.replicaSnapshot
-      ? (this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])
-      : this.enemies.getEnemiesInRoom(roomId);
-    const renderedByEnemy = new Set(enemies.map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)));
+    const enemies = this.getEnemies(roomId);
+    const renderedByEnemy = new Set(enemies.filter(enemy => !enemy.presentAsActor)
+      .map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)));
     return this.getPresentRelationshipProfilesForRoom(roomId).filter((profile) => !renderedByEnemy.has(profile.actorId));
   }
 
@@ -24366,8 +24365,16 @@ export class SnakeGame implements QuestRuntime {
         return enemy;
       const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
       const visualIdentity = actor ? actorVisualIdentity(actor) : undefined;
-      return actor ? { ...enemy, visualIdentity: visualIdentity ?? enemy.visualIdentity,
-        hostileToPlayer: actorIsHostileToPlayer(actor, this.localPlayerId) } : enemy;
+      if (!actor) return enemy;
+      const hostileToPlayer = actorIsHostileToPlayer(actor, this.localPlayerId);
+      const presentAsActor = Boolean(
+        actor.presence?.materialized && actor.presence.roomId === roomId &&
+        this.shouldMaterializeActorInRoom(actor, roomId) &&
+        enemy.encounterKind !== 'duelist' && !enemy.body?.length &&
+        !hostileToPlayer && this.shellHasPlayerCeasefire(actor)
+      );
+      return { ...enemy, actorId: actor.id, visualIdentity: visualIdentity ?? enemy.visualIdentity,
+        hostileToPlayer, presentAsActor };
     });
   }
 

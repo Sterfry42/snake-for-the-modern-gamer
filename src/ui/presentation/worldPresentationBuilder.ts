@@ -299,6 +299,7 @@ function pushRoomSprites(
     ...(entry.enemies ?? entry.room.enemies ?? []),
     ...(entry.followers ?? entry.room.followers ?? []),
   ]) {
+    if (enemy.presentAsActor) continue;
     const body = enemy.body?.length ? enemy.body : [enemy.position];
     body.forEach((segment, index) => {
       const position = localRenderPoint(segment, placement);

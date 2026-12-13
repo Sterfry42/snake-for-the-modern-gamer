@@ -13,6 +13,8 @@ type ActorIndicatorKind =
   | 'romance'
   | 'spouse'
   | 'hostile'
+  | 'surrendering'
+  | 'fleeing'
   | 'suspicious'
   | 'wounded'
   | 'faction';
@@ -51,7 +53,11 @@ export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const lawMode = actor.flags.regionalLawPlayerId
     ? lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0))
     : 'none';
-  if (actorIsHostileToPlayer(actor)) {
+  if (actor.hostility === 'surrendering' || actor.playerHostility?.state === 'surrendering') {
+    indicators.push({ kind: 'surrendering', glyph: '⚑', priority: 120, label: 'Surrendered' });
+  } else if (actor.hostility === 'fleeing' || actor.playerHostility?.state === 'fleeing') {
+    indicators.push({ kind: 'fleeing', glyph: '»', priority: 120, label: 'Retreating' });
+  } else if (actorIsHostileToPlayer(actor)) {
     indicators.push({ kind: 'hostile', glyph: '!', priority: 100, label: 'Hostile' });
   } else if (
     lawMode === 'fine' ||
