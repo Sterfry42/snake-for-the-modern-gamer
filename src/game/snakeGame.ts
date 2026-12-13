@@ -60,6 +60,7 @@ import {
  * Snake Game Core
  */
 import { findSafePlayerSpawn, SpawnAreaUnavailable } from '../players/safePlayerSpawn.js';
+import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
 import { FarmingState } from '../farming/farmingState.js';
 import { processFarmDawn } from '../farming/farmingIncidents.js';
 import { applyFarmContact, farmCreatureTarget } from '../farming/farmingCreatures.js';
@@ -1693,6 +1694,8 @@ export class SnakeGame implements QuestRuntime {
       getSnake: () => this.snake,
       getApples: () => this.apples,
       ensureDenActors: (room, occupied) => this.ensureCaveDenActors(room, occupied),
+      resolveArrival: (room, position, direction, returnConnection, allowConnectionLanding) =>
+        this.resolvePlayerTraversalArrival(room, position, direction, returnConnection, allowConnectionLanding),
       getInventory: () => this.inventory,
       getGrid: () => this.config.grid,
       getVisitedRooms: () => this.visitedRooms,
@@ -4468,6 +4471,7 @@ export class SnakeGame implements QuestRuntime {
         this.applyTownRuntimeToRoom(room);
       },
       isSolidCell: (room, x, y) => this.isEffectivelySolidCell(room, x, y),
+      isArrivalOccupied: (room, position) => this.traversalOccupancy(room.id).has(vectorKey(position)),
       isTraversalBoundary: (room, x, y) => this.isLayerStepBoundary(room, x, y),
       resolveTraversal: (room, x, y) => this.resolveLayerStep(room, x, y, roomsChanged),
       ensureApple: (roomId: string, snake, score) => {
@@ -5037,29 +5041,15 @@ export class SnakeGame implements QuestRuntime {
     const parentRuntime = this.getFlag<LayerRuntimeState>('layers.active');
     const instance = this.world.ensureLayerInstance(entrance);
     const layerRoom = this.world.getRoom(instance.id);
-    const direction = { x: 0, y: -1 };
-    const occupants = this.layerPeerOccupancy(instance.id);
     const { spawn, exit } = layerRoom.layer ?? instance;
-    const blockers = this.collectActorOccupancy(instance.id);
-    let position = spawn;
-    if (occupants.length > 0 || blockers.some((tile) => tile.x === spawn.x && tile.y === spawn.y)) {
-      try {
-        position = findSafePlayerSpawn({
-          room: layerRoom,
-          preferredBody: [spawn],
-          preferredDirection: direction,
-          blocked: [exit, ...blockers],
-          players: occupants,
-          forwardClearance: 1,
-        }).body[0];
-      } catch (error) {
-        if (!(error instanceof SpawnAreaUnavailable)) throw error;
-        const message = 'The entrance is crowded. Wait for someone to move.';
-        this.recordLayerTraversal('enter', source, 'rejected', instance.id, entrance.id, 'crowded');
-        this.showTraversalRejection(message, source);
-        return { ok: false, message };
-      }
+    const arrival = this.resolvePlayerTraversalArrival(layerRoom, spawn, { x: 0, y: -1 }, exit);
+    if (!arrival) {
+      const message = 'The entrance is blocked. Wait for a clear path.';
+      this.recordLayerTraversal('enter', source, 'rejected', instance.id, entrance.id, 'crowded');
+      this.showTraversalRejection(message, source);
+      return { ok: false, message };
     }
+    const { position, direction } = arrival;
     this.lastBlockedTraversal.delete(this.localPlayerId);
     if (forcedEntry || entrance.crimeOnEntry || entrance.doorKind === 'homeDoorClosed')
       this.applyCurrentTownCrime('theft', true, 1);
@@ -5116,10 +5106,14 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('traversal.manualResumePending', true);
       return reject('Someone is blocking the exit outside.');
     }
+    const parent = this.world.getRoom(runtime.parentRoomId);
+    const door = parent.layerEntrances?.find((entry) => entry.id === runtime.entranceId);
+    const arrival = this.resolvePlayerTraversalArrival(parent, runtime.returnPosition, { x: 0, y: 1 }, door, true);
+    if (!arrival) return reject('The exit is blocked outside.');
     this.lastBlockedTraversal.delete(this.localPlayerId);
-    const direction = { x: 0, y: 1 };
-    this.snake.teleportTo(runtime.parentRoomId, runtime.returnPosition, direction);
-    const parentLayer = this.world.getRoom(runtime.parentRoomId).layer;
+    const { direction } = arrival;
+    this.snake.teleportTo(runtime.parentRoomId, arrival.position, direction);
+    const parentLayer = parent.layer;
     this.setFlag('layers.active', parentLayer ? {
       layerId: parentLayer.id,
       parentRoomId: parentLayer.parentRoomId,
@@ -5137,6 +5131,32 @@ export class SnakeGame implements QuestRuntime {
       this.handlePlayerRoomTransition(roomId, runtime.parentRoomId, { mode: 'snake', direction });
     this.recordLayerTraversal('exit', source, 'completed', roomId, runtime.entranceId);
     return { ok: true };
+  }
+
+  private traversalOccupancy(roomId: string): Set<string> {
+    return new Set([
+      ...this.collectActorOccupancy(roomId),
+      ...this.collectEnemyOccupancy(roomId),
+      ...this.collectBossOccupancy(roomId),
+      ...this.layerPeerOccupancy(roomId).flat(),
+    ].map(vectorKey));
+  }
+
+  private resolvePlayerTraversalArrival(
+    room: RoomSnapshot,
+    position: Vector2Like,
+    direction: Vector2Like,
+    returnConnection?: Vector2Like,
+    allowConnectionLanding = false,
+  ): TraversalArrival | undefined {
+    const occupied = this.traversalOccupancy(room.id);
+    const vehicles = this.getVehicleObstacleCells(room.id);
+    return resolveTraversalArrival({
+      room, position, direction, returnConnection, allowConnectionLanding,
+      radius: allowConnectionLanding ? 0 : 2,
+      isBlocked: (point) => occupied.has(vectorKey(point)) || vehicles.has(vectorKey(point)) ||
+        this.isEffectivelySolidCell(room, point.x, point.y),
+    });
   }
 
   private layerPeerOccupancy(roomId: string): Vector2Like[][] {

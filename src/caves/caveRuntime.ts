@@ -13,7 +13,7 @@ import { createParkedCar } from '../vehicles/car.js';
 import type { InventorySystem } from '../inventory/inventory.js';
 import type { RoomSnapshot } from '../world/types.js';
 import type { SnakeState } from '../systems/snakeState.js';
-import { isBlockingTownTile } from '../world/town.js';
+import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
 import type { WorldService } from '../world/worldService.js';
 import {
   CAVE_EXIT_TILE,
@@ -45,6 +45,7 @@ export interface CaveRuntimeContext {
   getSnake(): SnakeState;
   getApples(): AppleService;
   ensureDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void;
+  resolveArrival?(room: RoomSnapshot, position: Vector2Like, direction: Vector2Like, returnConnection?: Vector2Like, allowConnectionLanding?: boolean): TraversalArrival | undefined;
   getInventory(): InventorySystem;
   getGrid(): { readonly cols: number; readonly rows: number };
   getVisitedRooms(): Set<string>;
@@ -94,7 +95,7 @@ export class CaveRuntime {
 
   tickTimer(roomsChanged: Set<string>): boolean {
     const runtime = this.context.getFlag<CaveRuntimeState>('caves.active');
-    if (!runtime?.timerTicks) {
+    if (runtime?.timerTicks === undefined) {
       return false;
     }
     if (this.context.getSnake().currentRoomId !== runtime.caveId) {
@@ -111,8 +112,9 @@ export class CaveRuntime {
     if (next > 0) {
       return false;
     }
+    const previous = this.context.getSnake().currentRoomId;
     this.exit(roomsChanged, 'timer');
-    return true;
+    return this.context.getSnake().currentRoomId !== previous;
   }
 
   handleAppleEaten(roomsChanged: Set<string>): AppleSnapshot | null {
@@ -176,17 +178,18 @@ export class CaveRuntime {
       exitPosition = position;
       save.secondaryEntrance = { roomId: destination, position, entryRoomId: currentRoom.id };
     }
+    const arrival = this.resolveArrival(world.getRoom(exitRoomId), exitPosition, { x: 0, y: 1 }, undefined, true);
+    if (!arrival) {
+      this.context.setFlag('ui.questInteraction', { message: 'The cave exit is blocked.' });
+      return;
+    }
     const collapse = reason === 'timer' ? template.collapseOnTimerEnd : template.collapseOnExit;
     save.state = collapse ? 'collapsed' : 'completed';
     this.writeCaveSave(save);
     world.setCaveSave(save);
     this.collapseParentEntrance(runtime, collapse);
     this.context.getApples().clearRoomApple(runtime.caveId);
-    const exitDirection = this.findSafeCaveExitDirection(
-      exitRoomId,
-      exitPosition,
-    );
-    snake.teleportTo(exitRoomId, exitPosition, exitDirection);
+    snake.teleportTo(exitRoomId, arrival.position, arrival.direction);
     this.context.setFlag('traversal.exitDirectionLockTicks', 1);
     this.context.setFlag('caves.active', undefined);
     this.context.setFlag('caves.timer', undefined);
@@ -398,24 +401,26 @@ export class CaveRuntime {
       this.context.setFlag('ui.questInteraction', { message: 'The cave has collapsed.' });
       return;
     }
+    const entryRoomId = entrance.entryRoomId ?? entrance.caveId;
+    const caveRoom = world.getRoom(entryRoomId);
+    const grid = this.context.getGrid();
+    const spawn = caveRoom.cave?.spawn ?? { x: Math.floor(grid.cols / 2), y: grid.rows - 3 };
+    const arrival = this.resolveArrival(caveRoom, spawn, { x: 0, y: -1 }, caveRoom.cave?.exit);
+    if (!arrival) {
+      this.context.setFlag('ui.questInteraction', { message: 'The cave entrance is blocked.' });
+      return;
+    }
     const issueRaceCar = save.templateId === 'undergroundRacetrack' && !save.raceCarIssued;
     if (issueRaceCar) save.raceCarIssued = true;
     save.state = 'active';
     this.writeCaveSave(save);
     world.setCaveSave(save);
-    const entryRoomId = entrance.entryRoomId ?? entrance.caveId;
-    const caveRoom = world.getRoom(entryRoomId);
-    const grid = this.context.getGrid();
     if (issueRaceCar) {
       const car = createParkedCar(`${save.id}:loaner`, { x: Math.floor(grid.cols / 2) + 4, y: Math.floor(grid.rows / 2) + 2 });
       caveRoom.cars = [...(caveRoom.cars ?? []), car];
       world.noteCarParked(caveRoom.id, car);
     }
-    const spawn = caveRoom.cave?.spawn ?? {
-      x: Math.floor(grid.cols / 2),
-      y: grid.rows - 3,
-    };
-    snake.teleportTo(entryRoomId, spawn, { x: 0, y: -1 });
+    snake.teleportTo(entryRoomId, arrival.position, arrival.direction);
     this.context.getVisitedRooms().add(entryRoomId);
     const template = getCaveTemplate(entrance.templateId);
     const runtime: CaveRuntimeState = {
@@ -447,22 +452,12 @@ export class CaveRuntime {
     roomsChanged.add(entryRoomId);
   }
 
-  private findSafeCaveExitDirection(roomId: string, position: Vector2Like): Vector2Like {
-    const room = this.context.getWorld().getRoom(roomId);
-    const candidates: Vector2Like[] = [
-      { x: 0, y: 1 },
-      { x: 1, y: 0 },
-      { x: -1, y: 0 },
-      { x: 0, y: -1 },
-    ];
-    return (
-      candidates.find((direction) => {
-        const x = position.x + direction.x;
-        const y = position.y + direction.y;
-        const tile = room.layout[y]?.[x];
-        return Boolean(tile && tile !== '#' && tile !== '~' && !isBlockingTownTile(tile));
-      }) ?? candidates[0]!
-    );
+  private resolveArrival(
+    room: RoomSnapshot, position: Vector2Like, direction: Vector2Like,
+    returnConnection?: Vector2Like, allowConnectionLanding = false,
+  ): TraversalArrival | undefined {
+    if (this.context.resolveArrival) return this.context.resolveArrival(room, position, direction, returnConnection, allowConnectionLanding);
+    return resolveTraversalArrival({ room, position, direction, returnConnection, allowConnectionLanding, radius: allowConnectionLanding ? 0 : 2 });
   }
 
   private refillCaveRushApples(
