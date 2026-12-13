@@ -33,7 +33,7 @@ import {
   formationTransition,
 } from './generation/terrainFormations.js';
 import { vectorKey } from '../core/math.js';
-import { isRuinedTownPlacement, projectRuinedTown, tryPlaceWorldRuin } from './ruins.js';
+import { attachWizardTowerEntrance, isRuinedTownPlacement, projectRuinedTown, tryPlaceWorldRuin } from './ruins.js';
 import { GeographyField } from './generation/geographyField.js';
 import { parseCoordinateRoomId, formatRoomId } from './roomAddress.js';
 import type { TerrainRoomDiagnostics } from './generation/terrainDiagnostics.js';
@@ -335,6 +335,7 @@ export class RoomGenerator implements RoomGenerationOperations {
         : room.town?.gates.filter((gate) => gate.approachRoomId === room.id).map((gate) => opposite[gate.side]) ?? [];
       return projectRuinedTown(room, membership, context.grid, externalSides, gateSides);
     }
+    attachWizardTowerEntrance(room);
     return room;
   }
 

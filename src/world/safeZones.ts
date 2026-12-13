@@ -60,12 +60,13 @@ function getZoneRules(room: RoomSnapshot, localPosition?: Vector2Like): ZoneRule
       spawning: { ...SAFE_SETTLEMENT_SPAWNS, apples: 'suppress' },
     };
   }
-  if (room.ruinedTown || room.ruins?.some((site) => site.kind === 'wizardTower')) {
+  if (room.ruinedTown || room.wizardTower || room.ruins?.some((site) => site.kind === 'wizardTower' && site.condition !== 'cleared')) {
     return {
       collision: null,
       spawning: {
         ...ALLOW_SPAWNS,
         enemies: room.ruinedTown && room.ruinedTown.role !== 'inside' ? 'suppress' : 'allow',
+        apples: room.wizardTower && room.wizardTower.floor > 1 ? 'suppress' : 'allow',
         bosses: 'suppress',
         animals: 'suppress',
       },

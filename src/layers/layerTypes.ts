@@ -1,6 +1,6 @@
 import type { Vector2Like } from '../core/math.js';
 
-export type LayerKind = 'townInterior';
+export type LayerKind = 'townInterior' | 'ruinInterior';
 
 export type LayerTemplateId =
   | 'thievesGuild'
@@ -12,7 +12,9 @@ export type LayerTemplateId =
   | 'wizardShop'
   | 'inn'
   | 'townHall'
-  | 'residentialHome';
+  | 'residentialHome'
+  | 'wizardTowerServants'
+  | 'wizardTowerSanctum';
 
 export type TownDoorKind =
   | 'shopDoorClosed'

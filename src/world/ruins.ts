@@ -1,4 +1,5 @@
 import type { GridConfig } from '../config/gameConfig.js';
+import { LAYER_ENTRANCE_TILE, LAYER_EXIT_TILE, type LayerEntrance, type LayerInstance } from '../layers/layerTypes.js';
 import { vectorKey } from '../core/math.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
 import type { RoomGenerationContext } from './generation/types.js';
@@ -56,6 +57,13 @@ export interface RuinSite {
   style?: 'chapel' | 'church' | 'desecrated';
   /** Local generated cells that can be cleared together. */
   cells: Array<{ x: number; y: number }>;
+}
+
+export interface WizardTowerMetadata {
+  siteId: string;
+  rootRoomId: string;
+  floor: 1 | 2 | 3;
+  defeated?: boolean;
 }
 
 export interface RuinedTown {
@@ -383,6 +391,14 @@ export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
   );
   const decorations = { ...room.ruinDecorations };
   const rows = room.layout.map((row) => [...row]);
+  if (site.kind === 'wizardTower' && room.wizardTower?.floor === 1) {
+    const owned = room.layerEntrances?.filter((entry) => entry.layerId === wizardTowerLayerId(room.id, 2)) ?? [];
+    for (const entrance of owned) {
+      if (rows[entrance.y]?.[entrance.x] === LAYER_ENTRANCE_TILE) rows[entrance.y]![entrance.x] = '.';
+    }
+    room.layerEntrances = room.layerEntrances?.filter((entry) => !owned.some((door) => door.id === entry.id));
+    room.wizardTower = undefined;
+  }
   for (const { x, y } of site.cells) {
     const key = vectorKey({ x, y });
     if (otherCells.has(key)) continue;
@@ -401,4 +417,125 @@ export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
   room.ruinDecorations = decorations;
   room.ruins = room.ruins?.map((entry) => entry.id === siteId ? { ...entry, condition: 'cleared' } : entry);
   return true;
+}
+
+/** A tower is a chain of existing interior layers, never a claim on a sky room. */
+export function wizardTowerLayerId(rootRoomId: string, floor: 2 | 3): string {
+  return `layer:ruinInterior:${rootRoomId}:wizard-tower:${floor}`;
+}
+
+function wizardTowerStairs(parentRoomId: string, rootRoomId: string, floor: 2 | 3, x: number, y: number): LayerEntrance {
+  const layerId = wizardTowerLayerId(rootRoomId, floor);
+  return {
+    id: layerId + ':stairs',
+    layerId,
+    parentRoomId,
+    x,
+    y,
+    kind: 'ruinInterior',
+    templateId: floor === 2 ? 'wizardTowerServants' : 'wizardTowerSanctum',
+    label: floor === 2 ? 'Stairs to the servants’ floor' : 'Stairs to the wizard’s sanctum',
+    displayName: floor === 2 ? 'Wizard Tower — Floor 2' : 'Wizard Tower — Floor 3',
+    doorLabel: 'Ascend stairs',
+    publicAccess: true,
+    discovered: true,
+    returnPosition: { x, y: y + 1 },
+    tile: LAYER_ENTRANCE_TILE,
+  };
+}
+
+export function attachWizardTowerEntrance(room: RoomSnapshot): void {
+  const site = room.ruins?.find((entry) => entry.kind === 'wizardTower' && entry.condition === 'intact');
+  if (!site || room.wizardTower) return;
+  const x = site.bounds.left + Math.floor(site.bounds.width / 2);
+  const y = site.bounds.top + 2;
+  if (room.layout[y]?.[x] !== '.' || room.layout[y + 1]?.[x] !== '.') return;
+  const entrance = wizardTowerStairs(room.id, room.id, 2, x, y);
+  room.layout[y] = room.layout[y]!.slice(0, x) + LAYER_ENTRANCE_TILE + room.layout[y]!.slice(x + 1);
+  room.layerEntrances = [...(room.layerEntrances ?? []), entrance];
+  if (room.ruinDecorations) delete room.ruinDecorations[vectorKey({ x, y })];
+  room.wizardTower = { siteId: site.id, rootRoomId: room.id, floor: 1 };
+}
+
+export function wizardTowerFloorDoorTiles(grid: GridConfig) {
+  const x = Math.floor(grid.cols / 2);
+  const y = grid.rows - 4;
+  return { spawn: { x, y: y - 1 }, exit: { x, y } };
+}
+
+/** Geometry is local to the registered layer and contains no safe-town glyphs. */
+export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnapshot, grid: GridConfig): RoomSnapshot {
+  if (!parent.wizardTower) throw new Error('Wizard tower floor requires its registered parent.');
+  const { siteId, rootRoomId } = parent.wizardTower;
+  const floor = instance.templateId === 'wizardTowerServants' ? 2 : 3;
+  const cx = Math.floor(grid.cols / 2);
+  const cy = Math.floor(grid.rows / 2);
+  const rows = Array.from({ length: grid.rows }, () => Array<string>(grid.cols).fill('#'));
+  const decorations: NonNullable<RoomSnapshot['ruinDecorations']> = {};
+  for (let y = 3; y <= grid.rows - 4; y += 1) {
+    for (let x = 5; x < grid.cols - 5; x += 1) {
+      rows[y]![x] = '.';
+      decorations[vectorKey({ x, y })] = { variant: null, floor: floor === 3 ? 'arcane' : 'stone' };
+    }
+  }
+  const decorate = (x: number, y: number, variant: RuinProp) => {
+    if (rows[y]?.[x] === '.') decorations[vectorKey({ x, y })] = { variant, floor: floor === 3 ? 'arcane' : 'stone' };
+  };
+  const entrances: LayerEntrance[] = [];
+  const captives: RoomSnapshot['wizardTowerCaptives'] = [];
+  if (floor === 2) {
+    // Two cell bays flank a broad, unobstructed route to the upstairs door.
+    for (const side of [-1, 1]) {
+      const outerX = cx + side * 8;
+      const innerX = cx + side * 5;
+      for (let y = 6; y <= 15; y += 1) {
+        if (y !== 10 && rows[y]?.[innerX] === '.') rows[y]![innerX] = '#';
+      }
+      for (const y of [6, 15]) {
+        for (let x = Math.min(outerX, innerX); x <= Math.max(outerX, innerX); x += 1) {
+          if (rows[y]?.[x] === '.') rows[y]![x] = '#';
+        }
+      }
+      const x = cx + side * 7;
+      decorate(x, 8, 'crate');
+      decorate(x, 13, 'candle');
+      captives.push({
+        id: `${siteId}:captive:${side}`,
+        name: side === -1 ? 'Mara the Captive' : 'Edwin the Captive',
+        x,
+        y: 11,
+        portraitId: 'sage-2',
+      });
+    }
+    const stairs = wizardTowerStairs(instance.id, rootRoomId, 3, cx, 4);
+    rows[stairs.y]![stairs.x] = LAYER_ENTRANCE_TILE;
+    entrances.push(stairs);
+    delete decorations[vectorKey(stairs)];
+  } else {
+    for (const side of [-1, 1]) {
+      for (let y = 5; y <= 9; y += 2) decorate(cx + side * 6, y, 'bookshelf');
+      decorate(cx + side * 4, cy, 'crystal');
+      decorate(cx + side * 4, cy + 3, 'brazier');
+      decorate(cx + side * 2, 6, 'potion');
+    }
+    decorate(cx, cy, 'rune');
+    decorate(cx, 5, 'altar');
+  }
+  rows[instance.exit.y]![instance.exit.x] = LAYER_EXIT_TILE;
+  delete decorations[vectorKey(instance.exit)];
+  return {
+    id: instance.id,
+    layout: rows.map((row) => row.join('')),
+    portals: [],
+    layer: instance,
+    layerEntrances: entrances,
+    biomeId: parent.biomeId,
+    biomeTitle: instance.displayName ?? 'Wizard Tower',
+    backgroundColor: floor === 3 ? 0x2c2637 : 0x34302a,
+    wallColor: floor === 3 ? 0x554364 : 0x5a5147,
+    wallOutlineColor: 0x29252d,
+    ruinDecorations: decorations,
+    wizardTower: { siteId, rootRoomId, floor },
+    wizardTowerCaptives: captives.length ? captives : undefined,
+  };
 }

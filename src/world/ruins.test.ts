@@ -12,6 +12,9 @@ import {
   getHumanTownFootprint,
 } from './generation/townStructureResolver.js';
 import {
+  attachWizardTowerEntrance,
+  createWizardTowerFloor,
+  wizardTowerFloorDoorTiles,
   clearRuinSite,
   ruinSiteAt,
   isRuinedTownPlacement,
@@ -23,6 +26,7 @@ import {
 import { getSafeZoneRules, getSpawnPolicy } from './safeZones.js';
 import { createPhysicalHumanTown, createTownDistrictRoom, type TownDistrictKind } from './town.js';
 import type { RoomSnapshot } from './types.js';
+import type { LayerInstance } from '../layers/layerTypes.js';
 
 const grid = defaultGameConfig.grid;
 const palette = {
@@ -233,5 +237,40 @@ describe('world ruins', () => {
     expect(room.portals).toHaveLength(1);
     expect(room.ruins![0]!.condition).toBe('cleared');
     expect(clearRuinSite(room, site.id)).toBe(false);
+  });
+  it('links three distinct floors, places neutral servants below the wizard and uses local combat coordinates', () => {
+    const ground = place('wizardTower', 'three-floors');
+    attachWizardTowerEntrance(ground);
+    expect(ground.wizardTower?.floor).toBe(1);
+    const buildFloor = (parent: RoomSnapshot) => {
+      const stairs = parent.layerEntrances![0]!;
+      const instance: LayerInstance = {
+        id: stairs.layerId,
+        kind: stairs.kind,
+        parentRoomId: parent.id,
+        entranceId: stairs.id,
+        templateId: stairs.templateId,
+        seed: 'test',
+        state: 'available',
+        ...wizardTowerFloorDoorTiles(grid),
+        returnPosition: stairs.returnPosition,
+        zones: [],
+        boundaryMode: 'solidWalls',
+      };
+      return createWizardTowerFloor(instance, parent, grid);
+    };
+    const second = buildFloor(ground);
+    const third = buildFloor(second);
+    const enemies = new EnemyManager(grid, createRng('tower'));
+    for (const room of [ground, second, third])
+      expect(enemies.ensureRuinOccupants(room.id, room, [])).toBe(true);
+    expect(enemies.getEnemiesInRoom(ground.id)).toHaveLength(0);
+    expect(enemies.getEnemiesInRoom(second.id)).toHaveLength(0);
+    expect(second.wizardTowerCaptives).toHaveLength(2);
+    expect(third.wizardTower?.floor).toBe(3);
+    expect(enemies.getEnemiesInRoom(third.id)[0]?.arcaneRole).toBe('wizard');
+    expect(third.layout[third.layer!.exit.y][third.layer!.exit.x]).toBe('v');
+    expect(second.layer!.parentRoomId).toBe(ground.id);
+    expect(third.layer!.parentRoomId).toBe(second.id);
   });
 });

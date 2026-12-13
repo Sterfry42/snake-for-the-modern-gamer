@@ -52,7 +52,7 @@ import type {
 } from './rollercoasterTypes.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { assertValidRoomId } from './roomAddress.js';
-import { ruinSiteAt } from './ruins.js';
+import { createWizardTowerFloor, ruinSiteAt, wizardTowerFloorDoorTiles } from './ruins.js';
 import {
   describeDebugRoomPurpose,
   describeDebugRoomRewardTier,
@@ -502,6 +502,7 @@ export class WorldService {
           );
         }
         const room = this.rooms.prepare(this.createLayerRoom(instance));
+        for (const entrance of room.layerEntrances ?? []) this.registerLayerEntrance(entrance);
         this.restoreParkedVehicles(room);
         this.rooms.set(roomId, room);
         this.registerRoomIndexes(room);
@@ -797,7 +798,9 @@ export class WorldService {
     for (const instance of instances) {
       // Old checkpoints recorded one occupant's active/completed state for the entire building.
       const room = this.rooms.peek(instance.id);
-      const exit = room?.layer?.exit ?? townInteriorDoorTiles(instance.templateId, this.grid).exit;
+      const exit = room?.layer?.exit ?? (instance.kind === 'ruinInterior'
+        ? wizardTowerFloorDoorTiles(this.grid).exit
+        : townInteriorDoorTiles(instance.templateId, this.grid).exit);
       const spawn = { x: exit.x, y: exit.y - 1 };
       const state = instance.state === 'locked' ? 'locked' : 'available';
       const restored = cloneLayerInstance({ ...instance, exit, spawn, state });
@@ -882,7 +885,9 @@ export class WorldService {
   }
 
   private createLayerInstance(entrance: LayerEntrance): LayerInstance {
-    const { spawn, exit } = townInteriorDoorTiles(entrance.templateId, this.grid);
+    const { spawn, exit } = entrance.kind === 'ruinInterior'
+      ? wizardTowerFloorDoorTiles(this.grid)
+      : townInteriorDoorTiles(entrance.templateId, this.grid);
     return {
       id: entrance.layerId,
       kind: entrance.kind,
@@ -921,6 +926,9 @@ export class WorldService {
   private createLayerRoom(instance: LayerInstance): RoomSnapshot {
     if (instance.kind === 'townInterior') {
       return this.createTownInteriorLayerRoom(instance);
+    }
+    if (instance.kind === 'ruinInterior') {
+      return createWizardTowerFloor(instance, this.getRoom(instance.parentRoomId), this.grid);
     }
     throw new Error(`Unsupported layer template "${instance.kind}:${instance.templateId}".`);
   }
@@ -1804,6 +1812,9 @@ function townInteriorResidentsForBuilding(
     : undefined;
   const owner = byId ?? byRole;
   switch (instance.templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return [];
     case 'generalStore':
     case 'butcherShop':
     case 'potionMaker':
@@ -1849,6 +1860,9 @@ function townInteriorPalette(
   wallOutlineColor: number;
 } {
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return { title: titleOverride ?? 'Wizard Tower', backgroundColor: 0x2c2637, wallColor: 0x554364, wallOutlineColor: 0x29252d };
     case 'thievesGuild':
       return {
         title: titleOverride ?? 'Thieves Guild',
@@ -1936,6 +1950,8 @@ function townInteriorBounds(
 ): { left: number; top: number; width: number; height: number } {
   const full = { left: 3, top: 3, width: cols - 6, height: rows - 5 };
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
     case 'tavern':
     case 'thievesGuild':
       return full;

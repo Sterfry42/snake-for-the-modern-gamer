@@ -10,7 +10,7 @@ import {
 } from '../core/math.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
 import { encounterSightRadius, trackActorTarget } from '../actors/actorPerception.js';
-import { isCaveRoomId } from '../caves/caveGenerator.js';
+import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type { RandomGenerator } from '../core/rng.js';
 import { colorToCss } from '../ui/colorUtils.js';
 import type { RoomSnapshot } from '../world/types.js';
@@ -193,7 +193,7 @@ interface EnemyStepResult {
 }
 
 function localToGlobal(roomId: string, position: Vector2Like, grid: GridConfig): Vector2Like {
-  if (isCaveRoomId(roomId)) {
+  if (!parseCoordinateRoomId(roomId)) {
     return { ...position };
   }
   const [roomX, roomY] = roomId.split(',').map(Number);
@@ -204,7 +204,7 @@ function localToGlobal(roomId: string, position: Vector2Like, grid: GridConfig):
 }
 
 function globalToLocal(roomId: string, position: Vector2Like, grid: GridConfig): Vector2Like {
-  if (isCaveRoomId(roomId)) {
+  if (!parseCoordinateRoomId(roomId)) {
     return { ...position };
   }
   const [roomX, roomY] = roomId.split(',').map(Number);
@@ -340,13 +340,14 @@ export class EnemyManager {
   ): boolean {
     const tower = room.ruins?.find((site) => site.kind === 'wizardTower' && site.condition !== 'cleared');
     const town = room.ruinedTown;
-    if (!tower && !town) return false;
+    const towerFight = room.wizardTower?.floor === 3 || (!!tower && !room.wizardTower);
+    if (!tower && !town && !room.wizardTower) return false;
     if (room.ruinEncounterInitialized) return true;
     const occupiedByBandits =
       town?.role === 'inside' &&
       town.occupation === 'bandits' &&
       (town.district === 'townCenter' || stableStringHashPositive(roomId + town.id) % 100 < 45);
-    if (!tower && !occupiedByBandits) {
+    if (!towerFight && !occupiedByBandits) {
       room.ruinEncounterInitialized = true;
       return true;
     }
@@ -358,7 +359,8 @@ export class EnemyManager {
     ]).filter(({ x, y }) => {
       if (x < 4 || y < 4 || x >= this.grid.cols - 4 || y >= this.grid.rows - 4)
         return false;
-      if (!tower) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'road';
+      if (!towerFight) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'road';
+      if (!tower) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'arcane' && y < this.grid.rows - 7;
       return x > tower.bounds.left + 1 &&
         y > tower.bounds.top + 1 &&
         x < tower.bounds.left + tower.bounds.width - 2 &&
@@ -367,16 +369,18 @@ export class EnemyManager {
     if (!candidates.length) return true;
     const key = tower?.id ?? town?.id ?? roomId;
     candidates.sort((a, b) => {
-      if (tower) {
-        const center = { x: tower.bounds.left + Math.floor(tower.bounds.width / 2), y: tower.bounds.top + Math.floor(tower.bounds.height / 2) };
+      if (towerFight) {
+        const center = tower
+          ? { x: tower.bounds.left + Math.floor(tower.bounds.width / 2), y: tower.bounds.top + Math.floor(tower.bounds.height / 2) }
+          : { x: Math.floor(this.grid.cols / 2), y: Math.floor(this.grid.rows / 2) };
         return manhattanDistance(a, center) - manhattanDistance(b, center);
       }
       return stableStringHashPositive(`${key}:${a.x},${a.y}`) - stableStringHashPositive(`${key}:${b.x},${b.y}`);
     });
-    const count = tower ? 1 : Math.min(2, candidates.length);
+    const count = towerFight ? 1 : Math.min(2, candidates.length);
     for (let index = 0; index < count; index += 1) {
-      const id = `ruin-${tower ? 'wizard' : 'bandit'}:${roomId}:${index}`;
-      const hearts = tower ? 5 : 2;
+      const id = `ruin-${towerFight ? 'wizard' : 'bandit'}:${roomId}:${index}`;
+      const hearts = towerFight ? 5 : 2;
       existing.push({
         id,
         actorId: `enemy:${roomId}:${id}`,
@@ -387,10 +391,10 @@ export class EnemyManager {
         aimDirection: { x: 0, y: 1 },
         flashTicks: 0,
         encounterKind: 'enemy',
-        name: tower ? 'Evil Wizard' : 'Bandit',
+        name: towerFight ? 'Evil Wizard' : 'Bandit',
         currentHearts: hearts,
         maxHearts: hearts,
-        ...(tower ? { arcaneRole: 'wizard' as const, arcaneTome: true, carriedPotion: 'potion-shield' as const } : {}),
+        ...(towerFight ? { arcaneRole: 'wizard' as const, arcaneTome: true, carriedPotion: 'potion-shield' as const } : {}),
       });
     }
     this.enemies.set(roomId, existing);
@@ -1784,7 +1788,7 @@ export class EnemyManager {
     if (!duelist || duelist.currentHearts === undefined || duelist.maxHearts === undefined) {
       return null;
     }
-    const [roomX, roomY] = isCaveRoomId(roomId) ? [0, 0] : roomId.split(',').map(Number);
+    const [roomX, roomY] = !parseCoordinateRoomId(roomId) ? [0, 0] : roomId.split(',').map(Number);
     return {
       id: duelist.id,
       name: duelist.name ?? 'Nameless Horror',
@@ -2141,7 +2145,7 @@ export class EnemyManager {
   }
 
   private toLocalOccupied(roomId: string, occupied: readonly Vector2Like[]): Vector2Like[] {
-    if (isCaveRoomId(roomId)) {
+    if (!parseCoordinateRoomId(roomId)) {
       return occupied.map((segment) => ({ ...segment }));
     }
     const [roomX, roomY] = roomId.split(',').map(Number);

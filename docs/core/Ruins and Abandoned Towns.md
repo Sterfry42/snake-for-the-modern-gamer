@@ -14,9 +14,7 @@ The current starting-town exclusion and probabilities are tuning choices.
 Each ruin owns explicit local cells and an identifier. Decorations and semantic floor
 colors are separate from collision glyphs. Claim a cleared-of-hostiles room through Farm Tools → Territory. Use Construction & defenses → Demolish existing structures to clear generated lots or player structures. Existing construction permissions govern both. Uncleared ruin cells reject construction and tilling; cleared sites remain as persistent tombstones. Other features and shared lot cells are not erased. Do not treat the ruined-town identity as a live town ID.
 
-The wizard tower is a ground-level octagonal structure with an authored wizard encounter
-using the existing magic combat system. Vertical tower interiors and cult story logic are
-not part of this pass.
+The wizard tower is a three-floor structure: an octagonal ground floor, a servants’ floor, and a sanctum with the wizard combat encounter. Interior layers use registered stairs and exact return positions. Defeating the wizard releases surviving servants, awards normal magic-combat loot, and unlocks reclamation once upstairs is empty. Churches preserve special layouts for later cult stories; no cult questline is introduced.
 
 ## Preview and verification
 

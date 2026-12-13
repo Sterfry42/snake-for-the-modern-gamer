@@ -137,6 +137,15 @@ export class ActorSystem {
     if (room.town) {
       actors.push(...this.syncTown(room.town, room.id, roomNumber, context.atmosphere));
     }
+    if (room.wizardTowerCaptives?.length) {
+      actors.push(...this.syncLooseHumanoids(
+        `wizard-tower:${room.id}`,
+        room.id,
+        room.wizardTowerCaptives.map((captive) => withLooseHumanoidRole(captive, 'resident')),
+        'hearthbound-remnant',
+        roomNumber,
+      ));
+    }
     if (room.village) {
       actors.push(
         ...this.syncLooseHumanoids(

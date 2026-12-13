@@ -185,7 +185,7 @@ import {
   type AnimalCompanionView,
 } from '../animals/companions.js';
 import { WorldService } from '../world/worldService.js';
-import { ruinSiteLabel } from '../world/ruins.js';
+import { ruinSiteLabel, wizardTowerLayerId } from '../world/ruins.js';
 import {
   ConstructionState,
   type ConstructionPermission,
@@ -4971,6 +4971,7 @@ export class SnakeGame implements QuestRuntime {
     forcedEntry = false,
   ): { ok: boolean; message: string } {
     this.recordLayerTraversal('enter', source, 'attempt', entrance.layerId, entrance.id);
+    const parentRuntime = this.getFlag<LayerRuntimeState>('layers.active');
     const instance = this.world.ensureLayerInstance(entrance);
     const layerRoom = this.world.getRoom(instance.id);
     const direction = { x: 0, y: -1 };
@@ -5007,7 +5008,7 @@ export class SnakeGame implements QuestRuntime {
       entranceId: entrance.id,
       returnPosition: { ...entrance.returnPosition },
       templateId: instance.templateId,
-      roomStack: [instance.id],
+      roomStack: [...(parentRuntime?.layerId === entrance.parentRoomId ? parentRuntime.roomStack : []), instance.id],
     };
     this.setFlag('layers.active', runtime);
     this.setFlag('traversal.manualResumePending', true);
@@ -5055,7 +5056,15 @@ export class SnakeGame implements QuestRuntime {
     this.lastBlockedTraversal.delete(this.localPlayerId);
     const direction = { x: 0, y: 1 };
     this.snake.teleportTo(runtime.parentRoomId, runtime.returnPosition, direction);
-    this.setFlag('layers.active', undefined);
+    const parentLayer = this.world.getRoom(runtime.parentRoomId).layer;
+    this.setFlag('layers.active', parentLayer ? {
+      layerId: parentLayer.id,
+      parentRoomId: parentLayer.parentRoomId,
+      entranceId: parentLayer.entranceId,
+      returnPosition: { ...parentLayer.returnPosition },
+      templateId: parentLayer.templateId,
+      roomStack: runtime.roomStack.slice(0, -1),
+    } satisfies LayerRuntimeState : undefined);
     this.setFlag('traversal.manualResumePending', true);
     this.setFlag('traversal.exitDirectionLockTicks', undefined);
     this.setFlag('ui.questInteraction', { message: 'You step back outside.' });
@@ -5134,7 +5143,7 @@ export class SnakeGame implements QuestRuntime {
       parentRoomId: runtime.parentRoomId,
       x: runtime.returnPosition.x,
       y: runtime.returnPosition.y,
-      kind: 'townInterior',
+      kind: runtime.templateId === 'wizardTowerServants' || runtime.templateId === 'wizardTowerSanctum' ? 'ruinInterior' : 'townInterior',
       templateId: runtime.templateId,
       returnPosition: { ...runtime.returnPosition },
       discovered: true,
@@ -7471,10 +7480,10 @@ export class SnakeGame implements QuestRuntime {
     const head = this.snake.bodySegments[0];
     if (!head) return null;
     const room = this.world.getRoom(this.snake.currentRoomId);
-    if (!room.town || !room.layerEntrances?.length) return null;
+    if (!room.layerEntrances?.length) return null;
     const local = this.worldToLocal(room.id, head);
     const entrance = room.layerEntrances
-      .filter((entry) => entry.kind === 'townInterior')
+      .filter((entry) => entry.kind === 'townInterior' || entry.kind === 'ruinInterior')
       .map((entry) => ({
         entry,
         distance: Math.abs(entry.x - local.x) + Math.abs(entry.y - local.y),
@@ -7530,7 +7539,7 @@ export class SnakeGame implements QuestRuntime {
     | undefined {
     const room = this.getCurrentRoom();
     const head = this.snake.bodySegments[0];
-    if (!head || !room.town || room.layer) return undefined;
+    if (!head || (!room.town && !room.wizardTower) || room.layer?.kind === 'townInterior') return undefined;
     const local = this.worldToLocal(room.id, head);
     const candidates = (room.layerEntrances ?? [])
       .filter((entry) => entry.discovered !== false && entry.publicAccess === true)
@@ -7550,7 +7559,7 @@ export class SnakeGame implements QuestRuntime {
     const { entry, distance } = retained ?? nearest;
     const access = this.resolveTownDoorAccess(entry);
     const buildingId = entry.townBuildingId;
-    const building = room.town.buildings.find((candidate) => candidate.id === buildingId);
+    const building = room.town?.buildings.find((candidate) => candidate.id === buildingId);
     const closed = access.access !== 'open';
     const label = building?.shortLabel ?? access.displayName;
     const openDetail = building?.kind === 'tavern' ? 'Tavern & Inn · Open' : 'Open';
@@ -9311,6 +9320,8 @@ export class SnakeGame implements QuestRuntime {
     if (!isWildernessRoom(room))
       return { ok: false, message: 'Claim denied: only wilderness and abandoned sites can be purchased.' };
     this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+    if (room.wizardTower?.floor === 1 && !room.wizardTower.defeated)
+      return { ok: false, message: 'Claim denied: the wizard still controls the tower.' };
     const hostile = this.actors
       .getActorsInRoom(room.id)
       .some(
@@ -9501,6 +9512,7 @@ export class SnakeGame implements QuestRuntime {
         : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
       flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
     }));
+    if (enemy.id.startsWith('ruin-wizard:')) this.completeWizardTower(enemy.roomId);
     if (!awardLoot) return;
     this.recoverFarmLoot(enemy.id);
     const arcana = withBanditArcana(enemy);
@@ -9508,6 +9520,62 @@ export class SnakeGame implements QuestRuntime {
     if (arcana.arcaneTome) this.addItem('spell-tome-firebolt', 1);
     const firearm = getBanditFirearm(enemy);
     if (firearm) this.addItem(firearm.id, 1);
+  }
+
+  /** Release surviving servants to open ground using their existing Actor identities. */
+  private completeWizardTower(roomId: string): void {
+    const summit = this.world.peekCachedRoom(roomId);
+    const tower = summit?.wizardTower;
+    if (!tower || tower.floor !== 3 || tower.defeated) return;
+    const root = this.world.peekCachedRoom(tower.rootRoomId);
+    if (!root?.wizardTower) return;
+    summit.wizardTower = { ...tower, defeated: true };
+    root.wizardTower = { ...root.wizardTower, defeated: true };
+    const servants = this.world.peekCachedRoom(wizardTowerLayerId(root.id, 2));
+    if (!servants?.wizardTowerCaptives) return;
+    const blocked = new Set([
+      ...this.collectActorOccupancy(root.id),
+      ...this.collectEnemyOccupancy(root.id),
+      ...this.collectBossOccupancy(root.id),
+    ].map(vectorKey));
+    const site = root.ruins?.find((entry) => entry.id === tower.siteId);
+    const candidates: Vector2Like[] = [];
+    for (let y = 2; y < this.config.grid.rows - 2; y += 1) {
+      for (let x = 2; x < this.config.grid.cols - 2; x += 1) {
+        if (root.layout[y]?.[x] !== '.' || blocked.has(vectorKey({ x, y })) ||
+            root.portals.some((entry) => entry.x === x && entry.y === y) ||
+            this.isEffectivelySolidCell(root, x, y)) continue;
+        if (site && x >= site.bounds.left && x < site.bounds.left + site.bounds.width &&
+            y >= site.bounds.top && y < site.bounds.top + site.bounds.height) continue;
+        candidates.push({ x, y });
+      }
+    }
+    const remaining: NonNullable<RoomSnapshot['wizardTowerCaptives']> = [];
+    for (const captive of servants.wizardTowerCaptives) {
+      const actorId = actorIdForTownResident(`wizard-tower:${servants.id}`, captive.id, 'resident');
+      const actor = this.actors.registry.get(actorId);
+      if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') continue;
+      const position = candidates.shift();
+      if (!actor || !position) {
+        remaining.push(captive);
+        continue;
+      }
+      this.actors.registry.update(actorId, (entry) => ({
+        ...entry,
+        currentRoomId: root.id,
+        homeRoomId: root.id,
+        workRoomId: root.id,
+        schedule: undefined,
+        scheduleGoal: undefined,
+        goal: undefined,
+        presence: createActorPresence({ roomId: root.id, position, anchor: position, stationary: false }),
+        flags: { ...entry.flags, rescuedFromWizardTower: true },
+      }));
+    }
+    servants.wizardTowerCaptives = remaining.length ? remaining : undefined;
+    this.actorMaterializationDirtyRooms.add(servants.id);
+    this.actorMaterializationDirtyRooms.add(root.id);
+    this.setFlag('ui.questInteraction', { message: 'The wizard has fallen. His surviving servants are free.' });
   }
 
   /** Every open merchant buys saleable inventory; their specialty can improve the quote. */
@@ -9696,6 +9764,13 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'That ruin is not available here.' };
     if (!this.construction.can(room.id, ownerId, 'demolish'))
       return { ok: false, message: 'Claim this room or obtain demolition permission first.' };
+    if (site.kind === 'wizardTower' && room.wizardTower?.floor === 1) {
+      const floors = [wizardTowerLayerId(room.id, 2), wizardTowerLayerId(room.id, 3)];
+      if (!room.wizardTower.defeated || this.getPlayers().some((player) =>
+        isPlayerInWorld(player) && floors.includes(player.snake.currentRoomId),
+      ) || floors.some((id) => (this.world.peekCachedRoom(id)?.wizardTowerCaptives?.length ?? 0) > 0))
+        return { ok: false, message: 'Defeat the wizard and make sure the upstairs rooms are empty first.' };
+    }
     this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
     if (
       this.enemies.getEnemiesInRoom(room.id).length ||
@@ -13825,6 +13900,21 @@ export class SnakeGame implements QuestRuntime {
         stationary: actorTraveling ? false : candidate.stationary,
       });
     };
+    for (const captive of room.wizardTowerCaptives ?? []) {
+      addCandidate({
+        profile: {
+          id: `wizard-tower:${room.id}:${captive.id}`,
+          actorId: actorIdForTownResident(`wizard-tower:${room.id}`, captive.id, 'resident'),
+          displayName: captive.name,
+          species: 'human',
+          portraitId: captive.portraitId,
+          homeRoomId: room.id,
+          factionId: 'hearthbound-remnant',
+        },
+        position: { x: captive.x, y: captive.y },
+        stationary: true,
+      });
+    }
     if (room.village) {
       for (const resident of room.village.residents) {
         addCandidate({
