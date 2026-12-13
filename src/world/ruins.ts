@@ -54,7 +54,7 @@ export interface RuinSite {
   condition: 'ruined' | 'intact' | 'cleared';
   originalKind?: string;
   style?: 'chapel' | 'church' | 'desecrated';
-  /** The local cells that can eventually be cleared together. */
+  /** Local generated cells that can be cleared together. */
   cells: Array<{ x: number; y: number }>;
 }
 
@@ -165,7 +165,7 @@ export function projectRuinedTown(
     }
     for (const building of town?.buildings ?? []) {
       if (building.roomId !== room.id || building.kind === 'gatehouse' || !building.templateId) continue;
-      const cells = localCells(building.bounds);
+      const cells = localCells(building.bounds).filter(({ x, y }) => layout[y]?.[x] !== '~');
       const id = building.id;
       sites.push({ id, kind: 'townBuilding', originalKind: building.kind, bounds: { ...building.bounds }, cells, condition: 'ruined' });
       for (const { x, y } of cells) {
@@ -180,7 +180,7 @@ export function projectRuinedTown(
     }
     for (const feature of town?.modularPlan?.features ?? []) {
       if (feature.roomId !== room.id) continue;
-      const cells = localCells(feature.bounds);
+      const cells = localCells(feature.bounds).filter(({ x, y }) => layout[y]?.[x] !== '~');
       const id = `${town!.id}:feature:${feature.kind}:${room.id}:${feature.bounds.left},${feature.bounds.top}`;
       sites.push({ id, kind: 'townOutdoorFeature', originalKind: feature.kind, bounds: { ...feature.bounds }, cells, condition: 'ruined' });
       for (const { x, y } of cells) {
@@ -227,10 +227,12 @@ export function projectRuinedTown(
   }
   return {
     ...room,
+    ...(room.chasm ? { chasm: { ...room.chasm, mask: layout.map((row) => row.map((tile) => tile === '~' ? '1' : '0').join('')) } } : {}),
     layout: layout.map((row) => row.join('')),
     town: undefined,
-    layerEntrances: undefined,
-    garage: undefined,
+    townPerimeter: undefined,
+    layerEntrances: membership.role === 'inside' ? undefined : room.layerEntrances,
+    garage: membership.role === 'inside' ? undefined : room.garage,
     ruins: sites,
     ruinDecorations: decorations,
     ruinedTown: {
@@ -341,4 +343,62 @@ export function tryPlaceWorldRuin(
     return true;
   }
   return false;
+}
+
+/** Generated lots are not player structures and must never enter the construction overlay. */
+export function ruinSiteAt(room: RoomSnapshot, x: number, y: number): RuinSite | undefined {
+  return room.ruins?.find((site) =>
+    site.condition !== 'cleared' &&
+    x >= site.bounds.left && x < site.bounds.left + site.bounds.width &&
+    y >= site.bounds.top && y < site.bounds.top + site.bounds.height &&
+    site.cells.some((cell) => cell.x === x && cell.y === y),
+  );
+}
+
+export function ruinSiteLabel(site: RuinSite): string {
+  const names: Record<StandaloneRuinKind, string> = {
+    house: 'Ruined house',
+    fort: 'Ruined fort',
+    ancientTemple: 'Ancient temple',
+    church: 'Ruined church',
+    wizardTower: 'Wizard tower',
+  };
+  if (site.kind !== 'townBuilding' && site.kind !== 'townOutdoorFeature')
+    return names[site.kind];
+  return 'Abandoned ' + (site.originalKind ?? 'lot').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+}
+
+/**
+ * Clear only the owned generated footprint. Reciprocal ladders, water, entrances,
+ * shared lots and subsequent player overlays retain their independent authority.
+ * The caller must authorize demolition and check hostiles first.
+ */
+export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
+  const site = room.ruins?.find((entry) => entry.id === siteId && entry.condition !== 'cleared');
+  if (!site) return false;
+  const otherCells = new Set(
+    (room.ruins ?? [])
+      .filter((entry) => entry.id !== siteId && entry.condition !== 'cleared')
+      .flatMap((entry) => entry.cells.map(vectorKey)),
+  );
+  const decorations = { ...room.ruinDecorations };
+  const rows = room.layout.map((row) => [...row]);
+  for (const { x, y } of site.cells) {
+    const key = vectorKey({ x, y });
+    if (otherCells.has(key)) continue;
+    const tile = rows[y]?.[x];
+    if (tile !== '#' && tile !== '.') continue;
+    // A later system can own a cell even if its base glyph is ordinary floor.
+    if (
+      room.portals.some((p) => p.x === x && p.y === y) ||
+      room.layerEntrances?.some((p) => p.x === x && p.y === y) ||
+      room.caveEntrances?.some((p) => p.x === x && p.y === y)
+    ) continue;
+    rows[y]![x] = '.';
+    delete decorations[key];
+  }
+  room.layout = rows.map((row) => row.join(''));
+  room.ruinDecorations = decorations;
+  room.ruins = room.ruins?.map((entry) => entry.id === siteId ? { ...entry, condition: 'cleared' } : entry);
+  return true;
 }

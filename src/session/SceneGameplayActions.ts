@@ -312,7 +312,8 @@ function executeConstructionAction(
       return { ok: true };
     case 'demolish': {
       const structure = game.placedStructure(command.structureId);
-      if (!structure || structure.roomId !== game.getCurrentRoom().id)
+      if (!structure) return game.demolishCurrentRuin(command.structureId);
+      if (structure.roomId !== game.getCurrentRoom().id)
         return { ok: false, reason: 'That structure is not here.' };
       return { ok: game.demolishStructure(command.structureId) };
     }

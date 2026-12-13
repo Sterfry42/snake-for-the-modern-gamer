@@ -12,9 +12,7 @@ collision geometry. Some settlements are empty; others contain one-time bandit e
 The current starting-town exclusion and probabilities are tuning choices.
 
 Each ruin owns explicit local cells and an identifier. Decorations and semantic floor
-colors are separate from collision glyphs. This is the basis for future demolition and
-freeform reconstruction using the existing construction system; there is no new player
-demolition action in this pass. Do not treat the ruined-town identity as a live town ID.
+colors are separate from collision glyphs. Claim a cleared-of-hostiles room through Farm Tools → Territory. Use Construction & defenses → Demolish existing structures to clear generated lots or player structures. Existing construction permissions govern both. Uncleared ruin cells reject construction and tilling; cleared sites remain as persistent tombstones. Other features and shared lot cells are not erased. Do not treat the ruined-town identity as a live town ID.
 
 The wizard tower is a ground-level octagonal structure with an authored wizard encounter
 using the existing magic combat system. Vertical tower interiors and cult story logic are

@@ -338,7 +338,7 @@ export class EnemyManager {
     room: RoomSnapshot,
     occupied: readonly Vector2Like[],
   ): boolean {
-    const tower = room.ruins?.find((site) => site.kind === 'wizardTower');
+    const tower = room.ruins?.find((site) => site.kind === 'wizardTower' && site.condition !== 'cleared');
     const town = room.ruinedTown;
     if (!tower && !town) return false;
     if (room.ruinEncounterInitialized) return true;

@@ -52,6 +52,7 @@ import type {
 } from './rollercoasterTypes.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { assertValidRoomId } from './roomAddress.js';
+import { ruinSiteAt } from './ruins.js';
 import {
   describeDebugRoomPurpose,
   describeDebugRoomRewardTier,
@@ -1728,6 +1729,7 @@ export class WorldService {
     const shrine = room.arcaneShrine;
     const free = (x: number, y: number) =>
       room.layout[y]?.[x] === '.' &&
+      !ruinSiteAt(room, x, y) &&
       (!shrine || Math.abs(x - shrine.x) > 1 || Math.abs(y - shrine.y) > 1);
     const tries = 50;
     for (let i = 0; i < tries; i++) {

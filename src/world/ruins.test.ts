@@ -12,6 +12,8 @@ import {
   getHumanTownFootprint,
 } from './generation/townStructureResolver.js';
 import {
+  clearRuinSite,
+  ruinSiteAt,
   isRuinedTownPlacement,
   projectRuinedTown,
   ruinedTownBreach,
@@ -217,5 +219,19 @@ describe('world ruins', () => {
     enemies.clearAll();
     expect(enemies.ensureRuinOccupants(room.id, room, [])).toBe(true);
     expect(enemies.getEnemiesInRoom(room.id)).toHaveLength(0);
+  });
+  it('clears the generated lot once, preserves reciprocal portals, and frees the soil', () => {
+    const room = place('house', 'clear-test');
+    const site = room.ruins![0]!;
+    const point = site.cells.find(({ x, y }) => room.layout[y][x] === '#')!;
+    const portal = site.cells.find(({ x, y }) => room.layout[y][x] === '.')!;
+    room.portals.push({ ...portal, destRoomId: '10,10,-1', destX: portal.x, destY: portal.y });
+    expect(ruinSiteAt(room, point.x, point.y)?.id).toBe(site.id);
+    expect(clearRuinSite(room, site.id)).toBe(true);
+    expect(room.layout[point.y][point.x]).toBe('.');
+    expect(ruinSiteAt(room, point.x, point.y)).toBeUndefined();
+    expect(room.portals).toHaveLength(1);
+    expect(room.ruins![0]!.condition).toBe('cleared');
+    expect(clearRuinSite(room, site.id)).toBe(false);
   });
 });

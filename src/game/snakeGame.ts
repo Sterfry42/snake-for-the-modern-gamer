@@ -185,6 +185,7 @@ import {
   type AnimalCompanionView,
 } from '../animals/companions.js';
 import { WorldService } from '../world/worldService.js';
+import { ruinSiteLabel } from '../world/ruins.js';
 import {
   ConstructionState,
   type ConstructionPermission,
@@ -9308,7 +9309,8 @@ export class SnakeGame implements QuestRuntime {
     if (!this.isLocalPlayerInWorld() || this.getPlayerHealth().current <= 0)
       return { ok: false, message: 'Claim denied: player is not alive.' };
     if (!isWildernessRoom(room))
-      return { ok: false, message: 'Claim denied: only ordinary wilderness can be purchased.' };
+      return { ok: false, message: 'Claim denied: only wilderness and abandoned sites can be purchased.' };
+    this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
     const hostile = this.actors
       .getActorsInRoom(room.id)
       .some(
@@ -9682,8 +9684,30 @@ export class SnakeGame implements QuestRuntime {
 
   demolishStructure(structureId: string, ownerId: string = this.localPlayerId): boolean {
     const structure = this.construction.getStructure(structureId);
-    if (!structure) return false;
-    return this.construction.demolishStructure(structure.roomId, structureId, ownerId);
+    if (structure) return this.construction.demolishStructure(structure.roomId, structureId, ownerId);
+    return this.demolishCurrentRuin(structureId, ownerId).ok;
+  }
+
+  demolishCurrentRuin(siteId: string, ownerId: string = this.localPlayerId) {
+    const room = this.getCurrentRoom();
+    const site = room.ruins?.find((entry) => entry.id === siteId && entry.condition !== 'cleared');
+    if (!site || ownerId !== this.localPlayerId || !this.isLocalPlayerInWorld() ||
+        this.isAirborne() || this.getPlayerHealth().current <= 0)
+      return { ok: false, message: 'That ruin is not available here.' };
+    if (!this.construction.can(room.id, ownerId, 'demolish'))
+      return { ok: false, message: 'Claim this room or obtain demolition permission first.' };
+    this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+    if (
+      this.enemies.getEnemiesInRoom(room.id).length ||
+      this.bosses.getBossesInRoom(room.id).length ||
+      this.isCurrentRoomRaidActive() ||
+      this.actors.getActorsInRoom(room.id).some((actor) =>
+        actor.health?.state !== 'dead' &&
+        (actor.hostility === 'hostile' || actor.playerHostility?.state === 'hostile'),
+      )
+    ) return { ok: false, message: 'Clear hostile occupants before demolition.' };
+    const ok = this.construction.demolishRuin(room, siteId, ownerId);
+    return { ok, message: ok ? ruinSiteLabel(site) + ' cleared. The lot is ready to build on.' : 'Demolition rejected.' };
   }
 
   effectiveCell(roomId: string, x: number, y: number) {
