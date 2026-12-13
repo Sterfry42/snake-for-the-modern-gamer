@@ -32,6 +32,7 @@ import {
 } from './generation/worldGenerationIdentity.js';
 import { maybePlaceCaveEntrance } from '../caves/caveEntrancePlacement.js';
 import { generateCave, isCaveRoomId } from '../caves/caveGenerator.js';
+import { parseSubworldRoomId } from './subworldAddress.js';
 import type { CaveInstanceSaveData, CaveTemplateId } from '../caves/caveTypes.js';
 import {
   LAYER_EXIT_TILE,
@@ -510,8 +511,9 @@ export class WorldService {
         return room;
       }
       if (isCaveRoomId(roomId)) {
-        const save = this.caveSaves.get(roomId);
-        const parsed = parseCaveRoomId(roomId, save?.templateId);
+        const instanceId = parseSubworldRoomId(roomId)?.instanceId ?? roomId;
+        const save = this.caveSaves.get(instanceId);
+        const parsed = parseCaveRoomId(instanceId, save?.templateId);
         const generated = generateCave({
           caveId: roomId,
           parentRoomId: parsed.parentRoomId,
@@ -571,6 +573,7 @@ export class WorldService {
         worldConfig: this.generatorWorldConfig,
         worldSeed: this.worldSeed,
       });
+      for (const save of this.caveSaves.values()) this.applySecondaryCaveEntrance(room, save);
       // Register Jade Peak rooms for bullet train destination pool
       if (room.biomeId === 'jade-peak-province') {
         this.bulletTrainResolver.registerJadePeakRoom(roomId);
@@ -732,11 +735,24 @@ export class WorldService {
     this.caveSaves.set(save.id, { ...save });
     this.unregisterRoomIndexes(save.id);
     this.rooms.delete(save.id);
+    const secondary = save.secondaryEntrance && this.rooms.peek(save.secondaryEntrance.roomId);
+    if (secondary) this.applySecondaryCaveEntrance(secondary, save);
     const parent = this.rooms.get(save.parentRoomId);
     const entrance = parent?.caveEntrances?.find((entry) => entry.caveId === save.id);
     if (entrance) {
       entrance.collapsed = save.state === 'collapsed';
     }
+  }
+
+  private applySecondaryCaveEntrance(room: RoomSnapshot, save: CaveInstanceSaveData): void {
+    const entry = save.secondaryEntrance;
+    if (!entry || entry.roomId !== room.id) return;
+    const { x, y } = entry.position;
+    if (!room.layout[y] || x < 0 || x >= room.layout[y]!.length) return;
+    room.caveEntrances = (room.caveEntrances ?? []).filter((candidate) => candidate.caveId !== save.id);
+    room.caveEntrances.push({ id: `${save.id}:secondary`, caveId: save.id, x, y,
+      templateId: save.templateId, collapsed: false, entryRoomId: entry.entryRoomId });
+    room.layout[y] = room.layout[y]!.slice(0, x) + 'V' + room.layout[y]!.slice(x + 1);
   }
 
   getCaveSave(caveId: string): CaveInstanceSaveData | undefined {

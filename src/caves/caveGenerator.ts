@@ -18,6 +18,8 @@ import {
   type CaveTemplateId,
 } from './caveTypes.js';
 import { CAVE_STRUCTURE_TABLE, getCaveTemplate } from './caveTemplates.js';
+import { expeditionPortals, expeditionZones } from './caveExpedition.js';
+import { localRoomKey, parseSubworldRoomId } from '../world/subworldAddress.js';
 
 const CAVE_BACKGROUND = 0x17141d;
 const CAVE_WALL = 0x40384f;
@@ -33,6 +35,12 @@ export function generateCave(args: {
   save?: CaveInstanceSaveData;
 }): CaveGenerationResult {
   const { caveId, parentRoomId, templateId, grid, worldSeed, returnPosition, save } = args;
+  const address = parseSubworldRoomId(caveId);
+  const instanceId = address?.instanceId ?? caveId;
+  const zoneId = address ? localRoomKey(address.local) : CAVE_ZONE_ORIGIN_ID;
+  const zones = expeditionZones(templateId);
+  const zone = zones?.[zoneId];
+  if (zoneId !== CAVE_ZONE_ORIGIN_ID && !zone) throw new Error(`Unknown cave zone ${caveId}`);
   const seed = hashString(`${worldSeed}:${caveId}:${templateId}`);
   const rng = createRng(`${seed}`);
   const template = getCaveTemplate(templateId);
@@ -53,10 +61,10 @@ export function generateCave(args: {
     wallColor: CAVE_WALL,
     wallOutlineColor: CAVE_WALL_OUTLINE,
     cave: {
-      id: caveId,
+      id: instanceId,
       parentRoomId,
       templateId,
-      zoneId: CAVE_ZONE_ORIGIN_ID,
+      zoneId,
       exit,
       spawn,
       boundaryMode: template.boundaryMode,
@@ -64,7 +72,15 @@ export function generateCave(args: {
     },
   };
 
-  if (templateId === 'lakeTreasure') {
+  if (zone && zones) {
+    // Wide connected chambers. Preserve the original entrance and the deep exit only.
+    room.portals = expeditionPortals(instanceId, zone, zones, grid.cols, grid.rows);
+    for (const portal of room.portals) setTile(layout, portal.x, portal.y, 'H');
+    // Decorative side pillars stay away from all traversal lanes.
+    for (const x of [4, grid.cols - 5]) {
+      for (const y of [4, grid.rows - 7]) setTile(layout, x, y, '#');
+    }
+  } else if (templateId === 'lakeTreasure') {
     stampLakeTreasure(room, layout, rng, save);
   } else if (templateId === 'pitchBlackTreasure') {
     stampPitchBlackTreasure(room, layout, grid, save);
@@ -94,16 +110,17 @@ export function generateCave(args: {
   }
 
   clearAround(layout, exit, 1);
-  setTile(layout, exit.x, exit.y, CAVE_EXIT_TILE);
+  const externalExit = !zones || zoneId === CAVE_ZONE_ORIGIN_ID || (templateId === 'deepPassage' && zoneId === '0,0,-5');
+  setTile(layout, exit.x, exit.y, externalExit ? CAVE_EXIT_TILE : '.');
   room.layout = rowsToStrings(layout);
   const instance: CaveInstance = {
-    id: caveId,
+    id: instanceId,
     parentRoomId,
     seed,
     templateId,
     state: save?.state ?? 'available',
     returnPosition,
-    zones: {
+    zones: zones ?? {
       [CAVE_ZONE_ORIGIN_ID]: {
         id: CAVE_ZONE_ORIGIN_ID,
         localCoord: { x: 0, y: 0, z: 0 },

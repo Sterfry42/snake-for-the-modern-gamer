@@ -33587,7 +33587,7 @@ export class SnakeGame implements QuestRuntime {
     const roomId = this.snake.currentRoomId;
     if (this.getCurrentRoom().layer) return this.exitCurrentLayer(new Set(), 'interaction');
     const caveRuntime = this.getFlag<CaveRuntimeState>('caves.active');
-    if (caveRuntime && roomId === caveRuntime.caveId) {
+    if (caveRuntime && this.getCurrentRoom().cave?.id === caveRuntime.caveId) {
       this.cavesRuntime.exit(new Set([caveRuntime.caveId, caveRuntime.parentRoomId]), 'manual');
       return { ok: true };
     }

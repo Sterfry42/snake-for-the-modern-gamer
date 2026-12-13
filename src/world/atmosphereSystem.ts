@@ -223,7 +223,7 @@ export class WorldAtmosphereSystem {
     if (current.current === 'none') {
       return current;
     }
-    const remaining = current.remainingPhaseTicks - 1;
+    const remaining = current.current === 'bloodMoon' ? 0 : current.remainingPhaseTicks - 1;
     if (remaining <= 0) {
       return createNoSkyEvent(this.nextWeatherSeed());
     }
@@ -239,7 +239,7 @@ export class WorldAtmosphereSystem {
       ...this.state,
       skyEvent: {
         current: candidate,
-        remainingPhaseTicks: candidate === 'meteorShower' ? 1 : 2,
+        remainingPhaseTicks: candidate === 'meteorShower' || candidate === 'bloodMoon' ? 1 : 2,
         intensity: 0.55 + this.rng() * 0.45,
         seed: this.nextWeatherSeed(),
       },

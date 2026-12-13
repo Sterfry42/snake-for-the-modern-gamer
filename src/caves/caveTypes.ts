@@ -1,4 +1,5 @@
 import type { Vector2Like } from '../core/math.js';
+import type { LocalRoomCoordinate, SubworldBoundaryMode } from '../world/subworldAddress.js';
 
 export type CaveTemplateId =
   | 'goldenAppleRush'
@@ -14,7 +15,10 @@ export type CaveTemplateId =
   | 'echoMaze'
   | 'floodedTreasury'
   | 'shrineOfBadProbability'
-  | 'fossilDigSite';
+  | 'fossilDigSite'
+  | 'windingCavern'
+  | 'deepPassage'
+  | 'crystalLabyrinth';
 
 export type CaveLayoutId =
   | 'appleRush'
@@ -28,9 +32,10 @@ export type CaveLayoutId =
   | 'echoMaze'
   | 'floodedTreasury'
   | 'shrineOfBadProbability'
-  | 'fossilDigSite';
+  | 'fossilDigSite'
+  | 'expedition';
 
-export type CaveBoundaryMode = 'solidWalls' | 'wrap';
+export type CaveBoundaryMode = SubworldBoundaryMode;
 export type CaveExitMode = 'manual' | 'timerForced' | 'combatClear' | 'rewardClaimed';
 export type CaveInstanceState = 'available' | 'active' | 'completed' | 'collapsed';
 export type CaveDirection = 'north' | 'south' | 'east' | 'west' | 'up' | 'down';
@@ -49,15 +54,13 @@ export interface CaveEntrance {
   y: number;
   templateId: CaveTemplateId;
   collapsed: boolean;
+  /** A secondary entrance still addresses the original cave instance. */
+  entryRoomId?: string;
 }
 
 export interface CaveZone {
   id: string;
-  localCoord: {
-    x: number;
-    y: number;
-    z: number;
-  };
+  localCoord: LocalRoomCoordinate;
   templateId: string;
   completed: boolean;
   exits: Partial<Record<CaveDirection, string>>;
@@ -100,6 +103,8 @@ export interface CaveInstanceSaveData {
   killedEnemyIds: string[];
   rewardClaimed: boolean;
   discoveredZones: string[];
+  originReturnPosition?: Vector2Like;
+  secondaryEntrance?: { roomId: string; position: Vector2Like; entryRoomId: string };
 }
 
 export interface CaveSaveState {

@@ -1,4 +1,5 @@
 import type { Vector2Like } from '../core/math.js';
+import type { SubworldBoundaryMode } from '../world/subworldAddress.js';
 
 export type LayerKind = 'townInterior' | 'ruinInterior';
 
@@ -31,7 +32,7 @@ export type TownDoorKind =
 
 export type LayerInstanceState = 'available' | 'active' | 'completed' | 'locked';
 
-export type LayerBoundaryMode = 'solidWalls' | 'wrap';
+export type LayerBoundaryMode = SubworldBoundaryMode;
 
 export interface LayerEntrance {
   id: string;

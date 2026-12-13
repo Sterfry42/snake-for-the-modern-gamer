@@ -13,6 +13,9 @@ export const CAVE_TEMPLATE_TABLE: Array<{ id: CaveTemplateId; weight: number }> 
   { id: 'shrineOfBadProbability', weight: 1 },
   { id: 'caveDweller', weight: 1 },
   { id: 'lakeTreasure', weight: 1 },
+  { id: 'windingCavern', weight: 1 },
+  { id: 'deepPassage', weight: 0.35 },
+  { id: 'crystalLabyrinth', weight: 0.7 },
 ];
 
 export const CAVE_STRUCTURE_TABLE = [
@@ -158,6 +161,18 @@ export const CAVE_TEMPLATES: Record<CaveTemplateId, CaveTemplate> = {
     exitMode: 'rewardClaimed',
     rewardTableId: 'caveBadProbability',
     structureTableId: 'shrine',
+  },
+  windingCavern: {
+    id: 'windingCavern', label: 'Winding Cavern', category: 'structure',
+    layoutId: 'expedition', boundaryMode: 'solidWalls', exitMode: 'manual',
+  },
+  deepPassage: {
+    id: 'deepPassage', label: 'The Long Descent', category: 'structure',
+    layoutId: 'expedition', boundaryMode: 'solidWalls', exitMode: 'manual',
+  },
+  crystalLabyrinth: {
+    id: 'crystalLabyrinth', label: 'Crystal Labyrinth', category: 'structure',
+    layoutId: 'expedition', boundaryMode: 'solidWalls', exitMode: 'manual',
   },
   fossilDigSite: {
     id: 'fossilDigSite',
