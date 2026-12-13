@@ -13676,9 +13676,10 @@ export class SnakeGame implements QuestRuntime {
       occupied.add(`${enemy.position.x},${enemy.position.y}`);
     }
     const candidates: Array<Vector2Like & { distance: number; order: string }> = [];
-    for (let y = 0; y < this.config.grid.rows; y += 1) {
-      for (let x = 0; x < this.config.grid.cols; x += 1) {
-        if (!this.isBanditRaidSpawnTile(room.layout[y]?.[x])) continue;
+    for (let y = 1; y < this.config.grid.rows - 1; y += 1) {
+      for (let x = 1; x < this.config.grid.cols - 1; x += 1) {
+        if (!this.isBanditRaidSpawnTile(room.layout[y]?.[x]) ||
+            this.construction.isCreatureSolid(room, x, y)) continue;
         if (occupied.has(`${x},${y}`)) continue;
         if (room.questGiver && room.questGiver.x === x && room.questGiver.y === y) continue;
         const distance = Math.abs(x - headLocal.x) + Math.abs(y - headLocal.y);
@@ -17986,11 +17987,15 @@ export class SnakeGame implements QuestRuntime {
     body: NpcBodyState,
     position: Vector2Like,
   ): boolean {
+    const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+    // Combat pursuit is not restricted to a resident's idle post or inner grid.
+    const combatPursuit = actor?.goal?.kind === 'attackActor' || actor?.goal?.reason === 'hostile-player';
+    const margin = combatPursuit ? 0 : 1;
     if (
-      position.x < 1 ||
-      position.x >= this.config.grid.cols - 1 ||
-      position.y < 1 ||
-      position.y >= this.config.grid.rows - 1
+      position.x < margin ||
+      position.x >= this.config.grid.cols - margin ||
+      position.y < margin ||
+      position.y >= this.config.grid.rows - margin
     ) {
       return false;
     }
@@ -18004,9 +18009,8 @@ export class SnakeGame implements QuestRuntime {
     ) {
       return false;
     }
-    const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
     if (
-      actor?.goal?.kind === 'seekPlayer' ||
+      combatPursuit || actor?.goal?.kind === 'seekPlayer' ||
       (actor?.goal?.roomId && actor.goal.roomId !== room.id) ||
       (actor?.goal?.roomId === room.id && actor.goal.targetPosition)
     ) {

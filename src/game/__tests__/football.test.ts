@@ -52,6 +52,11 @@ interface SnakeGamePrivate {
   applyCombatDamage(request: { target: { kind: 'enemy'; id: string; actorId: string; roomId: string; position: Vector2Like }; hearts: number; source: 'gun' }): { hit: boolean; defeated: boolean };
   tickFactionRaidGameplay(): void;
   tickNpcBodies(room: RoomSnapshot): void;
+  findBanditRaidSpawnPositions(room: RoomSnapshot, count: number): Vector2Like[];
+  canNpcBodyStandAt(room: RoomSnapshot, body: {
+    actorId: string; relationshipId: string; roomId: string; position: Vector2Like;
+    anchor: Vector2Like; wanderRadius: number; stationary: boolean; moveCooldown: number;
+  }, position: Vector2Like): boolean;
   shareActorGossip(
     room: RoomSnapshot,
     sourceActor: {
@@ -1024,6 +1029,31 @@ describe('actor conversations', () => {
     runtime.ensureActorsFromRoomContent(room);
     expect(system.getActor(id)?.combat?.specialization?.carriedPotion).toBeNull();
     expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+  });
+
+  it('lets combatants leave edge spawns and pursue beyond their idle radius', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    const system = game.getActorSystem();
+    const actor = system.registry.ensureTownResidentActor({
+      actorId: 'edge-raider', residentId: 'edge-raider', name: 'Edge Raider',
+      role: 'bandit', factionId: 'bandits', townId: 'test', currentRoomId: room.id,
+    });
+    const position = { x: defaultGameConfig.grid.cols - 1, y: defaultGameConfig.grid.rows - 1 };
+    const body = { actorId: actor.id, relationshipId: actor.id, roomId: room.id,
+      position, anchor: position, wanderRadius: 2, stationary: false, moveCooldown: 0 };
+    system.registry.update(actor.id, (current) => ({
+      ...current, goal: { kind: 'attackActor', priority: 90, roomId: room.id,
+        targetActorId: 'defender', reason: 'faction-conflict' },
+    }));
+    expect(runtime.canNpcBodyStandAt(room, body, { x: position.x - 1, y: position.y })).toBe(true);
+    expect(runtime.canNpcBodyStandAt(room, body, { x: 10, y: 10 })).toBe(true);
+    expect(runtime.canNpcBodyStandAt(room, body, { x: position.x + 1, y: position.y })).toBe(false);
+    const spawns = runtime.findBanditRaidSpawnPositions(room, 3);
+    expect(spawns).toHaveLength(3);
+    expect(spawns.every(({ x, y }) => x > 0 && y > 0 && x < position.x && y < position.y)).toBe(true);
   });
 
   it('keeps ordinary and wizard raiders native with persistent specialized loadouts', () => {

@@ -545,7 +545,9 @@ export class SnakeState {
     );
     const bodyForSelfCollision = appleEaten ? this.body : this.getBodyWithoutMovingTail();
     const koiFlowActive = this.isKoiFlowActive();
-    const selfCollisionIndex = verticalRoomChanged
+    // Portal arrivals replace the old-room body below. Identical local
+    // coordinates in different chambers are not a self-collision.
+    const selfCollisionIndex = verticalRoomChanged || portalTransition
       ? -1
       : deps.skipSelfCollision
         ? -1
