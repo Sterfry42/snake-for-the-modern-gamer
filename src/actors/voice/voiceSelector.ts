@@ -35,7 +35,10 @@ import type {
 } from './voiceTypes.js';
 import { i18n } from '../../i18n/i18nManager.js';
 
+import { MOON_VOICE, translatedMoonVoice } from './voicePacks/moonVoice.js';
+
 const ALL_VOICE_ENTRIES: readonly ActorVoiceEntry[] = [
+  ...MOON_VOICE,
   ...TALK_VOICE,
   ...LIVING_WORLD_VOICE,
   ...EXPANDED_TALK_VOICE,
@@ -157,6 +160,8 @@ export function selectActorConversation(
   const firstIntroduction =
     context.bucket === 'talk' && !hasActorTalked(context) && introductions.length > 0;
   const raids = pool.filter((entry) => entry.tags.includes('raid') && entry.memoryTags);
+  const moonAftermath = pool.filter((entry) => entry.tags.includes('aftermath') && entry.tags.includes('blood-moon'));
+  const firstMoonReaction = context.bucket === 'talk' && moonAftermath.length > 0 && moonAftermath.every((entry) => !wasEntryHeard(entry, context));
   const firstRaidReaction =
     context.bucket === 'talk' &&
     raids.length > 0 &&
@@ -164,6 +169,8 @@ export function selectActorConversation(
   let selected: ActorVoiceEntry | undefined;
   if (urgentHealth) {
     selected = ranked(health, 10);
+  } else if (firstMoonReaction) {
+    selected = ranked(moonAftermath, 10);
   } else if (firstRaidReaction) {
     selected = ranked(raids, 10);
   } else if (unseenCivicSituation) {
@@ -403,7 +410,7 @@ function materialize(
 ): ActorConversationResult {
   const source = entry.source ?? inferSource(entry);
   const rumor = chooseRumorForEntry(entry, context);
-  const translated = i18n.getActorVoice(entry.id, 'line');
+  const translated = i18n.getActorVoice(entry.id, 'line') ?? translatedMoonVoice(entry.id, i18n.getCurrentLanguage());
   const base = fillSlots(translated ?? entry.text, context, entry);
   const line =
     entry.bucket === 'talk' &&

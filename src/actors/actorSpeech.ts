@@ -36,6 +36,7 @@ export function actorCanBeEatenByChoice(actor: Actor, playerId?: string): boolea
 }
 
 export function actorCanSpeakNow(actor: Actor): boolean {
+  if (actor.flags.bloodMoonFrenzy) return false;
   if (
     actor.health?.state === 'dead' ||
     actor.health?.state === 'downed' ||
