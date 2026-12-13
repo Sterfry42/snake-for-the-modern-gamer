@@ -1354,6 +1354,9 @@ export default class SnakeScene extends Phaser.Scene {
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
   private mobileControls: MobileControls | null = null;
+  /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
+   *  rebuilds the deck so the action diamond tracks the current mode. */
+  private mobileControlsMode: boolean | null = null;
   private runtimeTouchUnsubscribe: (() => void) | null = null;
   private titleTouchControlsButton: Phaser.GameObjects.Container | null = null;
   private readonly inputModeManager = new InputModeManager();
@@ -3940,6 +3943,29 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
 
+    // Minecraft mode on touch: X breaks and Y places — the same facing-tile
+    // actions the controller carries, so the deck needs no mode-specific
+    // wiring beyond this intercept (the deck itself swaps M for Y; see
+    // getMobileActionButtons). The wise old snake mines what it looks at.
+    if (
+      this.minecraftMode &&
+      !this.deathCutscene &&
+      !this.skillTree?.isOverlayVisible() &&
+      this.minecraftFeature
+    ) {
+      const minecraftAction = getMinecraftControllerAction(actionId);
+      if (minecraftAction === 'break') {
+        this.minecraftFeature.handleKeyboardBreak(this);
+        this.presentMinecraftFeedback();
+        return;
+      }
+      if (minecraftAction === 'place') {
+        this.minecraftFeature.handleKeyboardPlace(this);
+        this.presentMinecraftFeedback();
+        return;
+      }
+    }
+
     if (actionId === 'interact.confirm') {
       this.performInteractAction();
       return;
@@ -3986,11 +4012,19 @@ export default class SnakeScene extends Phaser.Scene {
     const shouldShow =
       !this.titleVisible &&
       shouldShowTouchControls(loadTouchControlsPreference(), createBrowserTouchEnvironment());
-    if (shouldShow && !this.mobileControls) {
-      this.mobileControls = createMobileControls(this.buildMobileControlsCallbacks());
+    if (shouldShow && (!this.mobileControls || this.mobileControlsMode !== this.minecraftMode)) {
+      // Toggling Minecraft mode rebuilds the deck: the action diamond swaps
+      // M (maneuver) for Y (place) so every MC action has a touch binding.
+      this.mobileControls?.destroy();
+      this.mobileControls = createMobileControls(
+        this.buildMobileControlsCallbacks(),
+        this.minecraftMode,
+      );
+      this.mobileControlsMode = this.minecraftMode;
     } else if (!shouldShow && this.mobileControls) {
       this.mobileControls.destroy();
       this.mobileControls = null;
+      this.mobileControlsMode = null;
     }
   }
 
@@ -4149,8 +4183,31 @@ export default class SnakeScene extends Phaser.Scene {
     this.juice.maneuverRejected(world.x, world.y);
   }
 
+  /**
+   * Minecraft-mode "use" action for the Interact binding (South button, touch
+   * A button): use the special block in front of the snake first, then fall
+   * back to eating. Returns false when the facing tile is ordinary and there
+   * is nothing edible, so the generic interaction chain (NPCs, quest boards,
+   * shops) still runs in Minecraft mode. The wise old snake uses what it
+   * looks at, one tile ahead.
+   */
+  private tryMinecraftUseAction(): boolean {
+    const feature = this.minecraftFeature;
+    if (!this.minecraftMode || !feature) return false;
+    if (this.skillTree?.isOverlayVisible()) return false;
+    if (feature.interactFacingSpecialBlock(this)) {
+      this.presentMinecraftFeedback();
+      return true;
+    }
+    if (!feature.hasEdibleFood()) return false;
+    feature.tryEatFood(this);
+    this.presentMinecraftFeedback();
+    return true;
+  }
+
   private async performInteractAction(): Promise<void> {
     if (this.closeComputerTerminal) return;
+    if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
     if (await this.interactFarmTarget()) return;
     if (this.snakeGame.getStructurePlacement()) {
@@ -4551,6 +4608,9 @@ export default class SnakeScene extends Phaser.Scene {
   private toggleMinecraftMode(): void {
     this.minecraftMode = !this.minecraftMode;
     this.minecraftFeature?.toggleMode(this);
+    // Rebuild the touch deck for the new mode (the M ↔ Y swap on the action
+    // diamond lives in getMobileActionButtons).
+    this.syncMobileControls();
 
     if (this.minecraftMode) {
       // Switch to Minecraft mode - enter manual movement mode
@@ -4581,9 +4641,18 @@ export default class SnakeScene extends Phaser.Scene {
         case 'place':
           this.minecraftFeature?.handleKeyboardPlace(this);
           return true;
-        case 'eat':
-          this.minecraftFeature?.tryEatFood(this);
+        case 'eat': {
+          // E is the eat key first; when nothing is edible it falls through
+          // to the special block in front of the snake, so the keyboard
+          // reaches furnace/chest/bed/crafting without resorting to Q.
+          const feature = this.minecraftFeature;
+          if (feature?.hasEdibleFood()) {
+            feature.tryEatFood(this);
+          } else if (!feature?.interactFacingSpecialBlock(this)) {
+            feature?.tryEatFood(this);
+          }
           return true;
+        }
         case 'craft':
           this.minecraftFeature?.toggleHandCraftingUI(this);
           return true;
@@ -4656,6 +4725,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.connectGameSession();
     this.minecraftMode = false;
     this.minecraftFeature?.restoreFromScene(this);
+    this.syncMobileControls();
     if (resetAchievements) this.achievementManager.resetForNewRun(Boolean(this.archipelagoRunSave));
     this.lastAchievementTownId = null;
     this.lastAchievementWaterTile = '';
@@ -8889,6 +8959,7 @@ export default class SnakeScene extends Phaser.Scene {
   restoreCharacterSaveState(): void {
     this.minecraftMode = false;
     this.minecraftFeature?.restoreFromScene(this);
+    this.syncMobileControls();
     this.skillTree.reset(this.paused);
     this.chosenReligionId = this.getFlag<string>('religion.id') ?? null;
     this.religionMods = this.getFlag<CharacterCreationMods>('religion.mods') ?? {};

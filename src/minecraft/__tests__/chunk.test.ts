@@ -203,6 +203,55 @@ describe('Chunk Manager', () => {
   });
 });
 
+describe('ChunkManager.onChunkGenerated', () => {
+  it('fires once per freshly generated chunk with the generated terrain', () => {
+    const manager = new ChunkManager();
+    const generated: Array<Map<string, string>> = [];
+    manager.onChunkGenerated = (_roomId, _chunkX, _chunkY, blocks) => {
+      generated.push(blocks);
+    };
+
+    manager.loadChunk('0,0', 1, 2);
+    expect(generated).toHaveLength(1);
+    expect(generated[0]).toEqual(generateChunk('0,0', 1, 2));
+
+    // A cached chunk is not regenerated, so the hook does not fire again.
+    manager.loadChunk('0,0', 1, 2);
+    expect(generated).toHaveLength(1);
+  });
+
+  it('fires when deserialize regenerates terrain for a saved chunk', () => {
+    const manager = new ChunkManager();
+    const seen: string[] = [];
+    manager.onChunkGenerated = (roomId, chunkX, chunkY) => {
+      seen.push(`${roomId}:${chunkX},${chunkY}`);
+    };
+
+    manager.deserialize([
+      {
+        roomId: 'saved-room',
+        chunkX: 0,
+        chunkY: 0,
+        blocks: [{ x: 1, y: 1, blockType: 'stone' }],
+      },
+    ]);
+
+    expect(seen).toEqual(['saved-room:0,0']);
+  });
+
+  it('fires when setBlock regenerates a chunk that was never loaded', () => {
+    const manager = new ChunkManager();
+    const seen: string[] = [];
+    manager.onChunkGenerated = (roomId, chunkX, chunkY) => {
+      seen.push(`${roomId}:${chunkX},${chunkY}`);
+    };
+
+    manager.setBlock('fresh-room', 2, 3, 0, 0, 'stone');
+
+    expect(seen).toEqual(['fresh-room:2,3']);
+  });
+});
+
 describe('Chunk Seed', () => {
   it('should produce unique seeds for different chunks', () => {
     expect(chunkSeed('room', 0, 0)).not.toBe(chunkSeed('room', 1, 0));

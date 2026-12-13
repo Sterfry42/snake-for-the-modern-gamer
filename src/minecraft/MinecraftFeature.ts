@@ -54,6 +54,12 @@ import {
   tryCreateFarmland,
 } from './farming.js';
 
+// Food items the MC hunger loop eats, in order of preference. Shared by
+// tryEatFood (the eating path) and hasEdibleFood (the "is there anything to
+// eat" gate), so the two can never drift apart. The wise old snake approves
+// of every one of them; the caffeinated ones it watches with concern.
+const EDIBLE_FOOD_ITEMS = ['cooked_beef', 'bread', 'raw_beef'] as const;
+
 export class MinecraftFeature extends Feature {
   private _rng: RandomGenerator | null = null;
   private player: MinecraftPlayer | null = null;
@@ -122,6 +128,12 @@ export class MinecraftFeature extends Feature {
   override onRegister(scene: SnakeScene): void {
     this.player = new MinecraftPlayer();
     this.chunkManager = new ChunkManager();
+    // Natural lava glows: every freshly generated chunk seeds its lava tiles
+    // as light sources, so lava lakes light their surroundings and keep mobs
+    // off them exactly like placed torches do.
+    this.chunkManager.onChunkGenerated = (roomId, chunkX, chunkY, blocks) => {
+      this.seedLavaLightForChunk(roomId, chunkX, chunkY, blocks);
+    };
     this.renderLayer = new MinecraftRenderLayer(scene, this.chunkManager);
     this.mobManager = new MobManager();
     this.mobManager.init();
@@ -1380,11 +1392,15 @@ export class MinecraftFeature extends Feature {
         }
         this.chunkManager.deserialize([...chunks.values()]);
 
-        // Torches keep burning across a save/load: re-seed the lighting system
-        // from the restored block entries so spawn-safe zones survive.
+        // Torches and any saved lava keep burning across a save/load: re-seed
+        // the lighting system from the restored block entries so spawn-safe
+        // zones survive. Terrain lava is re-seeded by the deserialize
+        // regeneration hook; this loop covers lava that arrived as a delta.
         for (const b of data.minecraftBlocks) {
           if (b.blockType === 'torch') {
             this.lighting?.addLightSource(b.x, b.y, b.roomId);
+          } else if (b.blockType === 'lava') {
+            this.lighting?.addLightSource(b.x, b.y, b.roomId, 'lava');
           }
         }
       }
@@ -1510,8 +1526,7 @@ export class MinecraftFeature extends Feature {
     if (!this.minecraftMode || !this.player) return false;
 
     // Try to eat food items in order of preference
-    const foodItems = ['cooked_beef', 'bread', 'raw_beef'];
-    for (const foodItem of foodItems) {
+    for (const foodItem of EDIBLE_FOOD_ITEMS) {
       if (this.player.getItemCount(foodItem) > 0) {
         const success = this.player.eat(foodItem);
         if (success) {
@@ -1527,6 +1542,74 @@ export class MinecraftFeature extends Feature {
       message: 'No food in inventory! Craft/cook something to eat.',
     });
     return true;
+  }
+
+  /** True when the player is hungry and carries something the hunger loop can eat. */
+  hasEdibleFood(): boolean {
+    if (!this.minecraftMode || !this.player) return false;
+    if (this.player.state.hunger >= this.player.state.maxHunger) return false;
+    const player = this.player;
+    return EDIBLE_FOOD_ITEMS.some((foodItem) => player.getItemCount(foodItem) > 0);
+  }
+
+  /**
+   * The Interact "use" action for the facing tile: furnace, chest, bed, and
+   * crafting table consume the action when one of them sits directly in front
+   * of the snake. Farming stays on the Q path (it is a tool flow). Returns
+   * false when the facing tile is ordinary, so callers can fall through to
+   * eating or the generic interaction chain.
+   */
+  interactFacingSpecialBlock(scene: SnakeScene): boolean {
+    if (!this.minecraftMode || !this.player) return false;
+    const room = scene.snakeGame.getCurrentRoom();
+    const head = scene.snakeGame.getSnakeBody()[0];
+    if (!head) return false;
+    const facing = scene.snakeGame.getDirection();
+    const targetX = head.x + Math.round(facing.x);
+    const targetY = head.y + Math.round(facing.y);
+    const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
+    return this.trySpecialBlockInteraction(scene, targetX, targetY, blockType);
+  }
+
+  /**
+   * Special-block dispatch shared by the Q place path and the Interact "use"
+   * path: furnace, chest, bed, and crafting table consume the action on the
+   * facing tile and message the scene. Returns false for ordinary tiles.
+   */
+  private trySpecialBlockInteraction(
+    scene: SnakeScene,
+    targetX: number,
+    targetY: number,
+    blockType: string | undefined,
+  ): boolean {
+    if (blockType === 'furnace') {
+      const result = this.interactWithFurnace(scene, targetX, targetY);
+      if (result) {
+        scene.setFlag('ui.questInteraction', { message: result });
+      }
+      return true;
+    }
+
+    if (blockType === 'chest') {
+      const result = this.interactWithChest(scene, targetX, targetY);
+      if (result) {
+        scene.setFlag('ui.questInteraction', { message: result });
+      }
+      return true;
+    }
+
+    if (blockType === 'bed') {
+      const result = this.tryBedSleep(scene, targetX, targetY);
+      scene.setFlag('ui.questInteraction', { message: result });
+      return true;
+    }
+
+    if (blockType === 'crafting_table') {
+      this.toggleCraftingUI(scene);
+      return true;
+    }
+
+    return false;
   }
 
   handleKeyboardPlace(scene: SnakeScene): boolean {
@@ -1563,33 +1646,9 @@ export class MinecraftFeature extends Feature {
 
     const blockType = getEffectiveBlock(room, this.chunkManager ?? undefined, targetX, targetY);
 
-    // Try special block interactions first
-    if (blockType === 'furnace') {
-      const result = this.interactWithFurnace(scene, targetX, targetY);
-      if (result) {
-        scene.setFlag('ui.questInteraction', { message: result });
-        return true;
-      }
-      return true;
-    }
-
-    if (blockType === 'chest') {
-      const result = this.interactWithChest(scene, targetX, targetY);
-      if (result) {
-        scene.setFlag('ui.questInteraction', { message: result });
-        return true;
-      }
-      return true;
-    }
-
-    if (blockType === 'bed') {
-      const result = this.tryBedSleep(scene, targetX, targetY);
-      scene.setFlag('ui.questInteraction', { message: result });
-      return true;
-    }
-
-    if (blockType === 'crafting_table') {
-      this.toggleCraftingUI(scene);
+    // Special-block interactions (furnace, chest, bed, crafting table) are
+    // shared with the Interact "use" action — see trySpecialBlockInteraction.
+    if (this.trySpecialBlockInteraction(scene, targetX, targetY, blockType)) {
       return true;
     }
 
@@ -1628,6 +1687,36 @@ export class MinecraftFeature extends Feature {
   /** Grant an item straight into the player inventory (dev/e2e bridge). */
   grantItem(itemId: string, count = 1): void {
     this.player?.addItem(itemId, count);
+  }
+
+  /**
+   * Natural lava glows: seed every lava tile of a freshly generated chunk as
+   * a light source, so lava lakes light their surroundings and keep mobs off
+   * them exactly like placed torches do. ChunkManager fires this for every
+   * fresh generation — exploration load, stray-placement regeneration, or
+   * save regeneration. Lava can neither be placed nor broken by the player
+   * (it is not solid, so it is unbreakable even in creative), which makes
+   * generation plus the save-load re-seed the complete surface for lava
+   * light. The wise old snake never spawns in a lava lake.
+   */
+  seedLavaLightForChunk(
+    roomId: string,
+    chunkX: number,
+    chunkY: number,
+    blocks: Map<string, string>,
+  ): void {
+    for (const [blockKey, blockType] of blocks) {
+      if (blockType !== 'lava') continue;
+      const comma = blockKey.indexOf(',');
+      const localX = Number(blockKey.slice(0, comma));
+      const localY = Number(blockKey.slice(comma + 1));
+      this.lighting?.addLightSource(
+        chunkX * CHUNK_SIZE + localX,
+        chunkY * CHUNK_SIZE + localY,
+        roomId,
+        'lava',
+      );
+    }
   }
 
   saveToScene(scene: SnakeScene): void {

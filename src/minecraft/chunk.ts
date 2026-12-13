@@ -115,6 +115,17 @@ export function generateChunk(roomId: string, chunkX: number, chunkY: number): M
 export class ChunkManager {
   private chunks = new Map<string, ChunkState>();
   private accessCounter = 0;
+  /** Fired for every freshly generated chunk — exploration load, re-generation
+   *  for a stray placement, or deserialize regeneration — so owners can seed
+   *  derived world state (lighting is the current consumer) without chunk.ts
+   *  knowing anything about it. The wise old snake lights every lava lake the
+   *  moment it is born. */
+  onChunkGenerated?: (
+    roomId: string,
+    chunkX: number,
+    chunkY: number,
+    blocks: Map<string, string>,
+  ) => void;
 
   private toKey(key: ChunkKey): string {
     return `${key.roomId}:${key.chunkX},${key.chunkY}`;
@@ -139,6 +150,7 @@ export class ChunkManager {
         loaded: true,
         lastAccessed: this.nextAccessStamp(),
       });
+      this.onChunkGenerated?.(roomId, chunkX, chunkY, blocks);
     }
 
     const state = this.chunks.get(mapKey)!;
@@ -195,6 +207,9 @@ export class ChunkManager {
         loaded: true,
         lastAccessed: this.nextAccessStamp(),
       });
+      // A chunk re-generated just to hold a placed block gets the same hook:
+      // its terrain lava must light up like any freshly explored chunk.
+      this.onChunkGenerated?.(roomId, chunkX, chunkY, blocks);
     }
     const nextState = this.chunks.get(mapKey);
     if (nextState) {
@@ -411,6 +426,9 @@ export class ChunkManager {
           loaded: true,
           lastAccessed: this.nextAccessStamp(),
         });
+        // Regenerated terrain gets the same generation hook a fresh exploration
+        // load would, so saved worlds light their lava exactly like new ones.
+        this.onChunkGenerated?.(entry.roomId, chunkX, chunkY, generated);
       }
     }
   }
