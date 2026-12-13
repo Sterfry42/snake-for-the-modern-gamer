@@ -27,8 +27,7 @@
 | ----: | --: | -------: | ------------------------------------------------------------------------ |
 |     1 | #41 |    P1    | Actor persistence is append-only; history grows forever.                  |
 |     2 | #14 |    P3    | Two NPC interaction architectures still run in parallel (root class behind #1–#3). |
-|     3 | #47 |    P2    | Removed geometry skills leave dead wall/fault/collapse code behind.       |
-|     4 | #48 |    P2    | Full Playwright suite is red on HEAD under parallel workers; spot-checked failures pass in isolation. |
+|     3 | #48 |    P2    | Full Playwright suite is red on HEAD under parallel workers; spot-checked failures pass in isolation. |
 
 ## #41 — Actor persistence is effectively append-only
 
@@ -54,24 +53,6 @@
 Unified relationship interaction runs before several older bespoke handlers.
 
 **Fix direction:** Move all special behavior into one canonical actor interaction system, then delete legacy fallbacks.
-
-## #47 — Removed geometry skills leave dead wall/fault/collapse code behind
-
-**Status:** Confirmed  
-**Area:** Snake movement / skill migration  
-**Impact:** Dead code only (no live behavior bug)
-
-The geometry branch skills (`wallWhisper`, `masonry`, `seismicPulse`, `faultLine`, `collapseControl`, `terraShield`, `worldEater`, `ghostSkin`, `mirrorImage`) were intentionally removed from the skill catalog with refunds (`src/systems/skillMigration.ts`), but gameplay code still reads their flags:
-
-- **Still functional through items:** masonry (`equipment.masonryEnabled`), wall sense (`equipment.wallSenseRadiusBonus`), seismic pulse (`equipment.seismicPulseRadiusBonus`), invulnerability bonus (`equipment.invulnerabilityBonus`, two items). The dead removed-skill base branches OR'd alongside them are dead but harmless.
-- **Fully dead in new runs (no skill writer, no item writer):** `geometry.faultLineEnabled` → `applyFaultLine()` is unreachable; `geometry.collapseControlEnabled`/`equipment.collapseControlEnabled` → `triggerCollapseControl()` is unreachable; `geometry.canEatWalls`, `geometry.terraShield`, `traversal.ghostShield` → `tryConsumeWall()` can never succeed, so `geometry.wallEaten` → `handleWallEaten()` → `geometry.worldEaterReward` never fire. Only the Jade Katana's `equipment.wallSmiteEnabled` wall-break path remains live.
-- Legacy saves from before the removal can still carry these flags via flag-map restore, so the paths are reachable for those saves — a reason not to rip the interleaved `snakeState.ts` wall-collision branch without a save-normalization pass.
-
-**Fix direction:**
-
-- Strip the unreachable branches (`applyFaultLine`, collapse-control gate, shield/canEatWalls wall-eater chain) or restore item equivalents for the retired mechanics.
-- If stripped, normalize/remove the stale `geometry.*`/`traversal.ghostShield` flags at save load so legacy saves match new-run behavior.
-- Keep `equipment.wallSmiteEnabled` (Jade Katana) untouched — it is live and achievement-tracked.
 
 ## #48 — Full Playwright e2e suite is red on HEAD under parallel execution
 
@@ -186,4 +167,5 @@ IDs are stable and never reused. The 2026-10-05 audit pass resolved the items be
 
 Regression coverage from that pass includes quota recovery across runs, concurrent session retention, real browser New Game at quota, archived-room edits after reference collection, non-churning world iteration, masonry layer IDs/rebuilding, car substeps, and geometry-free construction round trips.
 
+- **#47 (P2) — geometry-skill wall code stripped; legacy flags normalized at load:** The geometry branch skills were removed from the catalog with refunds (`src/systems/skillMigration.ts`), but their flags still gated gameplay: `geometry.faultLineEnabled` → `applyFaultLine()`, `geometry.collapseControlEnabled` → `triggerCollapseControl()`, and the `geometry.canEatWalls`/`geometry.terraShield`/`traversal.ghostShield` → `tryConsumeWall()` → `geometry.wallEaten` → `handleWallEaten()`/`geometry.worldEaterReward` chain — unreachable in new runs (no writer exists), yet legacy saves could still carry them through flag-map restore. Stripped: `applyFaultLine`, `triggerCollapseControl`, `handleWallEaten`, and `rechargeTerraShield` (snakeGame); `tryConsumeWall` plus its per-step `geometry.wallEaten`/`geometry.terraShieldTriggered` cleanup and wall-eater branch (snakeState); the whole dead feedback chain (`ui.faultLine`, `ui.wallChomp`, `ui.collapseControl` manifest keys, scene consumers, `juice.wallChomp`/`faultLineSweep`/`collapseControl`, and the `wallChomp` e2e trace entry); and the dead geometry partners in the three surviving equipment branches — masonry OR, seismic-radius sum, and wall-sense base are now equipment-only (one source of truth). `equipment.wallSmiteEnabled` (Jade Katana) is untouched: still live, still achievement-tracked. `loadFromData` now drops `RETIRED_GEOMETRY_FLAG_KEYS` while replaying `data.flags`, so legacy saves behave exactly like new runs. Regression tests: new `src/game/__tests__/retiredGeometryWalls.test.ts` (walls stay lethal under retired flags, grace hold included; fault-line and collapse gates inert; Jade Katana smite still breaks walls; legacy flag maps stripped on load while live equipment flags survive), and the presentation/e2e feedback tests re-vechled off `ui.wallChomp` onto `ui.bombExplosion`.
 - **#33 (P0) — one authoritative persistence pipeline; legacy writers dead:** The legacy single-slot writer (`snakeGameSave`) and the V2/session pipeline were both live, so a subsystem could report a save the player's load path never reads, and `loadGameFromSession`'s `loadGame` command resolved against a slot nothing in the V2 world ever wrote. Every `AuthoritativeGameSession` now owns a canonical `SaveStore` — the injected one, or a new `MemorySaveStore` (`src/storage/MemorySaveStore.ts`, structured-clone on save and load) default — and the hidden legacy fallbacks in `save()`/`saveGame()`/`loadGame()`/`hasSave*()`/`clearSave*()` are gone; `setSavedGameData` has zero production callers. The synchronous runtime contract works off the session's checkpoint mirror (`saveGame` publishes it synchronously and queues the store write; `hasSaveSync` reads it; `clearSaveSync` nulls it and queues the store clear), while async `executeCommand` reads the store directly; both paths now bake the character-creation choices from the command payload into the checkpoint (`applySaveChoices`) and restore through one shared `applyLoadedCheckpoint` (the old async path dropped the choices). `SnakeGame.saveGame/loadGame/hasSaveFile/clearSaveFile` survive only as the legacy compatibility adapter (`legacySaveAdapter.test.ts`), and `saveManager.ts` is migration-only. `SaveManagerV2` folds any leftover `snakeGameSave` payload into a `legacy-snakeGameSave` session on first list and removes the key, so pre-migration runs stay loadable. The pause-menu load (`loadGameFromSession`) reads back through `saveManagerV2.loadLatestSaveForRun(currentSessionId)` — the newest save of the current run, falling back to the most recent session — so the SAVE button and the load menu can never disagree; multiplayer keeps the authoritative command path. Regression tests: new `src/session/__tests__/savePipeline.test.ts` (legacy slot stays dead across all three save paths; sync round trip; command choices baked into the stored checkpoint; cross-session restore through a shared store; store-honest has/clear), new `src/storage/__tests__/memorySaveStore.test.ts` (clone isolation, slot independence), and additions to `src/game/__tests__/saveManagerV2.test.ts` (`loadLatestSaveForRun` run-preference and fallbacks, null case, legacy single-slot fold). Existing contracts pass untouched: `localGameSession.test.ts`, `legacySaveAdapter.test.ts`, `authoritativeTransport.test.ts`, `saveWorldDeterminism.test.ts`.

@@ -385,8 +385,6 @@ export class SnakeState {
     delete this.flags['internal.lastRemovedTail'];
     delete this.flags['internal.lastSelfCollision'];
     delete this.flags['ui.swimSplash'];
-    delete this.flags['geometry.wallEaten'];
-    delete this.flags['geometry.terraShieldTriggered'];
 
     let head = this.applyDisorientationDrift(addVectors(this.body[0], this.direction));
 
@@ -478,8 +476,6 @@ export class SnakeState {
         }
         this.flags['equipment.wallSmiteEnabled'] = undefined;
         this.flags['achievement.jadeKatanaWallSmite'] = { roomId: this.roomId };
-      } else if (this.tryConsumeWall(finalizedRoom, finalLocalHeadX, finalLocalHeadY, head)) {
-        this.flags['geometry.wallEaten'] = { x: head.x, y: head.y, roomId: this.roomId };
       } else {
         this.markDeathPosition(head, this.roomId, { x: finalLocalHeadX, y: finalLocalHeadY }, tile);
         return { status: 'dead', reason: 'wall' };
@@ -815,62 +811,6 @@ export class SnakeState {
     const roomY = Math.floor(position.y / this.grid.rows);
     const [, , roomZ = 0] = this.parseRoomCoordinates(this.roomId);
     return `${roomX},${roomY},${roomZ}`;
-  }
-
-  private tryConsumeWall(
-    room: RoomSnapshot,
-    localX: number,
-    localY: number,
-    head: Vector2Like,
-  ): boolean {
-    void head;
-    const canEatWalls = Boolean(this.flags['geometry.canEatWalls']);
-    const shieldState = this.flags['geometry.terraShield'] as
-      | { charges: number; max?: number; recharge?: number }
-      | undefined;
-    const traversalShield = this.flags['traversal.ghostShield'] as { charges?: number } | undefined;
-
-    let usingShield = false;
-
-    if (!canEatWalls) {
-      const traversalCharges = traversalShield?.charges ?? 0;
-      if (traversalCharges > 0) {
-        const nextTraversal = {
-          ...traversalShield,
-          charges: Math.max(0, traversalCharges - 1),
-        };
-        this.flags['traversal.ghostShield'] = nextTraversal;
-        const [roomX, roomY] = this.parseRoomCoordinates(this.roomId);
-        const worldX = roomX * this.grid.cols + localX;
-        const worldY = roomY * this.grid.rows + localY;
-        this.flags['traversal.ghostShieldTriggered'] = {
-          x: worldX,
-          y: worldY,
-          roomId: this.roomId,
-        };
-        usingShield = true;
-      } else {
-        const charges = shieldState?.charges ?? 0;
-        if (charges <= 0) {
-          return false;
-        }
-        const max = shieldState?.max ?? charges;
-        const nextShield = {
-          charges: Math.max(0, charges - 1),
-          max,
-          recharge: shieldState?.recharge,
-        };
-        this.flags['geometry.terraShield'] = nextShield;
-        const [roomX, roomY] = this.parseRoomCoordinates(this.roomId);
-        const worldX = roomX * this.grid.cols + localX;
-        const worldY = roomY * this.grid.rows + localY;
-        this.flags['geometry.terraShieldTriggered'] = { x: worldX, y: worldY, roomId: this.roomId };
-        usingShield = true;
-      }
-    }
-
-    this.clearWallTile(room, localX, localY);
-    return canEatWalls || usingShield;
   }
 
   private clearWallTile(room: RoomSnapshot, localX: number, localY: number): void {

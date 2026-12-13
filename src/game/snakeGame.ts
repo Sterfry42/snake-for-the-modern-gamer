@@ -102,7 +102,6 @@ import {
 import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
-  getPositiveChargeCount,
   getUnifiedInvulnerabilityTicks as getUnifiedProtectionTicks,
   hasCollisionInvulnerability,
 } from '../systems/protection.js';
@@ -1253,6 +1252,26 @@ interface CollisionEntityDebug {
 
 const POST_DEATH_INVULNERABILITY_TICKS = 30;
 const HOUSE_ROOM_ID = '0,-1,0';
+/**
+ * Bounty #47: flags from the retired geometry-branch skills. Legacy saves
+ * written before the removal can still carry them; loadFromData strips them
+ * so old runs behave exactly like new ones. The wise old snake remembers
+ * every wall — and politely unremembers these.
+ */
+const RETIRED_GEOMETRY_FLAG_KEYS = new Set([
+  'geometry.faultLineEnabled',
+  'geometry.collapseControlEnabled',
+  'geometry.canEatWalls',
+  'geometry.terraShield',
+  'geometry.terraShieldTriggered',
+  'geometry.wallEaten',
+  'geometry.worldEaterReward',
+  'geometry.wallSenseRadius',
+  'geometry.seismicPulseRadius',
+  'geometry.masonryEnabled',
+  'traversal.ghostShield',
+  'traversal.ghostShieldTriggered',
+]);
 const LARGE_TOWN_QUEST_IDS = new Set([
   'tax-collector-future-body',
   'green-purchase',
@@ -3307,27 +3326,13 @@ export class SnakeGame implements QuestRuntime {
     const lastTail = this.getFlag<{ x: number; y: number; roomId?: string }>(
       'internal.lastRemovedTail',
     );
-    if (
-      lastTail &&
-      (this.getFlag<boolean>('geometry.masonryEnabled') ||
-        this.getFlag<boolean>('equipment.masonryEnabled'))
-    ) {
+    if (lastTail && this.getFlag<boolean>('equipment.masonryEnabled')) {
       this.applyMasonry(lastTail, updatedSnake, roomsChanged);
     }
     this.setFlag('internal.lastRemovedTail', undefined);
 
-    const wallEaten = this.getFlag<{ x: number; y: number; roomId: string }>('geometry.wallEaten');
-    if (wallEaten) {
-      this.handleWallEaten(wallEaten, roomsChanged);
-      this.setFlag('geometry.wallEaten', undefined);
-    }
-
     if (currentHead) {
       this.stepFootballs(currentHead, roomsChanged);
-    }
-
-    if (this.getFlag<boolean>('geometry.faultLineEnabled') && currentHead) {
-      this.applyFaultLine(currentHead, roomsChanged);
     }
 
     // UI: Wall graze — spark if moving adjacent to a wall in move direction
@@ -3534,20 +3539,10 @@ export class SnakeGame implements QuestRuntime {
         appleSnapshot = spawn.snapshot;
       }
 
-      const seismicRadius =
-        (this.getFlag<number>('geometry.seismicPulseRadius') ?? 0) +
-        (this.getFlag<number>('equipment.seismicPulseRadiusBonus') ?? 0);
+      const seismicRadius = this.getFlag<number>('equipment.seismicPulseRadiusBonus') ?? 0;
       if (seismicRadius > 0 && currentHead) {
         this.triggerSeismicPulse(currentHead, seismicRadius, roomsChanged);
       }
-      if (
-        (this.getFlag<boolean>('geometry.collapseControlEnabled') ||
-          this.getFlag<boolean>('equipment.collapseControlEnabled')) &&
-        currentHead
-      ) {
-        this.triggerCollapseControl(currentHead, updatedSnake, roomsChanged);
-      }
-      this.rechargeTerraShield();
       this.handleFortitudeOnApple();
       this.handleGrowthOnApple(roomsChanged);
       getDebugBus()?.emit({
@@ -4722,16 +4717,9 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canSurviveWallStep(): boolean {
-    if (
-      hasCollisionInvulnerability(this.snake.flags) ||
-      this.getFlag<boolean>('equipment.wallSmiteEnabled') ||
-      this.getFlag<boolean>('geometry.canEatWalls')
-    ) {
-      return true;
-    }
     return (
-      getPositiveChargeCount(this.snake.flags, 'geometry.terraShield') > 0 ||
-      getPositiveChargeCount(this.snake.flags, 'traversal.ghostShield') > 0
+      hasCollisionInvulnerability(this.snake.flags) ||
+      this.getFlag<boolean>('equipment.wallSmiteEnabled') === true
     );
   }
 
@@ -28977,7 +28965,7 @@ export class SnakeGame implements QuestRuntime {
       }
 
       for (const [key, value] of Object.entries(data.flags ?? {})) {
-        if (value !== undefined) {
+        if (value !== undefined && !RETIRED_GEOMETRY_FLAG_KEYS.has(key)) {
           this.setFlag(key, value);
         }
       }
@@ -33366,33 +33354,6 @@ export class SnakeGame implements QuestRuntime {
     return tile === '#' || tile === '%';
   }
 
-  private applyFaultLine(head: Vector2Like, roomsChanged: Set<string>): void {
-    const info = this.resolveRoomPosition(head);
-    if (!info) {
-      return;
-    }
-    const { roomId, localY } = info;
-    const room = this.world.getRoom(roomId);
-    const row = room.layout[localY];
-    if (!row) {
-      return;
-    }
-    const chars = row.split('');
-    let changed = false;
-    for (let x = 0; x < chars.length; x++) {
-      if (chars[x] === '#') {
-        chars[x] = '.';
-        changed = true;
-      }
-    }
-    if (changed) {
-      room.layout[localY] = chars.join('');
-      roomsChanged.add(roomId);
-      // UI: horizontal sweep at the affected row
-      this.setFlag('ui.faultLine', { roomId, y: localY });
-    }
-  }
-
   private triggerSeismicPulse(head: Vector2Like, radius: number, roomsChanged: Set<string>): void {
     if (radius <= 0) {
       return;
@@ -33430,93 +33391,6 @@ export class SnakeGame implements QuestRuntime {
       // UI: seismic pulse burst at head position
       this.setFlag('ui.seismicPulse', { x: head.x, y: head.y, roomId, radius });
     }
-  }
-
-  private triggerCollapseControl(
-    head: Vector2Like,
-    snake: readonly Vector2Like[],
-    roomsChanged: Set<string>,
-  ): void {
-    const info = this.resolveRoomPosition(head);
-    if (!info) {
-      return;
-    }
-    const { roomId, localX, localY } = info;
-    const room = this.world.getRoom(roomId);
-    const offsets: Vector2Like[] = [
-      { x: 1, y: 0 },
-      { x: -1, y: 0 },
-      { x: 0, y: 1 },
-      { x: 0, y: -1 },
-    ];
-    let changed = false;
-    for (const offset of offsets) {
-      const targetX = localX + offset.x;
-      const targetY = localY + offset.y;
-      const worldPos = { x: head.x + offset.x, y: head.y + offset.y };
-      if (
-        targetX < 0 ||
-        targetX >= this.config.grid.cols ||
-        targetY < 0 ||
-        targetY >= this.config.grid.rows ||
-        this.isSnakeOccupying(worldPos, snake)
-      ) {
-        continue;
-      }
-      const tile = room.layout[targetY]?.[targetX];
-      if (!tile || tile === '#' || tile === 'H') {
-        continue;
-      }
-      if (room.apple && room.apple.x === targetX && room.apple.y === targetY) {
-        this.world.setApple(roomId, undefined);
-      }
-      if (this.setRoomTile(roomId, targetX, targetY, '#')) {
-        changed = true;
-      }
-    }
-    if (changed) {
-      roomsChanged.add(roomId);
-      // UI: construction sparks at head
-      this.setFlag('ui.collapseControl', { x: head.x, y: head.y, roomId });
-    }
-  }
-
-  private handleWallEaten(
-    info: { x: number; y: number; roomId: string },
-    roomsChanged: Set<string>,
-  ): void {
-    roomsChanged.add(info.roomId);
-    const reward = this.getFlag<{ score?: number; growth?: number }>('geometry.worldEaterReward');
-    const bonusScore = reward?.score ?? 1;
-    const bonusGrowth = reward?.growth ?? 0;
-    if (bonusScore !== 0) {
-      this.addScore(bonusScore, 'worldEater');
-    }
-    if (bonusGrowth > 0) {
-      this.snake.grow(bonusGrowth);
-    }
-    // UI: debris burst
-    this.setFlag('ui.wallChomp', { x: info.x, y: info.y, roomId: info.roomId });
-  }
-
-  private rechargeTerraShield(): void {
-    const shield = this.getFlag<{ charges: number; max?: number; recharge?: number }>(
-      'geometry.terraShield',
-    );
-    if (!shield) {
-      return;
-    }
-    const max = shield.max ?? shield.charges;
-    if (shield.charges >= max) {
-      return;
-    }
-    const recharge = shield.recharge ?? 1;
-    const updated = {
-      charges: Math.min(max, shield.charges + recharge),
-      max,
-      recharge,
-    };
-    this.setFlag('geometry.terraShield', updated);
   }
 
   resolveRoomPosition(position: { x: number; y: number; roomId?: string }): {

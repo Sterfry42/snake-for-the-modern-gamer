@@ -4738,7 +4738,6 @@ export default class SnakeScene extends Phaser.Scene {
       'roomTransition',
       'wandererApproach',
       'archaeologySwap',
-      'wallChomp',
       'bombExplosion',
       'questOffered',
       'questAccepted',
@@ -13378,13 +13377,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('ui.seismicPulse', undefined);
     }
 
-    const collapse = this.getFlag<{ x: number; y: number; roomId: string }>('ui.collapseControl');
-    if (collapse) {
-      const world = this.tileToWorldInRoom({ x: collapse.x, y: collapse.y }, collapse.roomId);
-      this.juice.collapseControl(world.x, world.y);
-      this.setFlag('ui.collapseControl', undefined);
-    }
-
     // Track newly created masonry blocks for crumbling animation
     const masonryCreated = this.getFlag<{ x: number; y: number; roomId: string }>(
       'ui.masonryBlockCreated',
@@ -13413,13 +13405,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('ui.caveTransition', undefined);
     }
 
-    const chomp = this.getFlag<{ x: number; y: number; roomId: string }>('ui.wallChomp');
-    if (chomp) {
-      const world = this.tileToWorldInRoom({ x: chomp.x, y: chomp.y }, chomp.roomId);
-      this.juice.wallChomp(world.x, world.y);
-      this.setFlag('ui.wallChomp', undefined);
-    }
-
     const bombExplosion = this.getFlag<{
       x: number;
       y: number;
@@ -13440,16 +13425,6 @@ export default class SnakeScene extends Phaser.Scene {
       const drowning = this.getFlag<{ ratio?: number }>('ui.drowning');
       if (drowning) this.juice.drowningWarning(Number(drowning.ratio ?? 0));
       this.setFlag('ui.swimSplash', undefined);
-    }
-
-    const fault = this.getFlag<{ roomId: string; y: number }>('ui.faultLine');
-    if (fault) {
-      const cell = this.grid.cell;
-      const y = fault.y * cell + cell / 2;
-      const x1 = cell / 2;
-      const x2 = this.grid.cols * cell - cell / 2;
-      this.juice.faultLineSweep(x1, y, x2);
-      this.setFlag('ui.faultLine', undefined);
     }
 
     // Turn skid dust
@@ -14201,9 +14176,10 @@ export default class SnakeScene extends Phaser.Scene {
       }
     }
     const placedAlchemyStation = this.snakeGame.getAlchemyState().placedStation;
-    const baseSense = this.getFlag<number>('geometry.wallSenseRadius') ?? 0;
-    const equipSense = this.getFlag<number>('equipment.wallSenseRadiusBonus') ?? 0;
-    const wallSenseRadius = Math.max(0, baseSense + equipSense);
+    const wallSenseRadius = Math.max(
+      0,
+      this.getFlag<number>('equipment.wallSenseRadiusBonus') ?? 0,
+    );
     const pActive = this.getFlag<{ kind: string; remaining: number; total?: number }>(
       'powerup.active',
     );
