@@ -74,8 +74,22 @@ export function generateCave(args: {
 
   if (zone && zones) {
     // Wide connected chambers. Preserve the original entrance and the deep exit only.
-    room.portals = expeditionPortals(instanceId, zone, zones, grid.cols, grid.rows);
-    for (const portal of room.portals) setTile(layout, portal.x, portal.y, 'H');
+    if (templateId === 'undergroundRacetrack') {
+      const cx = Math.floor(grid.cols / 2);
+      const cy = Math.floor(grid.rows / 2);
+      // Nine-tile openings allow rotated three-tile car hulls to cross continuously.
+      for (let offset = -4; offset <= 4; offset++) {
+        if (zone.exits.north) setTile(layout, cx + offset, 0, '.');
+        if (zone.exits.south) setTile(layout, cx + offset, grid.rows - 1, '.');
+        if (zone.exits.west) setTile(layout, 0, cy + offset, '.');
+        if (zone.exits.east) setTile(layout, grid.cols - 1, cy + offset, '.');
+      }
+      room.backgroundColor = 0x38343a;
+      room.wallColor = 0x65515a;
+    } else {
+      room.portals = expeditionPortals(instanceId, zone, zones, grid.cols, grid.rows);
+      for (const portal of room.portals) setTile(layout, portal.x, portal.y, 'H');
+    }
     // Decorative side pillars stay away from all traversal lanes.
     for (const x of [4, grid.cols - 5]) {
       for (const y of [4, grid.rows - 7]) setTile(layout, x, y, '#');

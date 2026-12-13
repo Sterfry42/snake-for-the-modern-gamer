@@ -573,6 +573,10 @@ export class WorldService {
         worldConfig: this.generatorWorldConfig,
         worldSeed: this.worldSeed,
       });
+      for (const entrance of room.caveEntrances ?? []) {
+        const saved = this.caveSaves.get(entrance.caveId);
+        if (saved) { entrance.templateId = saved.templateId; entrance.collapsed = saved.state === 'collapsed'; }
+      }
       for (const save of this.caveSaves.values()) this.applySecondaryCaveEntrance(room, save);
       // Register Jade Peak rooms for bullet train destination pool
       if (room.biomeId === 'jade-peak-province') {
@@ -741,6 +745,7 @@ export class WorldService {
     const entrance = parent?.caveEntrances?.find((entry) => entry.caveId === save.id);
     if (entrance) {
       entrance.collapsed = save.state === 'collapsed';
+      entrance.templateId = save.templateId;
     }
   }
 
@@ -1793,7 +1798,7 @@ function parseCaveRoomId(
   const parts = caveId.split(':');
   return {
     parentRoomId: parts[1] || '0,0,0',
-    templateId: savedTemplateId ?? 'simpleTreasure',
+    templateId: savedTemplateId ?? (caveId.endsWith(':track') ? 'undergroundRacetrack' : 'simpleTreasure'),
   };
 }
 

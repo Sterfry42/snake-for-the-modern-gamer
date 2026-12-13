@@ -18,6 +18,7 @@ import { isSolidTile } from '../world/tiles.js';
 import { getSafeZoneRules } from '../world/safeZones.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { racetrackNeighbor } from '../world/subworldAddress.js';
 
 export interface SnakeStepOutcome {
   status: 'alive' | 'dead';
@@ -409,17 +410,28 @@ export class SnakeState {
         localHeadX >= this.grid.cols ||
         localHeadY >= this.grid.rows
       ) {
-        this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
-        return { status: 'dead', reason: 'wall' };
+        const dx = Math.floor(localHeadX / this.grid.cols);
+        const dy = Math.floor(localHeadY / this.grid.rows);
+        const next = racetrackNeighbor(this.roomId, dx, dy);
+        if (!next) {
+          this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
+          return { status: 'dead', reason: 'wall' };
+        }
+        localHeadX -= dx * this.grid.cols;
+        localHeadY -= dy * this.grid.rows;
+        head = { x: localHeadX, y: localHeadY };
+        this.roomId = next;
+        roomChanged = true;
+        portalTransition = true;
       }
     }
     // A failed entrance must never commit a head or tail movement.
-    const traversal = deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
+    const traversal = portalTransition ? undefined : deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
     if (traversal) {
       if (traversal === 'blocked') this.commitQueuedDirectionWithoutMoving();
       return { status: 'alive', appleEaten: false, traversal };
     }
-    const portal = currentRoom.layer
+    const portal = currentRoom.layer || portalTransition
       ? undefined
       : currentRoom.portals.find((p) => p.x === localHeadX && p.y === localHeadY);
     if (portal) {

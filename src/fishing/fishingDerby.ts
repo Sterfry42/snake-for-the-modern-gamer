@@ -1,4 +1,5 @@
 import type { WildernessResident } from '../world/wildernessCamp.js';
+import { contestRemainingMs } from '../world/timedContest.js';
 
 export const FISHING_DERBY_QUEST_ID = 'fishing-derby';
 export const FISHING_DERBY_FLAG = 'fishing.derby';
@@ -29,7 +30,7 @@ export function startFishingDerby(
 }
 
 export function derbyRemainingMs(derby: FishingDerby, nowMs: number): number {
-  return Math.max(0, FISHING_DERBY_DURATION_MS - Math.max(0, nowMs - derby.startedAtMs));
+  return contestRemainingMs(derby.startedAtMs, FISHING_DERBY_DURATION_MS, nowMs);
 }
 
 export function derbyStandings(derby: FishingDerby, nowMs: number) {

@@ -592,6 +592,8 @@ import {
 import type { CaveRuntimeState, CaveSaveState } from '../caves/caveTypes.js';
 import { isCaveRoomId } from '../caves/caveGenerator.js';
 import { CaveRuntime, type CaveDwellerRewardResult } from '../caves/caveRuntime.js';
+import { racetrackAddress } from '../world/subworldAddress.js';
+import { UNDERGROUND_RACE_FLAG, UNDERGROUND_RACE_LAPS, raceRoomCrossing, raceStandings, expireRace, type UndergroundRace } from '../vehicles/undergroundRace.js';
 import {
   LAYER_ENTRANCE_TILE,
   LAYER_EXIT_TILE,
@@ -7249,6 +7251,7 @@ export class SnakeGame implements QuestRuntime {
     if (previousRoomId === newRoomId) {
       return;
     }
+    this.recordUndergroundRaceTransition(previousRoomId, newRoomId, context.mode);
     this.finishAmbientEncounter(previousRoomId);
     this.recordEncounterRoomDeparture(previousRoomId);
     this.setFlag('npc.encounter.travelCount', Number(this.getFlag<number>('npc.encounter.travelCount') ?? 0) + 1);
@@ -20396,7 +20399,7 @@ export class SnakeGame implements QuestRuntime {
         car &&
         car.kind !== 'helicopter' &&
         car.health > 0 &&
-        vehicleRoomDistance(roomId, car.roomId) <= 2
+        (vehicleRoomDistance(roomId, car.roomId) <= 2 || Boolean(racetrackAddress(roomId) && racetrackAddress(roomId)?.instanceId === racetrackAddress(car.roomId)?.instanceId))
       ) {
         candidates.push({ car, roomId: car.roomId });
       }
@@ -23283,7 +23286,44 @@ export class SnakeGame implements QuestRuntime {
     if (next !== derby) this.setFlag(FISHING_DERBY_FLAG, next);
   }
 
+  private recordUndergroundRaceTransition(from: string, to: string, mode: 'snake' | 'vehicle'): void {
+    const address = racetrackAddress(from);
+    const prior = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
+    if (!address && !prior) return;
+    const car = this.getFlag<DrivingCarState>('vehicle.active');
+    const now = Number(this.getFlag('timeMs') ?? 0);
+    if (mode !== 'vehicle' || !car || car.kind === 'helicopter') {
+      if (prior && !prior.result) this.setFlag(UNDERGROUND_RACE_FLAG, { ...prior, result: 'lost' });
+      return;
+    }
+    const next = raceRoomCrossing(prior, from, to, car.id, now);
+    if (!next || next === prior) return;
+    this.setFlag(UNDERGROUND_RACE_FLAG, next);
+    const standings = raceStandings(next, now);
+    if (next.result === 'won') {
+      const rewarded = this.getFlag<string[]>('caves.raceRewarded') ?? [];
+      const award = !rewarded.includes(next.instanceId);
+      if (award) {
+        this.addScore(500);
+        this.setFlag('caves.raceRewarded', [...rewarded, next.instanceId]);
+      }
+      this.setFlag('ui.questInteraction', { message: `Underground Grand Prix: FIRST PLACE! ${(next.elapsedMs! / 1000).toFixed(1)}s${award ? ' · +500 score' : ''}` });
+    } else if (next.result === 'lost') {
+      this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: race lost or wrong checkpoint.' });
+    } else {
+      this.setFlag('ui.questInteraction', { message: `Underground Grand Prix · ${standings.find((entry) => entry.name === 'You')!.laps}/${UNDERGROUND_RACE_LAPS} laps · ${standings.map((entry) => `${entry.name}: ${entry.laps}`).join(' | ')}` });
+    }
+  }
+
   tickFishingDerby(nowMs: number): void {
+    const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
+    if (race && !race.result) {
+      const next = expireRace(race, nowMs);
+      if (next !== race) {
+        this.setFlag(UNDERGROUND_RACE_FLAG, next);
+        this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: time expired.' });
+      }
+    }
     const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
     if (!derby || derby.result) return;
     const next = finishFishingDerby(derby, nowMs);
@@ -29184,6 +29224,9 @@ export class SnakeGame implements QuestRuntime {
       'starforged.wallSenseBonus',
       'artifacts.run',
       'caves.save',
+      'caves.active',
+      UNDERGROUND_RACE_FLAG,
+      'caves.raceRewarded',
       'layers.active',
       'minecraft.save',
       'fishing.caughtFish',

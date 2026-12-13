@@ -9,6 +9,7 @@ import type { AppleService } from '../apples/appleService.js';
 import type { AppleSnapshot } from '../apples/types.js';
 import type { Vector2Like } from '../core/math.js';
 import { getItem } from '../inventory/itemRegistry.js';
+import { createParkedCar } from '../vehicles/car.js';
 import type { InventorySystem } from '../inventory/inventory.js';
 import type { EnemyManager } from '../systems/enemies.js';
 import type { SnakeState } from '../systems/snakeState.js';
@@ -396,12 +397,19 @@ export class CaveRuntime {
       this.context.setFlag('ui.questInteraction', { message: 'The cave has collapsed.' });
       return;
     }
+    const issueRaceCar = save.templateId === 'undergroundRacetrack' && !save.raceCarIssued;
+    if (issueRaceCar) save.raceCarIssued = true;
     save.state = 'active';
     this.writeCaveSave(save);
     world.setCaveSave(save);
     const entryRoomId = entrance.entryRoomId ?? entrance.caveId;
     const caveRoom = world.getRoom(entryRoomId);
     const grid = this.context.getGrid();
+    if (issueRaceCar) {
+      const car = createParkedCar(`${save.id}:loaner`, { x: Math.floor(grid.cols / 2) + 4, y: Math.floor(grid.rows / 2) + 2 });
+      caveRoom.cars = [...(caveRoom.cars ?? []), car];
+      world.noteCarParked(caveRoom.id, car);
+    }
     const spawn = caveRoom.cave?.spawn ?? {
       x: Math.floor(grid.cols / 2),
       y: grid.rows - 3,
@@ -435,7 +443,7 @@ export class CaveRuntime {
     }
     this.context.setFlag('caves.active', runtime);
     this.context.setFlag('traversal.manualResumePending', true);
-    this.context.setFlag('ui.questInteraction', { message: 'You descend into the cave.' });
+    this.context.setFlag('ui.questInteraction', { message: entrance.templateId === 'undergroundRacetrack' ? 'Underground Racetrack! Board the loaner and drive east to start a three-lap race.' : 'You descend into the cave.' });
     roomsChanged.add(parentRoomId);
     roomsChanged.add(entryRoomId);
   }

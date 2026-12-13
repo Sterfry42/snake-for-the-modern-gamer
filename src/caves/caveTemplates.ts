@@ -16,6 +16,7 @@ export const CAVE_TEMPLATE_TABLE: Array<{ id: CaveTemplateId; weight: number }> 
   { id: 'windingCavern', weight: 1 },
   { id: 'deepPassage', weight: 0.35 },
   { id: 'crystalLabyrinth', weight: 0.7 },
+  { id: 'undergroundRacetrack', weight: 0.8 },
 ];
 
 export const CAVE_STRUCTURE_TABLE = [
@@ -161,6 +162,10 @@ export const CAVE_TEMPLATES: Record<CaveTemplateId, CaveTemplate> = {
     exitMode: 'rewardClaimed',
     rewardTableId: 'caveBadProbability',
     structureTableId: 'shrine',
+  },
+  undergroundRacetrack: {
+    id: 'undergroundRacetrack', label: 'Underground Racetrack', category: 'structure',
+    layoutId: 'expedition', boundaryMode: 'solidWalls', exitMode: 'manual',
   },
   windingCavern: {
     id: 'windingCavern', label: 'Winding Cavern', category: 'structure',

@@ -18,7 +18,8 @@ export type CaveTemplateId =
   | 'fossilDigSite'
   | 'windingCavern'
   | 'deepPassage'
-  | 'crystalLabyrinth';
+  | 'crystalLabyrinth'
+  | 'undergroundRacetrack';
 
 export type CaveLayoutId =
   | 'appleRush'
@@ -104,6 +105,7 @@ export interface CaveInstanceSaveData {
   rewardClaimed: boolean;
   discoveredZones: string[];
   originReturnPosition?: Vector2Like;
+  raceCarIssued?: boolean;
   secondaryEntrance?: { roomId: string; position: Vector2Like; entryRoomId: string };
 }
 

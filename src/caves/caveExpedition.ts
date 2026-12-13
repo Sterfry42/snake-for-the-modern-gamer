@@ -1,11 +1,12 @@
 import type { Vector2Like } from '../core/math.js';
 import { formatRoomId, parseCoordinateRoomId } from '../world/roomAddress.js';
-import { localRoomKey, subworldRoomId, type LocalRoomCoordinate } from '../world/subworldAddress.js';
+import { localRoomKey, subworldRoomId, RACETRACK_ROUTE, type LocalRoomCoordinate } from '../world/subworldAddress.js';
 import type { PortalConfig } from '../world/types.js';
 import type { CaveDirection, CaveTemplateId, CaveZone } from './caveTypes.js';
 
 const origin: LocalRoomCoordinate = { x: 0, y: 0, z: 0 };
 const routes: Partial<Record<CaveTemplateId, LocalRoomCoordinate[]>> = {
+  undergroundRacetrack: [...RACETRACK_ROUTE],
   windingCavern: [origin, { x: 0, y: -1, z: 0 }, { x: 1, y: -1, z: 0 }, { x: 1, y: -2, z: 0 }],
   deepPassage: Array.from({ length: 6 }, (_, i) => ({ x: 0, y: 0, z: -i })),
   crystalLabyrinth: [
@@ -36,7 +37,14 @@ export function expeditionZones(template: CaveTemplateId): Record<string, CaveZo
       const target = localRoomKey({
         x: zone.localCoord.x + offset.x, y: zone.localCoord.y + offset.y, z: zone.localCoord.z + offset.z,
       });
-      if (zones[target]) zone.exits[direction] = target;
+      if (zones[target]) {
+        if (template === 'undergroundRacetrack') {
+          const i = route.findIndex((point) => localRoomKey(point) === zone.id);
+          const j = route.findIndex((point) => localRoomKey(point) === target);
+          if (Math.abs(i - j) !== 1 && Math.abs(i - j) !== route.length - 1) continue;
+        }
+        zone.exits[direction] = target;
+      }
     }
   }
   return zones;

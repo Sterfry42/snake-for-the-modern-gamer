@@ -30,3 +30,26 @@ export interface SubworldLink {
 export function findSubworldLink(links: readonly SubworldLink[] | undefined, x: number, y: number): SubworldLink | undefined {
   return links?.find((link) => link.from.x === x && link.from.y === y);
 }
+
+/** A circuit is a bounded local road network, not a set of overworld coordinates. */
+export const RACETRACK_ROUTE: readonly LocalRoomCoordinate[] = [
+  { x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 0 }, { x: 2, y: 0, z: 0 },
+  { x: 2, y: 1, z: 0 }, { x: 1, y: 1, z: 0 }, { x: 0, y: 1, z: 0 },
+];
+export function racetrackAddress(roomId: string): SubworldRoomAddress | undefined {
+  const address = parseSubworldRoomId(roomId);
+  return address?.instanceId.endsWith(':track') &&
+    RACETRACK_ROUTE.some((local) => localRoomKey(local) === localRoomKey(address.local))
+    ? address : undefined;
+}
+export function racetrackNeighbor(roomId: string, dx: number, dy: number): string | undefined {
+  const address = racetrackAddress(roomId);
+  if (!address) return undefined;
+  if (!dx && !dy) return roomId;
+  if (Math.abs(dx) + Math.abs(dy) !== 1) return undefined;
+  const index = RACETRACK_ROUTE.findIndex((point) => localRoomKey(point) === localRoomKey(address.local));
+  const length = RACETRACK_ROUTE.length;
+  const neighbors = [RACETRACK_ROUTE[(index + 1) % length]!, RACETRACK_ROUTE[(index + length - 1) % length]!];
+  const target = neighbors.find((point) => point.x === address.local.x + dx && point.y === address.local.y + dy);
+  return target ? subworldRoomId(address.instanceId, target) : undefined;
+}
