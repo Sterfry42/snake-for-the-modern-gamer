@@ -70,6 +70,23 @@ export class SpellbookService {
     return { ok: true, spell };
   }
 
+  /** Selecting a known spell equips it, replacing the active spell if capacity is full. */
+  selectForCasting(spellId: string): boolean {
+    if (!this.knows(spellId) || this.getCapacity() < 1) return false;
+    const loadout = this.getLoadoutIds();
+    if (!loadout.includes(spellId)) {
+      const next = [...loadout];
+      if (next.length >= this.getCapacity()) {
+        const current = this.getCurrentSpellId();
+        const index = current ? next.indexOf(current) : 0;
+        next[Math.max(0, index)] = spellId;
+      } else next.push(spellId);
+      this.saveLoadout(next);
+    }
+    this.bindCurrentSpell(spellId);
+    return true;
+  }
+
   unequip(spellId: string): void {
     const wasCurrent = this.getCurrentSpellId() === spellId;
     const nextLoadout = this.getLoadoutIds().filter((id) => id !== spellId);

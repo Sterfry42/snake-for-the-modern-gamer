@@ -137,6 +137,17 @@ describe('summon rat familiar action slot', () => {
     expect(controller.getBound('q')).toBe('arcane-pulse');
   });
 
+  it('exposes and casts a learned registry spell outside the legacy catalog', () => {
+    const { runtime, flags } = makeRuntime();
+    flags.set('arcane.spellbook.known', ['firebolt']);
+    flags.set('arcane.spellbook.loadout', ['firebolt']);
+    const controller = new ActionSlotController(runtime);
+    expect(controller.getSpellAbilityViews().find((view) => view.id === 'firebolt')?.canBind).toBe(true);
+    expect(controller.bind('q', 'firebolt').ok).toBe(true);
+    expect(controller.use('q').ok).toBe(true);
+    expect(runtime.tryCastSpell).toHaveBeenCalledWith('firebolt');
+  });
+
   it('keeps non-spell commands out of the Spellbook view', () => {
     const { runtime, stats, flags } = makeRuntime();
     stats.arcanePulseUnlocked = true;

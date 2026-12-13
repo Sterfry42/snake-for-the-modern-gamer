@@ -50,6 +50,7 @@ export class SkillTreeManager implements SkillTreeRuntime {
       knowsSpell: (spellId) => this.system.knowsSpell(spellId),
       isSpellLoaded: (spellId) => this.system.isSpellLoaded(spellId),
       getFirstLoadedSpellId: () => this.system.getFirstLoadedSpellId(),
+      selectSpellForCasting: (spellId) => this.system.selectSpellForCasting(spellId),
       tryCastSpell: (spellId) => this.system.tryCastSpell(spellId),
       tryCastArcanePulse: () => this.system.tryCastArcanePulse(),
       getArcanePulseCost: () => this.system.getArcanePulseCost(),
