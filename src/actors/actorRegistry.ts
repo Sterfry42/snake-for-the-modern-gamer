@@ -750,6 +750,7 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
     mood: existing.mood,
     needs: existing.needs,
     opinions: { ...incoming.opinions, ...existing.opinions },
+    datingContribution: existing.datingContribution ?? incoming.datingContribution,
     relationships:
       existing.relationships.length > 0 ? existing.relationships : incoming.relationships,
     memory: existing.memory.length > 0 ? existing.memory : incoming.memory,

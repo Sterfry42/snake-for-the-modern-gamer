@@ -442,6 +442,8 @@ export interface Actor {
   mood: ActorMood;
   needs: ActorNeeds;
   opinions: Record<string, ActorOpinion>;
+  /** Last applied dating score contribution, so unrelated world opinions are never reset. */
+  datingContribution?: Omit<ActorOpinion, 'targetId' | 'debt'>;
   relationships: ActorSocialLink[];
   memory: ActorMemory[];
   health?: ActorHealth;

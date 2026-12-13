@@ -10354,7 +10354,9 @@ export class SnakeGame implements QuestRuntime {
       this.consumeLivingActor(actor, receipt);
       this.healPlayer(1);
       this.addScore(6);
-      if (!this.isRaccoonMode()) this.snake.grow(5);
+      if (this.isRaccoonMode()) this.addRaccoonWeight(5);
+      else this.snake.grow(5);
+      this.noteBanditRaidDefeat(receipt, true);
       this.setFlag('achievement.enemyDefeated', { enemyId: receipt.id, method: 'eaten' });
       this.applyModernRunEvent({ kind: 'enemy', roomId, humanoid: true });
       const relationshipId = typeof actor.flags.relationshipId === 'string' ? actor.flags.relationshipId : undefined;
@@ -12781,7 +12783,7 @@ export class SnakeGame implements QuestRuntime {
     if (
       !actor?.presence ||
       actor.presence.roomId !== this.snake.currentRoomId ||
-      actor.health?.state === 'dead' ||
+      !actorIsHostileToPlayer(actor, this.localPlayerId) ||
       !head ||
       !this.isLocalPlayerInWorld() ||
       this.isAirborne() ||
@@ -13137,9 +13139,10 @@ export class SnakeGame implements QuestRuntime {
   /** Capture before death: a combat shell alone is not evidence of aggression. */
   private isDefensiveEnemyDefeat(enemy: EnemyInstance): boolean {
     const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id));
-    if (actor?.hostility === 'surrendering' || actor?.hostility === 'fleeing' ||
+    if (actor?.hostility === 'surrendering' ||
         actor?.health?.state === 'downed' || actor?.flags.playerInitiatedCombat === true) return false;
-    return this.isRaidEnemy(enemy) || Boolean(actor && isBanditAggressor(actor));
+    return this.isRaidEnemy(enemy) || Boolean(actor && (isBanditAggressor(actor) ||
+      actorIsHostileToPlayer(actor, this.localPlayerId)));
   }
 
   private isHostileHumanoidEnemy(enemy?: EnemyInstance): boolean {
@@ -14859,6 +14862,7 @@ export class SnakeGame implements QuestRuntime {
         this.removeNpcBody(body.relationshipId);
         continue;
       }
+      if (actor?.hostility === 'surrendering' || actor?.health?.state === 'downed') continue;
       const lawPlayerId = actor?.flags.regionalLawPlayerId;
       const lawPlayer = typeof lawPlayerId === 'string' ? this.getPlayer(lawPlayerId) : undefined;
       const lawHead =
@@ -16829,7 +16833,8 @@ export class SnakeGame implements QuestRuntime {
       this.actors.resumeGoal(source.id);
       return false;
     }
-    if (source.factionId && source.factionId === target.factionId) return false;
+    if (source.factionId && source.factionId === target.factionId &&
+        !(source.flags.ambientEncounterId && source.flags.ambientEncounterId === target.flags.ambientEncounterId)) return false;
     const nowRoom = this.getRoomsVisitedCount();
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
     const cooldownActive = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > nowMs;
@@ -17049,6 +17054,20 @@ export class SnakeGame implements QuestRuntime {
           : this.createActorSpeech('Help!', 'reactive', source?.id, 2_000),
     }));
     if (shell) shell.currentHearts = nextCurrent;
+    // Lethal hits are never capped. Only a survivor can choose to surrender.
+    if (playerAttack && !shell && nextCurrent > 0 && nextCurrent <= 1 &&
+        target.hostility !== 'surrendering' && !target.flags.regionalLawPlayerId &&
+        this._rng() < (target.combat?.surrenderChance ?? 0)) {
+      this.actors.setPlayerHostility(target.id, 'surrendering', 'combat-surrender', nowRoom);
+      this.actors.setTargetThreat(target.id, undefined, 'combat-surrender');
+      this.actors.registry.update(target.id, (actor) => ({
+        ...actor, goal: { kind: 'idle', priority: 90, roomId, reason: 'combat-surrender' },
+        goalStack: undefined,
+        activity: { kind: 'idle', source: 'system' },
+        speech: this.createActorSpeech('I surrender!', 'reactive', 'player', 4000),
+        combat: actor.combat ? { ...actor.combat, activeWeaponId: undefined } : undefined,
+      }));
+    }
     if (nextCurrent <= 0) {
       if (shell) {
         this.markEnemyActorDefeated(shell, false, false);
@@ -17072,9 +17091,16 @@ export class SnakeGame implements QuestRuntime {
       }
       if (playerAttack) {
         this.setFlag('achievement.enemyDefeated', { enemyId: target.id, method: playerAttack, roomId });
+        if (playerAttack === 'gun') this.setFlag('achievement.gunKill', { targetId: target.id });
+        const relationshipId = typeof target.flags.relationshipId === 'string' ? target.flags.relationshipId : undefined;
+        if (relationshipId && this.relationshipController.getState(relationshipId)) {
+          this.relationshipController.recordKilledByPlayer(relationshipId, nowRoom, playerAttack === 'gun' ? 'shot' : 'killed');
+        }
+        if (!defensive) this.changeKarma(-25, 'civilian-killed');
         this.emitWorldEvent({ type: 'enemy-defeated', roomId, targetActorIds: [target.id],
           severity: 42, loudness: 20, tags: ['combat', playerAttack, 'humanoid', defensive ? 'defensive-violence' : 'unjustified-violence'],
-          summary: `${target.displayName} was killed.`, createdAtRoomNumber: nowRoom });
+          summary: `${target.displayName} was killed.`, createdAtRoomNumber: nowRoom,
+          witnessActorIds: this.violenceWitnesses(roomId, target.presence?.position ?? { x: 0, y: 0 }, [target.id]) });
       } else this.actors.emitWorldEvent({
         type: 'enemy-defeated',
         roomId,
@@ -24765,7 +24791,6 @@ export class SnakeGame implements QuestRuntime {
       const position = this.getRelationshipNpcBodyPosition(profile, { x: giver.x, y: giver.y });
       if (this.isNpcInLineOfFire(room, localHead, direction, position)) {
         this.damageVisibleNpcActor(profile, position);
-        this.angerNpc(this.snake.currentRoomId, 'shot');
         this.setFlag('ui.playerShot', {
           presentationId,
           x: head.x,
@@ -24784,7 +24809,6 @@ export class SnakeGame implements QuestRuntime {
       this.isNpcInLineOfFire(room, localHead, direction, { x: goblin.x, y: goblin.y }),
     );
     if (shotGoblin) {
-      this.adjustFactionAlignment('goblin-camps', -50);
       this.damageVisibleNpcActor(
         {
           id: `resident:${room.id}:${shotGoblin.id}`,
@@ -24801,7 +24825,6 @@ export class SnakeGame implements QuestRuntime {
         },
         { x: shotGoblin.x, y: shotGoblin.y },
       );
-      this.handleGoblinCampEntered(this.snake.currentRoomId, room);
       this.setFlag('ui.playerShot', {
         presentationId,
         x: head.x,
@@ -28336,9 +28359,6 @@ export class SnakeGame implements QuestRuntime {
       portraitId: profile.portraitId,
       createdAtRoomNumber: this.getRoomsVisitedCount(),
     });
-    if (relationshipState) {
-      this.syncActorFromRelationshipState(actor.id, relationshipState);
-    }
     return actor.id;
   }
 
@@ -28362,30 +28382,36 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private syncActorFromRelationshipState(actorId: string, state: RelationshipState): void {
-    this.actors.registry.update(actorId, (actor) => ({
-      ...actor,
-      mood: {
-        ...actor.mood,
-        affection: Math.max(actor.mood.affection, Math.max(0, state.affection)),
-        trust: Math.max(actor.mood.trust, state.trust),
-        anger: Math.max(actor.mood.anger, state.resentment),
-        fear: Math.max(actor.mood.fear, state.fear),
-        curiosity: Math.max(actor.mood.curiosity, Math.max(0, state.fascination)),
-      },
-      opinions: {
-        ...actor.opinions,
-        player: {
-          targetId: 'player',
-          trust: state.trust,
-          fear: state.fear,
-          respect: Math.max(-100, Math.min(100, state.trust - state.resentment)),
-          affection: state.affection,
-          resentment: state.resentment,
-          attraction: state.romanceOptIn ? state.affection : Math.floor(state.affection / 2),
-          debt: actor.opinions.player?.debt ?? 0,
-        },
-      },
-    }));
+    this.actors.registry.update(actorId, (actor) => {
+      const contribution = {
+        trust: state.trust, fear: state.fear,
+        respect: Math.max(-100, Math.min(100, state.trust - state.resentment)),
+        affection: state.affection, resentment: state.resentment,
+        attraction: state.romanceOptIn ? state.affection : Math.floor(state.affection / 2),
+      };
+      const prior = actor.datingContribution;
+      const opinion = actor.opinions.player;
+      const keys = Object.keys(contribution) as Array<keyof typeof contribution>;
+      if (prior && keys.every((key) => prior[key] === contribution[key])) return actor;
+      const delta = (key: keyof typeof contribution) => contribution[key] - (prior?.[key] ?? 0);
+      const adjust = (value: number, key: keyof typeof contribution) =>
+        Math.max(-100, Math.min(100, value + delta(key)));
+      return {
+        ...actor, datingContribution: contribution,
+        mood: { ...actor.mood,
+          affection: Math.max(0, adjust(actor.mood.affection, 'affection')),
+          trust: adjust(actor.mood.trust, 'trust'),
+          anger: Math.max(0, adjust(actor.mood.anger, 'resentment')),
+          fear: Math.max(0, adjust(actor.mood.fear, 'fear')) },
+        opinions: { ...actor.opinions, player: {
+          targetId: 'player', trust: adjust(opinion?.trust ?? 0, 'trust'),
+          fear: adjust(opinion?.fear ?? 0, 'fear'), respect: adjust(opinion?.respect ?? 0, 'respect'),
+          affection: adjust(opinion?.affection ?? 0, 'affection'),
+          resentment: adjust(opinion?.resentment ?? 0, 'resentment'),
+          attraction: adjust(opinion?.attraction ?? 0, 'attraction'), debt: opinion?.debt ?? 0,
+        } },
+      };
+    });
   }
 
   private emitRelationshipChangedDebug(
@@ -32260,6 +32286,10 @@ export class SnakeGame implements QuestRuntime {
       const partnerId = actor.flags.ambientPartnerId;
       const partner = typeof partnerId === 'string' ? this.actors.getActor(partnerId) : undefined;
       if (actor.flags.ambientIndex !== 0) {
+        if (partner?.health?.state === 'dead') {
+          this.finishAmbientPair(room.id, partner, actor, true);
+          continue;
+        }
         if (!partner || partner.currentRoomId !== room.id ||
             partner.flags.ambientEncounterId !== actor.flags.ambientEncounterId) {
           this.finishAmbientPair(room.id, actor, undefined, false);
@@ -33042,9 +33072,15 @@ export class SnakeGame implements QuestRuntime {
     if (standing !== 'violent') {
       return;
     }
-    room.goblinCamp.guards.forEach((guard, index) => {
-      this.enemies.spawnGoblin(roomId, { x: guard.x, y: guard.y }, guard.name, 2, index);
-    });
+    this.ensureActorsFromRoomContent(room, true);
+    for (const guard of room.goblinCamp.guards) {
+      const actorId = actorIdForTownResident(room.goblinCamp.id, guard.id, 'guard');
+      const actor = this.actors.getActor(actorId);
+      if (!actor || actor.health?.state === 'dead' || actor.flags.eaten ||
+          actor.hostility === 'surrendering' || actorIsHostileToPlayer(actor, this.localPlayerId)) continue;
+      this.actors.setPlayerHostility(actorId, 'hostile', 'goblin-camp-violence', this.getRoomsVisitedCount());
+    }
+    this.actorMaterializationDirtyRooms.add(roomId);
   }
 
   private isNpcInLineOfFire(

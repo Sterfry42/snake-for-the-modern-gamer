@@ -38,3 +38,35 @@ describe('Actor hostility is independent of detection and disposition', () => {
     expect(actorCanBeEatenOnContact({ ...actor, hostility: 'hostile', combat: { ...actor.combat!, canBeEatenWhenHostile: false } })).toBe(false);
   });
 });
+
+describe('Actor physical state survives social and combat registration', () => {
+  it('does not let a relationship stage change a wounded resident into a hostile or dead one', () => {
+    const system = new ActorSystem();
+    const actor = system.registry.ensureTownResidentActor({
+      residentId: 'r', name: 'R', role: 'resident', townId: 'test', currentRoomId: '0,0,0',
+    });
+    system.registry.update(actor.id, (current) => ({ ...current, health: { current: 1, max: 3, state: 'wounded' } }));
+    for (const stage of ['hostile', 'murderous', 'dead'] as const) {
+      const result = system.registry.ensureRelationshipActor({
+        actorId: actor.id, relationshipId: 'r', displayName: 'R', species: 'human', stage,
+      });
+      expect(result.health).toEqual({ current: 1, max: 3, state: 'wounded' });
+      expect(actorIsHostileToPlayer(result)).toBe(false);
+    }
+  });
+  it('does not let combat registration heal or reclassify an existing Actor', () => {
+    const system = new ActorSystem();
+    const actor = system.registry.ensureTownResidentActor({
+      residentId: 'r', name: 'R', role: 'resident', townId: 'test', currentRoomId: '0,0,0',
+    });
+    system.registry.update(actor.id, (current) => ({ ...current, health: { current: 1, max: 3, state: 'wounded' } }));
+    const result = system.registry.ensureEnemyActor({
+      actorId: actor.id, enemyId: 'npc-hostile:r', roomId: '0,0,0', encounterKind: 'npc-hostile',
+      currentHearts: 3, maxHearts: 3,
+    });
+    expect(result.id).toBe(actor.id);
+    expect(result.role).toBe('resident');
+    expect(result.health?.current).toBe(1);
+    expect(actorIsHostileToPlayer(result)).toBe(false);
+  });
+});
