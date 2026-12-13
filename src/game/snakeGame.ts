@@ -5560,7 +5560,7 @@ export class SnakeGame implements QuestRuntime {
   /** A defeat receipt is a value, not an enrolled enemy or a second character. */
   private actorConsumptionReceipt(actor: Actor, roomId: string): EnemyInstance | undefined {
     if (!actor.presence || actor.presence.roomId !== roomId) return undefined;
-    const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === actor.id);
+    const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => (enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)) === actor.id);
     if (existing) return existing;
     const kit = actor.combat?.specialization;
     return {
@@ -12310,15 +12310,23 @@ export class SnakeGame implements QuestRuntime {
     if (!victims.length) return;
     const head = this.snake.bodySegments[0];
     const playerPosition = head ? this.worldToLocalInRoom(roomId, head) : undefined;
-    const shells = new Set(
-      this.enemies.getEnemiesInRoom(roomId).map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)),
+    const shells = new Map(
+      this.enemies.getEnemiesInRoom(roomId).map((enemy) => [enemy.actorId ?? actorIdForEnemy(roomId, enemy.id), enemy]),
     );
     for (const id of event.witnessActorIds) {
       const actor = this.actors.getActor(id);
-      if (!actor?.presence?.materialized || actor.presence.roomId !== roomId || shells.has(id)) continue;
+      if (!actor?.presence?.materialized || actor.presence.roomId !== roomId) continue;
+      const shell = shells.get(id);
+      if (shell && (!this.isHostileHumanoidEnemy(shell) || shell.encounterKind === 'duelist' || shell.body?.length || this.farming.carrying(shell.id))) continue;
       const reaction = actorViolenceReaction(actor, victims);
       if (!reaction) continue;
       const reason = 'witnessed-allied-violence';
+      if (shell) {
+        shell.actorId = id;
+        shell.firearmAction = undefined;
+        shell.arcaneAction = undefined;
+        shell.lastKnownPlayerPosition = reaction === 'retaliate' ? playerPosition : undefined;
+      }
       this.actors.setTargetThreat(id, undefined, reason);
       if (actor.goal?.reason === 'faction-conflict') this.actors.registry.completeGoal(id, 'faction-conflict');
       const language = i18n.getCurrentLanguage();
@@ -14966,6 +14974,13 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
+  /** A legacy physical shell must obey the Actor's explicit noncombat disposition. */
+  private shellHasPlayerCeasefire(actor: Actor): boolean {
+    return actor.hostility === 'surrendering' || actor.health?.state === 'downed' ||
+      actor.playerHostility?.state === 'surrendering' || actor.playerHostility?.state === 'fleeing' ||
+      (actor.playerHostility !== undefined && !actorIsHostileToPlayer(actor, this.localPlayerId) && actor.goal?.kind !== 'attackActor');
+  }
+
   /** Execute one faction attack or movement before legacy player-directed AI runs. */
   private tickFactionEnemyShells(room: RoomSnapshot): Set<string> {
     this.syncFactionShellPresence(room.id);
@@ -14975,7 +14990,7 @@ export class SnakeGame implements QuestRuntime {
     if (
       !shells.some((enemy) => {
         const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(room.id, enemy.id));
-        return actor?.goal?.kind === 'attackActor' && actor.goal.targetActorId;
+        return actor && (actor.goal?.kind === 'attackActor' && actor.goal.targetActorId || this.shellHasPlayerCeasefire(actor));
       })
     )
       return handled;
@@ -15005,6 +15020,41 @@ export class SnakeGame implements QuestRuntime {
         continue;
       const actorId = enemy.actorId ?? actorIdForEnemy(room.id, enemy.id);
       const actor = this.actors.getActor(actorId);
+      if (actor && this.shellHasPlayerCeasefire(actor)) {
+        handled.add(enemy.id);
+        enemy.firearmAction = undefined;
+        enemy.arcaneAction = undefined;
+        enemy.lastKnownPlayerPosition = undefined;
+        enemy.flashTicks = Math.max(0, enemy.flashTicks - 1);
+        const fleeing = actor.playerHostility?.state === 'fleeing' || actor.hostility === 'fleeing';
+        if (fleeing) {
+          const head = this.snake.currentRoomId === room.id ? this.snake.bodySegments[0] : undefined;
+          const threat = head ? this.worldToLocalInRoom(room.id, head) : undefined;
+          if (!threat || !this.canLawSee(room, enemy.position, threat, 8)) {
+            this.actors.setPlayerHostility(actor.id, 'afraid', 'escaped-witnessed-violence', this.getRoomsVisitedCount());
+            this.actors.registry.completeGoal(actor.id, 'witnessed-violence-flee');
+          } else if (enemy.moveCooldown > 0) {
+            enemy.moveCooldown -= 1;
+          } else {
+            const next = CARDINAL_DIRECTIONS.map((dir) => ({ x: enemy.position.x + dir.x, y: enemy.position.y + dir.y }))
+              .filter((pos) => {
+                const tile = room.layout[pos.y]?.[pos.x];
+                return Boolean(tile && tile !== '~' && !isBlockingTownTile(tile) &&
+                  !this.construction.isCreatureSolid(room, pos.x, pos.y) && !occupied.has(vectorKey(pos)) &&
+                  manhattanDistance(pos, threat) > manhattanDistance(enemy.position, threat));
+              }).sort((a, b) => manhattanDistance(b, threat) - manhattanDistance(a, threat))[0];
+            enemy.moveCooldown = 1;
+            if (next) {
+              occupied.delete(vectorKey(enemy.position));
+              enemy.position = next;
+              occupied.add(vectorKey(next));
+              this.actors.setPresence(actor.id, createActorPresence({ roomId: room.id, position: next }), 'morale-retreat');
+            }
+          }
+        }
+        this.actors.setActivity(actor.id, { kind: fleeing ? 'fleeing' : 'idle', source: 'system' }, 'shell-ceasefire');
+        continue;
+      }
       const targetId = actor?.goal?.kind === 'attackActor' ? actor.goal.targetActorId : undefined;
       const target = targetId ? this.actors.getActor(targetId) : undefined;
       if (
@@ -24317,7 +24367,8 @@ export class SnakeGame implements QuestRuntime {
         return enemy;
       const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
       const visualIdentity = actor ? actorVisualIdentity(actor) : undefined;
-      return visualIdentity ? { ...enemy, visualIdentity } : enemy;
+      return actor ? { ...enemy, visualIdentity: visualIdentity ?? enemy.visualIdentity,
+        hostileToPlayer: actorIsHostileToPlayer(actor, this.localPlayerId) } : enemy;
     });
   }
 
@@ -26533,8 +26584,8 @@ export class SnakeGame implements QuestRuntime {
     this.actors.setActivity(
       enemy.actorId,
       {
-        kind: next.combat?.ranged ? 'combat-ranged' : 'combat-melee',
-        source: 'combat',
+        kind: next.hostility === 'fleeing' ? 'fleeing' : this.shellHasPlayerCeasefire(next) ? 'idle' : next.combat?.ranged ? 'combat-ranged' : 'combat-melee',
+        source: this.shellHasPlayerCeasefire(next) ? 'system' : 'combat',
         startedAtRoomNumber: this.getRoomsVisitedCount(),
       },
       'combat-runtime',

@@ -766,7 +766,8 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
   const incomingHostile =
     incoming.hostility === 'hostile' &&
     existing.hostility !== 'dead' &&
-    existing.hostility !== 'downed';
+    existing.hostility !== 'downed' &&
+    (existing.playerHostility === undefined || existing.playerHostility.state === 'hostile');
   const preserveIdentity =
     existing.flags.source === 'townResident' || existing.flags.relationshipId;
   return {

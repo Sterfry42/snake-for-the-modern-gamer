@@ -29,3 +29,9 @@ describe('witnessed allied violence', () => {
     expect(actorViolenceReaction({ ...bandit, hostility: 'dead' }, [bandit])).toBeUndefined();
   });
 });
+
+it('treats an armed legacy goblin combat body as a fighter, not a merchant', () => {
+  const witness = { ...goblin, role: 'goblinMerchant' as const, flags: { ...goblin.flags, source: 'enemy' } };
+  expect(actorViolenceReaction(witness, [{ ...goblin, id: 'ally' }])).toBe('retaliate');
+  expect(actorViolenceReaction({ ...witness, mood: { ...witness.mood, fear: 100 } }, [goblin])).toBe('surrender');
+});

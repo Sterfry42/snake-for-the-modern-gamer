@@ -36,6 +36,8 @@ export interface EnemyInstance {
   id: string;
   actorId?: string;
   visualIdentity?: ActorVisualIdentity;
+  /** Player-relative presentation only; Actor remains the disposition authority. */
+  hostileToPlayer?: boolean;
   roomId: string;
   position: Vector2Like;
   body?: Vector2Like[];

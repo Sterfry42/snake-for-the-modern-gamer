@@ -28,6 +28,7 @@ export function isMaskedBanditEnemy(enemy: EnemyInstance): boolean {
 }
 
 export function enemyThreatColor(enemy: EnemyInstance): string | undefined {
+  if (enemy.hostileToPlayer === false) return undefined;
   if (enemy.encounterKind === 'roaming-snake' || enemy.encounterKind === 'baby') return undefined;
   if (enemy.id.toLowerCase().includes('bandit') && !enemy.lastKnownPlayerPosition) {
     return CONTACT_THREAT_COLOR;

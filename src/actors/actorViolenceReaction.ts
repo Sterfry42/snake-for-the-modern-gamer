@@ -50,7 +50,8 @@ export function actorViolenceReaction(
 
   const fighter = actor.combat?.armed && (
     actor.role === 'guard' || actor.role === 'gateGuard' ||
-    actor.role === 'bandit' || actor.flags.raidDefender === true
+    actor.role === 'bandit' || actor.flags.raidDefender === true ||
+    actor.flags.source === 'enemy'
   );
   if (!fighter) return 'flee';
   const cowardly = actor.personality.includes('cowardly');
