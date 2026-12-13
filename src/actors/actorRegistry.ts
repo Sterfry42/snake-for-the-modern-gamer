@@ -416,49 +416,57 @@ export class ActorRegistry {
 
   ensureRelationshipActor(args: EnsureRelationshipActorArgs): Actor {
     const incoming = createActorFromRelationship(args);
-    {
-      const existing = this.actors.get(incoming.id);
-      if (existing) {
-        const next: Actor = {
-          ...existing,
-          thickness:
-            args.stage === 'married' || args.stage === 'lover' || existing.thickness === 'thick'
-              ? 'thick'
-              : existing.thickness === 'thin'
-                ? 'medium'
-                : existing.thickness,
-          portraitId: existing.portraitId ?? args.portraitId,
-          homeRoomId: existing.homeRoomId ?? args.homeRoomId,
-          factionId: existing.factionId ?? args.factionId,
-          brainId: existing.brainId === 'none' || !existing.brainId ? 'romance' : existing.brainId,
-          flags: {
-            ...existing.flags,
-            relationshipId: args.relationshipId,
-            relationshipStage: args.stage,
-            romanceCandidate: true,
-          },
-        };
-        if (
-          existing.flags.relationshipId === next.flags.relationshipId &&
-          existing.flags.romanceCandidate === true &&
-          existing.flags.relationshipStage === next.flags.relationshipStage &&
-          existing.health?.state === next.health?.state &&
-          existing.thickness === next.thickness &&
-          existing.hostility === next.hostility &&
-          existing.portraitId === next.portraitId &&
-          existing.homeRoomId === next.homeRoomId &&
-          existing.factionId === next.factionId &&
-          existing.brainId === next.brainId
-        ) {
-          return existing;
-        }
-        this.actors.set(existing.id, next);
-        this.reindexActor(existing, next);
-        this.mutationCount += 1;
-        return next;
-      }
+    const existing = this.actors.get(incoming.id);
+    if (!existing) {
+      return this.upsert(incoming);
     }
-    return this.upsert(incoming);
+    const dead =
+      args.stage === 'dead' ||
+      existing.health?.state === 'dead' ||
+      existing.hostility === 'dead' ||
+      existing.flags.relationshipStage === 'dead';
+    const stage = dead ? 'dead' : (args.stage ?? existing.flags.relationshipStage ?? existing.flags.stage);
+    const next: Actor = {
+      ...existing,
+      thickness:
+        stage === 'married' || stage === 'lover' || existing.thickness === 'thick'
+          ? 'thick'
+          : existing.thickness === 'thin'
+            ? 'medium'
+            : existing.thickness,
+      portraitId: existing.portraitId ?? args.portraitId,
+      homeRoomId: existing.homeRoomId ?? args.homeRoomId,
+      factionId: existing.factionId ?? args.factionId,
+      brainId: existing.brainId === 'none' || !existing.brainId ? 'romance' : existing.brainId,
+      health: dead
+        ? { current: 0, max: existing.health?.max ?? 1, state: 'dead' }
+        : existing.health,
+      hostility: dead ? 'dead' : existing.hostility,
+      flags: {
+        ...existing.flags,
+        relationshipId: args.relationshipId,
+        relationshipStage: stage,
+        romanceCandidate: true,
+        ...(dead ? { dead: true } : {}),
+      },
+    };
+    if (
+      existing.flags.relationshipId === next.flags.relationshipId &&
+      existing.flags.romanceCandidate === true &&
+      existing.flags.relationshipStage === next.flags.relationshipStage &&
+      existing.flags.dead === next.flags.dead &&
+      existing.health?.state === next.health?.state &&
+      existing.health?.current === next.health?.current &&
+      existing.thickness === next.thickness &&
+      existing.hostility === next.hostility &&
+      existing.portraitId === next.portraitId &&
+      existing.homeRoomId === next.homeRoomId &&
+      existing.factionId === next.factionId &&
+      existing.brainId === next.brainId
+    ) {
+      return existing;
+    }
+    return this.update(existing.id, () => next) ?? existing;
   }
 
   ensureWandererActor(args: EnsureWandererActorArgs): Actor {

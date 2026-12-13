@@ -365,6 +365,53 @@ describe('ActorSystem', () => {
     expect(relationshipActor.flags.relationshipId).toBe('resident:0,0,0:marta');
   });
 
+  it('preserves relationship stage across candidate refreshes and save round trips', () => {
+    const actors = new ActorSystem();
+    const profile = {
+      relationshipId: 'relationship:marta',
+      displayName: 'Marta',
+      species: 'human' as const,
+      homeRoomId: '0,0,0',
+    };
+    const original = actors.registry.ensureRelationshipActor({ ...profile, stage: 'married' });
+    actors.registry.update(original.id, (actor) => ({
+      ...actor,
+      inventory: { apple: 2 },
+    }));
+    const refreshed = actors.registry.ensureRelationshipActor(profile);
+    expect(refreshed.id).toBe(original.id);
+    expect(refreshed.flags.relationshipStage).toBe('married');
+    expect(refreshed.inventory).toEqual({ apple: 2 });
+    const restored = new ActorSystem();
+    restored.loadSaveData(actors.toSaveData());
+    expect(restored.registry.ensureRelationshipActor(profile).flags.relationshipStage).toBe(
+      'married',
+    );
+  });
+
+  it('applies relationship death to an existing Actor and rejects stale living refreshes', () => {
+    const actors = new ActorSystem();
+    const profile = {
+      relationshipId: 'relationship:marta',
+      displayName: 'Marta',
+      species: 'human' as const,
+      homeRoomId: '0,0,0',
+    };
+    const original = actors.registry.ensureRelationshipActor({ ...profile, stage: 'crush' });
+    const dead = actors.registry.ensureRelationshipActor({ ...profile, stage: 'dead' });
+    expect(dead.id).toBe(original.id);
+    expect(dead.health?.state).toBe('dead');
+    expect(dead.health?.current).toBe(0);
+    expect(dead.hostility).toBe('dead');
+    expect(dead.flags.dead).toBe(true);
+    const restored = new ActorSystem();
+    restored.loadSaveData(actors.toSaveData());
+    const stale = restored.registry.ensureRelationshipActor({ ...profile, stage: 'crush' });
+    expect(stale.flags.relationshipStage).toBe('dead');
+    expect(stale.health?.state).toBe('dead');
+    expect(stale.hostility).toBe('dead');
+  });
+
   it('maps every relationship species to an actor species without degrading molemen', () => {
     const actors = new ActorSystem();
 

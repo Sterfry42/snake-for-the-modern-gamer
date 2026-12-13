@@ -630,7 +630,14 @@ export function createActorFromRelationship(args: EnsureRelationshipActorArgs): 
       weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
     hostility: args.stage === 'dead' ? 'dead' : 'neutral',
     brainId: 'romance',
-    flags: { source: 'relationship', relationshipId: args.relationshipId, stage: args.stage, ...(args.stage === 'dead' ? { dead: true } : {}) },
+    flags: {
+      source: 'relationship',
+      relationshipId: args.relationshipId,
+      stage: args.stage,
+      relationshipStage: args.stage,
+      romanceCandidate: true,
+      ...(args.stage === 'dead' ? { dead: true } : {}),
+    },
     createdAtRoomNumber: args.createdAtRoomNumber,
   });
 }
