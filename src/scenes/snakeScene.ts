@@ -25558,10 +25558,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.isFirstPersonPresentationActive()) {
       return;
     }
-    const goblinStanding = this.snakeGame.getFactionAlignment('goblin-camps').standing;
-    const residents = roomIds
-      .flatMap((roomId) => this.snakeGame.getPresentRelationshipProfilesForRoom(roomId))
-      .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent');
+    const residents = roomIds.flatMap((roomId) => this.snakeGame.getPresentActorRenderProfilesForRoom(roomId));
     residents.forEach((resident, index) => {
       const sprite = this.ensureVillageResidentSprite(index).setDepth(24);
       const indicator = this.ensureVillageResidentIndicatorText(index);
@@ -25594,11 +25591,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       const relationshipState = this.snakeGame.getRelationshipState(relationshipProfile);
-      if (
-        relationshipState?.stage === 'dead' ||
-        this.snakeGame.isRelationshipHostile(relationshipProfile) ||
-        this.snakeGame.isRelationshipNpcCombatHostile(relationshipProfile)
-      ) {
+      if (relationshipState?.stage === 'dead') {
         sprite.setVisible(false);
         indicator.setVisible(false);
         speechText.setVisible(false);
@@ -25803,10 +25796,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private getFirstPersonRuntimeNpcs(roomId: string): readonly RuntimeNpcPresentation[] {
-    const goblinStanding = this.snakeGame.getFactionAlignment('goblin-camps').standing;
     const living = this.snakeGame
-      .getPresentRelationshipProfilesForRoom(roomId)
-      .filter((profile) => profile.factionId !== 'goblin-camps' || goblinStanding !== 'violent')
+      .getPresentActorRenderProfilesForRoom(roomId)
       .flatMap((profile): RuntimeNpcPresentation[] => {
         const actor = profile.actorId
           ? this.snakeGame.getActorSystem().getActor(profile.actorId)
@@ -25825,11 +25816,7 @@ export default class SnakeScene extends Phaser.Scene {
           return [];
         }
         const relationshipState = this.snakeGame.getRelationshipState(profile);
-        if (
-          relationshipState?.stage === 'dead' ||
-          this.snakeGame.isRelationshipHostile(profile) ||
-          this.snakeGame.isRelationshipNpcCombatHostile(profile)
-        ) {
+        if (relationshipState?.stage === 'dead') {
           return [];
         }
         const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actor, 64);

@@ -6,6 +6,19 @@ import { createHeadlessScenario } from '../../../test/headless/headlessScenario.
 import { ensureScenarioActor, firstWalkableTile } from '../../../test/headless/scenarioFixtures.js';
 
 describe('Town NPC living-world presentation contracts', () => {
+  it('renders hostile native Actors without requiring a legacy enemy body', () => {
+    const scenario = createHeadlessScenario({ seed: 'hostile-native-render' });
+    const roomId = scenario.currentRoom().id;
+    const actor = ensureScenarioActor(scenario, {
+      id: 'native-bandit', name: 'Native Bandit', role: 'bandit', position: firstWalkableTile(scenario),
+    });
+    scenario.game.getActorSystem().setPlayerHostility(actor.id, 'hostile', 'fixture', 0);
+    expect(scenario.game.getEnemies(roomId).some((enemy) => enemy.actorId === actor.id)).toBe(false);
+    expect(scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId)).toContain(actor.id);
+    scenario.game.getActorSystem().registry.update(actor.id, (current) => ({ ...current, hostility: 'dead', health: { current: 0, max: 1, state: 'dead' } }));
+    expect(scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId)).not.toContain(actor.id);
+  });
+
   it('TOWN-LIFE-019 - Activity props describe current actions', () => {
     const scenario = createHeadlessScenario({ seed: 'town-life-019-activity-props' });
     const base = firstWalkableTile(scenario);

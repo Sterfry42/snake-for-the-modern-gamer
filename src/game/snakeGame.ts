@@ -14511,6 +14511,15 @@ export class SnakeGame implements QuestRuntime {
       });
   }
 
+  /** The legacy sprite path owns only enrolled bodies, never hostility itself. */
+  getPresentActorRenderProfilesForRoom(roomId = this.snake.currentRoomId): PresentRelationshipProfile[] {
+    const enemies = this.replicaSnapshot
+      ? (this.replicaSnapshot.viewport.rooms[roomId]?.enemies ?? [])
+      : this.enemies.getEnemiesInRoom(roomId);
+    const renderedByEnemy = new Set(enemies.map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)));
+    return this.getPresentRelationshipProfilesForRoom(roomId).filter((profile) => !renderedByEnemy.has(profile.actorId));
+  }
+
   private ensureNpcBody(
     profile: RelationshipCandidateProfile,
     anchor: Vector2Like,
