@@ -6,6 +6,7 @@ import {
   CARDINAL_DIRECTIONS,
   manhattanDistance,
   stableStringHashPositive,
+  vectorKey,
   type Vector2Like,
 } from '../core/math.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
@@ -343,6 +344,10 @@ export class EnemyManager {
     const towerFight = room.wizardTower?.floor === 3 || (!!tower && !room.wizardTower);
     if (!tower && !town && !room.wizardTower) return false;
     if (room.ruinEncounterInitialized) return true;
+    if (room.wizardTower?.defeated) {
+      room.ruinEncounterInitialized = true;
+      return true;
+    }
     const occupiedByBandits =
       town?.role === 'inside' &&
       town.occupation === 'bandits' &&
@@ -352,10 +357,17 @@ export class EnemyManager {
       return true;
     }
     const existing = this.enemies.get(roomId) ?? [];
+    const prefix = `ruin-${towerFight ? 'wizard' : 'bandit'}:${roomId}:`;
+    // A restored enemy snapshot may precede the room's initialization marker.
+    // Do not introduce duplicate enemy/Actor identities in that case.
+    if (existing.some((enemy) => enemy.id.startsWith(prefix))) {
+      room.ruinEncounterInitialized = true;
+      return true;
+    }
     const occupiedLocals = this.toLocalOccupied(roomId, occupied);
     const candidates = this.collectDryEnemyCandidates(room, [
       ...occupiedLocals,
-      ...existing.map((enemy) => enemy.position),
+      ...existing.flatMap((enemy) => enemy.body?.length ? enemy.body : [enemy.position]),
     ]).filter(({ x, y }) => {
       if (x < 4 || y < 4 || x >= this.grid.cols - 4 || y >= this.grid.rows - 4)
         return false;
@@ -368,24 +380,23 @@ export class EnemyManager {
     });
     if (!candidates.length) return true;
     const key = tower?.id ?? town?.id ?? roomId;
-    candidates.sort((a, b) => {
-      if (towerFight) {
-        const center = tower
-          ? { x: tower.bounds.left + Math.floor(tower.bounds.width / 2), y: tower.bounds.top + Math.floor(tower.bounds.height / 2) }
-          : { x: Math.floor(this.grid.cols / 2), y: Math.floor(this.grid.rows / 2) };
-        return manhattanDistance(a, center) - manhattanDistance(b, center);
-      }
-      return stableStringHashPositive(`${key}:${a.x},${a.y}`) - stableStringHashPositive(`${key}:${b.x},${b.y}`);
-    });
-    const count = towerFight ? 1 : Math.min(2, candidates.length);
+    const center = tower
+      ? { x: tower.bounds.left + Math.floor(tower.bounds.width / 2), y: tower.bounds.top + Math.floor(tower.bounds.height / 2) }
+      : { x: Math.floor(this.grid.cols / 2), y: Math.floor(this.grid.rows / 2) };
+    const ranked = candidates.map((position) => ({
+      position,
+      score: towerFight ? manhattanDistance(position, center)
+        : stableStringHashPositive(`${key}:${position.x},${position.y}`),
+    })).sort((a, b) => a.score - b.score);
+    const count = towerFight ? 1 : Math.min(2, ranked.length);
     for (let index = 0; index < count; index += 1) {
-      const id = `ruin-${towerFight ? 'wizard' : 'bandit'}:${roomId}:${index}`;
+      const id = prefix + index;
       const hearts = towerFight ? 5 : 2;
       existing.push({
         id,
         actorId: `enemy:${roomId}:${id}`,
         roomId,
-        position: candidates[index]!,
+        position: ranked[index]!.position,
         fireCooldown: 5,
         moveCooldown: 3,
         aimDirection: { x: 0, y: 1 },
@@ -442,6 +453,7 @@ export class EnemyManager {
     occupiedLocals: readonly Vector2Like[],
   ): Vector2Like[] {
     const candidates: Vector2Like[] = [];
+    const occupiedKeys = new Set(occupiedLocals.map(vectorKey));
     for (let y = 0; y < this.grid.rows; y++) {
       for (let x = 0; x < this.grid.cols; x++) {
         if (!this.isDryEnemyTile(room.layout[y]?.[x])) continue;
@@ -449,7 +461,7 @@ export class EnemyManager {
         if (room.treasure && room.treasure.x === x && room.treasure.y === y) continue;
         if (room.powerup && room.powerup.x === x && room.powerup.y === y) continue;
         if (room.questGiver && room.questGiver.x === x && room.questGiver.y === y) continue;
-        if (occupiedLocals.some((segment) => segment.x === x && segment.y === y)) continue;
+        if (occupiedKeys.has(vectorKey({ x, y }))) continue;
         candidates.push({ x, y });
       }
     }

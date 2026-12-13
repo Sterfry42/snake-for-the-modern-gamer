@@ -173,7 +173,8 @@ export function projectRuinedTown(
     }
     for (const building of town?.buildings ?? []) {
       if (building.roomId !== room.id || building.kind === 'gatehouse' || !building.templateId) continue;
-      const cells = localCells(building.bounds).filter(({ x, y }) => layout[y]?.[x] !== '~');
+      const cells = localCells(building.bounds).filter(({ x, y }) =>
+        layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~');
       const id = building.id;
       sites.push({ id, kind: 'townBuilding', originalKind: building.kind, bounds: { ...building.bounds }, cells, condition: 'ruined' });
       for (const { x, y } of cells) {
@@ -188,7 +189,8 @@ export function projectRuinedTown(
     }
     for (const feature of town?.modularPlan?.features ?? []) {
       if (feature.roomId !== room.id) continue;
-      const cells = localCells(feature.bounds).filter(({ x, y }) => layout[y]?.[x] !== '~');
+      const cells = localCells(feature.bounds).filter(({ x, y }) =>
+        layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~');
       const id = `${town!.id}:feature:${feature.kind}:${room.id}:${feature.bounds.left},${feature.bounds.top}`;
       sites.push({ id, kind: 'townOutdoorFeature', originalKind: feature.kind, bounds: { ...feature.bounds }, cells, condition: 'ruined' });
       for (const { x, y } of cells) {
@@ -278,16 +280,25 @@ export function tryPlaceWorldRuin(
   const height = kind === 'church' ? (style === 'chapel' ? 11 : 14) : kind === 'fort' ? 13 : kind === 'house' ? 9 : 11;
   const { cols, rows } = context.grid;
   if (cols < width + 10 || rows < height + 10) return false;
+  const reliefCells = new Set(context.temperatureReliefs?.map(vectorKey));
   for (let attempt = 0; attempt < 24; attempt += 1) {
     const left = 5 + hashString(`${id}:x:${attempt}`) % (cols - width - 9);
     const top = 5 + hashString(`${id}:y:${attempt}`) % (rows - height - 9);
     const bounds = { left, top, width, height };
+    // Reject blocked footprints before allocating their cell objects.
+    let blocked = false;
+    for (let y = top; y < top + height && !blocked; y++) {
+      for (let x = left; x < left + width; x++) {
+        if (context.layout[y]?.[x] !== '.') { blocked = true; break; }
+        const key = vectorKey({ x, y });
+        if (context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key) || reliefCells.has(key)) {
+          blocked = true;
+          break;
+        }
+      }
+    }
+    if (blocked) continue;
     const cells = localCells(bounds);
-    if (cells.some(({ x, y }) => {
-      const key = vectorKey({ x, y });
-      return context.layout[y]?.[x] !== '.' || context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key) ||
-        context.temperatureReliefs?.some((relief) => relief.x === x && relief.y === y);
-    })) continue;
     const site: RuinSite = { id: `ruin:${context.roomId}:${hashString(id).toString(36)}`, kind, bounds, condition: kind === 'wizardTower' ? 'intact' : 'ruined', style, cells: [] };
     const decorations: Record<string, RuinDecoration> = {};
     const center = Math.floor(width / 2);
@@ -353,13 +364,27 @@ export function tryPlaceWorldRuin(
   return false;
 }
 
+// Authored footprint arrays are immutable after generation. Demolition changes
+// the site's condition, not its cell list; a rehydrated room gets a fresh key.
+const ruinFootprintCells = new WeakMap<RuinSite['cells'], Set<string>>();
+function footprintContains(site: RuinSite, key: string): boolean {
+  let cells = ruinFootprintCells.get(site.cells);
+  if (!cells) {
+    cells = new Set(site.cells.map(vectorKey));
+    ruinFootprintCells.set(site.cells, cells);
+  }
+  return cells.has(key);
+}
+
 /** Generated lots are not player structures and must never enter the construction overlay. */
 export function ruinSiteAt(room: RoomSnapshot, x: number, y: number): RuinSite | undefined {
-  return room.ruins?.find((site) =>
+  if (!room.ruins?.length) return undefined;
+  const key = vectorKey({ x, y });
+  return room.ruins.find((site) =>
     site.condition !== 'cleared' &&
     x >= site.bounds.left && x < site.bounds.left + site.bounds.width &&
     y >= site.bounds.top && y < site.bounds.top + site.bounds.height &&
-    site.cells.some((cell) => cell.x === x && cell.y === y),
+    footprintContains(site, key),
   );
 }
 
@@ -552,14 +577,18 @@ export function findRuinTreasure(room: RoomSnapshot): { x: number; y: number } |
       site.kind === 'fort' || site.kind === 'ancientTemple' ? 75 :
       site.kind === 'townBuilding' || site.kind === 'townOutdoorFeature' ? 15 : 35),
   );
+  if (!sites.length) return undefined;
+  const reserved = new Set([
+    ...room.portals, ...(room.layerEntrances ?? []), ...(room.caveEntrances ?? []),
+  ].map(vectorKey));
+  for (const item of [room.apple, room.treasure, room.powerup]) {
+    if (item) reserved.add(vectorKey(item));
+  }
   for (const site of sites) {
-    const candidates = site.cells.filter(({ x, y }) =>
-      room.layout[y]?.[x] === '.' &&
-      !room.ruinDecorations?.[vectorKey({ x, y })]?.variant &&
-      !room.portals.some((p) => p.x === x && p.y === y) &&
-      !room.layerEntrances?.some((p) => p.x === x && p.y === y) &&
-      !room.caveEntrances?.some((p) => p.x === x && p.y === y),
-    );
+    const candidates = site.cells.filter(({ x, y }) => {
+      const key = vectorKey({ x, y });
+      return room.layout[y]?.[x] === '.' && !room.ruinDecorations?.[key]?.variant && !reserved.has(key);
+    });
     if (candidates.length) {
       const point = candidates[hashString(site.id + ':cache-position') % candidates.length]!;
       return { ...point };

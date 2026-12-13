@@ -223,6 +223,9 @@ describe('world ruins', () => {
     expect(enemies.getEnemiesInRoom(room.id)).toHaveLength(1);
     expect(enemies.getEnemiesInRoom(room.id)[0].arcaneRole).toBe('wizard');
     expect(room.ruinEncounterInitialized).toBe(true);
+    room.ruinEncounterInitialized = false;
+    expect(enemies.ensureRuinOccupants(room.id, room, [])).toBe(true);
+    expect(enemies.getEnemiesInRoom(room.id)).toHaveLength(1);
     enemies.clearAll();
     expect(enemies.ensureRuinOccupants(room.id, room, [])).toBe(true);
     expect(enemies.getEnemiesInRoom(room.id)).toHaveLength(0);
@@ -272,6 +275,11 @@ describe('world ruins', () => {
     expect(second.wizardTowerCaptives).toHaveLength(2);
     expect(third.wizardTower?.floor).toBe(3);
     expect(enemies.getEnemiesInRoom(third.id)[0]?.arcaneRole).toBe('wizard');
+    enemies.clearAll();
+    third.wizardTower = { ...third.wizardTower!, defeated: true };
+    third.ruinEncounterInitialized = false;
+    expect(enemies.ensureRuinOccupants(third.id, third, [])).toBe(true);
+    expect(enemies.getEnemiesInRoom(third.id)).toHaveLength(0);
     expect(third.layout[third.layer!.exit.y][third.layer!.exit.x]).toBe('v');
     expect(second.layer!.parentRoomId).toBe(ground.id);
     expect(third.layer!.parentRoomId).toBe(second.id);

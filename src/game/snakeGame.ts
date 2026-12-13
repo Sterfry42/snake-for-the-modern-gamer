@@ -9564,12 +9564,13 @@ export class SnakeGame implements QuestRuntime {
     const root = this.world.peekCachedRoom(tower.rootRoomId);
     if (!root?.wizardTower) return;
     const newlyDefeated = !tower.defeated;
-    if (newlyDefeated) {
-      summit.wizardTower = { ...tower, defeated: true };
-      root.wizardTower = { ...root.wizardTower, defeated: true };
-    }
+    if (newlyDefeated) summit.wizardTower = { ...tower, defeated: true };
+    if (!root.wizardTower.defeated) root.wizardTower = { ...root.wizardTower, defeated: true };
     const servants = this.world.peekCachedRoom(wizardTowerLayerId(root.id, 2));
-    if (!servants?.wizardTowerCaptives?.length) return;
+    if (!servants) return;
+    if (servants.wizardTower && !servants.wizardTower.defeated)
+      servants.wizardTower = { ...servants.wizardTower, defeated: true };
+    if (!servants.wizardTowerCaptives?.length) return;
     // Open the two cell doors on the actual layout, not just in presentation.
     const cx = Math.floor(this.config.grid.cols / 2);
     const doors = [cx - 5, cx + 5];
@@ -9598,8 +9599,9 @@ export class SnakeGame implements QuestRuntime {
     for (const captive of servants.wizardTowerCaptives) {
       const actorId = actorIdForTownResident(`wizard-tower:${servants.id}`, captive.id, 'resident');
       const actor = this.actors.registry.get(actorId);
-      if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') continue;
-      const position = candidates.shift();
+      if (actor?.health?.state === 'dead' || actor?.hostility === 'dead' ||
+          actor?.flags.dead || actor?.flags.eaten || actor?.flags.rescuedFromWizardTower) continue;
+      const position = actor ? candidates.shift() : undefined;
       if (!actor || !position) {
         remaining.push(captive);
         continue;
