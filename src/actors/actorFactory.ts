@@ -621,15 +621,10 @@ export function createActorFromRelationship(args: EnsureRelationshipActorArgs): 
     currentRoomId: args.homeRoomId,
     homeRoomId: args.homeRoomId,
     portraitId: args.portraitId,
-    hostility: args.stage === 'hostile' || args.stage === 'murderous' ? 'hostile' : 'neutral',
-    playerHostility:
-      args.stage === 'hostile' || args.stage === 'murderous'
-        ? {
-            state: 'hostile',
-            reason: 'relationship-stage-hostile',
-            startedAtRoomNumber: args.createdAtRoomNumber,
-          }
-        : undefined,
+    health: { current: 3, max: 3, state: 'healthy' },
+    combat: { armed: true, ranged: true, melee: false, canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
+    hostility: 'neutral',
     brainId: 'romance',
     flags: { source: 'relationship', relationshipId: args.relationshipId, stage: args.stage },
     createdAtRoomNumber: args.createdAtRoomNumber,
@@ -680,7 +675,9 @@ export function createActorFromWanderer(args: EnsureWandererActorArgs): Actor {
     thickness: 'thick',
     displayName: args.displayName,
     personality: args.personality ?? ['sharp', 'lonely'],
-    health: args.wounded ? { current: 1, max: 3, state: 'wounded' } : undefined,
+    health: { current: args.wounded ? 1 : 3, max: 3, state: args.wounded ? 'wounded' : 'healthy' },
+    combat: { armed: true, ranged: true, melee: false, canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
     currentRoomId: args.roomId,
     portraitId: args.portraitId,
     brainId: 'resident',

@@ -356,6 +356,13 @@ export class ActorRegistry {
     const incoming = createActorFromEnemy(args);
     const existing = this.actors.get(incoming.id);
     if (!existing && this.deadActorIds.has(incoming.id)) return deadTombstoneActor(incoming);
+    if (existing && args.encounterKind === 'npc-hostile') {
+      // A combat representation may identify an Actor, but cannot reclassify them.
+      if (existing.health?.state === 'dead' || existing.flags.enemyId === args.enemyId) return existing;
+      return this.update(existing.id, (actor) => ({
+        ...actor, flags: { ...actor.flags, enemyId: args.enemyId },
+      })) ?? existing;
+    }
     if (
       existing &&
       (existing.health?.state === 'dead' ||
@@ -393,12 +400,8 @@ export class ActorRegistry {
     if (args.actorId) {
       const existing = this.actors.get(args.actorId);
       if (existing) {
-        const relationshipDead = args.stage === 'dead';
         const next: Actor = {
           ...existing,
-          health: relationshipDead
-            ? { current: 0, max: existing.health?.max ?? 1, state: 'dead' }
-            : existing.health,
           thickness:
             args.stage === 'married' || args.stage === 'lover' || existing.thickness === 'thick'
               ? 'thick'
@@ -409,19 +412,6 @@ export class ActorRegistry {
           homeRoomId: existing.homeRoomId ?? args.homeRoomId,
           factionId: existing.factionId ?? args.factionId,
           brainId: existing.brainId === 'none' || !existing.brainId ? 'romance' : existing.brainId,
-          hostility: relationshipDead
-            ? 'dead'
-            : args.stage === 'hostile' || args.stage === 'murderous'
-              ? 'hostile'
-              : existing.hostility,
-          playerHostility:
-            args.stage === 'hostile' || args.stage === 'murderous'
-              ? {
-                  state: 'hostile',
-                  reason: 'relationship-stage-hostile',
-                  startedAtRoomNumber: args.createdAtRoomNumber,
-                }
-              : existing.playerHostility,
           flags: {
             ...existing.flags,
             relationshipId: args.relationshipId,
@@ -444,9 +434,6 @@ export class ActorRegistry {
         this.actors.set(existing.id, next);
         this.reindexActor(existing, next);
         this.mutationCount += 1;
-        if (relationshipDead) {
-          this.deadActorIds.add(existing.id);
-        }
         return next;
       }
     }

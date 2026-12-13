@@ -5540,13 +5540,13 @@ export class SnakeGame implements QuestRuntime {
         (position) => this.isActorVisionBlocked(room, position),
       );
       if (!track.visible && !actor.flags.activeRaidId && manhattanDistance(actor.presence.position, local) > 2) continue;
-      const enemy = this.materializeBanditCombatBody(actor, room.id);
+      const enemy = this.materializeBanditCombatBody(this.actors.getActor(actor.id) ?? actor, room.id);
       if (enemy) enemy.lastKnownPlayerPosition = track.visible ? track.lastKnown : undefined;
     }
   }
 
   private materializeBanditCombatBody(actor: Actor, roomId: string): EnemyInstance | undefined {
-    if (!isBanditAggressor(actor) || actor.presence?.roomId !== roomId || !actor.presence.materialized) return undefined;
+    if (!actorIsHostileToPlayer(actor, this.localPlayerId) || actor.presence?.roomId !== roomId || !actor.presence.materialized) return undefined;
     const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === actor.id);
     if (existing) return existing;
     const enemy = this.enemies.spawnHostileNpc(roomId, actor.presence.position, actor.displayName,
@@ -25968,79 +25968,28 @@ export class SnakeGame implements QuestRuntime {
     return null;
   }
 
-  private ensureHostileNpcCombatBody(
-    roomId: string,
-    relationshipId: string,
-    name: string,
-    position?: Vector2Like | null,
-  ): void {
-    const room = this.world.getRoom(roomId);
-    const body = this.npcBodies.get(relationshipId);
-    const spawn = position ??
-      body?.position ??
-      this.findEncounterSpawn(roomId) ??
-      room.questGiver ?? {
-        x: Math.floor(this.config.grid.cols / 2),
-        y: Math.floor(this.config.grid.rows / 2),
-      };
-    const state = this.relationshipController.getState(relationshipId);
-    if (state?.stage === 'dead' || state?.flags.dead || state?.flags.eatenByPlayer) {
-      this.removeNpcBody(relationshipId);
-      return;
-    }
-    const actorId = body?.actorId ?? state?.actorId ?? actorIdForRelationship(relationshipId);
-    const actor = this.actors.getActor(actorId);
-    const maxHearts = Math.max(1, actor?.health?.max ?? 3);
-    const currentHearts = Math.max(1, actor?.health?.current ?? maxHearts);
-    const enemy = this.enemies.spawnHostileNpc(
-      roomId,
-      spawn,
-      name,
-      maxHearts,
-      relationshipId,
-      currentHearts,
-      actorId,
-    );
-    enemy.fireCooldown = Math.min(enemy.fireCooldown, 1);
-    enemy.moveCooldown = Math.min(enemy.moveCooldown, 1);
-    if (body) {
-      body.position = { ...enemy.position };
-      body.roomId = roomId;
-      this.storeNpcBody(body);
-      body.stationary = false;
-      body.wanderRadius = Math.max(2, body.wanderRadius);
-    }
-    this.syncActorFromHostileEnemy(enemy);
-    const message = `${name} has stopped being a relationship and started being a consequence.`;
-    this.setFlag('ui.questInteraction', {
-      message,
-    });
-    getDebugBus()?.emit({
-      type: 'npc.hostility_changed',
-      category: 'npc',
-      verbosity: 'normal',
-      roomId,
-      data: {
-        npcId: enemy.actorId,
-        enemyId: enemy.id,
-        relationshipId,
-        name,
-        previousHostility: body?.stationary === false ? 'mobile' : 'relationship',
-        newHostility: 'hostile',
-        position: enemy.position,
-        visibleMessage: message,
-      },
-    });
-    this.setFlag(`relationships.hostileSpawned.${relationshipId}`, true);
-  }
-
+  /** Only an actual murderous intent starts combat; resentment stays social. */
   private spawnRelationshipHostile(
     roomId: string,
     relationshipId: string,
     name: string,
     position?: Vector2Like | null,
   ): void {
-    this.ensureHostileNpcCombatBody(roomId, relationshipId, name, position);
+    const state = this.relationshipController.getState(relationshipId);
+    if (state?.stage !== 'murderous' || state.flags.dead || state.flags.eatenByPlayer) return;
+    const actorId = this.ensureRelationshipActorForState(state);
+    const actor = this.actors.getActor(actorId);
+    if (!actor || actor.health?.state === 'dead' || actor.flags.dead || actor.flags.eaten) return;
+    const spawn = actor.presence?.roomId === roomId ? actor.presence.position :
+      position ?? this.findEncounterSpawn(roomId);
+    if (!spawn) return;
+    if (actor.currentRoomId) this.actorMaterializationDirtyRooms.add(actor.currentRoomId);
+    this.removeNpcBody(relationshipId);
+    this.actors.setPresence(actorId, createActorPresence({ roomId, position: spawn,
+      wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }), 'relationship-confrontation');
+    this.actors.setPlayerHostility(actorId, 'hostile', 'relationship-murderous', this.getRoomsVisitedCount());
+    this.actorMaterializationDirtyRooms.add(roomId);
+    this.setFlag('ui.questInteraction', { message: `${name} has drawn a weapon.` });
   }
 
   private syncActorFromHostileEnemy(enemy: EnemyInstance): void {
@@ -28415,18 +28364,6 @@ export class SnakeGame implements QuestRuntime {
   private syncActorFromRelationshipState(actorId: string, state: RelationshipState): void {
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
-      hostility:
-        state.stage === 'hostile' || state.stage === 'murderous'
-          ? 'hostile'
-          : state.stage === 'estranged' || state.resentment >= 35
-            ? 'suspicious'
-            : state.stage === 'friendly' ||
-                state.stage === 'crush' ||
-                state.stage === 'dating' ||
-                state.stage === 'lover' ||
-                state.stage === 'married'
-              ? 'friendly'
-              : actor.hostility,
       mood: {
         ...actor.mood,
         affection: Math.max(actor.mood.affection, Math.max(0, state.affection)),
@@ -32331,6 +32268,7 @@ export class SnakeGame implements QuestRuntime {
       }
       const live = actor.health?.state !== 'dead' && partner && partner.health?.state !== 'dead' &&
         actor.health?.state !== 'downed' && partner.health?.state !== 'downed' &&
+        actor.hostility !== 'surrendering' && partner.hostility !== 'surrendering' &&
         actor.playerHostility?.state !== 'hostile' && partner.playerHostility?.state !== 'hostile' &&
         !actor.flags.dead && !actor.flags.eaten && !partner.flags.dead && !partner.flags.eaten &&
         partner.flags.ambientEncounterId === actor.flags.ambientEncounterId &&
@@ -32349,7 +32287,6 @@ export class SnakeGame implements QuestRuntime {
       }
       if (!combat || !partner || now < Number(actor.flags.ambientStartsAtMs ?? 0)) continue;
       for (const [source, target] of [[actor, partner], [partner, actor]] as const) {
-        if (kind === 'robbery' && source.id === partner.id) continue;
         if (source.goal?.kind === 'attackActor') continue;
         // Respect an intervening player or another higher-priority conflict.
         if (source.playerHostility?.state === 'hostile' || (source.goal?.priority ?? 0) > 70) continue;
@@ -32417,24 +32354,29 @@ export class SnakeGame implements QuestRuntime {
     actor = latest;
     partner = partner ? this.actors.getActor(partner.id) : undefined;
     if (partner?.flags.ambientEncounterId !== actor.flags.ambientEncounterId) partner = undefined;
-    const robbed = actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0 && Boolean(partner &&
-      actor.health?.state !== 'dead' && partner.health?.state !== 'dead' &&
-      (actor.health?.current ?? 0) > 1 && (partner.health?.current ?? 3) <= 1 &&
-      actor.goal?.reason === 'ambient-encounter' && actor.goal?.kind === 'attackActor' &&
-      actor.playerHostility?.state !== 'hostile' && (partner.inventory?.['healing-potion'] ?? 0) > 0);
-    if (robbed && partner) {
-      this.actors.registry.update(actor.id, (entry) => ({
-        ...entry, inventory: { ...entry.inventory, 'healing-potion': (entry.inventory?.['healing-potion'] ?? 0) + 1 },
-      }));
-      this.actors.registry.update(partner.id, (entry) => ({
-        ...entry, inventory: { ...entry.inventory, 'healing-potion': Math.max(0, (entry.inventory?.['healing-potion'] ?? 0) - 1) },
-      }));
+    // Robbery ends through death or actual surrender, never an arbitrary health floor.
+    const eligibleVictim = partner && (partner.health?.state === 'dead' || partner.hostility === 'surrendering');
+    const spoils = eligibleVictim && partner
+      ? (partner.health?.state === 'dead' ? partner.remains?.inventory : partner.inventory)
+      : undefined;
+    const robbed = actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0 &&
+      actor.health?.state !== 'dead' && actor.hostility !== 'surrendering' &&
+      actor.playerHostility?.state !== 'hostile' && Boolean(spoils && Object.values(spoils).some((count) => count > 0));
+    if (robbed && partner && spoils) {
+      this.actors.registry.update(actor.id, (entry) => {
+        const inventory = { ...entry.inventory };
+        for (const [id, count] of Object.entries(spoils)) if (count > 0) inventory[id] = (inventory[id] ?? 0) + count;
+        return { ...entry, inventory };
+      });
+      this.actors.registry.update(partner.id, (entry) => entry.remains
+        ? { ...entry, remains: { ...entry.remains, inventory: {} } }
+        : { ...entry, inventory: {} });
     }
     for (const current of [actor, partner]) {
       if (!current || current.flags.ambientEncounterId !== actor.flags.ambientEncounterId) continue;
       const other = current.id === actor.id ? partner : actor;
-      const yielded = current.health?.state !== 'dead' && (current.health?.current ?? 3) <= 1;
-      const otherYielded = other && other.health?.state !== 'dead' && (other.health?.current ?? 3) <= 1;
+      const yielded = current.hostility === 'surrendering';
+      const otherYielded = other?.hostility === 'surrendering';
       const kind = String(current.flags.ambientKind ?? 'travelers');
       const finishedRest = campComplete && kind === 'camp' && Number(current.flags.ambientCampPhase ?? 0) >= 4 &&
         current.flags.ambientIndex === 1;
@@ -32447,12 +32389,14 @@ export class SnakeGame implements QuestRuntime {
         memory: [...entry.memory, {
           id: `ambient-memory:${String(current.flags.ambientEncounterId)}`, type: `ambient-${kind}`,
           summary: robbed ? (current.id === actor.id
-            ? `I stole a potion from ${other?.displayName ?? 'a traveler'}.`
-            : `${actor.displayName} stole my last healing potion.`)
+            ? `I took possessions from ${other?.displayName ?? 'a traveler'}.`
+            : `${actor.displayName} took my possessions.`)
             : kind === 'camp' && current.flags.ambientCampAte === true
               ? 'I shared a meal at a roadside camp.'
             : kind === 'duel' && wounded && other && (yielded || otherYielded)
-              ? `I sparred with ${other.displayName}. ${yielded ? 'I yielded.' : 'They yielded.'}`
+              ? `I fought ${other.displayName}. ${yielded ? 'I surrendered.' : 'They surrendered.'}`
+              : (kind === 'duel' || kind === 'robbery') && other?.health?.state === 'dead'
+                ? `${other.displayName} died during our fight.`
               : other ? `I encountered ${other.displayName} while traveling.` : 'My traveling party was separated.',
           source: 'personal' as const, intensity: wounded ? 45 : 15, roomId,
           targetActorIds: other ? [other.id] : [], tags: ['travel', kind],
@@ -32460,20 +32404,19 @@ export class SnakeGame implements QuestRuntime {
         }].slice(-32),
         speech: entry.health?.state === 'dead' || (kind === 'camp' && !campComplete &&
           entry.speech?.text === encounterText("No time for dinner. Let's go!")) ? entry.speech :
-          this.createActorSpeech(encounterText(robbed ? (current.id === actor.id ? 'Pleasure doing business.' : 'That was my last potion.')
-            : kind === 'duel' && yielded ? 'All right! You win. Dinner is on me.'
-              : kind === 'duel' && otherYielded ? 'Good bout. Now, about that dinner...'
+          this.createActorSpeech(encounterText(robbed ? (current.id === actor.id ? 'That will do.' : 'They took everything.')
+            : kind === 'duel' && yielded ? 'I surrender!'
+              : kind === 'duel' && otherYielded ? 'Stay down.'
               : kind === 'camp' && finishedRest ? 'A little rest did me good.'
               : wounded ? 'Enough. I need to get out of here.' : 'Well, we had better get moving.'),
             'reactive', other?.id, 4_000),
       }));
-      if (current.goal?.reason === 'ambient-encounter' && current.playerHostility?.state !== 'hostile' &&
-          current.hostility !== 'hostile') {
+      if (current.goal?.reason === 'ambient-encounter') {
         this.actors.setTargetThreat(current.id, undefined, 'ambient-encounter-ended');
         this.actors.registry.update(current.id, (entry) => ({ ...entry, goalStack: undefined }));
         if (current.currentRoomId === roomId && current.health?.state !== 'dead' &&
-            current.health?.state !== 'downed' && !current.flags.dead && !current.flags.eaten)
-          this.departEncounterActor(current.id, roomId);
+            current.health?.state !== 'downed' && !current.flags.dead && !current.flags.eaten &&
+            current.hostility !== 'surrendering') this.departEncounterActor(current.id, roomId);
       }
     }
   }
