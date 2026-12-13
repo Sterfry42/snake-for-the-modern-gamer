@@ -17,6 +17,19 @@ describe('predicted apple feedback', () => {
     expect(bites.hidden({ ...apple, spawnId: 2 }, 4, 20, true)).toBe(false);
   });
 
+  it('tracks separate predicted apples without unrelated snapshots canceling feedback', () => {
+    const bites = new AppleBitePresentation();
+    const secondary = { ...apple, spawnId: 2, position: { x: 6, y: 5 } };
+    expect(bites.predict(apple, apple.position, 4, 0)).toBe(true);
+    expect(bites.hidden(secondary, 3, 10, true)).toBe(false);
+    expect(bites.hidden(apple, 3, 10, true)).toBe(true);
+    expect(bites.predict(secondary, secondary.position, 5, 20)).toBe(true);
+    expect(bites.confirm(1, 4)).toBe(false);
+    expect(bites.confirm(2, 5)).toBe(false);
+    expect(bites.hidden(secondary, 5, 21, true)).toBe(true);
+    expect(bites.hidden({ ...secondary, spawnId: 3 }, 5, 21, true)).toBe(false);
+  });
+
   it('restores on correction, timeout, hold or epoch change', () => {
     const bites = new AppleBitePresentation();
     bites.useEpoch(1);

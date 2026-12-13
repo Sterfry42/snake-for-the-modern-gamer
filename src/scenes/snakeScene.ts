@@ -14137,8 +14137,9 @@ export default class SnakeScene extends Phaser.Scene {
           ),
     );
     let currentApple = roomSnapshot ? (roomSnapshot.apples ?? null) : this.currentApple;
+    let visibleAppleSnapshots = roomSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(room.id);
     let hiddenAppleTile: Vector2Like | undefined;
-    if (this.sceneClient && currentApple && !binocularsView) {
+    if (this.sceneClient && !binocularsView) {
       this.appleBites.useEpoch(snapshot.replication?.epoch);
       const now = performance.now();
       const revision = authoritativePlayer?.movementRevision ?? 0;
@@ -14147,42 +14148,31 @@ export default class SnakeScene extends Phaser.Scene {
       const eligible =
         this.remoteConnectionStatus === 'connected' &&
         Boolean(authoritativePlayer?.alive && authoritativePlayer.movementPredictionAllowed) &&
-        room.id === authoritativePlayer?.roomId &&
-        room.id === currentApple.roomId;
+        room.id === authoritativePlayer?.roomId;
       const [roomX, roomY] = this.parseRoomCoordinates(room.id);
       const actualHead = authoritativePlayer?.body[0];
-      const authoritativeAtApple =
-        actualHead?.x === currentApple.position.x + roomX * this.grid.cols &&
-        actualHead?.y === currentApple.position.y + roomY * this.grid.rows;
-      let hideApple = this.appleBites.hidden(
-        currentApple,
-        revision,
-        now,
-        eligible,
-        authoritativeAtApple,
-      );
-      if (!hideApple && eligible && head && predictedMovement && predictedRevision > revision) {
-        const tile = {
-          x: head.x - roomX * this.grid.cols,
-          y: head.y - roomY * this.grid.rows,
-        };
-        if (
-          this.appleBites.predict(
-            currentApple,
-            tile,
-            predictedRevision,
-            now,
-            predictedMovement.direction,
-          )
-        ) {
-          this.playAppleBite(this.tileToWorldLocalInRoom(tile), currentApple.typeId);
-          hideApple = true;
+      const apples = visibleAppleSnapshots ?? (currentApple ? [currentApple] : []);
+      this.appleBites.retainVisible(apples, now);
+      const visible = apples.filter(apple => {
+        const authoritativeAtApple =
+          actualHead?.x === apple.position.x + roomX * this.grid.cols &&
+          actualHead?.y === apple.position.y + roomY * this.grid.rows;
+        const localEligible = eligible && apple.roomId === room.id;
+        let hidden = this.appleBites.hidden(apple, revision, now, localEligible, authoritativeAtApple);
+        if (!hidden && localEligible && head && predictedMovement && predictedRevision > revision) {
+          const tile = { x: head.x - roomX * this.grid.cols, y: head.y - roomY * this.grid.rows };
+          if (this.appleBites.predict(apple, tile, predictedRevision, now, predictedMovement.direction)) {
+            this.playAppleBite(this.tileToWorldLocalInRoom(tile), apple.typeId);
+            hidden = true;
+          }
         }
-      }
-      if (hideApple) {
-        hiddenAppleTile = currentApple.position;
-        currentApple = null;
-      }
+        if (hidden && currentApple && apple.position.x === currentApple.position.x && apple.position.y === currentApple.position.y) {
+          hiddenAppleTile = apple.position;
+          currentApple = null;
+        }
+        return !hidden;
+      });
+      if (visibleAppleSnapshots !== undefined) visibleAppleSnapshots = visible;
     }
     const placedAlchemyStation = this.snakeGame.getAlchemyState().placedStation;
     const baseSense = this.getFlag<number>('geometry.wallSenseRadius') ?? 0;
@@ -14255,7 +14245,7 @@ export default class SnakeScene extends Phaser.Scene {
     });
     const presentationScene =
       roomSnapshot && (firstPersonRendered || (dlss5PresentationEnabled && !binocularsView))
-        ? this.buildCurrentWorldPresentationScene(roomSnapshot, {
+        ? this.buildCurrentWorldPresentationScene({ ...roomSnapshot, appleSnapshots: visibleAppleSnapshots }, {
             snakeBody,
             direction,
             apple: currentApple,
@@ -14323,7 +14313,7 @@ export default class SnakeScene extends Phaser.Scene {
           roomId: string;
         }>('ui.arcaneAction'),
         hiddenAppleTile,
-        appleSnapshots: roomSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(room.id),
+        appleSnapshots: visibleAppleSnapshots,
         wallSenseRadius,
         snakeColor,
         poweredUp: Boolean(pActive),
