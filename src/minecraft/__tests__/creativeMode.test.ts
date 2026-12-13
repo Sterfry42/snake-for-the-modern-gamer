@@ -57,11 +57,17 @@ describe('Creative Mode - Block Breaking', () => {
     grid: { cell: number };
     snakeGame: { getCurrentRoom: () => RoomSnapshot };
     juice: { blockBreak: ReturnType<typeof vi.fn>; blockPlace: ReturnType<typeof vi.fn> };
+    tileToWorld: (tile: { x: number; y: number }) => { x: number; y: number };
   } {
     return {
       grid: { cell: 24 },
       snakeGame: { getCurrentRoom: () => mockRoom },
       juice: { blockBreak: vi.fn(), blockPlace: vi.fn() },
+      // Mirrors SnakeScene.tileToWorld for the origin room (cell 24, no offset).
+      tileToWorld: (tile: { x: number; y: number }) => ({
+        x: tile.x * 24 + 12,
+        y: tile.y * 24 + 12,
+      }),
     };
   }
 

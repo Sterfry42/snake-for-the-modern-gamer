@@ -48,6 +48,11 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  const ruin = tile === '.' ? room.ruinDecorations?.[`${x},${y}`] : undefined;
+  if (ruin) {
+    const floor = ruin.floor === 'stone' ? 0x969387 : ruin.floor === 'road' ? 0x928a77 : ruin.floor === 'arcane' ? 0x675a78 : undefined;
+    return prop(ruin.variant, floor);
+  }
   if (room.town?.modularPlan && !room.layer) {
     const feature = room.town.modularPlan.features.find(
       (entry) => entry.roomId === room.id && inside(entry.bounds, x, y),
@@ -394,6 +399,7 @@ export function structureBarrierMaterial(
   y: number,
 ): 'brick' | 'metal' | 'counter' | undefined {
   if (room.layout[y]?.[x] !== '#') return undefined;
+  if (room.wizardTower || room.ruins?.some((site) => site.condition !== 'cleared' && inside(site.bounds, x, y)) || room.ruinedTown) return 'brick';
   const restaurant = room.snakeMcDonalds ?? room.snakeCanes;
   if (restaurant && inside(restaurant.bounds, x, y)) {
     const lx = x - restaurant.bounds.left;
@@ -403,6 +409,18 @@ export function structureBarrierMaterial(
   }
   if (room.garage && inside(room.garage.bounds, x, y)) return 'metal';
   return undefined;
+}
+
+// Generated decoration maps are immutable after publication; demolition replaces the map.
+const ruinDecorationSignatures = new WeakMap<NonNullable<RoomSnapshot['ruinDecorations']>, string>();
+function ruinDecorationSignature(room: RoomSnapshot): string | undefined {
+  const decorations = room.ruinDecorations;
+  if (!decorations) return undefined;
+  const cached = ruinDecorationSignatures.get(decorations);
+  if (cached !== undefined) return cached;
+  const signature = JSON.stringify(decorations);
+  ruinDecorationSignatures.set(decorations, signature);
+  return signature;
 }
 
 /** Include only authored decoration inputs, not mutable inventories, NPC mood or time. */
@@ -417,6 +435,10 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
         ]
       : undefined;
   const fields = [
+    ruinDecorationSignature(room),
+    room.ruins?.map((site) => [site.id, site.kind, site.bounds, site.condition]),
+    room.ruinedTown?.id,
+    room.wizardTower?.floor,
     room.wildernessCamp,
     room.goblinCamp,
     room.tenguCamp,

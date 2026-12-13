@@ -4,6 +4,7 @@ import {
   deserializeMinecraftState,
   migrateMinecraftState,
   getDefaultSaveData,
+  getDefaultPlayerState,
 } from '../save.js';
 import type { MinecraftSaveData } from '../types.js';
 
@@ -188,6 +189,44 @@ describe('Minecraft Save System', () => {
     expect(data.mobs).toHaveLength(1);
     expect(data.mobs[0]!.type).toBe('zombie');
     expect(data.mobs[0]!.health).toBe(15);
+  });
+
+  it('carries removed-block tombstones through serialize/deserialize', () => {
+    const removedBlocks = [
+      { roomId: '0,0,0', x: 12, y: 34 },
+      { roomId: '1,2,0', x: 5, y: 6 },
+    ];
+
+    const data = serializeMinecraftState(
+      getDefaultPlayerState(),
+      { day: 1, timeOfDay: 0 },
+      [],
+      [],
+      [],
+      [],
+      [],
+      [],
+      false,
+      0,
+      removedBlocks,
+    );
+
+    expect(data.removedBlocks).toEqual(removedBlocks);
+    expect(deserializeMinecraftState(data).removedBlocks).toEqual(removedBlocks);
+  });
+
+  it('defaults removedBlocks to empty for legacy saves without tombstones', () => {
+    const legacy = {
+      version: '1.0.0',
+      minecraftBlocks: [],
+      playerState: getDefaultPlayerState(),
+      dayNight: { day: 1, timeOfDay: 0 },
+      mobs: [],
+      dirtyChunks: [],
+    };
+
+    const result = deserializeMinecraftState(legacy as unknown as MinecraftSaveData);
+    expect(result.removedBlocks).toEqual([]);
   });
 
   it('should serialize dirty chunks', () => {

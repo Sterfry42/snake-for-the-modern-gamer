@@ -93,6 +93,15 @@ export const STRUCTURE_PROP_PATTERNS = {
   railSign: 'bbbbbb/bhhYhb/bhhhYb/bhhYhb/..ss../..ss..',
   marketStall: 'rhrhrh/rhrhrh/oooooo/w.WW.w/w.ww.w/oooooo',
   headstone: '..ss../.sSSs./.sShs./.sSSs./ssssss/......',
+  rubble: '....../.s..s./.SSss./ssSS.s/.s.ss./......',
+  brokenBeam: 'W....w/.W..w./..Ww../..wW../.w..W./w.....',
+  brokenPillar: '..SS../.sSs../..ss../..Ss../.ssss./.SSSS.',
+  brokenPew: '....../.oo.oo/.WW.Ww/.w.oww/.o..o./......',
+  ivy: '.g..../gGg.../.ggG../..gGg./...gg./...g..',
+  crackedFloor: '....s./...s../..ss../.s..s./s....s/......',
+  brokenGate: 'w...w./Ww.w../.wWw../..wW../.w..W./w....w',
+  stainedGlass: '..oo../.obpo./obrBpo/obpRbo/obpBbo/oooooo',
+  rune: '..P.../.P.P../P..pP./.P.P../..P.../......',
   poolLadder: '.S..S./.SSSS./.S..S./.SSSS./.S..S./.SSSS.',
 } as const;
 

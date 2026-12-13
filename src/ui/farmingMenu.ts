@@ -6,6 +6,7 @@ import type { NormalizedChoiceOption } from './choicePopupModel.js';
 import { CROPS } from '../farming/cropCatalog.js';
 import { describeFarmCell } from '../farming/farmingActions.js';
 import { STRUCTURE_BLUEPRINTS } from '../building/structureBlueprint.js';
+import { ruinSiteLabel } from '../world/ruins.js';
 
 type AgricultureCommand = Extract<
   SceneActionCommand,
@@ -327,7 +328,7 @@ export class FarmingMenu {
         id: 'claim',
         title: `Claim this room · ${40 + 20 * game.getRoomClaims().filter((claim) => claim.ownerId === game.getLocalPlayerId()).length} score`,
         description:
-          'Eligible wilderness only; clear hostiles first. Existing ownership costs nothing.',
+          'Wilderness and abandoned sites; clear hostiles first. Existing ownership costs nothing.',
       },
       {
         id: 'release',
@@ -394,9 +395,18 @@ export class FarmingMenu {
     });
   }
   private build(): void {
+    const game = this.game();
+    const room = game.getCurrentRoom();
+    const ruins = (room.ruins ?? []).filter((site) => site.condition !== 'cleared');
+    const structures = game.placedStructures(room.id);
     this.popup.show(
-      'Place structure',
+      'Construction & defenses',
       [
+        ...(ruins.length || structures.length ? [{
+          id: 'demolition',
+          title: 'Demolish existing structures…',
+          description: 'Clear an abandoned lot or remove a player-built structure.',
+        }] : []),
         ...STRUCTURE_BLUEPRINTS.filter((blueprint) => blueprint.price !== undefined).map(
           (blueprint) => ({
             id: blueprint.id,
@@ -411,6 +421,7 @@ export class FarmingMenu {
       ],
       (id) => {
         if (id === 'back') return this.root();
+        if (id === 'demolition') return this.demolition();
         this.active = false;
         void this.connection().send({
           type: 'construction',
@@ -425,5 +436,41 @@ export class FarmingMenu {
         });
       },
     );
+  }
+  private demolition(): void {
+    const game = this.game();
+    const room = game.getCurrentRoom();
+    const targets = [
+      ...(room.ruins ?? []).filter((site) => site.condition !== 'cleared').map((site) => ({
+        id: site.id,
+        title: ruinSiteLabel(site),
+        description: `Lot (${site.bounds.left}, ${site.bounds.top}) · ${site.bounds.width}×${site.bounds.height}`,
+      })),
+      ...game.placedStructures(room.id).map((structure) => ({
+        id: structure.id,
+        title: STRUCTURE_BLUEPRINTS.find((entry) => entry.id === structure.blueprintId)?.name ?? structure.blueprintId,
+        description: `Built at (${structure.anchor.x}, ${structure.anchor.y})`,
+      })),
+    ];
+    this.popup.show('Demolition', [...targets, { id: 'back', title: 'Back', description: '' }], (id) => {
+      if (id === 'back') return this.build();
+      const target = targets.find((entry) => entry.id === id);
+      if (!target) return;
+      this.popup.show('Permanently demolish ' + target.title + '?', [
+        { id: 'yes', title: 'Demolish', description: 'Requires demolition permission. No refund.' },
+        { id: 'no', title: 'Cancel', description: '' },
+      ], (choice) => {
+        if (choice !== 'yes') return this.demolition();
+        void Promise.resolve(this.connection().send({
+          type: 'construction',
+          action: 'demolish',
+          structureId: id,
+          playerId: game.getLocalPlayerId(),
+        })).then((result) => {
+          this.notify(result.message ?? result.reason ?? (result.ok ? 'Structure demolished.' : 'Demolition rejected.'));
+          this.demolition();
+        });
+      });
+    });
   }
 }

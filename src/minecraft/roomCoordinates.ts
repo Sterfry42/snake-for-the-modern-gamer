@@ -5,5 +5,9 @@
 export function parseRoomCoordinates(roomId: string): [number, number] {
   if (roomId.startsWith('cave:')) return [0, 0];
   const parts = roomId.split(',').map(Number);
-  return [parts[0] ?? 0, parts[1] ?? 0];
+  // `??` does not catch NaN, and a non-coordinate room id ('room1', 'saved-room')
+  // maps to NaN — guard with isFinite so the origin stays a real number.
+  const x = parts[0];
+  const y = parts[1];
+  return [Number.isFinite(x) ? x : 0, Number.isFinite(y) ? y : 0];
 }

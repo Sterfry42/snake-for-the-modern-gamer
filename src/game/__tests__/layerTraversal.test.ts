@@ -10,8 +10,44 @@ import { createHeadlessScenario } from '../../test/headless/headlessScenario.js'
 import { findGeneratedTownDoor } from '../../test/headless/scenarioFixtures.js';
 import { TOWN_INTERIORS } from '../../world/townInteriorDefinitions.js';
 import { SnakeGame } from '../snakeGame.js';
+import { TerrainCanvas } from '../../world/generation/terrainCanvas.js';
+import { attachWizardTowerEntrance, tryPlaceWorldRuin } from '../../world/ruins.js';
 
 describe('SnakeGame layer traversal', () => {
+  it('ascends both tower stairs and returns to the exact preceding floor on each descent', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const room = game.getRoom('0,0,0');
+    const grid = defaultGameConfig.grid;
+    const canvas = new TerrainCanvas(grid);
+    const context: Parameters<typeof tryPlaceWorldRuin>[0] = {
+      roomId: room.id, grid, canvas, layout: canvas.layout, spawnGuard: null,
+    };
+    expect(tryPlaceWorldRuin(context, 'tower-traversal', 'wizardTower')).toBe(true);
+    room.layout = canvas.toRows();
+    room.portals = [];
+    room.layerEntrances = [];
+    room.ruins = context.ruins;
+    room.ruinDecorations = context.ruinDecorations;
+    attachWizardTowerEntrance(room);
+    const stairs = room.layerEntrances![0]!;
+    game.placeSnakeBodyAtLocal(room.id, stairs.returnPosition, { x: 0, y: -1 });
+    expect(game.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
+    const second = game.getCurrentRoom();
+    expect(second.wizardTower?.floor).toBe(2);
+    const next = second.layerEntrances![0]!;
+    game.placeSnakeBodyAtLocal(second.id, next.returnPosition, { x: 0, y: -1 });
+    expect(game.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
+    const third = game.getCurrentRoom();
+    expect(third.wizardTower?.floor).toBe(3);
+    expect(game.returnFromManualResumePause()).toMatchObject({ ok: true });
+    expect(game.getCurrentRoom().id).toBe(second.id);
+    expect(game.getSnakeBody()[0]).toEqual(next.returnPosition);
+    expect(game.getFlag('layers.active')).toMatchObject({ layerId: second.id });
+    expect(game.returnFromManualResumePause()).toMatchObject({ ok: true });
+    expect(game.getCurrentRoom().id).toBe(room.id);
+    expect(game.getFlag('layers.active')).toBeUndefined();
+  });
+
   it('lets the next manual input choose direction after stepping back through a ladder', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     const origin = game.getRoom('0,0,0');

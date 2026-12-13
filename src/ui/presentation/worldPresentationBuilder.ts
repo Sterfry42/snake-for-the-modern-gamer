@@ -198,17 +198,20 @@ function buildRenderRoom(
   structures: readonly PlacedStructure[],
 ): RenderRoom {
   const solidStructureCells = new Map<string, string>();
+  const pavedCells = new Map<string, number>();
   for (const structure of structures) {
     for (const cell of structure.cells) {
       if (cell.solid) {
         solidStructureCells.set(`${cell.localX},${cell.localY}`, cell.tile);
+      } else if (cell.kind === 'floor' && (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house')) {
+        pavedCells.set(`${cell.localX},${cell.localY}`, structure.blueprintId === 'paved-path' ? 0x77766c : 0x8a735b);
       }
     }
   }
   const tiles = room.layout.flatMap((row, y) =>
     [...row].map((tile, x) => {
       const effectiveTile = solidStructureCells.get(`${x},${y}`) ?? tile;
-      return resolveRenderTile(
+      const rendered = resolveRenderTile(
         room,
         effectiveTile,
         x + placement.offsetX,
@@ -216,6 +219,8 @@ function buildRenderRoom(
         x,
         y,
       );
+      const paved = pavedCells.get(`${x},${y}`);
+      return paved === undefined ? rendered : { ...rendered, floor: { color: paved } };
     }),
   );
   return {
@@ -364,7 +369,7 @@ function pushPlacedStructureSprites(
 ): void {
   for (const structure of placedStructuresForRoom(entry.room.structures)) {
     for (const cell of structure.cells) {
-      if (cell.solid) continue;
+      if (cell.solid || (cell.kind === 'floor' && (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house'))) continue;
       const position = localRenderPoint({ x: cell.localX, y: cell.localY }, placement);
       sprites.push({
         id: `structure:${structure.id}:${cell.kind}:${cell.localX},${cell.localY}`,

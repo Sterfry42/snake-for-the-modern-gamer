@@ -76,6 +76,13 @@ export class FarmOverlayRenderer {
     for (const structure of structures)
       for (const cell of structure.cells) {
         if (cell.tile === 'G') continue;
+        if (cell.kind === 'floor' && (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house')) {
+          const x = cell.localX * size;
+          const y = cell.localY * size;
+          this.graphics.fillStyle(structure.blueprintId === 'paved-path' ? 0x77766c : 0x8a735b, 1).fillRect(x, y, size, size);
+          this.graphics.lineStyle(1, 0x4e4b43, 0.45).strokeRect(x, y, size, size);
+          continue;
+        }
         const color =
           structure.blueprintId === 'greenhouse'
             ? 0x96dfe4

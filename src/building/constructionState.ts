@@ -1,5 +1,6 @@
 import { vectorKey, type Vector2Like } from '../core/math.js';
 import { isSolidTile } from '../world/tiles.js';
+import { clearRuinSite, ruinSiteAt } from '../world/ruins.js';
 import type { RoomSnapshot, VegetationType } from '../world/types.js';
 import {
   getStructureBlueprint,
@@ -233,6 +234,8 @@ export class ConstructionState {
         const tile = context.room.layout[cell.localY]?.[cell.localX];
         if (
           (cell.solid ||
+            context.plan.blueprintId === 'paved-path' ||
+            context.plan.blueprintId === 'reclaimed-house' ||
             getStructureBlueprint(context.plan.blueprintId)?.agriculture?.climateControlled) &&
           (isSolidTile(tile) || tile === '~')
         )
@@ -334,6 +337,11 @@ export class ConstructionState {
     this.structures.delete(structureId);
     this.reindex();
     return true;
+  }
+
+  demolishRuin(room: RoomSnapshot, siteId: string, ownerId: string): boolean {
+    if (!this.can(room.id, ownerId, 'demolish')) return false;
+    return clearRuinSite(room, siteId);
   }
 
   damage(structureId: string, amount: number): boolean {
@@ -470,6 +478,7 @@ function isClearableVegetationAt(room: RoomSnapshot, cell: StructureStampCell): 
 
 function isProtectedLandmark(room: RoomSnapshot, x: number, y: number): boolean {
   return Boolean(
+    ruinSiteAt(room, x, y) ||
     room.koiPond?.waterTiles.some((cell) => cell.x === x && cell.y === y) ||
     (room.molemanDigSite?.pit.x === x && room.molemanDigSite.pit.y === y) ||
     room.lavenderFarm?.rows.some((cell) => cell.x === x && cell.y === y),
