@@ -102,11 +102,10 @@ export class AppleBitePresentation {
     return this.confirmed.has(apple.spawnId) || this.pending.has(apple.spawnId);
   }
 
-  /** Called once per visible collection, not once per unrelated apple. */
-  retainVisible(visible: readonly AppleSnapshot[], now: number): void {
-    const ids = new Set(visible.map(apple => apple.spawnId));
+  /** A removed sprite may precede its authoritative bite event on the other lane. */
+  pruneExpired(now: number): void {
     for (const [id, pending] of this.pending) {
-      if (!ids.has(id) || pending.until <= now) this.pending.delete(id);
+      if (pending.until <= now) this.pending.delete(id);
     }
   }
 

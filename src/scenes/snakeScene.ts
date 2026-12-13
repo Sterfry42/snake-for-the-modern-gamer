@@ -14152,7 +14152,7 @@ export default class SnakeScene extends Phaser.Scene {
       const [roomX, roomY] = this.parseRoomCoordinates(room.id);
       const actualHead = authoritativePlayer?.body[0];
       const apples = visibleAppleSnapshots ?? (currentApple ? [currentApple] : []);
-      this.appleBites.retainVisible(apples, now);
+      this.appleBites.pruneExpired(now);
       const visible = apples.filter(apple => {
         const authoritativeAtApple =
           actualHead?.x === apple.position.x + roomX * this.grid.cols &&

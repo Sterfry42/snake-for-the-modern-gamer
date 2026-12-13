@@ -30,6 +30,13 @@ describe('predicted apple feedback', () => {
     expect(bites.hidden({ ...secondary, spawnId: 3 }, 5, 21, true)).toBe(false);
   });
 
+  it('does not replay a bite if the sprite disappears before confirmation arrives', () => {
+    const bites = new AppleBitePresentation();
+    expect(bites.predict(apple, apple.position, 4, 0)).toBe(true);
+    bites.pruneExpired(100);
+    expect(bites.confirm(apple.spawnId, 5)).toBe(false);
+  });
+
   it('restores on correction, timeout, hold or epoch change', () => {
     const bites = new AppleBitePresentation();
     bites.useEpoch(1);

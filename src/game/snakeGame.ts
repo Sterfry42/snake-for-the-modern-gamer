@@ -61,7 +61,8 @@ import {
  */
 import { findSafePlayerSpawn, SpawnAreaUnavailable } from '../players/safePlayerSpawn.js';
 import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
-import { actorRoomConnection, type PortalReturn } from '../world/roomConnections.js';
+import { actorRoomConnection, connectionAt, type PortalReturn } from '../world/roomConnections.js';
+import { roomsShareTileSpace } from '../world/roomTileMovement.js';
 import { FarmingState } from '../farming/farmingState.js';
 import { processFarmDawn } from '../farming/farmingIncidents.js';
 import { applyFarmContact, farmCreatureTarget } from '../farming/farmingCreatures.js';
@@ -602,7 +603,6 @@ import { racetrackAddress } from '../world/subworldAddress.js';
 import { UNDERGROUND_RACE_FLAG, UNDERGROUND_RACE_LAPS, raceRoomCrossing, raceStandings, expireRace, type UndergroundRace } from '../vehicles/undergroundRace.js';
 import {
   LAYER_ENTRANCE_TILE,
-  LAYER_EXIT_TILE,
   type LayerEntrance,
   type LayerRuntimeState,
 } from '../layers/layerTypes.js';
@@ -4940,8 +4940,7 @@ export class SnakeGame implements QuestRuntime {
   private isLayerStepBoundary(room: RoomSnapshot, x: number, y: number): boolean {
     return (
       isChasmTile(room, x, y) ||
-      Boolean(room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) ||
-      Boolean(room.layerEntrances?.some((entry) => entry.x === x && entry.y === y)) ||
+      Boolean(connectionAt(room, { x, y })) ||
       isTownBuildingExterior(room, x, y)
     );
   }
@@ -4965,10 +4964,13 @@ export class SnakeGame implements QuestRuntime {
         return this.fallIntoChasm(target, localX, localY, roomsChanged);
       }
     }
-    if (room.layer && room.layout[y]?.[x] === LAYER_EXIT_TILE) {
+    const caveTraversal = this.cavesRuntime.resolveTraversal(room, { x, y }, roomsChanged);
+    if (caveTraversal) return caveTraversal;
+    if (connectionAt(room, { x, y }, 'layer-exit')?.kind === 'layer-exit') {
       return this.exitCurrentLayer(roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
     }
-    const entrance = room.layerEntrances?.find((entry) => entry.x === x && entry.y === y);
+    const link = connectionAt(room, { x, y }, 'layer-entry');
+    const entrance = link?.kind === 'layer-entry' ? link.entrance : undefined;
     if (!entrance) {
       this.lastBlockedTraversal.delete(this.localPlayerId);
       return isTownBuildingExterior(room, x, y) ? 'blocked' : undefined;
@@ -16007,13 +16009,9 @@ export class SnakeGame implements QuestRuntime {
     const goalAnchor = this.actorTravelAnchor(actor, goal.roomId);
     let next = from;
     if (from !== goal.roomId) {
-      if (fromAnchor !== from) next = fromAnchor;
-      else if (
-        (goalAnchor !== goal.roomId && goalAnchor === from) ||
-        room?.layerEntrances?.some((entry) => entry.layerId === goal.roomId) ||
-        room?.portals.some((portal) => portal.destRoomId === goal.roomId)
-      )
-        next = goal.roomId;
+      if (room && actorRoomConnection(room, goal.roomId)) next = goal.roomId;
+      else if (fromAnchor !== from) next = fromAnchor;
+      else if (goalAnchor !== goal.roomId && goalAnchor === from) next = goal.roomId;
       else if (this.isCoordinateRoomId(from) && this.isCoordinateRoomId(goalAnchor)) {
         const [x, y, z] = this.parseRoomCoordinates(from);
         const [gx, gy, gz] = this.parseRoomCoordinates(goalAnchor);
@@ -16023,18 +16021,18 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     const arrived = next === goal.roomId;
-    const portal = room?.portals.find((entry) => entry.destRoomId === next);
+    const link = room && actorRoomConnection(room, next);
     const sourceBuilding =
       fromAnchor === next && from !== next ? this.actorTownLayerBuilding(actor, from) : undefined;
     let position =
       arrived && goal.targetPosition
         ? { ...goal.targetPosition }
-        : room?.layer?.parentRoomId === next
-          ? { ...room.layer.returnPosition }
-          : sourceBuilding
-            ? returnPositionForBuildingDoor(sourceBuilding)
-            : portal
-              ? { x: portal.destX, y: portal.destY }
+        : link?.kind === 'layer-exit' || link?.kind === 'portal'
+          ? { ...link.arrival }
+          : link?.kind === 'layer-entry' && this.world.peekCachedRoom(next)?.layer?.spawn
+            ? { ...this.world.peekCachedRoom(next)!.layer!.spawn }
+            : sourceBuilding
+              ? returnPositionForBuildingDoor(sourceBuilding)
               : (this.edgeArrivalForNeighbor(from, next, actor.presence?.position) ??
                 actor.presence?.position ?? { x: 2, y: 2 });
     const destination = this.world.peekCachedRoom(next);
@@ -16665,26 +16663,10 @@ export class SnakeGame implements QuestRuntime {
     if (currentRoom.id === goalRoomId) {
       return currentRoom.id;
     }
-    if (
-      currentRoom.layer?.parentRoomId &&
-      this.getLoadedActorTravelLegTarget(actor, currentRoom, currentRoom.layer.parentRoomId)
-    ) {
+    const direct = actorRoomConnection(currentRoom, goalRoomId);
+    if (direct && this.getLoadedActorTravelLegTarget(actor, currentRoom, direct.destinationRoomId)) return direct.destinationRoomId;
+    if (currentRoom.layer?.parentRoomId && this.getLoadedActorTravelLegTarget(actor, currentRoom, currentRoom.layer.parentRoomId)) {
       return currentRoom.layer.parentRoomId;
-    }
-    const layerEntrance = currentRoom.layerEntrances?.find((entry) => entry.layerId === goalRoomId);
-    if (
-      layerEntrance &&
-      this.getLoadedActorTravelLegTarget(
-        actor,
-        currentRoom,
-        this.world.ensureLayerInstance(layerEntrance).id,
-      )
-    ) {
-      return this.world.ensureLayerInstance(layerEntrance).id;
-    }
-    const portal = currentRoom.portals.find((entry) => entry.destRoomId === goalRoomId);
-    if (portal && this.getLoadedActorTravelLegTarget(actor, currentRoom, portal.destRoomId)) {
-      return portal.destRoomId;
     }
     const goalAnchor = this.actorTravelAnchor(actor, goalRoomId);
     if (!this.isCoordinateRoomId(currentRoom.id) || !this.isCoordinateRoomId(goalAnchor))
@@ -17225,6 +17207,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isPlayerBodyAtLocal(roomId: string, position: Vector2Like): boolean {
+    if (!roomsShareTileSpace(roomId, this.snake.currentRoomId)) return false;
     return this.snake.bodySegments.some((segment) => {
       const local = this.worldToLocalInRoom(roomId, segment);
       return local.x === position.x && local.y === position.y;

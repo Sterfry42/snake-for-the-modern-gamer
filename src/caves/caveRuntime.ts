@@ -14,9 +14,9 @@ import type { InventorySystem } from '../inventory/inventory.js';
 import type { RoomSnapshot } from '../world/types.js';
 import type { SnakeState } from '../systems/snakeState.js';
 import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
+import { connectionAt } from '../world/roomConnections.js';
 import type { WorldService } from '../world/worldService.js';
 import {
-  CAVE_EXIT_TILE,
   CAVE_RUBBLE_TILE,
   type CaveEntrance,
   type CaveInstanceSaveData,
@@ -69,7 +69,6 @@ export class CaveRuntime {
       return;
     }
     const room = world.getRoom(this.context.getSnake().currentRoomId);
-    const local = this.context.worldToLocal(room.id, head);
     const active = this.context.getFlag<CaveRuntimeState>('caves.active');
     if (room.cave && active?.caveId === room.cave.id && previousRoom !== room.id) {
       const save = world.getCaveSave(active.caveId);
@@ -80,17 +79,15 @@ export class CaveRuntime {
       }
       this.context.getVisitedRooms().add(room.id);
     }
-    if (room.cave && room.layout[local.y]?.[local.x] === CAVE_EXIT_TILE) {
-      this.exit(roomsChanged, 'manual');
-      return;
-    }
-    const entrance = room.caveEntrances?.find(
-      (entry) => !entry.collapsed && entry.x === local.x && entry.y === local.y,
-    );
-    if (!entrance || previousRoom !== room.id) {
-      return;
-    }
-    this.enterCave(entrance, room.id, local, roomsChanged);
+  }
+
+  /** Resolve a cave connection before SnakeState commits the ordinary tile step. */
+  resolveTraversal(room: RoomSnapshot, position: Vector2Like, roomsChanged: Set<string>): 'blocked' | 'transitioned' | undefined {
+    const link = connectionAt(room, position, 'cave-exit') ?? connectionAt(room, position, 'cave-entry');
+    if (link?.kind === 'cave-exit') this.exit(roomsChanged, 'manual');
+    else if (link?.kind === 'cave-entry') this.enterCave(link.entrance, room.id, position, roomsChanged);
+    else return undefined;
+    return this.context.getSnake().currentRoomId === room.id ? 'blocked' : 'transitioned';
   }
 
   tickTimer(roomsChanged: Set<string>): boolean {
@@ -401,6 +398,8 @@ export class CaveRuntime {
       this.context.setFlag('ui.questInteraction', { message: 'The cave has collapsed.' });
       return;
     }
+    // Register creation metadata before generating geometry; gameplay state is committed only after a safe arrival.
+    if (!world.getCaveSave(save.id)) world.setCaveSave(save);
     const entryRoomId = entrance.entryRoomId ?? entrance.caveId;
     const caveRoom = world.getRoom(entryRoomId);
     const grid = this.context.getGrid();
