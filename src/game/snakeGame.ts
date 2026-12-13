@@ -29671,6 +29671,12 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('maneuvers.ghostSources', undefined);
       this.setFlag('maneuvers.activeGhostSteps', undefined);
       this.syncGhostVisualFlag();
+      const caveSave = this.getFlag<CaveSaveState>('caves.save');
+      if (caveSave) {
+        for (const save of Object.values(caveSave.caveInstances)) {
+          this.world.setCaveSave(save);
+        }
+      }
       this.prepareSavedLayerRoomForLoad();
       const currentRoom = this.world.getRoom(this.snake.currentRoomId);
       this.animals.ensureAnimals(
@@ -29681,19 +29687,13 @@ export class SnakeGame implements QuestRuntime {
       );
       const currentHead = this.snake.bodySegments[0];
       if (currentHead) {
-        const [roomX, roomY] = this.snake.currentRoomId.split(',').map(Number);
-        this.animals.restoreTamedAnimals(this.snake.currentRoomId, this.getAnimalCompanionState(), {
-          x: currentHead.x - roomX * this.config.grid.cols,
-          y: currentHead.y - roomY * this.config.grid.rows,
-        });
+        this.animals.restoreTamedAnimals(
+          this.snake.currentRoomId,
+          this.getAnimalCompanionState(),
+          this.worldToLocalInRoom(this.snake.currentRoomId, currentHead),
+        );
       }
       this.setFlag('save.loadedAchievements', data.achievements);
-      const caveSave = this.getFlag<CaveSaveState>('caves.save');
-      if (caveSave) {
-        for (const save of Object.values(caveSave.caveInstances)) {
-          this.world.setCaveSave(save);
-        }
-      }
       this.actors.loadSaveData({
         actors: this.getFlag<ActorSystemSaveData['actors']>('actors.save') ?? {
           version: 1,

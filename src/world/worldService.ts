@@ -495,35 +495,34 @@ export class WorldService {
         },
       });
       const generationStartedAt = performance.now();
-      if (roomId.startsWith('layer:')) {
-        const instance = this.layerInstances.get(roomId);
-        if (!instance) {
-          throw new Error(
-            `Unknown layer room "${roomId}". Layer rooms must be entered through a registered LayerEntrance.`,
-          );
+      const subworld = parseSubworldRoomId(roomId);
+      if (subworld) {
+        let generated: RoomSnapshot;
+        if (roomId.startsWith('layer:')) {
+          const instance = this.layerInstances.get(roomId);
+          if (!instance) {
+            throw new Error(
+              `Unknown layer room "${roomId}". Layer rooms must be entered through a registered LayerEntrance.`,
+            );
+          }
+          generated = this.createLayerRoom(instance);
+        } else {
+          const save = this.caveSaves.get(subworld.instanceId);
+          const parsed = parseCaveRoomId(subworld.instanceId, save?.templateId);
+          generated = generateCave({
+            caveId: roomId,
+            parentRoomId: parsed.parentRoomId,
+            templateId: parsed.templateId,
+            grid: this.grid,
+            worldSeed: this.worldSeed,
+            returnPosition: { x: Math.floor(this.grid.cols / 2), y: this.grid.rows - 3 },
+            save,
+          }).room;
         }
-        const room = this.rooms.prepare(this.createLayerRoom(instance));
-        for (const entrance of room.layerEntrances ?? []) this.registerLayerEntrance(entrance);
-        this.restoreParkedVehicles(room);
-        this.rooms.set(roomId, room);
-        this.registerRoomIndexes(room);
-        this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
-        return room;
-      }
-      if (isCaveRoomId(roomId)) {
-        const instanceId = parseSubworldRoomId(roomId)?.instanceId ?? roomId;
-        const save = this.caveSaves.get(instanceId);
-        const parsed = parseCaveRoomId(instanceId, save?.templateId);
-        const generated = generateCave({
-          caveId: roomId,
-          parentRoomId: parsed.parentRoomId,
-          templateId: parsed.templateId,
-          grid: this.grid,
-          worldSeed: this.worldSeed,
-          returnPosition: { x: Math.floor(this.grid.cols / 2), y: this.grid.rows - 3 },
-          save,
-        });
-        const room = this.rooms.prepare(generated.room);
+        const room = this.rooms.prepare(generated);
+        for (const entrance of room.layerEntrances ?? []) {
+          this.registerLayerEntrance(entrance);
+        }
         this.restoreParkedVehicles(room);
         this.rooms.set(roomId, room);
         this.registerRoomIndexes(room);
@@ -574,8 +573,13 @@ export class WorldService {
         worldSeed: this.worldSeed,
       });
       for (const entrance of room.caveEntrances ?? []) {
-        const saved = this.caveSaves.get(entrance.caveId);
-        if (saved) { entrance.templateId = saved.templateId; entrance.collapsed = saved.state === 'collapsed'; }
+        const legacyId = entrance.caveId.replace(/:track$/, '');
+        const saved = this.caveSaves.get(legacyId) ?? this.caveSaves.get(`${legacyId}:track`);
+        if (saved) {
+          entrance.caveId = saved.id;
+          entrance.templateId = saved.templateId;
+          entrance.collapsed = saved.state === 'collapsed';
+        }
       }
       for (const save of this.caveSaves.values()) this.applySecondaryCaveEntrance(room, save);
       // Register Jade Peak rooms for bullet train destination pool

@@ -1,5 +1,5 @@
 import type { Vector2Like } from '../core/math.js';
-import type { SubworldBoundaryMode } from '../world/subworldAddress.js';
+import type { SubworldBoundaryMode, SubworldInstanceIdentity, SubworldEntryContext } from '../world/subworldAddress.js';
 
 export type LayerKind = 'townInterior' | 'ruinInterior';
 
@@ -64,17 +64,11 @@ export interface LayerZone {
   completed?: boolean;
 }
 
-export interface LayerInstance {
-  id: string;
+export interface LayerInstance extends SubworldInstanceIdentity<LayerTemplateId, LayerInstanceState, string> {
   kind: LayerKind;
-  parentRoomId: string;
   entranceId: string;
-  templateId: LayerTemplateId;
-  seed: string;
-  state: LayerInstanceState;
   spawn: Vector2Like;
   exit: Vector2Like;
-  returnPosition: Vector2Like;
   zones: LayerZone[];
   boundaryMode: LayerBoundaryMode;
   townId?: string;
@@ -89,12 +83,8 @@ export interface LayerInstance {
   tags?: string[];
 }
 
-export interface LayerRuntimeState {
+export interface LayerRuntimeState extends SubworldEntryContext<LayerTemplateId> {
   layerId: string;
-  parentRoomId: string;
-  entranceId: string;
-  returnPosition: Vector2Like;
-  templateId: LayerTemplateId;
   roomStack: string[];
 }
 

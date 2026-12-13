@@ -1,6 +1,23 @@
 import type { Vector2Like } from '../core/math.js';
 
 export type SubworldBoundaryMode = 'solidWalls' | 'wrap';
+
+/** Shared identity and entry contracts; legacy instance-specific fields remain serialized. */
+export interface SubworldInstanceIdentity<TTemplate extends string, TState extends string, TSeed extends string | number> {
+  id: string;
+  parentRoomId: string;
+  templateId: TTemplate;
+  seed: TSeed;
+  state: TState;
+  returnPosition: Vector2Like;
+}
+
+export interface SubworldEntryContext<TTemplate extends string> {
+  parentRoomId: string;
+  entranceId: string;
+  returnPosition: Vector2Like;
+  templateId: TTemplate;
+}
 export interface LocalRoomCoordinate { x: number; y: number; z: number }
 export type SubworldAnchor = { kind: 'room'; roomId: string } | { kind: 'entity'; entityId: string } | { kind: 'independent' };
 export interface SubworldRoomAddress { instanceId: string; local: LocalRoomCoordinate }
