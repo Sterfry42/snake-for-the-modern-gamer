@@ -44,6 +44,8 @@ interface SnakeGamePrivate {
   ensureActorsFromRoomContent(room: RoomSnapshot): void;
   findEncounterSpawn(roomId: string): Vector2Like | null;
   materializeActorsForRoom(room: RoomSnapshot): number;
+  ensureCaveDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void;
+  hasLivingCaveDenActors(roomId: string): boolean;
   maybeMarkTownHostility(room: RoomSnapshot): void;
   queueLibertyLandmarkReveal(roomId: string, room: RoomSnapshot): void;
   noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void;
@@ -943,6 +945,27 @@ describe('actor conversations', () => {
     expect(game.getRecentWorldRumors().some((rumor) => rumor.tags.includes('raid-aftermath'))).toBe(
       true,
     );
+  });
+
+  it('keeps cave den monsters as native Actors and unlocks the reward only after clearing the roster', () => {
+    const game = createGame();
+    const room = game.getRoom('cave:2,0,0:0');
+    expect(room.cave).toBeDefined();
+    room.cave!.enemyCount = 3;
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    runtime.ensureCaveDenActors(room, []);
+    const actors = game.getActorSystem().getActorsInRoom(room.id).filter((actor) => actor.flags.nativeCaveDen);
+    expect(actors).toHaveLength(3);
+    expect(game.getEnemies(room.id)).toHaveLength(0);
+    expect(runtime.hasLivingCaveDenActors(room.id)).toBe(true);
+    for (const actor of actors) {
+      expect(runtime.applyCombatDamage({ target: { kind: 'enemy', id: actor.id, actorId: actor.id,
+        roomId: room.id, position: actor.presence!.position }, hearts: 100, source: 'gun' }).defeated).toBe(true);
+    }
+    expect(runtime.hasLivingCaveDenActors(room.id)).toBe(false);
+    runtime.ensureCaveDenActors(room, []);
+    expect(game.getActorSystem().getActorsInRoom(room.id).filter((actor) => actor.flags.nativeCaveDen)).toHaveLength(0);
   });
 
   it('adopts an ordinary generated wilderness bandit without losing its identity', () => {

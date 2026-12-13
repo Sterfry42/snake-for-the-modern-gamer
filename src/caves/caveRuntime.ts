@@ -11,7 +11,7 @@ import type { Vector2Like } from '../core/math.js';
 import { getItem } from '../inventory/itemRegistry.js';
 import { createParkedCar } from '../vehicles/car.js';
 import type { InventorySystem } from '../inventory/inventory.js';
-import type { EnemyManager } from '../systems/enemies.js';
+import type { RoomSnapshot } from '../world/types.js';
 import type { SnakeState } from '../systems/snakeState.js';
 import { isBlockingTownTile } from '../world/town.js';
 import type { WorldService } from '../world/worldService.js';
@@ -38,13 +38,13 @@ export interface CaveDwellerRewardResult {
 
 /**
  * Live references into the owning SnakeGame. Accessors (not captured
- * objects) because load/reseed replace world, apples, and enemies.
+ * objects) because load/reseed replace world and apples.
  */
 export interface CaveRuntimeContext {
   getWorld(): WorldService;
   getSnake(): SnakeState;
   getApples(): AppleService;
-  getEnemies(): EnemyManager;
+  ensureDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void;
   getInventory(): InventorySystem;
   getGrid(): { readonly cols: number; readonly rows: number };
   getVisitedRooms(): Set<string>;
@@ -438,9 +438,7 @@ export class CaveRuntime {
       }
     }
     if (caveRoom.cave?.enemyCount) {
-      this.context
-        .getEnemies()
-        .ensureCaveEnemies(caveRoom.id, caveRoom, snake.bodySegments, caveRoom.cave.enemyCount);
+      this.context.ensureDenActors(caveRoom, snake.bodySegments);
     }
     this.context.setFlag('caves.active', runtime);
     this.context.setFlag('traversal.manualResumePending', true);

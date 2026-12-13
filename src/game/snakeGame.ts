@@ -1688,7 +1688,7 @@ export class SnakeGame implements QuestRuntime {
       getWorld: () => this.world,
       getSnake: () => this.snake,
       getApples: () => this.apples,
-      getEnemies: () => this.enemies,
+      ensureDenActors: (room, occupied) => this.ensureCaveDenActors(room, occupied),
       getInventory: () => this.inventory,
       getGrid: () => this.config.grid,
       getVisitedRooms: () => this.visitedRooms,
@@ -3632,7 +3632,7 @@ export class SnakeGame implements QuestRuntime {
       const localX = local.x;
       const localY = local.y;
       if (room.treasure && room.treasure.x === localX && room.treasure.y === localY) {
-        if (room.cave?.lockedReward && this.enemies.getEnemiesInRoom(room.id).length > 0) {
+        if (room.cave?.lockedReward && this.hasLivingCaveDenActors(room.id)) {
           this.setFlag('ui.questInteraction', {
             message: 'The cave chest is sealed until the den is clear.',
           });
@@ -5565,10 +5565,10 @@ export class SnakeGame implements QuestRuntime {
     const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === actor.id);
     if (existing) return existing;
     return {
-      id: actor.flags.nativeWilderness === true && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
+      id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
       position: { ...actor.presence.position }, name: actor.displayName,
       currentHearts: actor.health?.current ?? 1, maxHearts: actor.health?.max ?? 1,
-      encounterKind: actor.species === 'snake' ? 'rival-snake' : actor.flags.nativeWilderness === true ? 'enemy' : 'npc-hostile',
+      encounterKind: actor.species === 'snake' ? 'rival-snake' : (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) ? 'enemy' : 'npc-hostile',
       fireCooldown: 0, moveCooldown: 0, aimDirection: { x: 0, y: 1 }, flashTicks: 0,
     };
   }
@@ -14074,7 +14074,10 @@ export class SnakeGame implements QuestRuntime {
         : undefined,
       roomNumber,
     });
-    if (this.runtimeMode === 'authority') this.adoptOrdinaryWildernessBandits(room);
+    if (this.runtimeMode === 'authority') {
+      this.adoptOrdinaryWildernessBandits(room);
+      this.ensureCaveDenActors(room, this.snake.currentRoomId === room.id ? this.snake.bodySegments : []);
+    }
     if (this.runtimeMode === 'authority' && includeRelationships && room.wizardTower?.floor === 2 && room.wizardTowerCaptives?.length) {
       const summit = this.world.peekCachedRoom(wizardTowerLayerId(room.wizardTower.rootRoomId, 3));
       if (summit?.wizardTower?.defeated) this.completeWizardTower(summit.id);
@@ -14082,6 +14085,83 @@ export class SnakeGame implements QuestRuntime {
     if (this.actors.registry.getMutationCount() !== mutationsBefore) {
       this.actorMaterializationDirtyRooms.add(room.id);
     }
+  }
+
+  /** Den population is persisted with Actor identity, rather than regenerated
+   * from a transient combat collection on every cave entry. */
+  private ensureCaveDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void {
+    const count = room.cave?.enemyCount ?? 0;
+    if (!count || !room.cave || this.world.getCaveSave(room.cave.id)?.rewardClaimed) return;
+    const key = `caves.denRoster.${room.id}`;
+    if (this.getFlag<string[]>(key)) return;
+    const legacy = this.enemies.getEnemiesInRoom(room.id).filter((enemy) => enemy.id.startsWith('cave-enemy-'));
+    const existing = this.actors.getActorsInRoom(room.id).filter((actor) =>
+      actor.flags.nativeCaveDen === true || String(actor.flags.enemyId ?? '').startsWith('cave-enemy-'));
+    const roster: string[] = [];
+    for (const enemy of legacy) {
+      const actor = this.actors.registry.ensureEnemyActor({
+        actorId: enemy.actorId, enemyId: enemy.id, roomId: room.id, name: 'Cave Monster',
+        encounterKind: 'enemy', currentHearts: enemy.currentHearts, maxHearts: enemy.maxHearts,
+      });
+      if (actor.health?.state !== 'dead') {
+        this.actors.registry.update(actor.id, (entry) => ({
+          ...entry, flags: { ...entry.flags, nativeCaveDen: true },
+        }));
+        this.actors.setPresence(actor.id, createActorPresence({ roomId: room.id,
+          position: enemy.position, wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }), 'cave-den-migration');
+      }
+      this.enemies.removeEnemy(enemy.id);
+      roster.push(actor.id);
+    }
+    for (const actor of existing) {
+      if (roster.includes(actor.id)) continue;
+      this.actors.registry.update(actor.id, (entry) => ({
+        ...entry, flags: { ...entry.flags, nativeCaveDen: true },
+      }));
+      roster.push(actor.id);
+    }
+    if (!roster.length) {
+      const blocked = occupied.map((position) => this.worldToLocalInRoom(room.id, position));
+      const candidates: Vector2Like[] = [];
+      for (let y = 1; y < this.config.grid.rows - 1; y++) {
+        for (let x = 1; x < this.config.grid.cols - 1; x++) {
+          const position = { x, y };
+          if (!'.OEWTSAMRUNPFLG'.includes(room.layout[y]?.[x] ?? '#') ||
+            this.isActorVisionBlocked(room, position) || blocked.some((cell) => manhattanDistance(cell, position) <= 3) ||
+            (room.treasure?.x === x && room.treasure.y === y) ||
+            (room.apple?.x === x && room.apple.y === y) ||
+            manhattanDistance(room.cave.spawn, position) <= 3) continue;
+          candidates.push(position);
+        }
+      }
+      const random = createRng(`${this.worldSeed}:${room.id}:den-roster`);
+      for (let index = 0; index < count && candidates.length; index++) {
+        const position = candidates.splice(Math.floor(random() * candidates.length), 1)[0]!;
+        const enemyId = `cave-den-${index}`;
+        const actorId = `actor:cave-den:${room.id}:${index}`;
+        const actor = this.actors.registry.ensureEnemyActor({
+          actorId, enemyId, roomId: room.id, name: 'Cave Monster', encounterKind: 'enemy',
+          currentHearts: 1, maxHearts: 1, createdAtRoomNumber: this.getRoomsVisitedCount(),
+        });
+        roster.push(actorId);
+        if (actor.health?.state === 'dead') continue;
+        this.actors.registry.update(actorId, (entry) => ({
+          ...entry, flags: { ...entry.flags, nativeCaveDen: true },
+        }));
+        this.actors.setPresence(actorId, createActorPresence({ roomId: room.id,
+          position, wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }), 'cave-den-spawn');
+      }
+    }
+    this.setFlag(key, roster);
+    this.actorMaterializationDirtyRooms.add(room.id);
+  }
+
+  private hasLivingCaveDenActors(roomId: string): boolean {
+    const roster = this.getFlag<string[]>(`caves.denRoster.${roomId}`) ?? [];
+    return roster.some((id) => {
+      const actor = this.actors.getActor(id);
+      return actor && actor.health?.state !== 'dead' && !actor.flags.dead && !actor.flags.eaten;
+    }) || this.enemies.getEnemiesInRoom(roomId).length > 0;
   }
 
   /** Preserve the generated identity and spawn position, then discard the redundant
@@ -32882,7 +32962,7 @@ export class SnakeGame implements QuestRuntime {
   private considerNemesisAfterDeath(actorId: string): void {
     const actor = this.actors.getActor(actorId);
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
-    if (!actor || actor.role !== 'bandit' || actor.species !== 'human' ||
+    if (!actor || actor.role !== 'bandit' || actor.species !== 'human' || actor.flags.nativeCaveDen ||
         actor.flags.relationshipId || actor.flags.nemesisResurrected ||
         actor.flags.nemesisResurrectionPending || Number(actor.flags.nemesisReturns ?? 0) > 0 || actor.flags.eaten !== true ||
         pending.length >= 3 || pending.some((entry) => entry.actorId === actorId)) return;
