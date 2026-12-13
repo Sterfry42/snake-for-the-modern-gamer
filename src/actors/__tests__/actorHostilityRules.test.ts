@@ -25,6 +25,12 @@ describe('Actor hostility is independent of detection and disposition', () => {
     expect(buildActorInteractionMenu(actor).options.some((option) => option.id === 'parley' && option.enabled)).toBe(false);
     expect(buildActorInteractionMenu({ ...actor, mood: { ...actor.mood, anger: 90 } }).options.some((option) => option.id === 'apologize')).toBe(false);
   });
+  it('keeps frontier bandits hostile unless an explicit ceasefire exists', () => {
+    const bandit: Actor = { ...resident(), role: 'bandit', hostility: 'neutral', flags: { frontierParty: 'test' } };
+    expect(actorIsHostileToPlayer(bandit)).toBe(true);
+    expect(actorIsHostileToPlayer({ ...bandit, playerHostility: { state: 'neutral', reason: 'spared' } })).toBe(false);
+    expect(actorIsHostileToPlayer({ ...bandit, hostility: 'surrendering' })).toBe(false);
+  });
   it('allows deliberate consumption after surrender, never contact consumption', () => {
     const actor: Actor = { ...resident(), hostility: 'surrendering',
       playerHostility: { state: 'hostile', reason: 'old-conflict' } };

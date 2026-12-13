@@ -638,9 +638,9 @@ export class ActorSystem {
       );
     }
     const materializations = context.materializeLoadedActors?.() ?? 0;
+    const factionInteractions = this.resolveFactionConflicts(context.loadedRoomId);
     const loadedWork = context.processLoadedActors?.() ?? {};
-    const combatInteractions =
-      (loadedWork.combatInteractions ?? 0) + this.resolveFactionConflicts(context.loadedRoomId);
+    const combatInteractions = (loadedWork.combatInteractions ?? 0) + factionInteractions;
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
     this.expireSpeech(context.nowMs, context.roomNumber);
     this.registry.pruneDisposableDeadActors();
@@ -798,7 +798,8 @@ export class ActorSystem {
       if (!actor) {
         continue;
       }
-      const alreadyTargeting = actor.targetedThreat?.targetActorId === update.threat.targetActorId;
+      const alreadyTargeting = actor.targetedThreat?.targetActorId === update.threat.targetActorId &&
+        actor.goal?.kind === 'attackActor' && actor.goal.targetActorId === update.threat.targetActorId;
       if (alreadyTargeting) {
         continue;
       }
@@ -828,6 +829,12 @@ export class ActorSystem {
           targetActorId: update.threat.targetActorId,
         });
       }
+    }
+    const active = new Set(updates.map((update) => update.actorId));
+    for (const actor of actors) {
+      if (actor.goal?.reason !== 'faction-conflict' || active.has(actor.id)) continue;
+      this.setTargetThreat(actor.id, undefined, 'faction-target-unavailable');
+      this.registry.completeGoal(actor.id, 'faction-conflict');
     }
     return interactions;
   }

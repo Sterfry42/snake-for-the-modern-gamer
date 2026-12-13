@@ -16,7 +16,8 @@ export function actorIsHostileToPlayer(actor: Actor, playerId?: string): boolean
     if (lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0)) === 'combat') return true;
   }
   return actor.playerHostility?.state === 'hostile' ||
-    (actor.playerHostility === undefined && actor.hostility === 'hostile');
+    (actor.playerHostility === undefined && (actor.hostility === 'hostile' ||
+      (actor.role === 'bandit' && Boolean(actor.flags.frontierParty || actor.flags.frontierOutpost))));
 }
 
 export function actorIsConsumable(actor: Actor): boolean {

@@ -15224,7 +15224,8 @@ export class SnakeGame implements QuestRuntime {
         }
         continue;
       }
-      const travelCooldown = encounterSeeking
+      const combatPursuit = actor?.goal?.kind === 'attackActor' || actor?.goal?.reason === 'hostile-player';
+      const travelCooldown = encounterSeeking || combatPursuit
         ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 3))
         : formation?.catchUp
           ? Math.max(1, Math.round(ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS / 2))
@@ -16695,13 +16696,14 @@ export class SnakeGame implements QuestRuntime {
       if (
         !target?.presence ||
         target.currentRoomId !== room.id ||
-        target.health?.state === 'dead'
+        target.health?.state === 'dead' || target.health?.state === 'downed' ||
+        target.hostility === 'surrendering' || !target.presence.materialized
       ) {
         this.actors.setTargetThreat(actor.id, undefined, 'target-unavailable');
         this.actors.resumeGoal(actor.id);
         return undefined;
       }
-      return target.presence.position;
+      return this.reachableActorInteractionTile(room, actor, target.presence.position);
     }
     if (
       actor.goal?.kind === 'seekPlayer' &&
