@@ -9,8 +9,10 @@ export function actorIsHostileToPlayer(actor: Actor, playerId?: string): boolean
       actor.hostility === 'downed' || actor.hostility === 'surrendering' ||
       actor.playerHostility?.state === 'surrendering') return false;
   const lawTarget = actor.flags.regionalLawPlayerId;
-  if (lawTarget && (playerId === undefined || lawTarget === playerId) &&
-      lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0)) === 'combat') return true;
+  if (lawTarget) {
+    if (playerId !== undefined && lawTarget !== playerId) return false;
+    if (lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0)) === 'combat') return true;
+  }
   return actor.playerHostility?.state === 'hostile' ||
     (actor.playerHostility === undefined && actor.hostility === 'hostile');
 }

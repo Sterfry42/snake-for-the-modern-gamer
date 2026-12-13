@@ -190,6 +190,8 @@ export function createBaseActor(args: {
   createdAtRoomNumber?: number;
 }): Actor {
   const personality = args.personality ?? [];
+  const humanoid = args.species === 'human' || args.species === 'goblin' || args.species === 'moleman';
+  const carryPotion = humanoid && args.health?.state !== 'dead' && stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
   return {
     id: args.id,
     kind: args.kind,
@@ -211,6 +213,7 @@ export function createBaseActor(args: {
     opinions: {},
     relationships: [],
     memory: [],
+    ...(carryPotion ? { inventory: { 'healing-potion': 1 } } : {}),
     health: args.health,
     combat: args.combat,
     hostility: args.hostility,
@@ -382,6 +385,7 @@ export function createActorFromTownResident(args: EnsureTownResidentActorArgs): 
     : species === 'human'
       ? [CIVILIAN_FIREARM]
       : [CIVILIAN_FIREARM, STANDARD_SWORD];
+  if (role === 'bandit') weapons.splice(0, weapons.length, BANDIT_FIREARM, STANDARD_SWORD);
   return createBaseActor({
     id: actorId,
     kind,

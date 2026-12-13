@@ -70,3 +70,23 @@ describe('Actor physical state survives social and combat registration', () => {
     expect(actorIsHostileToPlayer(result)).toBe(false);
   });
 });
+
+describe('goal commitments', () => {
+  it('finishes a buried encounter without cancelling the fight', () => {
+    const system = new ActorSystem();
+    const actor = system.registry.ensureTownResidentActor({ residentId: 'goal', name: 'Goal', role: 'resident', townId: 'test', currentRoomId: '0,0,0' });
+    system.requestGoal(actor.id, { kind: 'seekPlayer', priority: 55, reason: 'wanderer-encounter' }, { interrupt: true });
+    system.requestGoal(actor.id, { kind: 'attackActor', priority: 85, reason: 'defense', targetActorId: 'enemy' }, { interrupt: true });
+    system.registry.completeGoal(actor.id, 'wanderer-encounter');
+    expect(system.getActor(actor.id)?.goal?.kind).toBe('attackActor');
+    system.registry.completeGoal(actor.id, 'defense');
+    expect(system.getActor(actor.id)?.goal?.kind).toBe('wander');
+  });
+  it('does not let a low priority replacement override combat', () => {
+    const system = new ActorSystem();
+    const actor = system.registry.ensureTownResidentActor({ residentId: 'goal', name: 'Goal', role: 'resident', townId: 'test', currentRoomId: '0,0,0' });
+    system.requestGoal(actor.id, { kind: 'attackActor', priority: 85, reason: 'combat' });
+    system.requestGoal(actor.id, { kind: 'wander', priority: 4, reason: 'routine' }, { replaceLowerPriority: true });
+    expect(system.getActor(actor.id)?.goal?.reason).toBe('combat');
+  });
+});

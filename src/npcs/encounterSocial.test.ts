@@ -3,7 +3,7 @@ import { ActorRegistry } from '../actors/actorRegistry.js';
 import type { Actor, ActorMemory } from '../actors/actorTypes.js';
 import { canShareMemoryWith, chooseShareableMemory } from '../actors/actorBrains.js';
 import { ambientCampfire, campMeal, campEat, campRest, personalReport, canHearPersonalReport,
-  makePersonalReportMemory, opinionAfterReport, reportKey } from './encounterSocial.js';
+  makePersonalReportMemory, opinionAfterReport, reportKey, creditPersonalExperience, takeActorItem } from './encounterSocial.js';
 
 function person(id: string): Actor {
   return new ActorRegistry().ensureWandererActor({ actorId: id, encounterId: 'test',
@@ -102,5 +102,23 @@ describe('personal gossip', () => {
     expect(opinion.targetId).toBe('player-a');
     expect(opinion.trust).toBe(6);
     expect(b.opinions['player-b']).toBeUndefined();
+  });
+});
+
+describe('durable experiences and possessions', () => {
+  it('preserves previous gossip while crediting actual assistance', () => {
+    const actor = person('A');
+    const prior = { targetId: 'player-a', trust: 12, affection: 3, respect: 5, fear: 0, resentment: 7, attraction: 0, debt: 2 };
+    const next = creditPersonalExperience({ ...actor, opinions: { 'player-a': prior } }, 'player-a', 20, 15);
+    expect(next.opinions['player-a']).toEqual({ ...prior, trust: 32, affection: 18, respect: 15 });
+    expect(actor.opinions['player-a']).toBeUndefined();
+  });
+  it('consumes inventory only once and rejects invalid amounts', () => {
+    const actor = { ...person('A'), inventory: { 'healing-potion': 1 } };
+    expect(takeActorItem(actor, 'healing-potion', 2)).toBeUndefined();
+    expect(takeActorItem(actor, 'healing-potion', -1)).toBeUndefined();
+    const next = takeActorItem(actor, 'healing-potion')!;
+    expect(takeActorItem(next, 'healing-potion')).toBeUndefined();
+    expect(actor.inventory['healing-potion']).toBe(1);
   });
 });

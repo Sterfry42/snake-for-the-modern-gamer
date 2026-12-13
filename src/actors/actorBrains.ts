@@ -2,6 +2,7 @@
  * Actor Brains
  */
 import { CARDINAL_DIRECTIONS, manhattanDistance, shuffle, type Vector2Like } from '../core/math.js';
+import { actorIsHostileToPlayer } from './actorSpeech.js';
 import type { Actor, ActorMemory, ActorRole } from './actorTypes.js';
 import { canHearPersonalReport, personalReport } from '../npcs/encounterSocial.js';
 import { isStationaryTownRole, isTownGuardRole } from '../world/townRoles.js';
@@ -59,7 +60,7 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     context.body.stationary ||
     (actor ? isStationaryTownRole(actor.role) || actor.role === 'goblinMerchant' : false);
   const isHostile =
-    actor?.hostility === 'hostile' ||
+    Boolean(actor && actorIsHostileToPlayer(actor)) ||
     actor?.hostility === 'fleeing' ||
     actor?.hostility === 'surrendering';
   const shouldFlee =
@@ -76,6 +77,11 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     };
   }
 
+  // Casual chatter is never a competing combat AI.
+  if (actor && (actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' ||
+      actor.hostility === 'surrendering' || actor.health?.state === 'downed')) {
+    return { kind: 'hold', preferredDirections: [HOLD], moveCooldown: 2 };
+  }
   const shareableMemory = actor ? chooseShareableMemory(actor) : undefined;
   const gossipTarget = shareableMemory
     ? chooseNearbySocialTarget(context, {
