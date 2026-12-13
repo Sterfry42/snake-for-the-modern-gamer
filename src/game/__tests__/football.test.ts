@@ -945,6 +945,36 @@ describe('actor conversations', () => {
     );
   });
 
+  it('adopts an ordinary generated wilderness bandit without losing its identity', () => {
+    const game = createGame();
+    const room = game.getRoom('20,20,0');
+    room.town = undefined;
+    room.village = undefined;
+    room.goblinCamp = undefined;
+    room.ruins = undefined;
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    let id = '';
+    for (let i = 0; i < 1000; i++) {
+      const candidate = `ordinary-wilderness-${i}`;
+      const kit = withBanditArcana({ id: 'enemy-test', actorId: candidate, roomId: room.id,
+        position: { x: 5, y: 5 }, encounterKind: 'enemy', fireCooldown: 0, moveCooldown: 0,
+        aimDirection: { x: 0, y: 1 }, flashTicks: 0 });
+      if (kit.arcaneRole === 'ordinary' && !kit.carriedPotion && !getBanditFirearm(kit)) { id = candidate; break; }
+    }
+    expect(id).not.toBe('');
+    const enemy = runtime.enemies.spawnHostileNpc(room.id, { x: 5, y: 5 }, 'Bandit', 2, 'test-wilderness', 1, id);
+    enemy.id = 'enemy-test';
+    enemy.encounterKind = 'enemy';
+    runtime.ensureActorsFromRoomContent(room);
+    const actor = game.getActorSystem().getActor(id)!;
+    expect(actor.flags.nativeWilderness).toBe(true);
+    expect(actor.presence?.position).toEqual({ x: 5, y: 5 });
+    expect(actor.health?.current).toBe(1);
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+    expect(game.getPresentActorRenderProfilesForRoom(room.id).some((entry) => entry.actorId === id)).toBe(true);
+  });
+
   it('keeps ordinary raiders native and preserves specialized raider action clocks', () => {
     const game = createGame();
     const room = game.getCurrentRoom();
