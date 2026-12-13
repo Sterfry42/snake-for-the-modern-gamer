@@ -311,13 +311,12 @@ describe('Minecraft render layer world coordinates', () => {
   it('skips fill calls for blocks outside the viewport', () => {
     createdGraphics.length = 0;
     const chunkManager = new ChunkManager();
-    // Head near the room edge: chunk range 3 still loads chunks far past the
-    // 16×16 room, and those tiles must not burn fill calls or paint over
-    // whatever room comes next.
+    // A 16×16 viewport needs exactly one chunk even at its far edge.
     const scene = createRenderScene(15, 15);
     const layer = new MinecraftRenderLayer(scene, chunkManager);
     layer.render(scene, { player: null, creativeMode: false });
 
+    expect(chunkManager.size).toBe(1);
     const rects = createdGraphics[0]!.ops.filter((o) => o.op === 'fillRect');
     expect(rects.length).toBeGreaterThan(0);
     expect(rects.every((o) => (o.x ?? 0) >= 0 && (o.y ?? 0) >= 0)).toBe(true);

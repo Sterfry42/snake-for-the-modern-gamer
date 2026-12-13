@@ -19,6 +19,26 @@ describe('Chunk Manager', () => {
     expect(manager.getBlock('saved-room', 0, 0, 1, 1)).toBe('stone');
     expect(manager.getBlock('saved-room', 0, 0, 2, 1)).toBe('diamond_ore');
   });
+  it('loads only intersecting viewport chunks, including negative coordinates', () => {
+    const manager = new ChunkManager();
+    const blocks = manager.getBlocksInBounds('room', -3, -2, 17, 2);
+    expect(blocks).toHaveLength(80);
+    expect(manager.size).toBe(6);
+    expect(blocks.every(({ x, y }) => x >= -3 && x < 17 && y >= -2 && y < 2)).toBe(true);
+    manager.removeBlock('room', -1, -1, 15, 15);
+    expect(manager.getBlocksInBounds('room', -1, -1, 0, 0)).toEqual([]);
+  });
+
+  it('applies unloaded mining and does not dirty a no-op edit', () => {
+    const manager = new ChunkManager();
+    manager.removeBlock('room', 2, -1, 5, 6);
+    expect(manager.getBlock('room', 2, -1, 5, 6)).toBeUndefined();
+    expect(manager.serialize()[0]?.removed).toEqual([{ x: 37, y: -10 }]);
+    const original = manager.getBlock('clean', 0, 0, 0, 0)!;
+    manager.setBlock('clean', 0, 0, 0, 0, original);
+    expect(manager.getDirtyChunks('clean')).toEqual([]);
+  });
+
   it('should generate chunks deterministically', () => {
     const seed1 = chunkSeed('test-room', 0, 0);
     const seed2 = chunkSeed('test-room', 0, 0);

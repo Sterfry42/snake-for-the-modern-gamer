@@ -1,6 +1,5 @@
 import type SnakeScene from '../scenes/snakeScene.js';
 import type { MinecraftPlayer } from './player.js';
-import { RENDER_DISTANCE } from './config.js';
 import { ChunkManager } from './chunk.js';
 import {
   isMinecraftBlockType,
@@ -83,19 +82,15 @@ export class MinecraftRenderLayer {
     this.highlightGraphics?.clear();
 
     const snakeBody = scene.snakeGame.getSnakeBody();
+    this.mobGraphics.clear();
     if (snakeBody.length === 0) return;
-
-    const head = snakeBody[0];
     const room = scene.snakeGame.getCurrentRoom();
     const [roomX, roomY] = parseRoomCoordinates(room.id);
-    // Chunk loading centers on the head's offset-inclusive world tile — the
-    // same space getEffectiveBlock, setBlock, and chunk keys use. The old code
-    // centered on a room-local tile plus a `cell / 2` unit mixup, which loaded
-    // the wrong chunk neighborhood in every room but the origin.
-    const centerX = head.x;
-    const centerY = head.y;
-
-    const chunks = this.chunkManager.getBlocksInRange(room.id, centerX, centerY, RENDER_DISTANCE);
+    const originX = roomX * scene.grid.cols;
+    const originY = roomY * scene.grid.rows;
+    const chunks = this.chunkManager.getBlocksInBounds(
+      room.id, originX, originY, originX + scene.grid.cols, originY + scene.grid.rows,
+    );
 
     const cellSize = scene.grid.cell;
     const screenRight = scene.grid.cols * cellSize;
@@ -108,11 +103,9 @@ export class MinecraftRenderLayer {
       const color = hexToNumber(colorStr);
       // Blocks carry offset-inclusive world tiles; the room fills the screen at
       // local positions, so subtract the room origin before drawing.
-      const x = (block.x - roomX * scene.grid.cols) * cellSize;
-      const y = (block.y - roomY * scene.grid.rows) * cellSize;
-      // Skip anything fully off-screen: neighboring rooms' terrain loads with
-      // the chunk range, but it must not paint over the wrong room or burn
-      // fill calls outside the viewport.
+      const x = (block.x - originX) * cellSize;
+      const y = (block.y - originY) * cellSize;
+      // Defensive clip: only the room-local viewport should be painted.
       if (x + cellSize <= 0 || y + cellSize <= 0 || x >= screenRight || y >= screenBottom) {
         continue;
       }
@@ -159,10 +152,9 @@ export class MinecraftRenderLayer {
 
     // Mobs render over the terrain, in the room's local screen space like the
     // blocks. The feature hands the room's mob list through the render context.
-    this.mobGraphics.clear();
     for (const mob of context?.mobs ?? []) {
-      const x = (mob.x - roomX * scene.grid.cols) * cellSize;
-      const y = (mob.y - roomY * scene.grid.rows) * cellSize;
+      const x = (mob.x - originX) * cellSize;
+      const y = (mob.y - originY) * cellSize;
       if (x + cellSize <= 0 || y + cellSize <= 0 || x >= screenRight || y >= screenBottom) {
         continue;
       }
