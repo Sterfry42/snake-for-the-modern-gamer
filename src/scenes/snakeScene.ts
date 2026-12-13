@@ -168,6 +168,7 @@ import {
   type DatingSceneButton,
 } from '../ui/datingScenePopup.js';
 import { RuntimeSpriteFactory } from '../ui/runtimeSpriteFactory.js';
+import { actorThreatColor } from '../ui/presentation/entityThreat.js';
 import {
   actorWorldPalette,
   ensureActorWorldTextures,
@@ -25604,7 +25605,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.prewarmDlss5PortraitForResident(resident);
       const identity = actorVisualIdentity(actor) ?? actor;
       const palette = actorWorldPalette(identity);
-      const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, identity, this.grid.cell);
+      const textures = ensureActorWorldTextures(
+        this.runtimeSpriteFactory,
+        identity,
+        this.grid.cell,
+        actorThreatColor(actor, this.snakeGame.getLocalPlayerId()),
+      );
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
@@ -25821,7 +25827,12 @@ export default class SnakeScene extends Phaser.Scene {
         if (relationshipState?.stage === 'dead') {
           return [];
         }
-        const textures = ensureActorWorldTextures(this.runtimeSpriteFactory, actorVisualIdentity(actor) ?? actor, 64);
+        const textures = ensureActorWorldTextures(
+          this.runtimeSpriteFactory,
+          actorVisualIdentity(actor) ?? actor,
+          64,
+          actorThreatColor(actor, this.snakeGame.getLocalPlayerId()),
+        );
         return [
           {
             id: profile.actorId,

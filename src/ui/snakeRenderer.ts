@@ -5,6 +5,7 @@ import {
   structureBarrierMaterial,
 } from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
+import { appleRenderSlots } from './presentation/appleRenderSlots.js';
 import {
   actorWorldTextureSize,
   enemyVisualIdentity,
@@ -2984,51 +2985,35 @@ export class SnakeRenderer {
     startIndex: number,
     hiddenTile?: Vector2Like,
   ): number {
-    const apples = appleInfo
-      ? [appleInfo.position]
-      : room.apples && room.apples.length > 0
-        ? room.apples
-        : room.apple
-          ? [room.apple]
-          : [];
-    if (apples.length === 0) {
-      return startIndex;
-    }
-
-    const appleColor = appleInfo?.color ?? paletteConfig.apple.colors.normal;
-    const appleOutlineColor = darkenColor(appleColor, paletteConfig.apple.outlineDarkenFactor);
-    const variant = this.resolveAppleVariant(appleInfo);
-
+    const apples = appleRenderSlots(room, appleInfo);
     let index = 0;
-    apples.forEach((apple) => {
-      if (hiddenTile?.x === apple.x && hiddenTile?.y === apple.y) return;
-      const presentationPosition = appleInfo
-        ? this.getPresentationTilePosition(`apple:${room.id}:${appleInfo.typeId}`)
+    for (const { position: apple, snapshot } of apples) {
+      if (hiddenTile?.x === apple.x && hiddenTile?.y === apple.y) continue;
+      const appleColor = snapshot?.color ?? paletteConfig.apple.colors.normal;
+      const presentationPosition = snapshot
+        ? this.getPresentationTilePosition(`apple:${room.id}:${snapshot.typeId}`)
         : null;
       const x = (presentationPosition?.x ?? offset.x + apple.x) * this.grid.cell;
       const y = (presentationPosition?.y ?? offset.y + apple.y) * this.grid.cell;
-      if (appleInfo?.typeId === 'roadRash') {
-        this.drawRoadRashAppleTrail(x, y, appleInfo);
+      if (snapshot?.typeId === 'roadRash') {
+        this.drawRoadRashAppleTrail(x, y, snapshot);
       }
       const sprite = this.ensureAppleSprite(startIndex + index++);
       sprite
-        .setTexture(this.appleTextureKeys[variant])
+        .setTexture(this.appleTextureKeys[this.resolveAppleVariant(snapshot)])
         .setPosition(this.scaledPx(x + this.grid.cell / 2), this.scaledPx(y + this.grid.cell / 2))
         .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
         .setTint(appleColor)
         .setVisible(true);
-      if (appleInfo) {
-        this.registerRetainedPresentationTarget(`apple:${room.id}:${appleInfo.typeId}`, sprite);
+      if (snapshot) {
+        this.registerRetainedPresentationTarget(`apple:${room.id}:${snapshot.typeId}`, sprite);
       }
-    });
-
-    const shieldDirs = this.extractShieldDirs(appleInfo);
-    if (shieldDirs && apples.length === 1) {
-      const apple = apples[0]!;
-      const x = (offset.x + apple.x) * this.grid.cell;
-      const y = (offset.y + apple.y) * this.grid.cell;
-      this.graphics.lineStyle(APPLE_OUTLINE_WIDTH, appleOutlineColor, APPLE_OUTLINE_ALPHA);
-      this.drawShieldIndicators(x, y, shieldDirs);
+      const shieldDirs = this.extractShieldDirs(snapshot);
+      if (shieldDirs) {
+        const outline = darkenColor(appleColor, paletteConfig.apple.outlineDarkenFactor);
+        this.graphics.lineStyle(APPLE_OUTLINE_WIDTH, outline, APPLE_OUTLINE_ALPHA);
+        this.drawShieldIndicators(x, y, shieldDirs);
+      }
     }
     return startIndex + index;
   }
