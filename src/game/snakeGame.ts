@@ -15777,7 +15777,7 @@ export class SnakeGame implements QuestRuntime {
             roomId: room.id, position: body.position, anchor: body.anchor,
             wanderRadius: body.wanderRadius, stationary: body.stationary,
           }), 'actor-arrival-blocked');
-          this.scheduleActorTravelRetry(actor.id, nowMs, 'arrival-blocked');
+          this.scheduleActorTravelRetry(actor.id, Number(this.getFlag<number>('timeMs') ?? 0), 'arrival-blocked');
           continue;
         }
         this.removeNpcBody(body.relationshipId);
