@@ -725,8 +725,8 @@ describe('ActorSystem', () => {
       currentRoomId: '0,0,0',
     });
 
-    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } }));
-    actors.setPresence(thief.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } }));
+    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } }), 'fixture-combat-presence');
+    actors.setPresence(thief.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } }), 'fixture-combat-presence');
     actors.resolveFactionConflicts('0,0,0');
 
     const updatedGuard = actors.getActor(guard.id);
@@ -785,8 +785,8 @@ describe('ActorSystem', () => {
       townId: 'raiders',
       currentRoomId: '0,0,0',
     });
-    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 8 } }));
-    actors.setPresence(bandit.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 8 } }));
+    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 8 } }), 'fixture-combat-presence');
+    actors.setPresence(bandit.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 8 } }), 'fixture-combat-presence');
     actors.resolveFactionConflicts('0,0,0');
     expect(actors.getActor(guard.id)?.goal).toMatchObject({
       kind: 'attackActor',
