@@ -415,8 +415,9 @@ export class ActorRegistry {
   }
 
   ensureRelationshipActor(args: EnsureRelationshipActorArgs): Actor {
-    if (args.actorId) {
-      const existing = this.actors.get(args.actorId);
+    const incoming = createActorFromRelationship(args);
+    {
+      const existing = this.actors.get(incoming.id);
       if (existing) {
         const next: Actor = {
           ...existing,
@@ -438,6 +439,8 @@ export class ActorRegistry {
           },
         };
         if (
+          existing.flags.relationshipId === next.flags.relationshipId &&
+          existing.flags.romanceCandidate === true &&
           existing.flags.relationshipStage === next.flags.relationshipStage &&
           existing.health?.state === next.health?.state &&
           existing.thickness === next.thickness &&
@@ -455,7 +458,7 @@ export class ActorRegistry {
         return next;
       }
     }
-    return this.upsert(createActorFromRelationship(args));
+    return this.upsert(incoming);
   }
 
   ensureWandererActor(args: EnsureWandererActorArgs): Actor {
@@ -604,7 +607,9 @@ export class ActorRegistry {
 
 function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   if (next.flags.eaten === true) {
-    return next.remains ? { ...next, remains: undefined, presence: undefined } : next;
+    return next.remains || next.presence || next.goal || next.goalStack?.length || Object.keys(next.inventory ?? {}).length
+      ? { ...next, remains: undefined, presence: undefined, goal: undefined, goalStack: undefined, inventory: {} }
+      : next;
   }
   if (previous === next) return next;
   // Routine resident/guard refreshes must never relocate a corpse, replenish

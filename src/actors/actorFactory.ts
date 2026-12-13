@@ -625,12 +625,12 @@ export function createActorFromRelationship(args: EnsureRelationshipActorArgs): 
     currentRoomId: args.homeRoomId,
     homeRoomId: args.homeRoomId,
     portraitId: args.portraitId,
-    health: { current: 3, max: 3, state: 'healthy' },
+    health: { current: args.stage === 'dead' ? 0 : 3, max: 3, state: args.stage === 'dead' ? 'dead' : 'healthy' },
     combat: { armed: true, ranged: true, melee: false, canBeEatenWhenHostile: true,
       weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
-    hostility: 'neutral',
+    hostility: args.stage === 'dead' ? 'dead' : 'neutral',
     brainId: 'romance',
-    flags: { source: 'relationship', relationshipId: args.relationshipId, stage: args.stage },
+    flags: { source: 'relationship', relationshipId: args.relationshipId, stage: args.stage, ...(args.stage === 'dead' ? { dead: true } : {}) },
     createdAtRoomNumber: args.createdAtRoomNumber,
   });
 }

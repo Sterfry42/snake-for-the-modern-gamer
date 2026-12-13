@@ -3768,7 +3768,9 @@ export class SnakeGame implements QuestRuntime {
         });
         const defensiveEating = enemyEat.enemy ? this.isDefensiveEnemyDefeat(enemyEat.enemy) : false;
         if (enemyEat.enemy) {
-          if (directActor) this.consumeLivingActor(directActor, enemyEat.enemy);
+          const victim = directActor ?? this.actors.getActor(enemyEat.enemy.actorId ??
+            actorIdForEnemy(roomId, enemyEat.enemy.id));
+          if (victim) this.consumeLivingActor(victim, enemyEat.enemy, !directActor);
           else this.markEnemyActorDefeated(enemyEat.enemy, true);
           this.noteBanditRaidDefeat(enemyEat.enemy, true);
         }
@@ -5565,7 +5567,7 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
-  private consumeLivingActor(actor: Actor, receipt: EnemyInstance): void {
+  private consumeLivingActor(actor: Actor, receipt: EnemyInstance, awardSpecialLoot = false): void {
     this.enemies.removeEnemy(receipt.id);
     for (const body of this.getNpcBodiesInRoom(receipt.roomId)) {
       if (body.actorId === actor.id) this.removeNpcBody(body.relationshipId);
@@ -5574,8 +5576,8 @@ export class SnakeGame implements QuestRuntime {
       if (count > 0 && getItem(itemId)) this.addItem(itemId, count);
     }
     this.actors.registry.update(actor.id, (current) => ({ ...current, inventory: {} }));
-    this.markEnemyActorDefeated(receipt, true, false);
-    this.considerNemesisAfterDeath(actor.id);
+    this.markEnemyActorDefeated(receipt, true, awardSpecialLoot);
+    if (!awardSpecialLoot) this.considerNemesisAfterDeath(actor.id);
     this.actorMaterializationDirtyRooms.add(receipt.roomId);
   }
 
@@ -12784,60 +12786,75 @@ export class SnakeGame implements QuestRuntime {
     )
       return false;
     const room = this.world.getRoom(actor.presence.roomId);
-    const origin = actor.presence.position;
-    const target = this.worldToLocalInRoom(room.id, head);
+    return this.tryActorWeaponAttack(actor, room, this.worldToLocalInRoom(room.id, head));
+  }
+
+  /** One weapon decision, sight check, cooldown and attack path for living humanoids. */
+  private tryActorWeaponAttack(
+    source: Actor,
+    room: RoomSnapshot,
+    destination: Vector2Like,
+    target?: Actor,
+    meleeOnly = false,
+  ): boolean {
+    if (!source.presence || source.presence.roomId !== room.id ||
+        source.health?.state === 'dead' || source.health?.state === 'downed' ||
+        source.hostility === 'surrendering') return false;
+    const origin = source.presence.position;
     const now = Number(this.getFlag<number>('timeMs') ?? 0);
-    const cooldown = Number(actor.flags.actorAttackCooldownUntilMs ?? 0) > now;
-    const sword = actor.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
-    if (sword && this.isTargetInsideActorSwordArc(room, actor, target)) {
+    const cooldown = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > now;
+    const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
+    if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
       if (!cooldown) {
-        this.createActorSwordAttackEvent(actor.id, target, { applyDamage: true, playerTarget: true, combatClock: true });
-        this.actors.registry.update(actor.id, (current) => ({
-          ...current,
-          flags: { ...current.flags, actorAttackCooldownUntilMs: now + 2_000 },
+        const event = this.createActorSwordAttackEvent(source.id, destination, {
+          applyDamage: true, playerTarget: !target, targetActorId: target?.id, combatClock: true,
+        });
+        if (!event) return false;
+        this.actors.registry.update(source.id, (actor) => ({
+          ...actor,
+          flags: { ...actor.flags, actorAttackCooldownUntilMs: now + Math.max(1500, sword.cooldownRooms * 1000) },
         }));
       }
       return true;
     }
-    const direction = { x: target.x - origin.x, y: target.y - origin.y };
-    const weapon = actor.combat?.weapons?.find((entry) => {
+    const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
+    const distance = manhattanDistance(origin, destination);
+    const firearms = meleeOnly ? [] : (source.combat?.weapons?.filter((entry) => entry.kind === 'firearm') ?? []);
+    const weapon = firearms.find((entry) => {
       const definition = getAdvancedFirearm(entry.id);
-      return (
-        entry.kind === 'firearm' &&
-        !definition?.blastRadius &&
-        !definition?.lob &&
-        (direction.x !== 0 || direction.y !== 0) &&
+      return distance > 0 && !definition?.blastRadius && !definition?.lob &&
         (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
-        this.canLawSee(room, origin, target, entry.range)
-      );
+        this.canLawSee(room, origin, destination, entry.range);
     });
-    if (!weapon) return false;
+    const definition = getAdvancedFirearm(weapon?.id);
+    if (!weapon && (!target || sword || firearms.length > 0 || distance > 1)) return false;
     if (cooldown) return true;
-    const definition = getAdvancedFirearm(weapon.id);
-    const flight = definition
-      ? { ...firearmFlight(definition), remaining: weapon.range, damage: weapon.damage }
-      : { speed: 2, remaining: weapon.range, damage: weapon.damage, visual: 'tracer' as const };
-    const directions = definition
-      ? firearmDirections(definition, direction, direction)
-      : [direction];
-    let fired = false;
-    for (const heading of directions)
-      if (this.enemies.fireNpcProjectile(room.id, origin, heading, flight, actor.id)) fired = true;
-    if (!fired) return false;
-    this.actors.registry.update(actor.id, (current) => ({
-      ...current,
-      combat: current.combat ? { ...current.combat, activeWeaponId: weapon.id } : current.combat,
-      flags: {
-        ...current.flags,
-        actorAttackCooldownUntilMs:
-          now + (definition ? Math.max(1_000, definition.cooldownMs * 2) : 1_500),
-      },
+    if (weapon) {
+      const flight = definition
+        ? { ...firearmFlight(definition), remaining: weapon.range, damage: weapon.damage }
+        : { speed: 2, remaining: weapon.range, damage: weapon.damage, visual: 'tracer' as const };
+      const directions = definition ? firearmDirections(definition, direction, direction) : [direction];
+      let fired = false;
+      for (const heading of directions) {
+        const launched = target
+          ? this.enemies.fireActorProjectile(room.id, origin, heading, flight, source.id, target.id)
+          : this.enemies.fireNpcProjectile(room.id, origin, heading, flight, source.id);
+        if (launched) fired = true;
+      }
+      if (!fired) return false;
+    }
+    this.actors.registry.update(source.id, (actor) => ({
+      ...actor,
+      combat: actor.combat ? { ...actor.combat, activeWeaponId: weapon?.id } : actor.combat,
+      flags: { ...actor.flags, actorAttackCooldownUntilMs: now +
+        (definition ? Math.max(1000, definition.cooldownMs * 2) :
+          Math.max(1500, (weapon?.cooldownRooms ?? 2) * 1000)) },
     }));
-    this.actors.setActivity(
-      actor.id,
-      { kind: 'combat-ranged', source: 'combat' },
-      'actor-firearm',
-    );
+    this.actors.setActivity(source.id, {
+      kind: weapon ? 'combat-ranged' : 'combat-melee', source: 'combat',
+      targetActorId: target?.id, startedAtRoomNumber: this.getRoomsVisitedCount(),
+    }, 'actor-weapon-attack');
+    if (!weapon && target) this.applyActorCombatDamage(source, target, room.id, 1);
     return true;
   }
 
@@ -16829,82 +16846,7 @@ export class SnakeGame implements QuestRuntime {
     }
     if (source.factionId && source.factionId === target.factionId &&
         !(source.flags.ambientEncounterId && source.flags.ambientEncounterId === target.flags.ambientEncounterId)) return false;
-    const nowRoom = this.getRoomsVisitedCount();
-    const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    const cooldownActive = Number(source.flags.actorAttackCooldownUntilMs ?? 0) > nowMs;
-    const room = this.world.getRoom(roomId);
-    const origin = source.presence.position;
-    const destination = target.presence.position;
-    const distance = manhattanDistance(origin, destination);
-    const sword = source.combat?.weapons?.find((weapon) => weapon.kind === 'sword');
-    const firearms = meleeOnly
-      ? []
-      : (source.combat?.weapons?.filter((weapon) => weapon.kind === 'firearm') ?? []);
-    if (sword && this.isTargetInsideActorSwordArc(room, source, destination)) {
-      if (!cooldownActive) {
-        this.createActorSwordAttackEvent(source.id, destination, {
-          applyDamage: true,
-          targetActorId,
-          combatClock: true,
-        });
-      }
-      return true;
-    }
-    const direction = { x: destination.x - origin.x, y: destination.y - origin.y };
-    const firearm = firearms.find((weapon) => {
-      const definition = getAdvancedFirearm(weapon.id);
-      return (
-        distance > 0 &&
-        !definition?.blastRadius &&
-        !definition?.lob &&
-        (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
-        this.canLawSee(room, origin, destination, weapon.range)
-      );
-    });
-    const definition = getAdvancedFirearm(firearm?.id);
-    if (firearm) {
-      if (cooldownActive) return true;
-      const directions = definition
-        ? firearmDirections(definition, direction, direction)
-        : [direction];
-      const flight = definition
-        ? { ...firearmFlight(definition), remaining: firearm.range, damage: firearm.damage }
-        : { speed: 2, remaining: firearm.range, damage: firearm.damage, visual: 'tracer' as const };
-      let fired = false;
-      for (const heading of directions) {
-        if (this.enemies.fireActorProjectile(roomId, origin, heading, flight, source.id, target.id))
-          fired = true;
-      }
-      if (!fired) return false;
-    } else {
-      // Unarmed creature attacks retain their existing contact behavior.
-      if (sword || firearms.length > 0 || distance > 1) return false;
-      if (cooldownActive) return true;
-    }
-    this.actors.registry.update(source.id, (actor) => ({
-      ...actor,
-      combat: actor.combat ? { ...actor.combat, activeWeaponId: firearm?.id } : actor.combat,
-      flags: {
-        ...actor.flags,
-        actorAttackCooldownUntilMs:
-          nowMs +
-          (definition
-            ? Math.max(750, definition.cooldownMs * 2)
-            : Math.max(1_500, (firearm?.cooldownRooms ?? 2) * 1_000)),
-      },
-    }));
-    this.actors.setActivity(
-      source.id,
-      {
-        kind: firearm ? 'combat-ranged' : 'combat-melee',
-        source: 'combat',
-        targetActorId,
-        startedAtRoomNumber: nowRoom,
-      },
-      'actor-vs-actor-attack',
-    );
-    if (!firearm) this.applyActorCombatDamage(source, target, roomId, 1);
-    return true;
+    return this.tryActorWeaponAttack(source, this.world.getRoom(roomId), target.presence.position, target, meleeOnly);
   }
 
   /** Build a room-local identity index once per bullet clock, not once per pellet/tile. */
@@ -24322,6 +24264,10 @@ export class SnakeGame implements QuestRuntime {
       }
     >('npc.randomEncounter');
     if (!encounter) {
+      return { kind: 'none', accepted: false };
+    }
+    if (encounter.actorId && !this.canInteractWithActor(encounter.actorId)) {
+      this.abandonRandomEncounter();
       return { kind: 'none', accepted: false };
     }
     this.creditKarmaConversation(`wanderer:${encounter.id}`);
@@ -32460,7 +32406,7 @@ export class SnakeGame implements QuestRuntime {
       if (!actor?.flags.ambientEncounterId) continue;
       const partnerId = actor.flags.ambientPartnerId;
       const partner = typeof partnerId === 'string' ? this.actors.getActor(partnerId) : undefined;
-      if (actor.flags.ambientIndex !== 0 && partner?.currentRoomId === roomId &&
+      if (actor.flags.ambientIndex !== 0 && partner?.health?.state !== 'dead' && partner?.currentRoomId === roomId &&
           partner.flags.ambientEncounterId === actor.flags.ambientEncounterId) continue;
       const first = actor.flags.ambientIndex === 0 ? actor : partner;
       if (first?.flags.ambientEncounterId === actor.flags.ambientEncounterId) {
