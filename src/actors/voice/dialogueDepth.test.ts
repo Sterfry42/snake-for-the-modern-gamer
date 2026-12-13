@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { npcGivenName, NPC_NAME_POOLS } from '../../npcs/npcNames.js';
+import { npcGivenName, NPC_NAME_POOLS, persistentPartyName } from '../../npcs/npcNames.js';
+import { actorEmergencyLine } from '../actorSpeech.js';
 import { createBaseActor } from '../actorFactory.js';
 import type { ActorMemory } from '../actorTypes.js';
 import {
@@ -52,6 +53,32 @@ describe('NPC dialogue depth', () => {
     expect(npcGivenName('Vell the Undated')).toBe('Vell the Undated');
     expect(npcGivenName('Nix the Kindly')).toBe('Nix the Kindly');
     expect(npcGivenName('Marnie Receipt')).toBe('Marnie Receipt');
+  });
+
+  it('migrates numbered party names deterministically without touching personal names', () => {
+    expect(persistentPartyName('raid:1', 'Bandit 1')).not.toBe('Bandit 1');
+    expect(persistentPartyName('raid:1', 'Bandit 1')).toBe(persistentPartyName('raid:1', 'Approaching Raider 1'));
+    expect(persistentPartyName('raid:1', 'Edgar Crowley')).toBe('Edgar Crowley');
+  });
+
+  it('uses urgent speech for a civilian in danger without changing player hostility', () => {
+    const actor = context().actor;
+    expect(actorEmergencyLine(actor, false, 'en')).toBeUndefined();
+    expect(actorEmergencyLine(actor, true, 'en')).toContain('Look out');
+    expect(actorEmergencyLine(actor, true, 'es')).toContain('Cuidado');
+    expect(actorEmergencyLine({ ...actor, hostility: 'hostile' }, true, 'en')).toBeUndefined();
+  });
+
+  it('only matches moral condemnation to a nondefensive memory', () => {
+    const ctx = context();
+    ctx.actor = { ...ctx.actor, role: 'guard', memory: [{
+      id: 'defense', type: 'humanoid-eaten', summary: 'Raider stopped.', source: 'witnessed', intensity: 65,
+      tags: ['humanoid', 'eaten', 'raid', 'defensive-violence'],
+    }] };
+    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-humanoid-eaten-guard')).toBe(false);
+    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-defensive-eating')).toBe(true);
+    ctx.actor.memory.push({ id: 'crime', type: 'humanoid-eaten', summary: 'Innocent attacked.', source: 'witnessed', intensity: 65, tags: ['humanoid', 'eaten', 'unjustified-violence'] });
+    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-humanoid-eaten-guard')).toBe(true);
   });
 
   it('keeps a weaker eligible topic reachable despite a large priority gap', () => {

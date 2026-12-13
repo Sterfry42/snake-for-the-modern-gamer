@@ -86,6 +86,28 @@ describe('FactionEventSystem', () => {
     expect(event.summary).toContain('without the snake');
   });
 
+  it('keeps physical raids active until gameplay explicitly resolves them', () => {
+    const factions = new FactionEventSystem();
+    const raid = factions.createEvent({ type: 'raid-active', factionIds: ['bandits', 'guards'], roomId: '0,0,0', createdAt: 5, expiresAt: 6 });
+    factions.tick(20);
+    expect(factions.getEvent(raid.id)?.phase).toBe('active');
+    factions.resolveEvent(raid.id, 20);
+    expect(factions.getEventsForRoom('0,0,0')).toHaveLength(0);
+    const next = factions.createEvent({ type: 'raid-active', factionIds: ['bandits', 'guards'], roomId: '0,0,0', createdAt: 5 });
+    expect(next.id).not.toBe(raid.id);
+  });
+
+  it('does not manufacture new raids from defensive kills', () => {
+    const factions = new FactionEventSystem();
+    const events = factions.createEventsFromWorldEvent({
+      id: 'defensive-kill', type: 'enemy-defeated', roomId: '0,0,0', targetActorIds: ['bandit'],
+      witnessActorIds: ['guard'], severity: 48, loudness: 20,
+      tags: ['combat', 'bandit', 'raid', 'defensive-violence'], summary: 'Bandit stopped.',
+      createdAtRoomNumber: 5, createdAtMs: 100,
+    });
+    expect(events.some((event) => event.type === 'raid-warning' || event.type === 'raid-aftermath')).toBe(false);
+  });
+
   it('moves events through aftermath and resolved phases', () => {
     const factions = new FactionEventSystem();
     const event = factions.createEvent({

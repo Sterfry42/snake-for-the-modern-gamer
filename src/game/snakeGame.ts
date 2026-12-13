@@ -12073,6 +12073,7 @@ export class SnakeGame implements QuestRuntime {
 
   private handlePlayerBulletDefeats(defeatedEnemies: readonly EnemyInstance[]): void {
     for (const enemy of defeatedEnemies) {
+      const defensive = this.isDefensiveEnemyDefeat(enemy);
       this.markEnemyActorDefeated(enemy);
       this.setFlag('achievement.enemyDefeated', { enemyId: enemy.id, method: 'gun' });
       this.setFlag('achievement.gunKill', { targetId: enemy.id });
@@ -12094,7 +12095,8 @@ export class SnakeGame implements QuestRuntime {
           targetActorIds: [actorId],
           severity: 48,
           loudness: 45,
-          tags: ['combat', 'shot', 'hostile-kill', 'humanoid', 'bandit', 'raid'],
+          tags: ['combat', 'shot', 'humanoid', 'bandit', 'raid', defensive ? 'defensive-violence' : 'unjustified-violence'],
+          witnessActorIds: this.violenceWitnesses(enemy.roomId, enemy.position, [actorId]),
           summary: `${enemy.name ?? 'A raid bandit'} was shot down.`,
           createdAtRoomNumber: this.getRoomsVisitedCount(),
           data: { enemyId: enemy.id, encounterKind: enemy.encounterKind },
@@ -12104,6 +12106,7 @@ export class SnakeGame implements QuestRuntime {
         });
         continue;
       }
+      if (defensive) this.recordDefensiveDefeat(enemy, 'gun');
       if (enemy.encounterKind !== 'npc-hostile') {
         continue;
       }
@@ -12386,6 +12389,8 @@ export class SnakeGame implements QuestRuntime {
     raiders: readonly Actor[] = [],
   ): FactionCurrentEvent {
     const room = this.getCurrentRoom();
+    const ongoing = this.factionEvents.getEventsForRoom(room.id, 128).find((event) => event.type === 'raid-active' && event.phase === 'active');
+    if (ongoing) return ongoing;
     this.ensureActorsFromRoomContent(room);
     this.materializeActorsForRoom(room);
     const event = this.factionEvents.createEvent({
@@ -13130,6 +13135,7 @@ export class SnakeGame implements QuestRuntime {
     const raidKey = this.banditRaidFlagKey(event.id);
     const existingState = this.getFlag<BanditRaidRuntimeState>(raidKey);
     if (existingState?.banditEnemyIds.length) {
+      if (!existingState.aftermathRecorded) this.restoreRaidCombatBodies(room, existingState);
       return;
     }
     const count = event.severity >= 62 ? 4 : event.severity >= 48 ? 3 : 2;
@@ -13211,14 +13217,39 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
+  /** EnemyManager is rebuilt on load; living raid actors are not casualties. */
+  private restoreRaidCombatBodies(room: RoomSnapshot, state: BanditRaidRuntimeState): void {
+    const enemies = this.enemies.getEnemiesInRoom(room.id);
+    const ids = new Set(enemies.map((enemy) => enemy.id));
+    if (state.banditEnemyIds.every((id) => ids.has(id) || state.defeatedEnemyIds?.includes(id))) return;
+    const candidates = this.actors.registry.getByRoom(room.id);
+    for (const [index, enemyId] of state.banditEnemyIds.entries()) {
+      if (ids.has(enemyId) || state.defeatedEnemyIds?.includes(enemyId) || !enemyId.startsWith('npc-hostile:')) continue;
+      const actorId = state.banditActorIds?.[index];
+      const actor = actorId ? this.actors.getActor(actorId) : candidates.find((entry) =>
+        entry.flags.enemyId === enemyId || `npc-hostile:frontierBandit-${this.hashText(entry.id)}` === enemyId);
+      if (!actor?.presence || actor.presence.roomId !== room.id || actor.health?.state === 'dead' ||
+          actor.health?.state === 'downed' || actor.flags.dead || actor.flags.eaten ||
+          enemies.some((enemy) => enemy.actorId === actor.id)) continue;
+      const enemy = this.enemies.spawnHostileNpc(room.id, actor.presence.position,
+        actor.displayName, actor.health?.max ?? 1, enemyId.slice('npc-hostile:'.length),
+        actor.health?.current ?? 1, actor.id);
+      this.actors.registry.update(actor.id, (entry) => ({ ...entry, flags: { ...entry.flags, activeRaidId: state.eventId } }));
+      this.syncActorFromHostileEnemy(enemy);
+    }
+  }
+
   private maybeRecordBanditRaidAftermath(event: FactionCurrentEvent, room: RoomSnapshot): void {
     const raidKey = this.banditRaidFlagKey(event.id);
     const state = this.getFlag<BanditRaidRuntimeState>(raidKey);
-    if (!state || state.aftermathRecorded) {
+    if (!state) return;
+    if (state.aftermathRecorded) {
+      this.factionEvents.resolveEvent(event.id, this.getRoomsVisitedCount());
       return;
     }
-    const activeIds = new Set(this.enemies.getEnemiesInRoom(room.id).map((enemy) => enemy.id));
-    if (state.banditEnemyIds.some((id) => activeIds.has(id))) {
+    const activeEnemies = this.enemies.getEnemiesInRoom(room.id);
+    const activeIds = new Set(activeEnemies.map((enemy) => enemy.id));
+    if (state.banditEnemyIds.some((id) => activeIds.has(id)) || activeEnemies.some((enemy) => enemy.actorId && state.banditActorIds?.includes(enemy.actorId))) {
       return;
     }
     const aftermath = this.factionEvents.recordRaidAftermath({
@@ -13575,7 +13606,13 @@ export class SnakeGame implements QuestRuntime {
     }
     for (const [index, actorId] of livingBanditIds.entries()) {
       const position = this.findTownPatrolPosition(room, index + 3);
-      if (this.actors.getActor(actorId)?.health?.state === 'dead') continue;
+      const previous = this.actors.getActor(actorId);
+      if (previous?.health?.state === 'dead') continue;
+      if (previous?.currentRoomId && previous.currentRoomId !== roomId) {
+        for (const enemy of this.enemies.getEnemiesInRoom(previous.currentRoomId))
+          if (enemy.actorId === actorId) this.enemies.removeEnemy(enemy.id);
+        this.actorMaterializationDirtyRooms.add(previous.currentRoomId);
+      }
       this.actors.registry.ensureEnemyActor({
         actorId,
         enemyId: actorId,
@@ -26337,8 +26374,10 @@ export class SnakeGame implements QuestRuntime {
       } else if (source === 'gun') this.handlePlayerBulletDefeats([enemy]);
       else if (source === 'spell') this.handleSpellDefeats([enemy]);
       else {
+        const defensive = this.isDefensiveEnemyDefeat(enemy);
         this.markEnemyActorDefeated(enemy);
         this.noteBanditRaidDefeat(enemy, false);
+        if (defensive) this.recordDefensiveDefeat(enemy, source);
         this.recordNonGunRelationshipDefeat(enemy);
         this.setFlag('achievement.enemyDefeated', {
           enemyId: enemy.id,
@@ -26379,8 +26418,19 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
+  private recordDefensiveDefeat(enemy: EnemyInstance, method: string): void {
+    const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
+    this.emitWorldEvent({
+      type: 'enemy-defeated', roomId: enemy.roomId, targetActorIds: [actorId],
+      witnessActorIds: this.violenceWitnesses(enemy.roomId, enemy.position, [actorId]),
+      severity: 40, loudness: 25, tags: ['combat', method, 'defensive-violence', 'humanoid', ...(this.isRaidEnemy(enemy) ? ['raid', 'bandit'] : [])],
+      summary: `${enemy.name ?? 'An attacker'} was stopped by the snake.`, createdAtRoomNumber: this.getRoomsVisitedCount(),
+    });
+  }
+
   private handleSpellDefeats(defeated: readonly EnemyInstance[]): void {
     for (const enemy of defeated) {
+      const defensive = this.isDefensiveEnemyDefeat(enemy);
       this.markEnemyActorDefeated(enemy);
       this.noteBanditRaidDefeat(enemy, false);
       this.recordNonGunRelationshipDefeat(enemy);
@@ -26392,7 +26442,8 @@ export class SnakeGame implements QuestRuntime {
         targetActorIds: [actorId],
         severity: 40,
         loudness: 30,
-        tags: ['combat', 'spell', 'hostile-kill'],
+        tags: ['combat', 'spell', defensive ? 'defensive-violence' : 'unjustified-violence', ...(this.isRaidEnemy(enemy) ? ['raid', 'bandit'] : [])],
+        witnessActorIds: this.violenceWitnesses(enemy.roomId, enemy.position, [actorId]),
         summary: `${enemy.name ?? 'An enemy'} was struck down by arcane power.`,
         createdAtRoomNumber: this.getRoomsVisitedCount(),
         data: { enemyId: enemy.id, encounterKind: enemy.encounterKind },
@@ -29624,6 +29675,11 @@ export class SnakeGame implements QuestRuntime {
       this.stampQuestActorsIntoRoom(currentRoom);
       this.ensureActorsFromRoomContent(currentRoom, true);
       this.actorMaterializationDirtyRooms.add(currentRoom.id);
+      for (const event of this.factionEvents.getEventsForRoom(currentRoom.id, 128)) {
+        if (event.type !== 'raid-active' || event.phase !== 'active') continue;
+        const state = this.getFlag<BanditRaidRuntimeState>(this.banditRaidFlagKey(event.id));
+        if (state && !state.aftermathRecorded) this.restoreRaidCombatBodies(currentRoom, state);
+      }
       this.materializeActorsForRoom(currentRoom);
       this.respawnMissingStagedBossesAfterLoad();
       this.restoreRngState(data.rngState);

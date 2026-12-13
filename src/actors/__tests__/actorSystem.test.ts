@@ -526,6 +526,25 @@ describe('ActorSystem', () => {
     expect(actors.getActor(witness.id)?.opinions.player?.resentment).toBeGreaterThan(0);
   });
 
+  it('rewards defensive eating without inventing witness resentment', () => {
+    const actors = new ActorSystem();
+    const target = actors.registry.ensureEnemyActor({ enemyId: 'raider', roomId: '0,0,0', name: 'Marlow', encounterKind: 'npc-hostile', currentHearts: 1, maxHearts: 1 });
+    const guard = actors.registry.ensureTownResidentActor({ residentId: 'nina', name: 'Nina', role: 'guard', factionId: 'hearthbound-remnant', townId: 'eastmere', currentRoomId: '0,0,0' });
+    actors.emitWorldEvent({ type: 'humanoid-eaten', roomId: '0,0,0', targetActorIds: [target.id], witnessActorIds: [guard.id], severity: 65, tags: ['combat', 'humanoid', 'eaten', 'raid', 'defensive-violence'], summary: 'The raider was stopped.' });
+    const witness = actors.getActor(guard.id)!;
+    expect(witness.opinions.player?.trust).toBeGreaterThan(guard.opinions.player?.trust ?? 0);
+    expect(witness.opinions.player?.resentment ?? 0).toBe(guard.opinions.player?.resentment ?? 0);
+    expect(actors.getActor(target.id)?.health?.state).toBe('dead');
+  });
+
+  it('does not invent witnesses for an explicitly unwitnessed crime', () => {
+    const actors = new ActorSystem();
+    const guard = actors.registry.ensureTownResidentActor({ residentId: 'nina', name: 'Nina', role: 'guard', factionId: 'hearthbound-remnant', townId: 'eastmere', currentRoomId: '0,0,0' });
+    const event = actors.emitWorldEvent({ type: 'town-crime', roomId: '0,0,0', severity: 65, tags: ['crime', 'unwitnessed'], summary: 'Unseen assault.' });
+    expect(event.witnessActorIds).toEqual([]);
+    expect(actors.getActor(guard.id)?.memory).toEqual(guard.memory);
+  });
+
   it('turns witnessed town crimes into guard suspicion', () => {
     const actors = new ActorSystem();
     const guard = actors.registry.ensureTownResidentActor({

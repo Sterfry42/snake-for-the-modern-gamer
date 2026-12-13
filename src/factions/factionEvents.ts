@@ -99,8 +99,16 @@ export class FactionEventSystem {
   }): FactionCurrentEvent {
     const factionIds = [...new Set(input.factionIds)];
     const severity = Math.max(1, Math.min(100, Math.round(input.severity ?? 20)));
+    const baseId = `faction:${input.type}:${input.townId ?? input.roomId ?? 'world'}:${input.createdAt}:${hashKey(factionIds.join('|'))}`;
+    let id = baseId;
+    if (input.type === 'raid-active') {
+      const ongoing = this.currentEvents.find((event) => event.type === 'raid-active' && event.phase === 'active' && event.roomId === input.roomId);
+      if (ongoing) return ongoing;
+      let sequence = 1;
+      while (this.getEvent(id)) id = `${baseId}:${sequence++}`;
+    }
     const event: FactionCurrentEvent = {
-      id: `faction:${input.type}:${input.townId ?? input.roomId ?? 'world'}:${input.createdAt}:${hashKey(factionIds.join('|'))}`,
+      id,
       type: input.type,
       factionIds,
       actorIds: input.actorIds ?? [],
