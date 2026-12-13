@@ -4464,6 +4464,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private snakeStep(roomsChanged: Set<string>): SnakeStepOutcome {
+    let arrivalRoomId: string | undefined;
+    let arrivalOccupancy: ReadonlySet<string> | undefined;
     const dependencies: SnakeStepDependencies = {
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       prepareRoomForCollision: (roomId: string) => {
@@ -4471,7 +4473,13 @@ export class SnakeGame implements QuestRuntime {
         this.applyTownRuntimeToRoom(room);
       },
       isSolidCell: (room, x, y) => this.isEffectivelySolidCell(room, x, y),
-      isArrivalOccupied: (room, position) => this.traversalOccupancy(room.id).has(vectorKey(position)),
+      isArrivalOccupied: (room, position) => {
+        if (arrivalRoomId !== room.id || !arrivalOccupancy) {
+          arrivalRoomId = room.id;
+          arrivalOccupancy = this.traversalOccupancy(room.id);
+        }
+        return arrivalOccupancy.has(vectorKey(position));
+      },
       isTraversalBoundary: (room, x, y) => this.isLayerStepBoundary(room, x, y),
       resolveTraversal: (room, x, y) => this.resolveLayerStep(room, x, y, roomsChanged),
       ensureApple: (roomId: string, snake, score) => {
@@ -5135,11 +5143,14 @@ export class SnakeGame implements QuestRuntime {
 
   private traversalOccupancy(roomId: string): Set<string> {
     return new Set([
-      ...this.collectActorOccupancy(roomId),
-      ...this.collectEnemyOccupancy(roomId),
-      ...this.collectBossOccupancy(roomId),
-      ...this.layerPeerOccupancy(roomId).flat(),
-    ].map(vectorKey));
+      ...[
+        ...this.collectActorOccupancy(roomId),
+        ...this.enemies.getEnemiesInRoom(roomId).flatMap((enemy) => enemy.body?.length ? enemy.body : [enemy.position]),
+        ...this.collectBossOccupancy(roomId),
+        ...this.layerPeerOccupancy(roomId).flat(),
+      ].map(vectorKey),
+      ...this.getVehicleObstacleCells(roomId),
+    ]);
   }
 
   private resolvePlayerTraversalArrival(
@@ -5150,11 +5161,10 @@ export class SnakeGame implements QuestRuntime {
     allowConnectionLanding = false,
   ): TraversalArrival | undefined {
     const occupied = this.traversalOccupancy(room.id);
-    const vehicles = this.getVehicleObstacleCells(room.id);
     return resolveTraversalArrival({
       room, position, direction, returnConnection, allowConnectionLanding,
       radius: allowConnectionLanding ? 0 : 2,
-      isBlocked: (point) => occupied.has(vectorKey(point)) || vehicles.has(vectorKey(point)) ||
+      isBlocked: (point) => occupied.has(vectorKey(point)) ||
         this.isEffectivelySolidCell(room, point.x, point.y),
     });
   }

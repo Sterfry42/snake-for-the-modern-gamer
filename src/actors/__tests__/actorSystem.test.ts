@@ -672,6 +672,19 @@ describe('ActorSystem', () => {
     expect(actors.getActor(guard.id)?.memory).toHaveLength(1);
   });
 
+  it('preserves a living legacy Enemy ceasefire across repeated shell refreshes', () => {
+    const actors = new ActorSystem();
+    const args = { enemyId: 'bandit-morale', roomId: '0,0,0', encounterKind: 'enemy' as const, currentHearts: 2, maxHearts: 2 };
+    const bandit = actors.registry.ensureEnemyActor(args);
+    actors.setPlayerHostility(bandit.id, 'surrendering', 'witnessed-allied-violence', 1);
+    actors.registry.ensureEnemyActor(args);
+    expect(actors.getActor(bandit.id)?.hostility).toBe('surrendering');
+    expect(actors.getActor(bandit.id)?.playerHostility?.state).toBe('surrendering');
+    actors.setPlayerHostility(bandit.id, 'neutral', 'spared', 2);
+    actors.registry.ensureEnemyActor(args);
+    expect(actors.getActor(bandit.id)?.hostility).toBe('neutral');
+  });
+
   it('keeps dead consumed actors dead across later enemy syncs', () => {
     const actors = new ActorSystem();
     const target = actors.registry.ensureEnemyActor({

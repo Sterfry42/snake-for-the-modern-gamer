@@ -397,7 +397,7 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       continue;
     }
     const actorFaction = actorPrimaryFaction(actor);
-    if (actor.hostility === 'fleeing' ||
+    if (actor.hostility === 'fleeing' || actor.playerHostility?.state === 'fleeing' ||
         (actor.playerHostility?.state === 'hostile' &&
           actor.playerHostility.reason === 'witnessed-allied-violence' &&
           actor.goal?.reason === 'hostile-player')) continue;

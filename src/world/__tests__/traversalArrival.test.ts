@@ -5,6 +5,7 @@ import type { RoomSnapshot } from '../types.js';
 const room: RoomSnapshot = {
   id: 'cave:test:1', layout: ['#####', '#...#', '#...#', '#.H.#', '#####'],
   portals: [{ x: 2, y: 3, destRoomId: 'cave:test:0', destX: 2, destY: 1 }],
+  biomeId: 'verdigris-basin', biomeTitle: 'Cave',
   backgroundColor: 0, wallColor: 0, wallOutlineColor: 0,
 };
 

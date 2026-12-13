@@ -207,6 +207,23 @@ describe('world presentation builder', () => {
     );
   });
 
+  it('preserves distinct typed apple sprites and hides only the predicted bite tile', () => {
+    const room = createRoomSnapshot('1,0,0', ['................................']);
+    const primary = { roomId: room.id, position: { x: 10, y: 8 }, typeId: 'gold', color: 0xffcc00, spawnId: 11 };
+    const secondary = { ...primary, position: { x: 12, y: 8 }, color: 0xffdd44, spawnId: 12 };
+    room.apples = primary;
+    room.appleSnapshots = [primary, secondary];
+    const build = (hiddenAppleTile?: { x: number; y: number }) => buildWorldPresentationScene({
+      rooms: [{ room, hiddenAppleTile }], currentRoomId: room.id, grid,
+      snakeBody: [{ x: 32, y: 2 }], direction: { x: 1, y: 0 }, assets: createAssets(),
+    }).sprites.filter((sprite) => sprite.kind === 'apple');
+    expect(build()).toMatchObject([
+      { id: 'apple:1,0,0:spawn:11', color: primary.color, x: 10.5, y: 8.5 },
+      { id: 'apple:1,0,0:spawn:12', color: secondary.color, x: 12.5, y: 8.5 },
+    ]);
+    expect(build(primary.position)).toMatchObject([{ id: 'apple:1,0,0:spawn:12', color: secondary.color }]);
+  });
+
   it('keeps snake topology for projection-specific body visibility', () => {
     const room = createRoomSnapshot('0,0,0', ['................................']);
     const scene = buildWorldPresentationScene({
