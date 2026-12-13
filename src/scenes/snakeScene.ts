@@ -9052,24 +9052,44 @@ export default class SnakeScene extends Phaser.Scene {
     getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
   ): Promise<boolean> {
     const startedAt = performance.now();
+    // Bounty #33: local runs read back through the pipeline that wrote them —
+    // SaveManagerV2 session records — so the pause menu's "load checkpoint"
+    // and the save button can never disagree. Multiplayer keeps the command
+    // path against the authoritative session.
+    const remote = this.sceneClient !== null;
+    const saveSlot = remote ? 'session' : (this.currentSessionId ?? 'latest');
     getDebugBus()?.emit({
       type: 'load.started',
       category: 'save',
       verbosity: 'normal',
       scene: this.scene.key,
       roomId: this.snakeGame.getCurrentRoom().id,
-      data: { saveSlot: 'session', saveType: 'manual' },
+      data: { saveSlot, saveType: 'manual' },
     });
-    const result = await this.gameConnection.send({
-      type: 'loadGame',
-      playerId: this.snakeGame.getLocalPlayerId(),
-      religionChoice: getReligionChoice?.(),
-      classChoice: getClassChoice?.(),
-      backgroundChoice: getBackgroundChoice?.(),
-    });
-    const loaded = Boolean(result.loaded);
-    if (loaded) {
-      this.currentSnapshot = this.gameSession.getSnapshot();
+    let loaded: boolean;
+    if (remote) {
+      const result = await this.gameConnection.send({
+        type: 'loadGame',
+        playerId: this.snakeGame.getLocalPlayerId(),
+        religionChoice: getReligionChoice?.(),
+        classChoice: getClassChoice?.(),
+        backgroundChoice: getBackgroundChoice?.(),
+      });
+      loaded = Boolean(result.loaded);
+      if (loaded) {
+        this.currentSnapshot = this.gameSession.getSnapshot();
+      }
+    } else {
+      const savedRun = await saveManagerV2.loadLatestSaveForRun(this.currentSessionId);
+      loaded = savedRun
+        ? this.applyLoadedGame(
+            savedRun.sessionId,
+            savedRun.data,
+            getReligionChoice,
+            getClassChoice,
+            getBackgroundChoice,
+          )
+        : false;
     }
     getDebugBus()?.emit({
       type: loaded ? 'load.completed' : 'load.failed',
@@ -9078,7 +9098,7 @@ export default class SnakeScene extends Phaser.Scene {
       scene: this.scene.key,
       roomId: this.snakeGame.getCurrentRoom().id,
       data: {
-        saveSlot: 'session',
+        saveSlot,
         saveType: 'manual',
         durationMs: performance.now() - startedAt,
         success: loaded,
@@ -9597,13 +9617,24 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   /** Apply a loaded save to the live game; returns false when the load fails. */
-  private applyLoadedGame(sessionId: string, data: GameSaveData): boolean {
+  private applyLoadedGame(
+    sessionId: string,
+    data: GameSaveData,
+    getReligionChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+    getClassChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+    getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+  ): boolean {
     this.closeComputerTerminal?.();
     this.phone?.destroy();
     this.phone = null;
     // Loading reuses the unique session this save belongs to.
     this.currentSessionId = sessionId;
-    const success = this.snakeGame.loadFromSaveData(data);
+    const success = this.snakeGame.loadFromSaveData(
+      data,
+      getReligionChoice,
+      getClassChoice,
+      getBackgroundChoice,
+    );
     if (!success) {
       return false;
     }

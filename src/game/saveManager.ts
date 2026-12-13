@@ -1,16 +1,20 @@
 import { LocalStorageStringSaveStore } from '../storage/LocalStorageStringSaveStore.js';
 
-const SAVE_KEY = 'snakeGameSave';
+/** The legacy single-slot key. SaveManagerV2 folds this slot into a session on first load. */
+export const LEGACY_SAVE_KEY = 'snakeGameSave';
 const DEFAULT_SAVE_SLOT = '';
-const saveStore = new LocalStorageStringSaveStore(SAVE_KEY);
+const saveStore = new LocalStorageStringSaveStore(LEGACY_SAVE_KEY);
 
 export { type ChoiceWithMods, type GameSaveData } from './saveTypes.js';
 
 /**
- * Legacy single-slot storage helpers.
+ * Legacy single-slot storage helpers — migration-only, per bounty #33.
  *
- * New saves are owned by SaveManagerV2. These remain only for the handful of
- * SnakeGame callers that still need to be migrated away from the old slot.
+ * Production saves no longer write here: browser saves belong to SaveManagerV2
+ * (session records) and server/session saves belong to their SaveStore. The
+ * writer below survives solely as the compatibility adapter exercised by
+ * `legacySaveAdapter.test.ts`, and SaveManagerV2.migrateLegacySlots folds any
+ * leftover slot into a proper session the first time the load menu lists.
  */
 export function getSavedGameData(): string | null {
   return saveStore.load(DEFAULT_SAVE_SLOT);

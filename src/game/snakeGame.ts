@@ -239,6 +239,7 @@ import {
   clearSavedGameData,
   getSavedGameData,
   setSavedGameData,
+  type ChoiceWithMods,
   type GameSaveData,
 } from './saveManager.js';
 import { InventorySystem } from '../inventory/inventory.js';
@@ -28813,10 +28814,20 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** A world checkpoint replaces the host/world, while attached guest characters remain live. */
-  loadConnectedCheckpoint(data: GameSaveData): boolean {
+  loadConnectedCheckpoint(
+    data: GameSaveData,
+    getReligionChoice?: () => ChoiceWithMods | undefined,
+    getClassChoice?: () => ChoiceWithMods | undefined,
+    getBackgroundChoice?: () => ChoiceWithMods | undefined,
+  ): boolean {
     const guests = [...this.players.values()].filter((player) => player.id !== this.localPlayerId);
     const contexts = new Map(this.playerContexts);
-    const loaded = this.loadFromSaveData(data);
+    const loaded = this.loadFromSaveData(
+      data,
+      getReligionChoice,
+      getClassChoice,
+      getBackgroundChoice,
+    );
     for (const player of guests) {
       const context = contexts.get(player.id);
       if (!context) continue;

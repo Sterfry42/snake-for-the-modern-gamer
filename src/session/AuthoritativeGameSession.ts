@@ -17,7 +17,7 @@ import {
   isMovementReplay,
   type MovementReplay,
 } from './MovementResume.js';
-import { setSavedGameData } from '../game/saveManager.js';
+import { MemorySaveStore } from '../storage/MemorySaveStore.js';
 import {
   describeActionOutcome,
   isGameplayFeedbackKey,
@@ -948,7 +948,7 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
         );
     }
   }
-  private readonly saveStore?: SaveStore<GameSaveData>;
+  private readonly saveStore: SaveStore<GameSaveData>;
   private readonly saveSlotId: string;
   private checkpoint: GameSaveData | null = null;
   private readonly manageBasicFeatures: boolean;
@@ -985,7 +985,10 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     this.interactions = new GameInteractionMenus(this.game);
     this.localPlayerId = args.localPlayerId ?? this.game.getLocalPlayerId();
     this.resetMovementClock();
-    this.saveStore = args.saveStore;
+    // Bounty #33: every session owns a canonical store. Sessions without an
+    // explicit durable store default to memory — the legacy flat slot is no
+    // longer a hidden second pipeline.
+    this.saveStore = args.saveStore ?? new MemorySaveStore<GameSaveData>();
     this.saveSlotId = args.saveSlotId ?? 'default';
     this.manageBasicFeatures = args.manageBasicFeatures ?? false;
     this.allowDebugCommands = args.allowDebugCommands ?? false;
@@ -1318,44 +1321,29 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     }
     if (this.saveStore) {
       switch (command.type) {
-        case 'saveGame':
-          await this.save();
+        case 'saveGame': {
+          const data = this.captureCheckpoint();
+          this.applySaveChoices(
+            data,
+            command.religionChoice,
+            command.classChoice,
+            command.backgroundChoice,
+          );
+          await this.writeCheckpoint(data);
           this.emitSnapshot();
           return { ok: true, saved: true };
+        }
         case 'loadGame': {
           await this.checkpointWrites;
           const data = await this.saveStore.load(this.saveSlotId);
           if (!data) return { ok: false, loaded: false };
-          if (!this.game.loadConnectedCheckpoint(data)) return { ok: false, loaded: false };
-          this.publishedMovementRevisions.clear();
-          const primaryState = data.hosted?.players.find(
-            (player) => player.id === this.localPlayerId,
+          const loaded = this.applyLoadedCheckpoint(
+            data,
+            () => command.religionChoice,
+            () => command.classChoice,
+            () => command.backgroundChoice,
           );
-          if (primaryState) this.game.restorePlayerCheckpoint(primaryState);
-          for (const peer of this.connections.values())
-            this.game.addConnectedPlayer(peer.playerId, peer.displayName);
-          this.checkpoint = structuredClone(data);
-          this.resetMovementClock();
-          this.progression.clear();
-          this.actionElapsed.clear();
-          this.houseRestSteps.clear();
-          for (const authority of this.turnAuthorities.values()) authority.clear();
-          for (const player of this.game.getPlayers())
-            this.movementRevisions.set(player.id, (this.movementRevisions.get(player.id) ?? 0) + 1);
-          for (const suspension of this.suspended.values()) suspension.eligible = false;
-          this.vehicles.reset();
-          this.minigames.reset();
-          this.archaeology.reset();
-          this.interactions.reset();
-          for (const playerId of this.playerInteractions.keys())
-            this.setPlayerInteraction(playerId, 'playing', 'world-reset');
-          this.game.getPlayer(this.localPlayerId)!.alive = !this.retainedPlayers.has(
-            this.localPlayerId,
-          );
-          for (const id of ['boss', 'action', 'actor', 'bullet', 'hazard'])
-            this.scheduler.resetClock(id);
-          this.refreshSnapshot();
-          return { ok: true, loaded: true };
+          return { ok: loaded, loaded };
         }
         case 'clearSave':
           await this.clearSave();
@@ -2181,10 +2169,6 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
   }
 
   async save(): Promise<void> {
-    if (!this.saveStore) {
-      this.game.saveGame();
-      return;
-    }
     const data = this.captureCheckpoint();
     await this.writeCheckpoint(data);
   }
@@ -2226,7 +2210,7 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
 
   private writeCheckpoint(data: GameSaveData): Promise<void> {
     const write = this.checkpointWrites.then(async () => {
-      await this.saveStore?.save(this.saveSlotId, data);
+      await this.saveStore.save(this.saveSlotId, data);
       this.checkpoint = data;
       this.markNetworkDirty();
     });
@@ -2234,9 +2218,77 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     return write;
   }
 
+  /**
+   * Applies a checkpoint through the canonical load: game state, pending
+   * choices, movement revisions, and every view reset the world owes a
+   * freshly loaded run. Shared by the async command path (store-backed) and
+   * the synchronous runtime contract (checkpoint mirror).
+   */
+  private applyLoadedCheckpoint(
+    data: GameSaveData,
+    getReligionChoice?: () => ChoiceWithMods | undefined,
+    getClassChoice?: () => ChoiceWithMods | undefined,
+    getBackgroundChoice?: () => ChoiceWithMods | undefined,
+  ): boolean {
+    if (
+      !this.game.loadConnectedCheckpoint(
+        data,
+        getReligionChoice,
+        getClassChoice,
+        getBackgroundChoice,
+      )
+    )
+      return false;
+    this.publishedMovementRevisions.clear();
+    const primaryState = data.hosted?.players.find((player) => player.id === this.localPlayerId);
+    if (primaryState) this.game.restorePlayerCheckpoint(primaryState);
+    for (const peer of this.connections.values())
+      this.game.addConnectedPlayer(peer.playerId, peer.displayName);
+    this.checkpoint = structuredClone(data);
+    this.resetMovementClock();
+    this.progression.clear();
+    this.actionElapsed.clear();
+    this.houseRestSteps.clear();
+    for (const authority of this.turnAuthorities.values()) authority.clear();
+    for (const player of this.game.getPlayers())
+      this.movementRevisions.set(player.id, (this.movementRevisions.get(player.id) ?? 0) + 1);
+    for (const suspension of this.suspended.values()) suspension.eligible = false;
+    this.vehicles.reset();
+    this.minigames.reset();
+    this.archaeology.reset();
+    this.interactions.reset();
+    for (const playerId of this.playerInteractions.keys())
+      this.setPlayerInteraction(playerId, 'playing', 'world-reset');
+    this.game.getPlayer(this.localPlayerId)!.alive = !this.retainedPlayers.has(this.localPlayerId);
+    for (const id of ['boss', 'action', 'actor', 'bullet', 'hazard']) this.scheduler.resetClock(id);
+    this.refreshSnapshot();
+    return true;
+  }
+
+  /** Bakes pending character-creation choices into a checkpoint. */
+  private applySaveChoices(
+    data: GameSaveData,
+    religionChoice?: ChoiceWithMods,
+    classChoice?: ChoiceWithMods,
+    backgroundChoice?: ChoiceWithMods,
+  ): void {
+    if (religionChoice) {
+      data.religionId = religionChoice.id;
+      data.religionMods = religionChoice.mods;
+    }
+    if (classChoice) {
+      data.classId = classChoice.id;
+      data.classMods = classChoice.mods;
+    }
+    if (backgroundChoice) {
+      data.backgroundId = backgroundChoice.id;
+      data.backgroundMods = backgroundChoice.mods;
+    }
+  }
+
   /** Capture in authority order; disk latency must not hold the simulation queue. */
   async autosave(): Promise<boolean> {
-    if (!this.saveStore || !this.hosted) return false;
+    if (!this.hosted) return false;
     const captured = await this.enqueue(
       async () => ({ write: this.writeCheckpoint(this.captureCheckpoint()) }),
       'autosave:capture',
@@ -2250,20 +2302,14 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     classChoice?: ChoiceWithMods,
     backgroundChoice?: ChoiceWithMods,
   ): void {
-    const data = this.game.getSaveData();
-    if (religionChoice) {
-      data.religionId = religionChoice.id;
-      data.religionMods = religionChoice.mods;
-    }
-    if (classChoice) {
-      data.classId = classChoice.id;
-      data.classMods = classChoice.mods;
-    }
-    if (backgroundChoice) {
-      data.backgroundId = backgroundChoice.id;
-      data.backgroundMods = backgroundChoice.mods;
-    }
-    setSavedGameData(JSON.stringify(data));
+    // Bounty #33: one pipeline. Capture canonically, bake in the pending
+    // choices, publish the checkpoint mirror synchronously (the sync runtime
+    // contract demands it), and let the store write settle on the ordered
+    // queue every other session mutation uses. The legacy flat slot stays dead.
+    const data = this.captureCheckpoint();
+    this.applySaveChoices(data, religionChoice, classChoice, backgroundChoice);
+    this.checkpoint = data;
+    void this.writeCheckpoint(data);
     this.emitSnapshot();
   }
 
@@ -2272,44 +2318,33 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     getClassChoice?: () => ChoiceWithMods | undefined,
     getBackgroundChoice?: () => ChoiceWithMods | undefined,
   ): boolean {
-    const loaded = this.game.loadGame(getReligionChoice, getClassChoice, getBackgroundChoice);
-    if (loaded) {
-      this.resetMovementClock();
-      this.publishedMovementRevisions.clear();
-      for (const player of this.game.getPlayers())
-        this.movementRevisions.set(player.id, (this.movementRevisions.get(player.id) ?? 0) + 1);
-      for (const suspension of this.suspended.values()) suspension.eligible = false;
-      this.archaeology.reset();
-      this.interactions.reset();
-      this.houseRestSteps.clear();
-      for (const playerId of this.playerInteractions.keys())
-        this.setPlayerInteraction(playerId, 'playing', 'world-reset');
-      this.game.getPlayer(this.localPlayerId)!.alive = true;
-      this.emitSnapshot();
-    }
-    return loaded;
+    // The synchronous runtime contract loads the checkpoint mirror — the
+    // same view snapshot.persistence exposes to replicas. The async command
+    // path reads the store directly, so durable stores stay authoritative
+    // there across processes. Bounty #33: no more legacy flat-slot reads.
+    const data = this.checkpoint;
+    if (!data) return false;
+    return this.applyLoadedCheckpoint(data, getReligionChoice, getClassChoice, getBackgroundChoice);
   }
 
   hasSaveSync(): boolean {
-    return this.game.hasSaveFile();
+    // The sync contract mirrors the checkpoint; async hasSave() is the
+    // store-honest answer.
+    return this.checkpoint !== null;
   }
 
   clearSaveSync(): void {
-    this.game.clearSaveFile();
+    this.checkpoint = null;
+    this.checkpointWrites = this.checkpointWrites
+      .then(() => this.saveStore.clear(this.saveSlotId))
+      .catch(() => {});
   }
 
   async hasSave(): Promise<boolean> {
-    if (!this.saveStore) {
-      return this.game.hasSaveFile();
-    }
     return this.saveStore.has(this.saveSlotId);
   }
 
   async clearSave(): Promise<void> {
-    if (!this.saveStore) {
-      this.game.clearSaveFile();
-      return;
-    }
     await this.checkpointWrites;
     await this.saveStore.clear(this.saveSlotId);
     this.checkpoint = null;
