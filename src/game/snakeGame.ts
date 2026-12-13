@@ -548,7 +548,7 @@ import type {
   ActorFactionConversationState,
 } from '../actors/voice/voiceTypes.js';
 import { selectActorVoiceLine } from '../actors/actorVoice.js';
-import { actorCanSpeakNow, actorEmergencyLine } from '../actors/actorSpeech.js';
+import { actorCanSpeakNow, actorEmergencyLine, isBanditAggressor } from '../actors/actorSpeech.js';
 import {
   createRoadDriver,
   roadDriverConversation,
@@ -3736,6 +3736,7 @@ export class SnakeGame implements QuestRuntime {
     }
 
     if (currentHead) {
+      this.materializeBanditAt(this.snake.currentRoomId, this.worldToLocalInRoom(this.snake.currentRoomId, currentHead));
       const enemyEat = this.enemies.consumeEnemyAt(this.snake.currentRoomId, currentHead);
       if (enemyEat.eaten) {
         this.setFlag('achievement.enemyDefeated', {
@@ -5498,6 +5499,7 @@ export class SnakeGame implements QuestRuntime {
       if (actor.hostility === 'neutral' || actor.hostility === undefined) {
         this.actors.registry.update(actor.id, (current) => ({ ...current, hostility: 'hostile' }));
       }
+      if (actor.goal?.kind === 'sleep' && !actor.flags.activeRaidId) continue;
       // Faction combat must not grant a bandit immunity from noticing the player.
       const track = trackActorTarget(
         room,
@@ -5507,18 +5509,27 @@ export class SnakeGame implements QuestRuntime {
         encounterSightRadius(this.config.grid.cols),
         (position) => this.isActorVisionBlocked(room, position),
       );
-      const enemy = this.enemies.spawnHostileNpc(
-        room.id,
-        actor.presence.position,
-        actor.displayName,
-        actor.health?.max ?? 3,
-        `frontierBandit-${this.hashText(actor.id)}`,
-        actor.health?.current ?? 3,
-        actor.id,
-      );
-      enemy.lastKnownPlayerPosition = track.visible ? track.lastKnown : undefined;
-      this.syncActorFromHostileEnemy(enemy);
+      if (!track.visible && !actor.flags.activeRaidId && manhattanDistance(actor.presence.position, local) > 2) continue;
+      const enemy = this.materializeBanditCombatBody(actor, room.id);
+      if (enemy) enemy.lastKnownPlayerPosition = track.visible ? track.lastKnown : undefined;
     }
+  }
+
+  private materializeBanditCombatBody(actor: Actor, roomId: string): EnemyInstance | undefined {
+    if (!isBanditAggressor(actor) || actor.presence?.roomId !== roomId || !actor.presence.materialized) return undefined;
+    const existing = this.enemies.getEnemiesInRoom(roomId).find((enemy) => enemy.actorId === actor.id);
+    if (existing) return existing;
+    const enemy = this.enemies.spawnHostileNpc(roomId, actor.presence.position, actor.displayName,
+      actor.health?.max ?? 3, `frontierBandit-${this.hashText(actor.id)}`, actor.health?.current ?? 3, actor.id);
+    this.syncActorFromHostileEnemy(enemy);
+    return enemy;
+  }
+
+  private materializeBanditAt(roomId: string, position: Vector2Like): void {
+    const actor = this.actors.getActorsInRoom(roomId).find((entry) =>
+      isBanditAggressor(entry) && entry.presence?.materialized &&
+      entry.presence.position.x === position.x && entry.presence.position.y === position.y);
+    if (actor) this.materializeBanditCombatBody(actor, roomId);
   }
 
   private maybeStartFrontierSkirmish(room: RoomSnapshot): void {
@@ -7753,6 +7764,8 @@ export class SnakeGame implements QuestRuntime {
     kind: TownCrimeKind,
     witnessed: boolean,
     severity: number,
+    witnessActorIds?: string[],
+    targetActorIds?: string[],
   ): { ok: boolean; town?: TownStructure; message: string } {
     const current = this.world.getRoom(roomId);
     // Interiors can belong to a town even when their snapshot has no town copy.
@@ -7779,7 +7792,8 @@ export class SnakeGame implements QuestRuntime {
     this.emitWorldEvent({
       type: 'town-crime',
       roomId: current.id,
-      witnessActorIds: witnessed ? undefined : [],
+      witnessActorIds: witnessed ? witnessActorIds : [],
+      targetActorIds,
       severity: Math.max(10, Math.min(80, severity * 22 + (witnessed ? 12 : 0))),
       loudness: witnessed ? 35 : 8,
       tags: ['crime', kind, witnessed ? 'witnessed' : 'unwitnessed'],
@@ -13046,8 +13060,7 @@ export class SnakeGame implements QuestRuntime {
     const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id));
     if (actor?.hostility === 'surrendering' || actor?.hostility === 'fleeing' ||
         actor?.health?.state === 'downed' || actor?.flags.playerInitiatedCombat === true) return false;
-    return this.isRaidEnemy(enemy) || (actor?.role === 'bandit' &&
-      (actor.hostility === 'hostile' || actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0));
+    return this.isRaidEnemy(enemy) || Boolean(actor && isBanditAggressor(actor));
   }
 
   private isHostileHumanoidEnemy(enemy?: EnemyInstance): boolean {
@@ -25268,15 +25281,7 @@ export class SnakeGame implements QuestRuntime {
     roomId = this.snake.currentRoomId,
   ): void {
     const existingActor = profile.actorId ? this.actors.getActor(profile.actorId) : undefined;
-    if (existingActor?.role === 'bandit' && !existingActor.flags.playerInitiatedCombat &&
-        (existingActor.hostility === 'hostile' || existingActor.flags.ambientKind === 'robbery' && existingActor.flags.ambientIndex === 0) &&
-        existingActor.health?.state !== 'dead' && existingActor.health?.state !== 'downed') {
-      const enemy = this.enemies.getEnemiesInRoom(roomId).find((entry) => entry.actorId === existingActor.id) ??
-        this.enemies.spawnHostileNpc(roomId, position, existingActor.displayName, existingActor.health?.max ?? 3,
-          `frontierBandit-${this.hashText(existingActor.id)}`, existingActor.health?.current ?? 3, existingActor.id);
-      this.syncActorFromHostileEnemy(enemy);
-      return;
-    }
+    if (existingActor && isBanditAggressor(existingActor) && this.materializeBanditCombatBody(existingActor, roomId)) return;
     const state = this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());
     const actorId = this.ensureRelationshipActorForProfile(profile, state);
     this.actors.setPlayerHostility(
@@ -25308,12 +25313,14 @@ export class SnakeGame implements QuestRuntime {
     );
     const latest = next ?? this.relationshipController.getState(state.id) ?? state;
     this.ensureHostileNpcCombatBody(roomId, latest.id, latest.displayName, position);
+    const witnesses = this.violenceWitnesses(roomId, position, [actorId]);
     if (profile.factionId === 'goblin-camps') {
       this.adjustFactionAlignment('goblin-camps', -50);
       if (roomId === this.snake.currentRoomId)
         this.handleGoblinCampEntered(roomId, this.world.getRoom(roomId));
     } else {
-      this.applyTownCrimeAt(roomId, 'assault', this.violenceWitnesses(roomId, position, [actorId]).length > 0, 3);
+      const crime = this.applyTownCrimeAt(roomId, 'assault', witnesses.length > 0, 3, witnesses, [actorId]);
+      if (crime.ok) return;
     }
     this.emitWorldEvent({
       type: 'town-crime',
@@ -25321,8 +25328,8 @@ export class SnakeGame implements QuestRuntime {
       targetActorIds: [actorId],
       severity: 52,
       loudness: source === 'melee' ? 15 : 45,
-      witnessActorIds: this.violenceWitnesses(roomId, position, [actorId]),
-      tags: ['crime', 'assault', source, 'actorInteraction'],
+      witnessActorIds: witnesses,
+      tags: ['crime', 'assault', source, 'actorInteraction', witnesses.length ? 'witnessed' : 'unwitnessed'],
       summary:
         source === 'shot'
           ? `${profile.displayName} was shot at.`
@@ -26278,7 +26285,7 @@ export class SnakeGame implements QuestRuntime {
     const room = this.world.getRoom(roomId);
     const origin = this.worldToLocal(roomId, head);
     const targets: Array<CombatTarget & { distance: number }> = [];
-    const add = (kind: CombatTarget['kind'], id: string, body: readonly Vector2Like[]): void => {
+    const add = (kind: CombatTarget['kind'], id: string, body: readonly Vector2Like[], actorId?: string): void => {
       let position: Vector2Like | undefined;
       let distance = range + 1;
       for (const cell of body) {
@@ -26289,10 +26296,16 @@ export class SnakeGame implements QuestRuntime {
           position = cell;
         }
       }
-      if (position) targets.push({ kind, id, roomId, position, distance });
+      if (position) targets.push({ kind, id, roomId, position, distance, actorId });
     };
-    for (const enemy of this.enemies.getEnemiesInRoom(roomId))
+    const shells = this.enemies.getEnemiesInRoom(roomId);
+    const shellActorIds = new Set(shells.map((enemy) => enemy.actorId ?? actorIdForEnemy(roomId, enemy.id)));
+    for (const enemy of shells)
       add('enemy', enemy.id, enemy.body?.length ? enemy.body : [enemy.position]);
+    for (const actor of this.actors.getActorsInRoom(roomId)) {
+      if (!isBanditAggressor(actor) || !actor.presence?.materialized || shellActorIds.has(actor.id)) continue;
+      add('enemy', `npc-hostile:frontierBandit-${this.hashText(actor.id)}`, [actor.presence.position], actor.id);
+    }
     for (const boss of this.bosses.getBossesInRoom(roomId)) {
       if (boss.health <= 0) continue;
       add(
@@ -26364,6 +26377,10 @@ export class SnakeGame implements QuestRuntime {
         callback?.(boss.id, hit.defeated, score);
       }
       return { hit: hit.applied > 0, defeated: hit.defeated };
+    }
+    if (target.actorId) {
+      const actor = this.actors.getActor(target.actorId);
+      if (!actor || !this.materializeBanditCombatBody(actor, target.roomId)) return { hit: false, defeated: false };
     }
     const result = this.enemies.damageEnemyTarget(target.roomId, target.id, hearts);
     if (result.defeated) {
@@ -26484,6 +26501,7 @@ export class SnakeGame implements QuestRuntime {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: hit.hit };
     }
+    if (tile && tile !== '#' && tile !== '%') this.materializeBanditAt(roomId, adjacent);
     const before = this.enemies.getEnemiesInRoom(roomId);
     const beforeIds = new Set(before.map((enemy) => enemy.id));
     const directHit = before.some(

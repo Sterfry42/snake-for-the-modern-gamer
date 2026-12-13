@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { npcGivenName, NPC_NAME_POOLS, persistentPartyName } from '../../npcs/npcNames.js';
-import { actorEmergencyLine } from '../actorSpeech.js';
+import { actorEmergencyLine, isBanditAggressor } from '../actorSpeech.js';
 import { createBaseActor } from '../actorFactory.js';
 import type { ActorMemory } from '../actorTypes.js';
 import {
@@ -67,6 +67,14 @@ describe('NPC dialogue depth', () => {
     expect(actorEmergencyLine(actor, true, 'en')).toContain('Look out');
     expect(actorEmergencyLine(actor, true, 'es')).toContain('Cuidado');
     expect(actorEmergencyLine({ ...actor, hostility: 'hostile' }, true, 'en')).toBeUndefined();
+  });
+
+  it('allows hostile bandit targeting without a combat shell but rejects surrendered and retaliating actors', () => {
+    const bandit = { ...context().actor, role: 'bandit' as const, hostility: 'hostile' as const };
+    expect(isBanditAggressor(bandit)).toBe(true);
+    expect(isBanditAggressor({ ...bandit, hostility: 'surrendering' })).toBe(false);
+    expect(isBanditAggressor({ ...bandit, flags: { playerInitiatedCombat: true } })).toBe(false);
+    expect(isBanditAggressor({ ...bandit, role: 'resident' })).toBe(false);
   });
 
   it('only matches moral condemnation to a nondefensive memory', () => {
