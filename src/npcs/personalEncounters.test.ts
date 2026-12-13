@@ -65,6 +65,7 @@ describe('personal encounter history', () => {
     ];
     expect(dueNemesis(pending, 4)).toBeUndefined();
     expect(dueNemesis(pending, 8)?.actorId).toBe('early');
+    expect(dueNemesis([...pending, { ...pending[1]!, actorId: 'tie' }], 8)?.actorId).toBe('early');
   });
   it('keeps an explicitly retained eaten actor through save and revives that identity once', () => {
     const registry = new ActorRegistry();

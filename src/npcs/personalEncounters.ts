@@ -123,6 +123,9 @@ export function dueNemesis(
   pending: readonly PendingNemesis[],
   day: number,
 ): PendingNemesis | undefined {
-  return pending.filter((entry) => entry.dueDay <= day)
-    .sort((a, b) => a.dueDay - b.dueDay)[0];
+  let earliest: PendingNemesis | undefined;
+  for (const entry of pending) {
+    if (entry.dueDay <= day && (!earliest || entry.dueDay < earliest.dueDay)) earliest = entry;
+  }
+  return earliest;
 }

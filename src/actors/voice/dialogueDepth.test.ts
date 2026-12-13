@@ -90,6 +90,24 @@ describe('NPC dialogue depth', () => {
     expect(result?.text).toBe('Something new.');
   });
 
+  it('normalizes and scores each eligible candidate at most once per lottery', () => {
+    const choices = Array.from({ length: 100 }, (_, index) => ({
+      topic: 'ordinary', text: `Line ${index}`, score: index,
+    }));
+    let textCalls = 0;
+    let scoreCalls = 0;
+    const selected = selectDiverseVoice(choices, {
+      group: (line) => line.topic,
+      text: (line) => { textCalls++; return line.text; },
+      score: (line) => { scoreCalls++; return line.score; },
+      recent: [voiceTextKey('Line 0')],
+      random: () => 0,
+    });
+    expect(selected).toBe(choices[99]);
+    expect(textCalls).toBe(100);
+    expect(scoreCalls).toBe(99);
+  });
+
   it('requires the same, non-expired memory for source, event and tags', () => {
     const memories: ActorMemory[] = [
       {

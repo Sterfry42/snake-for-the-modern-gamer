@@ -69,39 +69,43 @@ export function selectDiverseVoice<T>(
   if (choices.length === 0) return undefined;
   const recent = new Set(options.recent ?? []);
   const globalRecent = new Set(options.globalRecent ?? []);
-  const fresh = choices.filter((choice) => !recent.has(voiceTextKey(options.text(choice))));
-  const alternatives = choices.filter(
-    (choice) => voiceTextKey(options.text(choice)) !== options.recent?.[0],
-  );
-  const pool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : choices;
-  const groups = new Map<string, Map<string, T>>();
-  for (const choice of pool) {
+  // Normalize each eligible line once, and compute its score only if it
+  // survives the personal cooldown. Sorting must not rescore the catalog.
+  const keyed = choices.map((choice) => ({ choice, key: voiceTextKey(options.text(choice)) }));
+  const fresh = keyed.filter(({ key }) => !recent.has(key));
+  const alternatives = fresh.length === 0
+    ? keyed.filter(({ key }) => key !== options.recent?.[0])
+    : [];
+  const pool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : keyed;
+  type RankedLine = { choice: T; score: number; weight: number };
+  const groups = new Map<string, Map<string, RankedLine>>();
+  for (const { choice, key } of pool) {
     const group = options.group(choice);
-    const key = voiceTextKey(options.text(choice));
+    const score = options.score(choice);
     let entries = groups.get(group);
     if (!entries) {
       entries = new Map();
       groups.set(group, entries);
     }
     const previous = entries.get(key);
-    if (!previous || options.score(choice) > options.score(previous)) entries.set(key, choice);
+    if (!previous || score > previous.score) {
+      const weight = (1 + Math.max(0, Math.min(150, score)) / 30) *
+        (globalRecent.has(key) ? 0.18 : 1);
+      entries.set(key, { choice, score, weight });
+    }
   }
-  // A finite bounded weight, even for the weakest eligible candidate.
-  const weight = (choice: T): number =>
-    (1 + Math.max(0, Math.min(150, options.score(choice))) / 30) *
-    (globalRecent.has(voiceTextKey(options.text(choice))) ? 0.18 : 1);
   const weightedGroups = [...groups.entries()].map(([group, entries]) => {
     const lines = [...entries.values()];
     const recentIndex = options.recentGroups?.indexOf(group) ?? -1;
     const novelty = recentIndex < 0 ? 1 : recentIndex === 0 ? 0.2 : 0.55;
-    return { lines, weight: Math.max(...lines.map(weight)) * novelty };
+    return { lines, weight: lines.reduce((max, line) => Math.max(max, line.weight), 0) * novelty };
   });
-  // Stable ordering also makes seeded/headless conversations inspectable.
+  // Preserve stable ordering and the two seeded lottery draws.
   weightedGroups.sort((left, right) => right.weight - left.weight);
   const selectedGroup = weightedPick(weightedGroups, (group) => group.weight, options.random);
   if (!selectedGroup) return undefined;
-  selectedGroup.lines.sort((left, right) => weight(right) - weight(left));
-  return weightedPick(selectedGroup.lines, weight, options.random);
+  selectedGroup.lines.sort((left, right) => right.weight - left.weight);
+  return weightedPick(selectedGroup.lines, (line) => line.weight, options.random)?.choice;
 }
 
 function weightedPick<T>(
