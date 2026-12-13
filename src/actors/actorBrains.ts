@@ -66,6 +66,7 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   const shouldFlee =
     context.threats.length > 0 &&
     !isHostile &&
+    !actor?.flags.bloodMoonFrenzy &&
     !isCombatDutyRole(actor?.role) &&
     (context.roomDangerActive || fear >= 30 || stress >= 30 || actor?.flags.raidShelter === true);
 
@@ -78,7 +79,7 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   }
 
   // Casual chatter is never a competing combat AI.
-  if (actor && (actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' ||
+  if (actor && (actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' || actor.goal?.reason === 'blood-moon' ||
       actor.hostility === 'surrendering' || actor.health?.state === 'downed')) {
     return { kind: 'hold', preferredDirections: [HOLD], moveCooldown: 2 };
   }

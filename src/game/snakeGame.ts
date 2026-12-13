@@ -310,6 +310,7 @@ import {
 } from '../world/hellDepth.js';
 import { getSpawnPolicy } from '../world/safeZones.js';
 import { WorldAtmosphereSystem } from '../world/atmosphereSystem.js';
+import { activeMoon, canFrenzy, resistsFrenzyAgainstPlayer, spellMoonMultiplier } from '../world/moonEvents.js';
 import { resolveBiomeAtmosphere } from '../world/atmosphereResolver.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import type {
@@ -12827,7 +12828,7 @@ export class SnakeGame implements QuestRuntime {
         this.canLawSee(room, origin, destination, entry.range);
     });
     const definition = getAdvancedFirearm(weapon?.id);
-    if (!weapon && (!target || sword || firearms.length > 0 || distance > 1)) return false;
+    if (!weapon && ((!target && !source.flags.bloodMoonFrenzy) || sword || firearms.length > 0 || distance > 1)) return false;
     if (cooldown) return true;
     if (weapon) {
       const flight = definition
@@ -12855,6 +12856,12 @@ export class SnakeGame implements QuestRuntime {
       targetActorId: target?.id, startedAtRoomNumber: this.getRoomsVisitedCount(),
     }, 'actor-weapon-attack');
     if (!weapon && target) this.applyActorCombatDamage(source, target, room.id, 1);
+    if (!weapon && !target && source.flags.bloodMoonFrenzy && !hasCollisionInvulnerability(this.snake.flags)) {
+      const result = this.resolveBulletClockDamage(1, 'npc-hostile', 1, 'sword');
+      if (result) this.pendingCombatResults.set(this.localPlayerId, result);
+      const player = this.getPlayer(this.localPlayerId);
+      if (player && result?.status === 'dead') player.alive = false;
+    }
     return true;
   }
 
@@ -14794,6 +14801,61 @@ export class SnakeGame implements QuestRuntime {
     return actorEmergencyLine(actor, this.threatsForActor(actor, position, room).length > 0, i18n.getCurrentLanguage());
   }
 
+  private clearBloodMoonActor(actor: Actor): void {
+    this.actors.registry.update(actor.id, (current) => ({
+      ...current, flags: { ...current.flags, bloodMoonFrenzy: undefined, bloodMoonTargetPlayer: undefined },
+      targetedThreat: current.targetedThreat?.reason === 'blood-moon' ? undefined : current.targetedThreat,
+    }));
+    this.actors.registry.completeGoal(actor.id, 'blood-moon');
+  }
+
+  /** Only occupied rooms participate; never simulate a massacre in unloaded towns. */
+  private tickBloodMoonActors(room: RoomSnapshot): void {
+    const actors = this.actors.getActorsInRoom(room.id);
+    const state = this.getAtmosphereState();
+    if (activeMoon(state) !== 'bloodMoon') {
+      for (const actor of actors) if (actor.flags.bloodMoonFrenzy) this.clearBloodMoonActor(actor);
+      return;
+    }
+    const eligible = actors.filter(canFrenzy);
+    const head = this.snake.bodySegments[0];
+    const playerId = this.getLocalPlayerId();
+    const player = head && this.snake.currentRoomId === room.id && this.isLocalPlayerInWorld() && !this.isAirborne()
+      ? this.worldToLocalInRoom(room.id, head) : undefined;
+    const seed = state.skyEvent?.seed || 1;
+    for (const actor of eligible) {
+      const position = actor.presence!.position;
+      const currentTarget = actor.goal?.reason === 'blood-moon' && actor.goal.targetActorId
+        ? eligible.find((candidate) => candidate.id === actor.goal?.targetActorId) : undefined;
+      const canTargetPlayer = Boolean(player && !resistsFrenzyAgainstPlayer(actor, playerId));
+      if (actor.flags.bloodMoonFrenzy === seed && (currentTarget ||
+        (actor.flags.bloodMoonTargetPlayer === playerId && canTargetPlayer && actor.goal?.reason === 'blood-moon'))) continue;
+      let target: Actor | undefined;
+      let distance = Infinity;
+      for (const other of eligible) {
+        if (other.id === actor.id) continue;
+        const next = manhattanDistance(position, other.presence!.position);
+        if (next < distance) { distance = next; target = other; }
+      }
+      const attackPlayer = Boolean(canTargetPlayer && player && manhattanDistance(position, player) <= distance);
+      if (!target && !attackPlayer) {
+        if (actor.flags.bloodMoonFrenzy) this.clearBloodMoonActor(actor);
+        continue;
+      }
+      this.actors.registry.update(actor.id, (current) => ({
+        ...current, flags: { ...current.flags, bloodMoonFrenzy: seed, bloodMoonTargetPlayer: attackPlayer ? playerId : undefined },
+        activity: { kind: 'idle', source: 'system' },
+      }));
+      this.actors.setTargetThreat(actor.id, attackPlayer || !target ? undefined : {
+        targetActorId: target.id, source: 'system', reason: 'blood-moon',
+      }, 'blood-moon');
+      this.actors.requestGoal(actor.id, attackPlayer
+        ? { kind: 'seekPlayer', priority: 95, roomId: room.id, reason: 'blood-moon' }
+        : { kind: 'attackActor', priority: 95, roomId: room.id, targetActorId: target!.id, reason: 'blood-moon' },
+      { interrupt: true });
+    }
+  }
+
   private tickNpcBodies(room: RoomSnapshot): ActorTickWorkMetrics {
     this.advanceActorConversations(room.id);
     const work: ActorTickWorkMetrics = { conversationsProcessed: 1 };
@@ -14806,6 +14868,7 @@ export class SnakeGame implements QuestRuntime {
     const enemyActorIds = new Set(
       enemies.map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
     );
+    this.tickBloodMoonActors(room);
     const roomThreats = this.roomActorThreats(room.id);
     const socialTargetsByActorId = this.buildNpcBodySocialTargets(bodies);
     const head = this.snake.bodySegments[0];
@@ -14926,7 +14989,7 @@ export class SnakeGame implements QuestRuntime {
             })) ?? actor;
         }
       }
-      if (actor && isHostile && !lawPlayerId && actor.goal?.kind !== 'attackActor' &&
+      if (actor && isHostile && !lawPlayerId && !actor.flags.bloodMoonFrenzy && actor.goal?.kind !== 'attackActor' &&
           actor.activity?.kind !== 'sleeping' && actor.goal?.kind !== 'sleep' &&
           actor.hostility !== 'fleeing' && (actor.goal?.priority ?? 0) <= 85) {
         const tracking = actor.goal?.reason === 'hostile-player';
@@ -15067,7 +15130,7 @@ export class SnakeGame implements QuestRuntime {
       ) {
         continue;
       }
-      if (actor && !lawPlayerId && isHostile && actor.goal?.reason === 'hostile-player' &&
+      if (actor && !lawPlayerId && isHostile && (actor.goal?.reason === 'hostile-player' || actor.goal?.reason === 'blood-moon') &&
           trackedHead && decision.kind !== 'fleeThreat' &&
           this.tryActorWeaponAttackAgainstPlayer(actor.id)) continue;
       if (
@@ -16561,7 +16624,7 @@ export class SnakeGame implements QuestRuntime {
     ) {
       return [];
     }
-    if (source.factionId && target.factionId === source.factionId) {
+    if (source.factionId && target.factionId === source.factionId && !source.flags.bloodMoonFrenzy) {
       return [];
     }
     const hit = event.cells.some(
@@ -16845,6 +16908,7 @@ export class SnakeGame implements QuestRuntime {
       return false;
     }
     if (source.factionId && source.factionId === target.factionId &&
+        !source.flags.bloodMoonFrenzy &&
         !(source.flags.ambientEncounterId && source.flags.ambientEncounterId === target.flags.ambientEncounterId)) return false;
     return this.tryActorWeaponAttack(source, this.world.getRoom(roomId), target.presence.position, target, meleeOnly);
   }
@@ -18186,6 +18250,11 @@ export class SnakeGame implements QuestRuntime {
           farmShelter(this.construction, roomId, cell).greenhouse,
       }));
     });
+    if (activeMoon(before) === 'bloodMoon' && activeMoon(after) !== 'bloodMoon') {
+      for (const actor of this.actors.registry.getAll()) {
+        if (actor.flags.bloodMoonFrenzy) this.clearBloodMoonActor(actor);
+      }
+    }
     if (after.dayPhase !== before.dayPhase || after.worldDay !== before.worldDay) {
       this.actors.markSchedulesDirty();
       this.handleWorldTimeTransition(before, after);
@@ -26276,7 +26345,8 @@ export class SnakeGame implements QuestRuntime {
 
   /** Canonical identity-based damage for enemy, boss, animal and vehicle targets. */
   private applyCombatDamage(request: CombatDamageRequest): CombatDamageResult {
-    const { target, hearts, source, attribution = 'player' } = request;
+    const { target, source, attribution = 'player' } = request;
+    const hearts = request.hearts * (source === 'spell' && attribution === 'player' ? spellMoonMultiplier(this.getAtmosphereState()) : 1);
     if (!Number.isFinite(hearts) || hearts <= 0) return { hit: false, defeated: false };
     if (target.kind === 'animal') {
       const hit = this.animals.damageAnimalTarget(target.roomId, target.id, hearts);

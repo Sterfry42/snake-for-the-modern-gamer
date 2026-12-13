@@ -152,6 +152,7 @@ import {
 import { MinimapRenderer } from '../ui/minimapRenderer.js';
 import { JuiceManager } from '../ui/juice.js';
 import { BossHud } from '../ui/bossHud.js';
+import { moonAnnouncement } from '../world/moonEvents.js';
 import type { Boss, BossEvent } from '../systems/boss.js';
 import type { DuelBossDisplay } from '../systems/enemies.js';
 import { SaveUI } from '../ui/saveUI.js';
@@ -1351,6 +1352,7 @@ export default class SnakeScene extends Phaser.Scene {
   juice!: JuiceManager;
   skillTree!: SkillTreeManager;
   private bossHud!: BossHud;
+  private announcedMoonSeed?: string;
   private saveUI!: SaveUI;
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
@@ -14210,6 +14212,16 @@ export default class SnakeScene extends Phaser.Scene {
       room,
     );
     this.atmosphereAudioManager.updateAudio(atmosphere);
+    const moon = atmosphere.state.skyEvent;
+    const announcement = moonAnnouncement(atmosphere.state);
+    if (moon && announcement) {
+      const key = `${atmosphere.state.worldDay}:${moon.seed}:${moon.current}`;
+      if (this.announcedMoonSeed !== key) {
+        this.announcedMoonSeed = key;
+        this.showQuestHintPopup(announcement.title, announcement.color);
+        this.showQuestHintPopup(announcement.subtitle, '#f4dfff');
+      }
+    }
     this.cameras.main.setZoom(1);
     this.cameras.main.setScroll(0, 0);
     const direction = localPlayer?.direction ?? this.snakeGame.getDirection();

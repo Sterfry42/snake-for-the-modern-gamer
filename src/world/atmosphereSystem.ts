@@ -223,7 +223,7 @@ export class WorldAtmosphereSystem {
     if (current.current === 'none') {
       return current;
     }
-    const remaining = current.current === 'bloodMoon' ? 0 : current.remainingPhaseTicks - 1;
+    const remaining = (current.current === 'bloodMoon' || current.current === 'arcaneMoon') ? 0 : current.remainingPhaseTicks - 1;
     if (remaining <= 0) {
       return createNoSkyEvent(this.nextWeatherSeed());
     }
@@ -239,7 +239,7 @@ export class WorldAtmosphereSystem {
       ...this.state,
       skyEvent: {
         current: candidate,
-        remainingPhaseTicks: candidate === 'meteorShower' || candidate === 'bloodMoon' ? 1 : 2,
+        remainingPhaseTicks: candidate === 'meteorShower' || candidate === 'bloodMoon' || candidate === 'arcaneMoon' ? 1 : 2,
         intensity: 0.55 + this.rng() * 0.45,
         seed: this.nextWeatherSeed(),
       },
@@ -268,6 +268,7 @@ function pickSkyEvent(rng: RandomGenerator, season: Season, dayPhase: DayPhase):
   const weights: Record<SkyEvent, number> = {
     none: 996,
     bloodMoon: dayPhase === 'night' ? 1.4 : 0,
+    arcaneMoon: dayPhase === 'night' ? 2.8 : 0,
     eclipse: dayPhase === 'day' || dayPhase === 'dusk' ? 1 : 0,
     meteorShower: dayPhase === 'night' ? 1.2 : 0,
     aurora: dayPhase === 'night' ? (season === 'winter' ? 2.4 : 0.6) : 0,
@@ -315,6 +316,7 @@ function isSkyEvent(value: unknown): value is SkyEvent {
   return (
     value === 'none' ||
     value === 'bloodMoon' ||
+    value === 'arcaneMoon' ||
     value === 'eclipse' ||
     value === 'meteorShower' ||
     value === 'aurora'

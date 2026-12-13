@@ -8,6 +8,8 @@ export function actorIsHostileToPlayer(actor: Actor, playerId?: string): boolean
       actor.flags.dead || actor.flags.eaten || actor.hostility === 'dead' ||
       actor.hostility === 'downed' || actor.hostility === 'surrendering' ||
       actor.playerHostility?.state === 'surrendering') return false;
+  if (typeof actor.flags.bloodMoonTargetPlayer === 'string' &&
+      (playerId === undefined || actor.flags.bloodMoonTargetPlayer === playerId)) return true;
   const lawTarget = actor.flags.regionalLawPlayerId;
   if (lawTarget) {
     if (playerId !== undefined && lawTarget !== playerId) return false;
