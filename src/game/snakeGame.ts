@@ -530,7 +530,7 @@ import {
 } from '../actors/actorInteractions.js';
 import { selectActorRadiantBark } from '../actors/actorEnvironment.js';
 import { selectActorConversation } from '../actors/voice/voiceSelector.js';
-import { conversationHistoryPatch } from '../actors/voice/voiceSelection.js';
+import { conversationHistoryPatch, voiceTextKey } from '../actors/voice/voiceSelection.js';
 import {
   canPersonalVisit,
   dueNemesis,
@@ -28246,6 +28246,11 @@ export class SnakeGame implements QuestRuntime {
           [line.id, ...ids.filter((id) => id !== line.id)].slice(0, key === recentKey ? 6 : 24),
         );
       }
+      const sharedKey = 'actor.voice.sharedRecentText';
+      const shared = this.getFlag<unknown>(sharedKey);
+      const recentText = Array.isArray(shared) ? shared.filter((item): item is string => typeof item === 'string') : [];
+      const textKey = voiceTextKey(line.text);
+      this.setFlag(sharedKey, [textKey, ...recentText.filter((item) => item !== textKey)].slice(0, 24));
       return line;
     }
     return selectNpcVoiceLine({

@@ -104,17 +104,20 @@ export function selectActorConversation(
     context.flags[`actor.conversation.total.${context.actor.id}.${context.bucket}`] ?? 0,
   );
   const recent = recentTextKeys(recentIds);
-  const globalRecent = recentTextKeys(globalConversationIds(context));
+  const shared = context.flags['actor.voice.sharedRecentText'];
+  const globalRecent = [...(Array.isArray(shared) ? shared.filter((id): id is string => typeof id === 'string') : []), ...recentTextKeys(globalConversationIds(context))];
   const recentGroups = recentIds.flatMap((id) => {
     const entry = VOICE_BY_ID.get(id);
     return entry ? [conversationGroup(entry)] : [];
   });
   const ranked = (choices: readonly ActorVoiceEntry[], nearTop = 0) =>
     selectVoiceCandidate(choices, {
-      key: (entry) => entry.id,
+      key: (entry) => voiceTextKey(entry.text),
       score,
-      recent: recentIds,
+      recent,
+      globalRecent,
       nearTop,
+      expandFreshBy: Math.max(nearTop, 12),
       random,
     });
   const varied = (choices: readonly ActorVoiceEntry[]) =>

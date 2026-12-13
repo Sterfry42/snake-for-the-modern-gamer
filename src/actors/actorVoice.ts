@@ -270,8 +270,9 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
   {
     id: 'actor-heard-nearby',
     text: 'I did not see it. I heard enough to know everyone will claim they saw it by supper.',
-    priority: 86,
+    priority: 76,
     memoryTags: ['heard'],
+    memorySources: ['heard'],
     tags: ['heard', 'memory'],
     portraitId: 'villager-neutral',
   },
@@ -489,13 +490,16 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
       const line = ACTOR_VOICE_BY_ID.get(id);
       return line ? [voiceTextKey(line.text)] : [];
     });
+  const sharedText = [...history('actor.voice.sharedRecentText'), ...textKeys(global)];
+  const key = (line: ActorVoiceLine) => voiceTextKey(i18n.getActorVoice(line.id, 'line') ?? line.text);
   const score = (line: ActorVoiceLine) => line.priority + moodPriorityBonus(line, context);
   const hostile = valid.filter((line) =>
     line.hostility?.includes(context.actor.hostility ?? 'neutral'),
   );
   const urgent = valid.filter((line) => line.priority >= 85 && !recent.includes(line.id));
   const ranked = (choices: readonly ActorVoiceLine[]) =>
-    selectVoiceCandidate(choices, { key: (line) => line.id, score, recent, random });
+    selectVoiceCandidate(choices, { key, score, recent: textKeys(recent), globalRecent: sharedText,
+      nearTop: 6, expandFreshBy: 12, random });
   const royal = valid.find((line) => line.id === 'actor-secret-royal');
   const guardLore = valid.find((line) => line.id === 'actor-guard-king');
   let selected: ActorVoiceLine | undefined;
@@ -511,10 +515,10 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   } else {
     selected = selectDiverseVoice(valid, {
       group: actorVoiceGroup,
-      text: (line) => line.text,
+      text: (line) => i18n.getActorVoice(line.id, 'line') ?? line.text,
       score,
       recent: textKeys(recent),
-      globalRecent: textKeys(global),
+      globalRecent: sharedText,
       recentGroups: recent.flatMap((id) => {
         const line = ACTOR_VOICE_BY_ID.get(id);
         return line ? [actorVoiceGroup(line)] : [];

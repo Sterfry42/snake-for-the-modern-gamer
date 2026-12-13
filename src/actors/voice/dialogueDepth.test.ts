@@ -7,6 +7,7 @@ import {
   conversationHistoryPatch,
   hasVoiceMemory,
   selectDiverseVoice,
+  selectVoiceCandidate,
   voiceTextKey,
 } from './voiceSelection.js';
 import { getEligibleActorVoiceEntries, selectActorConversation } from './voiceSelector.js';
@@ -123,6 +124,14 @@ describe('NPC dialogue depth', () => {
       random: () => 0,
     });
     expect(result?.text).toBe('Something new.');
+  });
+
+  it('rotates urgent lines between different NPCs when an eligible alternative exists', () => {
+    const choices = [{ text: 'Same line.', score: 100 }, { text: 'Other line.', score: 93 }];
+    expect(selectVoiceCandidate(choices, {
+      key: (line) => voiceTextKey(line.text), score: (line) => line.score,
+      globalRecent: ['same line.'], expandFreshBy: 12, random: () => 0,
+    })).toBe(choices[1]);
   });
 
   it('normalizes and scores each eligible candidate at most once per lottery', () => {

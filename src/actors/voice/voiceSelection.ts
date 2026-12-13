@@ -6,6 +6,7 @@ export interface VoiceSelectionOptions<T, K> {
   key(choice: T): K;
   score?(choice: T): number;
   recent?: readonly K[];
+  globalRecent?: readonly K[];
   nearTop?: number;
   expandFreshBy?: number;
   canExpand?(choice: T): boolean;
@@ -39,7 +40,16 @@ export function selectVoiceCandidate<T, K>(
   const rotation =
     expanded.length > 0 ? expanded : best.filter((choice) => options.key(choice) !== recent[0]);
   const pool = rotation.length > 0 ? rotation : best;
-  return pool[Math.floor(options.random() * pool.length)] ?? pool[0];
+  const global = options.globalRecent ?? [];
+  const freshGlobal = pool.filter((choice) => !global.includes(options.key(choice)));
+  // Keep urgent context, but prefer an eligible alternative within that context.
+  const expandedGlobal = freshGlobal.length ? freshGlobal : scored.filter(({ choice, score }) =>
+    score >= highest - (options.expandFreshBy ?? options.nearTop ?? 0) &&
+    !recent.includes(options.key(choice)) && !global.includes(options.key(choice)) &&
+    (options.canExpand?.(choice) ?? true)).map(({ choice }) => choice);
+  const alternativesGlobal = pool.filter((choice) => options.key(choice) !== global[0]);
+  const selectedPool = expandedGlobal.length ? expandedGlobal : alternativesGlobal.length ? alternativesGlobal : pool;
+  return selectedPool[Math.floor(options.random() * selectedPool.length)] ?? selectedPool[0];
 }
 
 /** Normalize authored text, not the line ID, so copy-pasted variants share a cooldown. */
@@ -76,7 +86,9 @@ export function selectDiverseVoice<T>(
   const alternatives = fresh.length === 0
     ? keyed.filter(({ key }) => key !== options.recent?.[0])
     : [];
-  const pool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : keyed;
+  const personalPool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : keyed;
+  const noImmediateRepeat = personalPool.filter(({ key }) => key !== options.globalRecent?.[0]);
+  const pool = noImmediateRepeat.length > 0 ? noImmediateRepeat : personalPool;
   type RankedLine = { choice: T; score: number; weight: number };
   const groups = new Map<string, Map<string, RankedLine>>();
   for (const { choice, key } of pool) {
@@ -170,6 +182,7 @@ export function conversationHistoryPatch(
     [`${prefix}last.${actorBucket}`]: result.id,
     [recentKey]: rotate(recentKey, result.id, 6),
     [globalKey]: rotate(globalKey, result.id, 24),
+    'actor.voice.sharedRecentText': rotate('actor.voice.sharedRecentText', voiceTextKey(result.line), 24),
     [countKey]: Number(flags[countKey] ?? 0) + 1,
     [totalKey]: Number(flags[totalKey] ?? 0) + 1,
   };
