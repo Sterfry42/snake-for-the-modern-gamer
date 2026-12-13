@@ -23691,7 +23691,9 @@ export default class SnakeScene extends Phaser.Scene {
           id === 'road-first-aid' ||
           id === 'road-restitution' ||
           id === 'threaten' ||
-          id === 'parley'
+          id === 'parley' ||
+          id === 'eat' ||
+          id === 'spare'
         ) {
           const response = await this.actorIntent(id);
           if (!response.ok) return;

@@ -24,6 +24,8 @@ type MenuState = {
 const ACTOR_ACTIONS = new Set([
   'loot-remains',
   'eat-remains',
+  'eat',
+  'spare',
   'bury-remains',
   'inspect',
   'wake',
@@ -186,6 +188,8 @@ export class GameInteractionMenus {
       action === 'road-restitution' ||
       action === 'loot-remains' ||
       action === 'eat-remains' ||
+      action === 'eat' ||
+      action === 'spare' ||
       action === 'bury-remains'
     ) {
       const result = await this.game.chooseActorInteraction(command.actorId, action);
@@ -518,6 +522,8 @@ export class GameInteractionMenus {
     if (
       optionId === 'loot-remains' ||
       optionId === 'eat-remains' ||
+      optionId === 'eat' ||
+      optionId === 'spare' ||
       optionId === 'bury-remains' ||
       optionId === 'tavern-rest' ||
       optionId === 'road-first-aid' ||

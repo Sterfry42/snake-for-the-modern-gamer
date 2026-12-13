@@ -1450,7 +1450,11 @@ export class EnemyManager {
     return { bulletHits: 0, meleeHits, hitStyle: meleeHitStyle };
   }
 
-  consumeEnemyAt(roomId: string, head: Vector2Like): { eaten: boolean; enemy?: EnemyInstance } {
+  consumeEnemyAt(
+    roomId: string,
+    head: Vector2Like,
+    canConsume: (enemy: EnemyInstance) => boolean = () => true,
+  ): { eaten: boolean; enemy?: EnemyInstance } {
     const enemies = this.enemies.get(roomId) ?? [];
     if (enemies.length === 0) {
       return { eaten: false };
@@ -1458,9 +1462,10 @@ export class EnemyManager {
 
     const headLocal = globalToLocal(roomId, head, this.grid);
     const target = enemies.find(
-      (enemy) => enemy.position.x === headLocal.x && enemy.position.y === headLocal.y,
+      (enemy) => enemy.position.x === headLocal.x && enemy.position.y === headLocal.y &&
+        canEatEnemyKind(enemy.encounterKind) && canConsume(enemy),
     );
-    if (!target || !canEatEnemyKind(target.encounterKind)) {
+    if (!target) {
       return { eaten: false };
     }
     const remaining = enemies.filter((enemy) => enemy.id !== target.id);
@@ -1534,7 +1539,11 @@ export class EnemyManager {
     return this.getHarmfulOccupantAt(roomId, worldPosition) !== null;
   }
 
-  getHarmfulOccupantAt(roomId: string, worldPosition: Vector2Like): EnemyInstance | null {
+  getHarmfulOccupantAt(
+    roomId: string,
+    worldPosition: Vector2Like,
+    isHarmful: (enemy: EnemyInstance) => boolean = () => true,
+  ): EnemyInstance | null {
     const local = globalToLocal(roomId, worldPosition, this.grid);
     return (
       (this.enemies.get(roomId) ?? []).find(
@@ -1543,7 +1552,7 @@ export class EnemyManager {
           enemy.position.y === local.y &&
           enemy.encounterKind !== 'enemy' &&
           enemy.encounterKind !== 'rival-snake' &&
-          enemy.encounterKind !== 'roaming-snake', // Not a talkable NPC
+          enemy.encounterKind !== 'roaming-snake' && isHarmful(enemy),
       ) ?? null
     );
   }

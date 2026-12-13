@@ -1,4 +1,35 @@
 import type { Actor } from './actorTypes.js';
+import { lawEnforcementMode } from '../world/regionalLaw.js';
+
+/** Will this living Actor attack this player on sight? Awareness and activity
+ * are irrelevant. Surrender is a ceasefire. */
+export function actorIsHostileToPlayer(actor: Actor, playerId?: string): boolean {
+  if (actor.health?.state === 'dead' || actor.health?.state === 'downed' ||
+      actor.flags.dead || actor.flags.eaten || actor.hostility === 'dead' ||
+      actor.hostility === 'downed' || actor.hostility === 'surrendering' ||
+      actor.playerHostility?.state === 'surrendering') return false;
+  const lawTarget = actor.flags.regionalLawPlayerId;
+  if (lawTarget && (playerId === undefined || lawTarget === playerId) &&
+      lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0)) === 'combat') return true;
+  return actor.playerHostility?.state === 'hostile' ||
+    (actor.playerHostility === undefined && actor.hostility === 'hostile');
+}
+
+export function actorIsConsumable(actor: Actor): boolean {
+  return !actor.flags.dead && !actor.flags.eaten && actor.health?.state !== 'dead' &&
+    actor.hostility !== 'dead' && actor.combat?.canBeEatenWhenHostile !== false &&
+    (actor.species === 'human' || actor.species === 'goblin' || actor.species === 'moleman' ||
+      (actor.species === 'snake' && actor.flags.encounterKind === 'rival-snake'));
+}
+
+export function actorCanBeEatenOnContact(actor: Actor, playerId?: string): boolean {
+  return actorIsConsumable(actor) && actorIsHostileToPlayer(actor, playerId);
+}
+
+export function actorCanBeEatenByChoice(actor: Actor, playerId?: string): boolean {
+  return actorIsConsumable(actor) && !actorIsHostileToPlayer(actor, playerId) &&
+    actor.hostility === 'surrendering';
+}
 
 export function actorCanSpeakNow(actor: Actor): boolean {
   if (
@@ -15,7 +46,7 @@ export function actorCanSpeakNow(actor: Actor): boolean {
 
 /** Immediate danger is not hostility toward the player. */
 export function actorEmergencyLine(actor: Actor, danger: boolean, language: string): string | undefined {
-  if (actor.hostility === 'hostile' || actor.hostility === 'surrendering' || actor.hostility === 'fleeing' ||
+  if (actorIsHostileToPlayer(actor) || actor.hostility === 'surrendering' || actor.hostility === 'fleeing' ||
       actor.hostility === 'dead' || actor.health?.state === 'dead' || actor.health?.state === 'downed') return undefined;
   if (!danger && actor.goal?.kind !== 'flee' && actor.flags.raidShelter !== true && actor.flags.raidDefender !== true) return undefined;
   if (actor.role === 'guard' || actor.role === 'gateGuard' || actor.flags.raidDefender === true)
@@ -23,15 +54,8 @@ export function actorEmergencyLine(actor: Actor, danger: boolean, language: stri
   return language === 'es' ? '¡Cuidado! Tenemos que salir de aquí.' : language === 'fr' ? 'Attention ! Il faut sortir d’ici.' : 'Look out! We need to get out of here!';
 }
 
-/** Bandits can be attacked before the player has been detected, without waking
- * or converting every distant traveler merely to make target discovery work. */
+/** Attribution, not target eligibility: the snake did not start this fight. */
 export function isBanditAggressor(actor: Actor): boolean {
   return actor.role === 'bandit' && !actor.flags.playerInitiatedCombat &&
-    actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
-    !actor.flags.dead && !actor.flags.eaten &&
-    actor.hostility !== 'dead' && actor.hostility !== 'downed' &&
-    actor.hostility !== 'fleeing' && actor.hostility !== 'surrendering' &&
-    (actor.hostility === 'hostile' ||
-      (actor.flags.ambientKind === 'robbery' && actor.flags.ambientIndex === 0 &&
-        actor.goal?.kind === 'attackActor'));
+    actorIsHostileToPlayer(actor);
 }
