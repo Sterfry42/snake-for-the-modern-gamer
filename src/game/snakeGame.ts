@@ -1873,6 +1873,9 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('actors.save', undefined);
     this.setFlag('events.save', undefined);
     this.setFlag('caves.save', undefined);
+    this.setFlag(UNDERGROUND_RACE_FLAG, undefined);
+    this.setFlag('caves.raceRecords', undefined);
+    this.setFlag('caves.raceRewarded', undefined);
     this.setFlag('caves.active', undefined);
     this.setFlag('caves.timer', undefined);
     this.setFlag('wards.contracts', undefined);
@@ -14675,7 +14678,7 @@ export class SnakeGame implements QuestRuntime {
         !target?.presence ||
         target.presence.roomId !== room.id ||
         target.health?.state === 'dead' ||
-        (actor.factionId && actor.factionId === target.factionId)
+        (actor.factionId && actor.factionId === target.factionId && !actor.flags.bloodMoonFrenzy)
       )
         continue;
       handled.add(enemy.id);
@@ -14807,12 +14810,12 @@ export class SnakeGame implements QuestRuntime {
 
   private clearBloodMoonActor(actor: Actor, completed = false): void {
     if (completed && actor.health?.state !== 'dead' && !actor.flags.dead && !actor.flags.eaten) {
-      const seed = Number(actor.flags.bloodMoonFrenzy);
+      const seed = Number(actor.flags.bloodMoonFrenzy ?? actor.flags.bloodMoonWitness);
       const day = Number(actor.flags.bloodMoonDay ?? Math.max(0, this.getAtmosphereState().worldDay - 1));
       this.actors.registry.update(actor.id, (current) => rememberBloodMoon(current, { seed, day, roomId: actor.currentRoomId ?? 'unknown' }, 'survived', this.getRoomsVisitedCount()));
     }
     this.actors.registry.update(actor.id, (current) => ({
-      ...current, flags: { ...current.flags, bloodMoonFrenzy: undefined, bloodMoonDay: undefined, bloodMoonTargetPlayer: undefined },
+      ...current, flags: { ...current.flags, bloodMoonFrenzy: undefined, bloodMoonWitness: undefined, bloodMoonDay: undefined, bloodMoonTargetPlayer: undefined },
       targetedThreat: current.targetedThreat?.reason === 'blood-moon' ? undefined : current.targetedThreat,
     }));
     this.actors.registry.completeGoal(actor.id, 'blood-moon');
@@ -14840,6 +14843,9 @@ export class SnakeGame implements QuestRuntime {
       ? this.worldToLocalInRoom(room.id, head) : undefined;
     const seed = state.skyEvent?.seed || 1;
     for (const actor of eligible) {
+      // A trusted friend with no valid target still lived through the event.
+      if (actor.flags.bloodMoonWitness !== seed) this.actors.registry.update(actor.id, current => ({ ...current,
+        flags: { ...current.flags, bloodMoonWitness: seed, bloodMoonDay: state.worldDay } }));
       const position = actor.presence!.position;
       const currentTarget = actor.goal?.reason === 'blood-moon' && actor.goal.targetActorId
         ? byId.get(actor.goal.targetActorId) : undefined;
@@ -14855,7 +14861,10 @@ export class SnakeGame implements QuestRuntime {
       }
       const attackPlayer = Boolean(canTargetPlayer && player && manhattanDistance(position, player) <= distance);
       if (!target && !attackPlayer) {
-        if (actor.flags.bloodMoonFrenzy) this.clearBloodMoonActor(actor);
+        if (actor.flags.bloodMoonFrenzy) {
+          this.clearBloodMoonActor(actor);
+          this.actors.registry.update(actor.id, current => ({ ...current, flags: { ...current.flags, bloodMoonWitness: seed, bloodMoonDay: state.worldDay } }));
+        }
         continue;
       }
       this.actors.registry.update(actor.id, (current) => ({
@@ -18273,7 +18282,7 @@ export class SnakeGame implements QuestRuntime {
     });
     if (activeMoon(before) === 'bloodMoon' && activeMoon(after) !== 'bloodMoon') {
       for (const actor of this.actors.registry.getAll()) {
-        if (actor.flags.bloodMoonFrenzy) this.clearBloodMoonActor(actor, true);
+        if (actor.flags.bloodMoonFrenzy || actor.flags.bloodMoonWitness) this.clearBloodMoonActor(actor, true);
       }
     }
     if (after.dayPhase !== before.dayPhase || after.worldDay !== before.worldDay) {
@@ -29735,6 +29744,7 @@ export class SnakeGame implements QuestRuntime {
       // Return orphaned local officers to duty instead of leaving them permanently assigned.
       const pursuit = this.getRegionalPursuit();
       for (const actor of this.actors.registry.getAll()) {
+        if (activeMoon(this.getAtmosphereState()) !== 'bloodMoon' && (actor.flags.bloodMoonFrenzy || actor.flags.bloodMoonWitness)) this.clearBloodMoonActor(actor, true);
         if (
           actor.flags.regionalLawPlayerId === this.localPlayerId &&
           !pursuit?.officerIds.includes(actor.id)

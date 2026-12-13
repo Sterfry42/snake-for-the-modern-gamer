@@ -56,7 +56,7 @@ const lines = [
     "Bon. Le soleil est levé. Maintenant, on compte les vivants et on prépare le petit-déjeuner."
   ]
 ] as const;
-export const MOON_VOICE: readonly ActorVoiceEntry[] = lines.map(([fact, text], index) => ({
+export const MOON_VOICE: readonly ActorVoiceEntry[] = lines.map<ActorVoiceEntry>(([fact, text], index) => ({
   id: `moon-voice-${index}`, bucket: 'talk', topic: 'talk.generic', text,
   priority: fact === 'lore' ? 42 : fact === 'killed' ? 115 : 98,
   species: ['human', 'goblin', 'moleman', 'angel', 'goblinAngel'],

@@ -144,20 +144,22 @@ export function getCarCollisionRooms(
   cells = getCarCollisionCells(car),
 ): ReadonlyMap<string, Vector2Like[]> {
   const rooms = new Map<string, Vector2Like[]>();
-  const coordinate = cells.some(
+  const crossesBoundary = cells.some(
     (cell) => cell.x < 0 || cell.y < 0 || cell.x >= grid.cols || cell.y >= grid.rows,
-  )
-    ? (parseCoordinateRoomId(car.roomId) ?? racetrackAddress(car.roomId)?.local)
-    : null;
+  );
+  const track = crossesBoundary ? racetrackAddress(car.roomId) : undefined;
+  const coordinate = crossesBoundary ? (parseCoordinateRoomId(car.roomId) ?? track?.local) : null;
   if (!coordinate) {
     rooms.set(car.roomId, cells);
     return rooms;
   }
+  const neighbors = new Map<string, string | undefined>();
   for (const cell of cells) {
     const dx = Math.floor(cell.x / grid.cols);
     const dy = Math.floor(cell.y / grid.rows);
-    const track = racetrackAddress(car.roomId);
-    const destination = track ? racetrackNeighbor(car.roomId, dx, dy) : `${coordinate.x + dx},${coordinate.y + dy},${coordinate.z}`;
+    const key = `${dx},${dy}`;
+    if (!neighbors.has(key)) neighbors.set(key, track ? racetrackNeighbor(car.roomId, dx, dy) : `${coordinate.x + dx},${coordinate.y + dy},${coordinate.z}`);
+    const destination = neighbors.get(key);
     const roomId = destination ?? car.roomId;
     // An unconnected boundary remains outside the room and therefore solid.
     const local = destination ? { x: cell.x - dx * grid.cols, y: cell.y - dy * grid.rows } : cell;
