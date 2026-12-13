@@ -2,6 +2,8 @@ import { roomDecorationAt, roomDecorationSignature } from './roomDecoration.js';
 import { isSolidTile } from '../../world/tiles.js';
 import type { ComputerLocation } from '../../computers/computerWorld.js';
 import type { AppleSnapshot } from '../../apples/types.js';
+import { applePresentationId, appleRenderSlots } from './appleRenderSlots.js';
+import { paletteConfig } from '../../config/palette.js';
 import type { AnimalInstance } from '../../animals/types.js';
 import type { GridConfig } from '../../config/gameConfig.js';
 import type { Vector2Like } from '../../core/math.js';
@@ -32,6 +34,7 @@ export interface PresentationRoomInput {
   room: ClientRoomSnapshot;
   offset?: Vector2Like;
   apple?: AppleSnapshot | null;
+  hiddenAppleTile?: Vector2Like;
   enemies?: readonly EnemyInstance[];
   followers?: readonly EnemyInstance[];
   bosses?: readonly Boss[];
@@ -270,11 +273,17 @@ function pushRoomSprites(
   assets: WorldVisualAssetResolver,
   furniture?: readonly FurnitureDescriptor[],
 ): void {
-  const activeApple = entry.apple ?? entry.room.apples ?? null;
-  if (activeApple && activeApple.roomId === entry.room.id) {
+  const primary = entry.apple === undefined ? entry.room.apples : entry.apple;
+  const slots = appleRenderSlots(entry.room.room, primary ?? undefined, entry.room.appleSnapshots);
+  for (const slot of slots) {
+    if (entry.hiddenAppleTile?.x === slot.position.x && entry.hiddenAppleTile?.y === slot.position.y) continue;
+    const activeApple = slot.snapshot ?? {
+      roomId: entry.room.id, position: slot.position, typeId: 'normal', color: paletteConfig.apple.colors.normal,
+    };
+    if (activeApple.roomId !== entry.room.id) continue;
     const position = localRenderPoint(activeApple.position, placement);
     sprites.push({
-      id: `apple:${entry.room.id}:${activeApple.typeId}`,
+      id: slot.snapshot ? applePresentationId(activeApple) : `apple:${entry.room.id}:tile:${slot.position.x},${slot.position.y}`,
       kind: 'apple',
       x: position.x + 0.5,
       y: position.y + 0.5,

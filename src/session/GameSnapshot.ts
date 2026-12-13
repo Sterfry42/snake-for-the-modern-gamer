@@ -86,7 +86,9 @@ export interface ClientRoomSnapshot {
   farm?: readonly import('../farming/farmingTypes.js').FarmCell[];
   caveEntrances?: unknown[];
   layerEntrances?: unknown[];
+  /** Primary apple for compatibility with single-apple consumers. */
   apples?: AppleSnapshot | null;
+  appleSnapshots?: readonly AppleSnapshot[];
   enemies?: readonly EnemyInstance[];
   followers?: readonly EnemyInstance[];
   bosses?: readonly Boss[];

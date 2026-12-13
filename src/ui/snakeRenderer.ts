@@ -5,7 +5,7 @@ import {
   structureBarrierMaterial,
 } from './presentation/roomDecoration.js';
 import { animalThreatColor, enemyThreatColor } from './presentation/entityThreat.js';
-import { appleRenderSlots } from './presentation/appleRenderSlots.js';
+import { applePresentationId, appleRenderSlots } from './presentation/appleRenderSlots.js';
 import {
   actorWorldTextureSize,
   enemyVisualIdentity,
@@ -168,6 +168,7 @@ interface SnakeRenderOptions {
   equippedWeaponId?: string | null;
   characterMode?: 'snake' | 'raccoon';
   hiddenAppleTile?: Vector2Like;
+  appleSnapshots?: readonly AppleSnapshot[];
   otherPlayers?: readonly {
     presentationBody?: readonly Vector2Like[];
     id: string;
@@ -233,6 +234,7 @@ export interface RoomRenderEntry {
   roomId: string;
   offset: Vector2Like;
   apple?: AppleSnapshot | null;
+  appleSnapshots?: readonly AppleSnapshot[];
   enemies?: readonly EnemyInstance[];
   followers?: readonly EnemyInstance[];
   bullets?: readonly BulletInstance[];
@@ -522,6 +524,7 @@ export class SnakeRenderer {
               roomId: currentRoomId,
               offset: { x: 0, y: 0 },
               apple: appleInfo ?? null,
+              appleSnapshots: opts.appleSnapshots,
               enemies: opts.enemies ?? [],
               followers: opts.followers ?? [],
               bullets: opts.bullets ?? [],
@@ -610,6 +613,7 @@ export class SnakeRenderer {
         entry.offset,
         appleIndex,
         entry.roomId === currentRoomId ? opts.hiddenAppleTile : undefined,
+        entry.appleSnapshots,
       );
       powerupIndex = this.drawPowerup(entry.room, entry.offset, powerupIndex);
       this.drawAlchemyStation(
@@ -2984,14 +2988,15 @@ export class SnakeRenderer {
     offset: Vector2Like,
     startIndex: number,
     hiddenTile?: Vector2Like,
+    snapshots?: readonly AppleSnapshot[],
   ): number {
-    const apples = appleRenderSlots(room, appleInfo);
+    const apples = appleRenderSlots(room, appleInfo, snapshots);
     let index = 0;
     for (const { position: apple, snapshot } of apples) {
       if (hiddenTile?.x === apple.x && hiddenTile?.y === apple.y) continue;
       const appleColor = snapshot?.color ?? paletteConfig.apple.colors.normal;
       const presentationPosition = snapshot
-        ? this.getPresentationTilePosition(`apple:${room.id}:${snapshot.typeId}`)
+        ? this.getPresentationTilePosition(applePresentationId(snapshot))
         : null;
       const x = (presentationPosition?.x ?? offset.x + apple.x) * this.grid.cell;
       const y = (presentationPosition?.y ?? offset.y + apple.y) * this.grid.cell;
@@ -3006,7 +3011,7 @@ export class SnakeRenderer {
         .setTint(appleColor)
         .setVisible(true);
       if (snapshot) {
-        this.registerRetainedPresentationTarget(`apple:${room.id}:${snapshot.typeId}`, sprite);
+        this.registerRetainedPresentationTarget(applePresentationId(snapshot), sprite);
       }
       const shieldDirs = this.extractShieldDirs(snapshot);
       if (shieldDirs) {

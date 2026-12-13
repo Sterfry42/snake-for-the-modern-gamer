@@ -11,7 +11,11 @@ interface AppleRenderSlot {
 export function appleRenderSlots(
   room: Pick<RoomSnapshot, 'apple' | 'apples'>,
   primary?: AppleSnapshot,
+  snapshots?: readonly AppleSnapshot[],
 ): AppleRenderSlot[] {
+  if (snapshots !== undefined) {
+    return snapshots.map((snapshot) => ({ position: snapshot.position, snapshot }));
+  }
   const positions = room.apples?.length ? room.apples : room.apple ? [room.apple] : [];
   const sameTile = (a: Vector2Like, b: Vector2Like) => a.x === b.x && a.y === b.y;
   const slots: AppleRenderSlot[] = primary ? [{ position: primary.position, snapshot: primary }] : [];
@@ -22,4 +26,11 @@ export function appleRenderSlots(
     slots.push({ position });
   }
   return slots;
+}
+
+/** A spawn keeps its presentation identity when it moves, even among identical apples. */
+export function applePresentationId(apple: AppleSnapshot): string {
+  return apple.spawnId === undefined
+    ? `apple:${apple.roomId}:${apple.typeId}`
+    : `apple:${apple.roomId}:spawn:${apple.spawnId}`;
 }

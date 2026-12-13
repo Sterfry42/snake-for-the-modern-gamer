@@ -2487,6 +2487,7 @@ export class SnakeGame implements QuestRuntime {
             caveEntrances: room.caveEntrances,
             layerEntrances: room.layerEntrances,
             apples: this.getApple(roomId),
+            appleSnapshots: this.getAppleSnapshots(roomId),
             enemies: this.getEnemies(roomId),
             followers: this.getFollowers()
               .filter((follower) => follower.roomId === roomId)
@@ -18361,6 +18362,11 @@ export class SnakeGame implements QuestRuntime {
 
   private guildInitiationCompleteFlagKey(townId: string): string {
     return `town.guildInitiation.complete.${townId}`;
+  }
+
+  getAppleSnapshots(roomId: string): readonly AppleSnapshot[] | undefined {
+    if (this.replicaSnapshot) return this.replicaSnapshot.viewport.rooms[roomId]?.appleSnapshots;
+    return this.apples.getSnapshots(roomId);
   }
 
   getApple(roomId: string): AppleSnapshot | null {

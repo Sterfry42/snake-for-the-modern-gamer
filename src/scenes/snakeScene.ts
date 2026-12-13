@@ -3842,6 +3842,7 @@ export default class SnakeScene extends Phaser.Scene {
       snakeBody: readonly Vector2Like[];
       direction: Vector2Like;
       apple?: AppleSnapshot | null;
+      hiddenAppleTile?: Vector2Like;
       enemies: readonly EnemyInstance[];
       followers: readonly EnemyInstance[];
       animals: readonly AnimalInstance[];
@@ -3859,6 +3860,7 @@ export default class SnakeScene extends Phaser.Scene {
         {
           room: roomSnapshot,
           apple: options.apple,
+          hiddenAppleTile: options.hiddenAppleTile,
           enemies: options.enemies,
           followers: options.followers,
           animals: options.animals,
@@ -14257,6 +14259,7 @@ export default class SnakeScene extends Phaser.Scene {
             snakeBody,
             direction,
             apple: currentApple,
+            hiddenAppleTile,
             enemies,
             followers,
             animals,
@@ -14320,6 +14323,7 @@ export default class SnakeScene extends Phaser.Scene {
           roomId: string;
         }>('ui.arcaneAction'),
         hiddenAppleTile,
+        appleSnapshots: roomSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(room.id),
         wallSenseRadius,
         snakeColor,
         poweredUp: Boolean(pActive),
@@ -14905,6 +14909,9 @@ export default class SnakeScene extends Phaser.Scene {
             roomId === centerRoomId
               ? (centerSnapshot?.apples ?? this.currentApple)
               : this.snakeGame.getApple(roomId),
+          appleSnapshots: roomId === centerRoomId
+            ? centerSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(roomId)
+            : this.snakeGame.getAppleSnapshots(roomId),
           enemies:
             roomId === centerRoomId
               ? (centerSnapshot?.enemies ?? this.snakeGame.getEnemies(roomId))
