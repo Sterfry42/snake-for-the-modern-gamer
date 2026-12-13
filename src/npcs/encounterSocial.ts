@@ -14,6 +14,7 @@ export interface PersonalReport {
 /** Only attributable firsthand events or our own bounded reports can become personal gossip. */
 export function personalReport(actor: Actor, memory: ActorMemory): PersonalReport | undefined {
   if (memory.type === 'personal-gossip') {
+    if (memory.source !== 'heard' || memory.targetActorIds?.length !== 1) return undefined;
     const tag = (prefix: string) => memory.tags.find((value) => value.startsWith(prefix))?.slice(prefix.length);
     const originId = tag('origin:');
     const originName = tag('origin-name:');
@@ -36,10 +37,12 @@ export function reportKey(report: PersonalReport): string {
 
 export function canHearPersonalReport(source: Actor, target: Actor, report: PersonalReport): boolean {
   if (source.id === target.id || target.id === report.originId || target.id === report.subjectId ||
-      target.health?.state === 'dead' || target.health?.state === 'downed' || target.flags.dead ||
+      source.health?.state === 'dead' || source.health?.state === 'downed' || source.flags.dead || source.flags.eaten ||
+      target.health?.state === 'dead' || target.health?.state === 'downed' || target.flags.dead || target.flags.eaten ||
       target.hostility === 'hostile' || target.playerHostility?.state === 'hostile') return false;
-  if (target.memory.some((entry) => entry.id === reportKey(report)) ||
-      (Array.isArray(target.flags.personalReportsHeard) && target.flags.personalReportsHeard.includes(reportKey(report)))) return false;
+  const key = reportKey(report);
+  if (target.memory.some((entry) => entry.id === key) ||
+      (Array.isArray(target.flags.personalReportsHeard) && target.flags.personalReportsHeard.includes(key))) return false;
   // Firsthand experiences are shared with trusted contacts; secondhand stories
   // can travel through ordinary acquaintances as well, but lose intensity.
   const link = source.relationships.find((entry) => entry.actorId === target.id);
@@ -86,7 +89,8 @@ export function campEat(actor: Actor): Actor {
 }
 
 export function campRest(actor: Actor): Actor {
-  if (!actor.health || actor.health.state === 'dead' || actor.health.state === 'downed' || actor.health.current <= 0) return actor;
+  if (!actor.health || actor.health.state === 'dead' || actor.health.state === 'downed' ||
+      actor.health.current <= 0 || actor.flags.dead || actor.flags.eaten) return actor;
   const current = Math.min(actor.health.max, actor.health.current + 1);
   return { ...actor, health: { ...actor.health, current, state: current === actor.health.max ? 'healthy' : 'wounded' },
     needs: { ...actor.needs, rest: Math.max(0, actor.needs.rest - 40), social: Math.max(0, actor.needs.social - 15) },

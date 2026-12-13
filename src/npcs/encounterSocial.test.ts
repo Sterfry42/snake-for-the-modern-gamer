@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ActorRegistry } from '../actors/actorRegistry.js';
 import type { Actor, ActorMemory } from '../actors/actorTypes.js';
+import { canShareMemoryWith, chooseShareableMemory } from '../actors/actorBrains.js';
 import { ambientCampfire, campMeal, campEat, campRest, personalReport, canHearPersonalReport,
   makePersonalReportMemory, opinionAfterReport, reportKey } from './encounterSocial.js';
 
@@ -77,6 +78,19 @@ describe('personal gossip', () => {
     expect(personalReport(actor, { ...aid, targetActorIds: ['one', 'two'] })).toBeUndefined();
     expect(personalReport(actor, { ...aid, source: 'heard' })).toBeUndefined();
   });
+  it('selects an older unheard report instead of repeatedly offering the newest story', () => {
+    const a = person('A');
+    const b = person('B');
+    a.relationships = [{ actorId: b.id, relationship: 'friend', strength: 60 }];
+    const travel: ActorMemory = { ...aid, id: 'travel', type: 'shared-travel' };
+    a.memory = [travel, aid];
+    b.memory = [makePersonalReportMemory(personalReport(a, aid)!, '0,0,0', 1)];
+    expect(chooseShareableMemory(a, (memory) => canShareMemoryWith(a, b, memory))).toBe(travel);
+    expect(canHearPersonalReport({ ...a, flags: { dead: true } }, b, personalReport(a, travel)!)).toBe(false);
+    expect(canHearPersonalReport(a, { ...b, flags: { eaten: true } }, personalReport(a, travel)!)).toBe(false);
+    expect(personalReport(b, { ...b.memory[0]!, source: 'personal' })).toBeUndefined();
+  });
+
   it('does not repeat opinion gains when the report has been evicted from memory', () => {
     const a = person('A');
     const b = person('B');

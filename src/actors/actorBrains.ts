@@ -3,7 +3,7 @@
  */
 import { CARDINAL_DIRECTIONS, manhattanDistance, shuffle, type Vector2Like } from '../core/math.js';
 import type { Actor, ActorMemory, ActorRole } from './actorTypes.js';
-import { personalReport } from '../npcs/encounterSocial.js';
+import { canHearPersonalReport, personalReport } from '../npcs/encounterSocial.js';
 import { isStationaryTownRole, isTownGuardRole } from '../world/townRoles.js';
 
 export type ActorBrainIntentKind =
@@ -128,9 +128,9 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
 export function chooseShareableMemory(actor: Actor, accept: (memory: ActorMemory) => boolean = () => true): ActorMemory | undefined {
   for (let index = actor.memory.length - 1; index >= 0; index--) {
     const memory = actor.memory[index];
-    if (!memory || !accept(memory)) continue;
+    if (!memory) continue;
     if (memory.type === 'personal-gossip' || memory.type === 'player-aid' || memory.type === 'shared-travel') {
-      if (personalReport(actor, memory)) return memory;
+      if (personalReport(actor, memory) && accept(memory)) return memory;
       continue;
     }
     if (
@@ -144,10 +144,18 @@ export function chooseShareableMemory(actor: Actor, accept: (memory: ActorMemory
         memory.tags.includes('crime') ||
         memory.tags.includes('humanoid'))
     ) {
-      return memory;
+      if (accept(memory)) return memory;
     }
   }
   return undefined;
+}
+
+/** The same listener eligibility applies to roadside camps and ordinary conversations. */
+export function canShareMemoryWith(source: Actor, target: Actor, memory: ActorMemory): boolean {
+  const report = personalReport(source, memory);
+  if (report) return canHearPersonalReport(source, target, report);
+  return memory.type !== 'personal-gossip' && memory.type !== 'player-aid' && memory.type !== 'shared-travel' &&
+    !target.memory.some((heard) => heard.summary === memory.summary);
 }
 
 function chooseNearbySocialTarget(
