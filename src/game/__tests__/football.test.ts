@@ -46,6 +46,7 @@ interface SnakeGamePrivate {
   maybeMarkTownHostility(room: RoomSnapshot): void;
   queueLibertyLandmarkReveal(roomId: string, room: RoomSnapshot): void;
   noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void;
+  applyCombatDamage(request: { target: { kind: 'enemy'; id: string; actorId: string; roomId: string; position: Vector2Like }; hearts: number; source: 'gun' }): { hit: boolean; defeated: boolean };
   tickFactionRaidGameplay(): void;
   tickNpcBodies(room: RoomSnapshot): void;
   shareActorGossip(
@@ -918,20 +919,19 @@ describe('actor conversations', () => {
     );
 
     const event = game.startBanditRaidForCurrentRoom(55);
-    const bandits = game
-      .getEnemies(room.id)
-      .filter((enemy) => enemy.id.startsWith('npc-hostile:raidBandit-'));
-
+    const bandits = game.getActorSystem().getActorsInRoom(room.id)
+      .filter((actor) => actor.flags.activeRaidId === event.id);
     expect(event.type).toBe('raid-active');
     expect(bandits.length).toBeGreaterThanOrEqual(3);
-    expect(
-      bandits.every((enemy) => enemy.maxHearts === 1 && enemy.encounterKind === 'npc-hostile'),
-    ).toBe(true);
-    expect(game.getActorSystem().getActor(bandits[0]!.actorId!)?.factionId).toBe('bandits');
-
+    expect(bandits.every((actor) => actor.health?.max === 1 && actor.factionId === 'bandits')).toBe(true);
     for (const bandit of bandits) {
-      (game as unknown as SnakeGamePrivate).noteBanditRaidDefeat(bandit, false);
-      (game as unknown as SnakeGamePrivate).enemies.damageEnemyAt(room.id, bandit.position, 1);
+      const shells = game.getEnemies(room.id).filter((enemy) => enemy.actorId === bandit.id);
+      expect(shells.length).toBeLessThanOrEqual(1);
+      if (bandit.flags.raidNative) expect(shells).toHaveLength(0);
+      expect((game as unknown as SnakeGamePrivate).applyCombatDamage({
+        target: { kind: 'enemy', id: bandit.id, actorId: bandit.id, roomId: room.id,
+          position: bandit.presence!.position }, hearts: 100, source: 'gun',
+      }).defeated).toBe(true);
     }
     (game as unknown as SnakeGamePrivate).tickFactionRaidGameplay();
 
