@@ -1109,6 +1109,10 @@ function applyEventConsequences(
   const isWitness = source === 'witnessed';
   const playerOpinion = actor.opinions.player;
 
+  if (event.type === 'enemy-defeated' && isWitness && event.tags.includes('defensive-violence') && actor.factionId !== 'bandits') {
+    return { ...actor, mood: shiftMood(actor.mood, { trust: 6, fear: -4, stress: -4 }), opinions: updateOpinion(actor.opinions, 'player', { ...playerOpinion, trust: shift(playerOpinion?.trust ?? 0, 8), respect: shift(playerOpinion?.respect ?? 0, 8) }) };
+  }
+
   if (event.type === 'humanoid-eaten') {
     if (isTarget) {
       return {

@@ -548,7 +548,7 @@ import type {
   ActorFactionConversationState,
 } from '../actors/voice/voiceTypes.js';
 import { selectActorVoiceLine } from '../actors/actorVoice.js';
-import { actorCanSpeakNow } from '../actors/actorSpeech.js';
+import { actorCanSpeakNow, actorEmergencyLine } from '../actors/actorSpeech.js';
 import {
   createRoadDriver,
   roadDriverConversation,
@@ -3820,6 +3820,7 @@ export class SnakeGame implements QuestRuntime {
                 ? 'A hostile person was eaten.'
                 : 'An enemy was defeated.',
             createdAtRoomNumber: this.getRoomsVisitedCount(),
+            witnessActorIds: this.violenceWitnesses(this.snake.currentRoomId, enemyEat.enemy.position, [eatenActorId]),
             data: {
               enemyId: enemyEat.enemy.id,
               encounterKind: enemyEat.enemy.encounterKind,
@@ -7777,7 +7778,8 @@ export class SnakeGame implements QuestRuntime {
     this.materializeActorsForRoom(room);
     this.emitWorldEvent({
       type: 'town-crime',
-      roomId: room.id,
+      roomId: current.id,
+      witnessActorIds: witnessed ? undefined : [],
       severity: Math.max(10, Math.min(80, severity * 22 + (witnessed ? 12 : 0))),
       loudness: witnessed ? 35 : 8,
       tags: ['crime', kind, witnessed ? 'witnessed' : 'unwitnessed'],
@@ -7848,7 +7850,7 @@ export class SnakeGame implements QuestRuntime {
       !town ||
       town.wantedLevel <= 0 ||
       actor.townId !== town.id ||
-      (!isTownGuardRole(actor.role) && actor.role !== 'resident')
+      !isTownGuardRole(actor.role) || lawEnforcementMode(town.wantedLevel) !== 'fine'
     ) {
       return null;
     }
@@ -10028,6 +10030,10 @@ export class SnakeGame implements QuestRuntime {
       },
       civic: this.getCivicInteractionContext(actor, room.town),
     });
+    if (this.emergencyLineForActor(actor, room)) {
+      menu.options = menu.options.filter((option) => ['talk', 'inspect', 'leave', 'wake'].includes(option.id));
+      return menu;
+    }
     menu.options.push(...this.getStoryQuestActorOptions(actor));
     if (
       actor.role === 'questGiver' &&
@@ -11437,8 +11443,12 @@ export class SnakeGame implements QuestRuntime {
             ? currentActor.relationships.find((link) => link.relationship === 'spouse')?.actorId
             : undefined }
       : undefined;
+    const emergency = channel === 'spoken' ? this.emergencyLineForActor(currentActor, room) : undefined;
+    const emergencyResult: ActorConversationResult | undefined = emergency ? {
+      id: 'actor-immediate-danger', bucket, topic: 'talk.generic', source: 'fallback', line: emergency, tags: ['combat', 'reaction'],
+    } : undefined;
     const result =
-      driverConversation ?? acknowledgment ?? reunionResult ?? gossipGreeting ??
+      emergencyResult ?? driverConversation ?? acknowledgment ?? reunionResult ?? gossipGreeting ??
       (channel === 'text'
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
@@ -12160,6 +12170,13 @@ export class SnakeGame implements QuestRuntime {
         createdAtRoomNumber: this.getRoomsVisitedCount(),
       });
     }
+  }
+
+  private violenceWitnesses(roomId: string, position: Vector2Like, excluded: readonly string[] = []): string[] {
+    const room = this.world.getRoom(roomId);
+    return this.actors.getActorsInRoom(roomId).filter((actor) =>
+      !excluded.includes(actor.id) && actor.presence?.roomId === roomId && actor.presence.materialized &&
+      actorCanSpeakNow(actor) && this.canLawSee(room, actor.presence.position, position, 8)).map((actor) => actor.id);
   }
 
   emitWorldEvent(input: CreateWorldEventInput): WorldEvent {
@@ -14601,6 +14618,40 @@ export class SnakeGame implements QuestRuntime {
     return handled;
   }
 
+  private roomActorThreats(roomId: string): Array<{ position: Vector2Like; actorId?: string; targetActorId?: string }> {
+    const threats: Array<{ position: Vector2Like; actorId?: string; targetActorId?: string }> = [];
+    const seen = new Set<string>();
+    for (const enemy of this.enemies.getEnemiesInRoom(roomId)) {
+      if (!this.isHostileHumanoidEnemy(enemy) || enemy.encounterKind === 'duelist') continue;
+      const id = enemy.actorId ?? actorIdForEnemy(roomId, enemy.id);
+      const actor = this.actors.getActor(id);
+      if (actor?.hostility === 'surrendering' || actor?.hostility === 'fleeing' || actor?.health?.state === 'dead') continue;
+      seen.add(id);
+      threats.push({ position: enemy.position, actorId: id, targetActorId: actor?.role === 'bandit' ? undefined : actor?.goal?.targetActorId });
+    }
+    for (const actor of this.actors.getActorsInRoom(roomId)) {
+      if (seen.has(actor.id) || !actor.presence?.materialized || actor.health?.state === 'downed' ||
+          actor.hostility === 'fleeing' || actor.hostility === 'surrendering' || actor.flags.ambientKind === 'duel') continue;
+      if (actor.goal?.kind === 'attackActor' || actor.role === 'bandit' && actor.hostility === 'hostile')
+        threats.push({ position: actor.presence.position, actorId: actor.id, targetActorId: actor.role === 'bandit' ? undefined : actor.goal?.targetActorId });
+    }
+    return threats;
+  }
+
+  private threatsForActor(actor: Actor | undefined, position: Vector2Like, room: RoomSnapshot,
+    threats = this.roomActorThreats(room.id)): Vector2Like[] {
+    return threats.filter((threat) => threat.actorId !== actor?.id &&
+      (!threat.targetActorId || threat.targetActorId === actor?.id) &&
+      manhattanDistance(threat.position, position) <= 8 &&
+      this.canLawSee(room, position, threat.position, 8)).map((threat) => threat.position);
+  }
+
+  private emergencyLineForActor(actor: Actor, room: RoomSnapshot): string | undefined {
+    const position = actor.presence?.roomId === room.id ? actor.presence.position : undefined;
+    if (!position) return undefined;
+    return actorEmergencyLine(actor, this.threatsForActor(actor, position, room).length > 0, i18n.getCurrentLanguage());
+  }
+
   private tickNpcBodies(room: RoomSnapshot): ActorTickWorkMetrics {
     this.advanceActorConversations(room.id);
     const work: ActorTickWorkMetrics = { conversationsProcessed: 1 };
@@ -14613,16 +14664,7 @@ export class SnakeGame implements QuestRuntime {
     const enemyActorIds = new Set(
       enemies.map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
     );
-    const threats = enemies
-      .filter(
-        (enemy) =>
-          enemy.encounterKind === 'npc-hostile' ||
-          enemy.encounterKind === 'goblin' ||
-          enemy.encounterKind === 'duelist' ||
-          enemy.encounterKind === 'enemy',
-      )
-      .map((enemy) => enemy.position);
-    const roomDangerActive = this.isCurrentRoomRaidActive() || threats.length > 0;
+    const roomThreats = this.roomActorThreats(room.id);
     const socialTargetsByActorId = this.buildNpcBodySocialTargets(bodies);
     const head = this.snake.bodySegments[0];
     const playerHeadLocal = head ? this.worldToLocalInRoom(room.id, head) : undefined;
@@ -14742,9 +14784,11 @@ export class SnakeGame implements QuestRuntime {
             })) ?? actor;
         }
       }
+      const threats = this.threatsForActor(actor, body.position, room, roomThreats);
+      const roomDangerActive = threats.length > 0 || actor?.flags.raidShelter === true || actor?.flags.raidDefender === true;
       const actorConversation = actor ? this.getActorConversationRuntime(actor) : undefined;
       if (actor && actorConversation?.endsAtMs) {
-        if (!this.canActorCasuallySocialize(actor)) {
+        if (roomDangerActive || !this.canActorCasuallySocialize(actor)) {
           this.finishActorConversation(actor.id, 'conversation-interrupted');
           const updated = this.actors.getActor(actor.id) ?? actor;
           this.actors.setActivity(
@@ -14766,7 +14810,7 @@ export class SnakeGame implements QuestRuntime {
         );
         continue;
       }
-      if (actor && playerHeadLocal && !lawPlayerId && !encounterSeeking) {
+      if (actor && playerHeadLocal && !lawPlayerId && !encounterSeeking && !roomDangerActive) {
         this.maybeTriggerRadiantActorBark(
           actor,
           room.id,
@@ -16920,7 +16964,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private canActorCasuallySocialize(actor: Actor): boolean {
-    if (actor.goal?.kind === 'travelToRoom' || actor.flags.ambientKind === 'camp') return false;
+    if (actor.goal?.kind === 'travelToRoom' || actor.flags.ambientKind === 'camp' || actor.flags.raidShelter || actor.flags.raidDefender) return false;
+    if (actor.presence?.roomId && this.emergencyLineForActor(actor, this.world.getRoom(actor.presence.roomId))) return false;
     if (
       !actorCanSpeakNow(actor) ||
       actor.flags.regionalLawPlayerId ||
@@ -25231,7 +25276,7 @@ export class SnakeGame implements QuestRuntime {
       if (roomId === this.snake.currentRoomId)
         this.handleGoblinCampEntered(roomId, this.world.getRoom(roomId));
     } else {
-      this.applyTownCrimeAt(roomId, 'assault', true, 3);
+      this.applyTownCrimeAt(roomId, 'assault', this.violenceWitnesses(roomId, position, [actorId]).length > 0, 3);
     }
     this.emitWorldEvent({
       type: 'town-crime',
@@ -25239,6 +25284,7 @@ export class SnakeGame implements QuestRuntime {
       targetActorIds: [actorId],
       severity: 52,
       loudness: source === 'melee' ? 15 : 45,
+      witnessActorIds: this.violenceWitnesses(roomId, position, [actorId]),
       tags: ['crime', 'assault', source, 'actorInteraction'],
       summary:
         source === 'shot'
@@ -27943,6 +27989,8 @@ export class SnakeGame implements QuestRuntime {
           tags: ['silent', 'sleeping'],
         };
       }
+      const emergency = this.emergencyLineForActor(actor, room);
+      if (emergency) return { id: 'actor-immediate-danger', text: emergency, priority: 200, tags: ['combat', 'reaction'], portraitId: actor.portraitId };
       const line = selectActorVoiceLine({
         actor,
         biomeId: room.biomeId,
@@ -32065,6 +32113,7 @@ export class SnakeGame implements QuestRuntime {
 
   /** Two ordinary Actors, no forced dialog, using the normal combat and travel goals. */
   private beginAmbientEncounter(room: RoomSnapshot, now: number): boolean {
+    if (this.isCurrentRoomRaidActive() || this.roomActorThreats(room.id).length > 0) return false;
     if (this.actors.getActorsInRoom(room.id).some((actor) => actor.flags.ambientEncounterId &&
         actor.health?.state !== 'dead' && Number(actor.flags.ambientEndsAtMs ?? 0) > now)) return false;
     const first = this.findEncounterSpawn(room.id);
@@ -32184,7 +32233,7 @@ export class SnakeGame implements QuestRuntime {
       actor.goal?.kind === 'attackActor' || actor.playerHostility?.state === 'hostile' ||
       (actor.goal?.priority ?? 0) > 70 ||
       enemies.some((enemy) => actor.presence &&
-        manhattanDistance(enemy.position, actor.presence.position) <= 4));
+        manhattanDistance(enemy.position, actor.presence.position) <= 4) || Boolean(this.emergencyLineForActor(actor, room)));
     if (dangerous) {
       for (const actor of [a, b]) this.actors.registry.update(actor.id, (current) => ({
         ...current, speech: this.createActorSpeech(encounterText("No time for dinner. Let's go!"), 'reactive'),

@@ -309,6 +309,14 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     portraitId: 'villager-neutral',
   },
   {
+    id: 'actor-remembers-defensive-eating',
+    text: 'You stopped that attacker. Thank you.',
+    priority: 112,
+    memoryTags: ['defensive-violence', 'eaten'],
+    memorySources: ['witnessed'],
+    tags: ['memory', 'raid'],
+  },
+  {
     id: 'actor-remembers-humanoid-eaten',
     text: 'People are not food. The fact that I had to say that has changed the room.',
     priority: 110,

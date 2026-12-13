@@ -439,6 +439,17 @@ export const TALK_VOICE: readonly ActorVoiceEntry[] = [
     source: 'memory',
   },
   {
+    id: 'talk-memory-defensive-eating',
+    bucket: 'talk',
+    topic: 'talk.player.humanoidEaten',
+    text: 'Thanks for stepping in. I think I need a minute after seeing that.',
+    priority: 119,
+    memoryTags: ['defensive-violence', 'eaten'],
+    memorySources: ['witnessed'],
+    tags: ['memory', 'raid'],
+    source: 'memory',
+  },
+  {
     id: 'talk-memory-humanoid-eaten-goblin',
     bucket: 'talk',
     topic: 'talk.player.humanoidEaten',

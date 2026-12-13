@@ -12,3 +12,13 @@ export function actorCanSpeakNow(actor: Actor): boolean {
   }
   return actor.activity?.kind !== 'sleeping';
 }
+
+/** Immediate danger is not hostility toward the player. */
+export function actorEmergencyLine(actor: Actor, danger: boolean, language: string): string | undefined {
+  if (actor.hostility === 'hostile' || actor.hostility === 'surrendering' ||
+      actor.hostility === 'dead' || actor.health?.state === 'dead' || actor.health?.state === 'downed') return undefined;
+  if (!danger && actor.goal?.kind !== 'flee' && actor.flags.raidShelter !== true && actor.flags.raidDefender !== true) return undefined;
+  if (actor.role === 'guard' || actor.role === 'gateGuard' || actor.flags.raidDefender === true)
+    return language === 'es' ? '¡Ponte a salvo! Nos ocuparemos de esto.' : language === 'fr' ? 'Mets-toi à l’abri ! On s’occupe de ça.' : 'Get to safety! We need to deal with this.';
+  return language === 'es' ? '¡Cuidado! Tenemos que salir de aquí.' : language === 'fr' ? 'Attention ! Il faut sortir d’ici.' : 'Look out! We need to get out of here!';
+}
