@@ -355,6 +355,59 @@ const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
   },
 };
 
+type CompletionPair = readonly [string, string];
+
+const QUEST_COMPLETION_LINES: Readonly<Record<string, CompletionPair>> = {
+  'eat-5-apples': [
+    'Five apples! Excellent. I still have absolutely no idea whether snakes like them.',
+    'I told my neighbor about the apple experiment. Now he wants a control group.',
+  ],
+  'archaeology.museum-curator': [
+    'Those artifacts are a fine addition to the museum. Thank you for recovering them.',
+    'The collection is looking much more like a museum these days, thanks to you.',
+  ],
+  'farm-helping-hand': [
+    'Thanks for getting those crops planted and watered. That took a load off my shoulders.',
+    'I remember your help in the fields. Come by anytime.',
+  ],
+  'magic-first-spell': [
+    'A spell of your own! Keep practicing, and mind where you aim.',
+    'Good to see my favorite student of experimental magic again.',
+  ],
+  'alchemy-basics': [
+    'You brewed the Phase Potion. Nicely done!',
+    'I remember your first brew. Not a single catastrophe worth mentioning.',
+  ],
+  'hide-collector': [
+    'Thanks for collecting those hides. That coat might have a future after all.',
+    'I still appreciate your help with the hides.',
+  ],
+};
+
+/** A quest giver remembers completed work, never re-offers the objective or reward.
+ * Always return two nonempty lines for the conversation acknowledgment rotation.
+ */
+export function getQuestCompletionLines(quest: Pick<Quest, 'id' | 'label'>): CompletionPair {
+  const language = i18n.getCurrentLanguage();
+  const label = i18n.getQuestString(quest.id)?.label ?? quest.label;
+  if (language === 'es') {
+    return [
+      `Gracias por tu ayuda con «${label}». Me alegra que hayas terminado el trabajo.`,
+      'Todavía recuerdo lo que hiciste por mí. Me alegra verte de nuevo.',
+    ];
+  }
+  if (language === 'fr') {
+    return [
+      `Merci pour ton aide avec « ${label} ». Je suis ravi que le travail soit terminé.`,
+      'Je me souviens encore de ce que tu as fait pour moi. Heureux de te revoir.',
+    ];
+  }
+  return QUEST_COMPLETION_LINES[quest.id] ?? [
+    `Thanks for helping me with "${label}". I appreciate you seeing it through.`,
+    'I still remember the work you did for me. Good to see you again.',
+  ];
+}
+
 export function getQuestDialogue(
   quest: Pick<Quest, 'id' | 'label' | 'description'>,
 ): QuestDialogue {

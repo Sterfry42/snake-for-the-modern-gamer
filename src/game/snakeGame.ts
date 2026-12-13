@@ -11360,7 +11360,7 @@ export class SnakeGame implements QuestRuntime {
             bucket: 'talk',
             topic: 'talk.generic',
             source: 'memory',
-            line: getQuestCompletionLines(completedQuest)[acknowledgmentCount % getQuestCompletionLines(completedQuest).length]!,
+            line: getQuestCompletionLines(completedQuest)[acknowledgmentCount === 0 ? 0 : 1],
             tags: ['quest', 'completed'],
           }
         : undefined;
