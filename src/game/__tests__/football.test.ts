@@ -1,7 +1,8 @@
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import type { Vector2Like } from '../../core/math.js';
 import { actorIdForTownResident, actorIdForWanderer } from '../../actors/actorFactory.js';
-import type { EnemyInstance } from '../../systems/enemies.js';
+import { getBanditFirearm, withBanditArcana, type EnemyInstance } from '../../systems/enemies.js';
+import { createActorPresence } from '../../actors/actorPresence.js';
 import type { RoomSnapshot } from '../../world/types.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
 import { SnakeGame } from '../snakeGame.js';
@@ -942,6 +943,46 @@ describe('actor conversations', () => {
     expect(game.getRecentWorldRumors().some((rumor) => rumor.tags.includes('raid-aftermath'))).toBe(
       true,
     );
+  });
+
+  it('keeps ordinary raiders native and preserves specialized raider action clocks', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const system = game.getActorSystem();
+    const makeRaider = (wizard: boolean, position: Vector2Like) => {
+      let chosenId: string | undefined;
+      for (let index = 0; index < 1000; index++) {
+        const actorId = `test-raid-${index}`;
+        const receipt: EnemyInstance = {
+          id: 'npc-hostile:raidBandit-test', actorId, roomId: room.id, position,
+          encounterKind: 'npc-hostile', fireCooldown: 0, moveCooldown: 0,
+          aimDirection: { x: 0, y: 1 }, flashTicks: 0,
+        };
+        const kit = withBanditArcana(receipt);
+        if (wizard ? kit.arcaneRole === 'wizard' : kit.arcaneRole === 'ordinary' &&
+            !kit.carriedPotion && !getBanditFirearm(kit)) {
+          chosenId = actorId;
+          break;
+        }
+      }
+      if (!chosenId) throw new Error('Could not find a deterministic raid kit');
+      const actor = system.registry.ensureTownResidentActor({
+        actorId: chosenId, residentId: chosenId, name: chosenId,
+        role: 'bandit', factionId: 'bandits', townId: 'test', currentRoomId: room.id,
+      });
+      system.setPresence(actor.id, createActorPresence({ roomId: room.id, position }), 'raid-fixture');
+      return system.getActor(actor.id)!;
+    };
+    const ordinary = makeRaider(false, { x: 4, y: 4 });
+    const wizard = makeRaider(true, { x: 6, y: 4 });
+    game.startBanditRaidForCurrentRoom(55, [ordinary, wizard]);
+    expect(system.getActor(ordinary.id)?.flags.raidNative).toBe(true);
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
+    expect(game.getEnemies(room.id).find((enemy) => enemy.actorId === wizard.id)?.arcaneRole).toBe('wizard');
+    (game as unknown as SnakeGamePrivate).tickFactionRaidGameplay();
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
+    expect(game.getEnemies(room.id).filter((enemy) => enemy.actorId === wizard.id)).toHaveLength(1);
   });
 
   it('marks local shopkeepers and guards as raid responders while shops close', () => {
