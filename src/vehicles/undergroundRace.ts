@@ -11,12 +11,14 @@ export interface UndergroundRace {
   gates: number;
   result?: 'won' | 'lost';
   elapsedMs?: number;
+  /** New races time full laps between repeated crossings of the same start line. */
+  fullLapTiming?: boolean;
 }
 const rivalFinishMs = [85_000, 105_000, 125_000];
 
 export function raceStandings(race: UndergroundRace, nowMs: number): { name: string; laps: number }[] {
-  const elapsed = contestElapsedMs(race.startedAtMs, UNDERGROUND_RACE_DURATION_MS, nowMs);
-  return [{ name: 'You', laps: Math.floor(race.gates / RACETRACK_ROUTE.length) },
+  const elapsed = race.elapsedMs ?? contestElapsedMs(race.startedAtMs, UNDERGROUND_RACE_DURATION_MS, nowMs);
+  return [{ name: 'You', laps: Math.floor(Math.max(0, race.gates - (race.fullLapTiming ? 1 : 0)) / RACETRACK_ROUTE.length) },
     ...rivalFinishMs.map((finish, index) => ({ name: ['Turbo Tom', 'Pitstop Pete', 'The Mole'][index]!,
       laps: Math.min(UNDERGROUND_RACE_LAPS, Math.floor(elapsed / (finish / UNDERGROUND_RACE_LAPS))) }))]
     .sort((a, b) => b.laps - a.laps);
@@ -29,14 +31,14 @@ export function raceRoomCrossing(race: UndergroundRace | undefined, from: string
   const route = RACETRACK_ROUTE.map((coord) => subworldRoomId(root, coord));
   if (!race || race.result || race.instanceId !== root) {
     if (from !== route[0] || to !== route[1]) return race;
-    return { instanceId: root, carId, startedAtMs: nowMs, gates: 1 };
+    return { instanceId: root, carId, startedAtMs: nowMs, gates: 1, fullLapTiming: true };
   }
   if (race.carId !== carId || !contestRemainingMs(race.startedAtMs, UNDERGROUND_RACE_DURATION_MS, nowMs) ||
     from !== route[race.gates % route.length] || to !== route[(race.gates + 1) % route.length]) {
     return { ...race, result: 'lost' };
   }
   const gates = race.gates + 1;
-  if (gates < UNDERGROUND_RACE_LAPS * route.length) return { ...race, gates };
+  if (gates < UNDERGROUND_RACE_LAPS * route.length + (race.fullLapTiming ? 1 : 0)) return { ...race, gates };
   const elapsedMs = nowMs - race.startedAtMs;
   return { ...race, gates, elapsedMs, result: elapsedMs < Math.min(...rivalFinishMs) ? 'won' : 'lost' };
 }

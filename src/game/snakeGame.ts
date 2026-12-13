@@ -23319,6 +23319,9 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag(UNDERGROUND_RACE_FLAG, next);
     const standings = raceStandings(next, now);
     if (next.result === 'won') {
+      const records = this.getFlag<Record<string, number>>('caves.raceRecords') ?? {};
+      const time = next.elapsedMs!;
+      if (time < (records[next.instanceId] ?? Infinity)) this.setFlag('caves.raceRecords', { ...records, [next.instanceId]: time });
       const rewarded = this.getFlag<string[]>('caves.raceRewarded') ?? [];
       const award = !rewarded.includes(next.instanceId);
       if (award) {
@@ -23336,10 +23339,12 @@ export class SnakeGame implements QuestRuntime {
   tickFishingDerby(nowMs: number): void {
     const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
     if (race && !race.result) {
-      const next = expireRace(race, nowMs);
+      const car = this.getFlag<DrivingCarState>('vehicle.active');
+      const next = !car || car.id !== race.carId || car.health <= 0 || racetrackAddress(car.roomId)?.instanceId !== race.instanceId
+        ? { ...race, result: 'lost' as const } : expireRace(race, nowMs);
       if (next !== race) {
         this.setFlag(UNDERGROUND_RACE_FLAG, next);
-        this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: time expired.' });
+        this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: race abandoned or time expired.' });
       }
     }
     const derby = this.getFlag<FishingDerby>(FISHING_DERBY_FLAG);
@@ -29245,6 +29250,7 @@ export class SnakeGame implements QuestRuntime {
       'caves.active',
       UNDERGROUND_RACE_FLAG,
       'caves.raceRewarded',
+      'caves.raceRecords',
       'layers.active',
       'minecraft.save',
       'fishing.caughtFish',
@@ -33720,6 +33726,8 @@ export class SnakeGame implements QuestRuntime {
     const caveRuntime = this.getFlag<CaveRuntimeState>('caves.active');
     if (caveRuntime && this.getCurrentRoom().cave?.id === caveRuntime.caveId) {
       this.cavesRuntime.exit(new Set([caveRuntime.caveId, caveRuntime.parentRoomId]), 'manual');
+      if (this.snake.currentRoomId === roomId) return { ok: false, reason: 'The cave exit is blocked.' };
+      this.handlePlayerRoomTransition(roomId, this.snake.currentRoomId, { mode: 'snake', direction: this.snake.directionVector });
       return { ok: true };
     }
     const previousRoomId = this.getFlag<{ roomId: string }>('internal.previousSnapshot')?.roomId;

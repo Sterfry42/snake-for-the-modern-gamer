@@ -83,3 +83,23 @@ export function deepPassageDestination(parentRoomId: string, zoneId: string): st
   const parent = parseCoordinateRoomId(parentRoomId);
   return parent ? formatRoomId({ x: parent.x, y: parent.y, z: parent.z - 5 }) : undefined;
 }
+
+interface ExpeditionChamber { title: string; background: number; wall: number; density: number; water?: boolean; cache?: boolean }
+const stone = { background: 0x211d24, wall: 0x544753, density: 0.15 };
+const crystal = { background: 0x172536, wall: 0x4c7b91, density: 0.23 };
+const deep = { background: 0x191419, wall: 0x55403d, density: 0.19 };
+export function expeditionChamber(template: CaveTemplateId, zoneId: string): ExpeditionChamber | undefined {
+  const route = routes[template];
+  if (!route || template === 'undergroundRacetrack') return undefined;
+  const index = route.findIndex(point => localRoomKey(point) === zoneId);
+  if (index < 0) return undefined;
+  if (template === 'windingCavern') return {
+    ...stone, title: ['The Mouth', 'Dripstone Hall', 'Flooded Grotto', 'Smuggler’s Cache'][index]!,
+    water: index === 2, cache: index === 3,
+  };
+  if (template === 'crystalLabyrinth') return {
+    ...crystal, title: ['Blue Vestibule', 'Quartz Gallery', 'Hall of Echoes', 'Prism Crossing', 'Lost Prospector’s Cache', 'Stillwater Chamber'][index]!,
+    water: index === 5, cache: index === 4,
+  };
+  return { ...deep, title: ['Old Stairwell', 'Fault Line', 'Underground Spring', 'Abandoned Shaft', 'Deepstone Hall', 'The Lower Mouth'][index]!, water: index === 2, cache: index === 4 };
+}

@@ -18,7 +18,7 @@ import {
   type CaveTemplateId,
 } from './caveTypes.js';
 import { CAVE_STRUCTURE_TABLE, getCaveTemplate } from './caveTemplates.js';
-import { expeditionPortals, expeditionZones } from './caveExpedition.js';
+import { expeditionPortals, expeditionZones, expeditionChamber } from './caveExpedition.js';
 import { localRoomKey, parseSubworldRoomId } from '../world/subworldAddress.js';
 
 const CAVE_BACKGROUND = 0x17141d;
@@ -90,9 +90,24 @@ export function generateCave(args: {
       room.portals = expeditionPortals(instanceId, zone, zones, grid.cols, grid.rows);
       for (const portal of room.portals) setTile(layout, portal.x, portal.y, 'H');
     }
-    // Decorative side pillars stay away from all traversal lanes.
-    for (const x of [4, grid.cols - 5]) {
-      for (const y of [4, grid.rows - 7]) setTile(layout, x, y, '#');
+    const chamber = expeditionChamber(templateId, zoneId);
+    if (chamber) {
+      room.biomeTitle = `${template.label}: ${chamber.title}`;
+      room.backgroundColor = chamber.background;
+      room.wallColor = chamber.wall;
+      // Reserve a cross-shaped passage and a broad strip around all entrances.
+      for (let y = 4; y < grid.rows - 7; y++) {
+        for (let x = 4; x < grid.cols - 4; x++) {
+          const cx = Math.floor(grid.cols / 2), cy = Math.floor(grid.rows / 2);
+          if (Math.abs(x - cx) <= 5 || Math.abs(y - cy) <= 3 ||
+              room.portals.some(portal => Math.abs(x - portal.x) + Math.abs(y - portal.y) < 5)) continue;
+          const value = rng();
+          if (value < chamber.density) setTile(layout, x, y, chamber.water ? '~' : '#');
+        }
+      }
+      if (chamber.cache && !save?.rewardClaimed) {
+        room.treasure = { x: Math.floor(grid.cols / 2), y: Math.floor(grid.rows / 2) };
+      }
     }
   } else if (templateId === 'lakeTreasure') {
     stampLakeTreasure(room, layout, rng, save);

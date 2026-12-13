@@ -29,8 +29,8 @@ describe('moon events', () => {
     const harmed = rememberBloodMoon(actor, event, 'harmed', 10, 'bob');
     const survived = rememberBloodMoon(harmed, event, 'survived', 11);
     expect(survived.memory.filter(m => m.type === 'blood-moon')).toHaveLength(1);
-    expect(survived.memory.at(-1)?.tags).toContain('blood-moon-harmed');
+    expect(survived.memory[survived.memory.length - 1]?.tags).toContain('blood-moon-harmed');
     expect(rememberBloodMoon(survived, event, 'survived', 12)).toBe(survived);
-    expect(survived.memory.at(-1)?.tags).not.toContain('blood-moon-killed');
+    expect(survived.memory[survived.memory.length - 1]?.tags).not.toContain('blood-moon-killed');
   });
 });

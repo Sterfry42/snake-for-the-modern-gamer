@@ -17,10 +17,11 @@ describe('underground race', () => {
   });
   it('requires all gates in order, in the same car, for three laps', () => {
     let race: UndergroundRace | undefined;
-    for (let gate = 0; gate < 18; gate++) {
+    for (let gate = 0; gate < 19; gate++) {
       race = raceRoomCrossing(race, route[gate % 6]!, route[(gate + 1) % 6]!, 'car', gate * 3000);
     }
     expect(race?.result).toBe('won');
+    expect(race?.elapsedMs).toBe(54_000);
     const start = raceRoomCrossing(undefined, root, route[1]!, 'car', 0);
     expect(raceRoomCrossing(start, route[1]!, root, 'car', 1000)?.result).toBe('lost');
     expect(raceRoomCrossing(start, route[1]!, route[2]!, 'different', 1000)?.result).toBe('lost');

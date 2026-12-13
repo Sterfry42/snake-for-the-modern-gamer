@@ -198,7 +198,7 @@ export class CaveRuntime {
       reason,
     });
     this.context.setFlag('ui.questInteraction', {
-      message: collapse ? 'The cave collapses behind you.' : 'You climb back out of the cave.',
+      message: collapse ? 'The cave collapses behind you.' : destination ? 'You emerge five layers below the original entrance. The passage remains open.' : 'You climb back out of the cave.',
     });
     roomsChanged.add(runtime.caveId);
     roomsChanged.add(runtime.parentRoomId);
@@ -207,10 +207,10 @@ export class CaveRuntime {
   }
 
   private findSecondaryEntrance(room: import('../world/types.js').RoomSnapshot): Vector2Like | undefined {
-    if (room.town || room.townPerimeter || room.layer || room.cave) return undefined;
+    if (room.layer || room.cave) return undefined;
     const grid = this.context.getGrid();
     const reserved = [ ...room.portals, ...(room.caveEntrances ?? []), ...(room.layerEntrances ?? []),
-      room.treasure, room.powerup, room.arcaneShrine ].filter(Boolean);
+      room.treasure, room.powerup, room.arcaneShrine, room.questGiver, ...(room.cars ?? []) ].filter(Boolean);
     for (let y = 2; y < grid.rows - 2; y++) {
       for (let x = 2; x < grid.cols - 2; x++) {
         if (reserved.some((point) => point && Math.abs(point.x - x) + Math.abs(point.y - y) < 3)) continue;
@@ -227,15 +227,16 @@ export class CaveRuntime {
     const world = this.context.getWorld();
     const runtime = this.context.getFlag<CaveRuntimeState>('caves.active');
     const room = world.getRoom(roomId);
-    const templateId = runtime?.templateId ?? room.cave?.templateId;
-    const parentRoomId = runtime?.parentRoomId ?? room.cave?.parentRoomId;
+    const instanceId = room.cave?.id ?? roomId;
+    const templateId = room.cave?.templateId ?? runtime?.templateId;
+    const parentRoomId = room.cave?.parentRoomId ?? runtime?.parentRoomId;
     if (!templateId || !parentRoomId) {
       return;
     }
     const save = this.ensureCaveSave(
       {
-        id: `${roomId}:entrance`,
-        caveId: roomId,
+        id: `${instanceId}:entrance`,
+        caveId: instanceId,
         x: 0,
         y: 0,
         templateId,

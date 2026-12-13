@@ -119,6 +119,8 @@ export class WorldService {
 
   restoreArcaneShrines(data?: Record<string, ArcaneShrine>): void {
     this.visitedArcaneShrines.clear();
+    this.caveSaves.clear();
+    this.secondaryCavesByRoom.clear();
     for (const [roomId, shrine] of Object.entries(data ?? {})) {
       this.rememberArcaneShrine(roomId, shrine);
       const room = this.rooms.peek(roomId);
@@ -139,6 +141,7 @@ export class WorldService {
   private readonly worldSeed: string;
   private readonly generatorWorldConfig: WorldConfig;
   private readonly caveSaves = new Map<string, CaveInstanceSaveData>();
+  private readonly secondaryCavesByRoom = new Map<string, Set<string>>();
   private readonly townsById = new Map<string, TownStructure>();
   private readonly connectedRoadTowns = new Map<string, Set<string>>();
   private readonly townRoomIdsByTownId = new Map<string, Set<string>>();
@@ -581,7 +584,10 @@ export class WorldService {
           entrance.collapsed = saved.state === 'collapsed';
         }
       }
-      for (const save of this.caveSaves.values()) this.applySecondaryCaveEntrance(room, save);
+      for (const id of this.secondaryCavesByRoom.get(room.id) ?? []) {
+        const save = this.caveSaves.get(id);
+        if (save) this.applySecondaryCaveEntrance(room, save);
+      }
       // Register Jade Peak rooms for bullet train destination pool
       if (room.biomeId === 'jade-peak-province') {
         this.bulletTrainResolver.registerJadePeakRoom(roomId);
@@ -740,9 +746,31 @@ export class WorldService {
   }
 
   setCaveSave(save: CaveInstanceSaveData): void {
+    const previous = this.caveSaves.get(save.id);
     this.caveSaves.set(save.id, { ...save });
-    this.unregisterRoomIndexes(save.id);
-    this.rooms.delete(save.id);
+    // Discovering a room must not evict/rebuild the entrance chamber or its live contents.
+    const contentChanged = !previous || previous.templateId !== save.templateId ||
+      previous.rewardClaimed !== save.rewardClaimed ||
+      previous.collectedItemIds.length !== save.collectedItemIds.length ||
+      previous.killedEnemyIds.length !== save.killedEnemyIds.length;
+    if (contentChanged && this.rooms.has(save.id)) {
+      this.unregisterRoomIndexes(save.id);
+      this.rooms.delete(save.id);
+    } else {
+      const root = this.rooms.peek(save.id);
+      if (root?.cave) root.cave.state = save.state;
+    }
+    if (previous?.secondaryEntrance && previous.secondaryEntrance.roomId !== save.secondaryEntrance?.roomId) {
+      const oldRoom = previous.secondaryEntrance.roomId;
+      this.secondaryCavesByRoom.get(oldRoom)?.delete(save.id);
+      if (!this.secondaryCavesByRoom.get(oldRoom)?.size) this.secondaryCavesByRoom.delete(oldRoom);
+    }
+    if (save.secondaryEntrance) {
+      const id = save.secondaryEntrance.roomId;
+      const entries = this.secondaryCavesByRoom.get(id) ?? new Set<string>();
+      entries.add(save.id);
+      this.secondaryCavesByRoom.set(id, entries);
+    }
     const secondary = save.secondaryEntrance && this.rooms.peek(save.secondaryEntrance.roomId);
     if (secondary) this.applySecondaryCaveEntrance(secondary, save);
     const parent = this.rooms.get(save.parentRoomId);
@@ -758,6 +786,7 @@ export class WorldService {
     if (!entry || entry.roomId !== room.id) return;
     const { x, y } = entry.position;
     if (!room.layout[y] || x < 0 || x >= room.layout[y]!.length) return;
+    if (room.caveEntrances?.some((candidate) => candidate.caveId === save.id && candidate.entryRoomId === entry.entryRoomId && candidate.x === x && candidate.y === y) && room.layout[y]?.[x] === 'V') return;
     room.caveEntrances = (room.caveEntrances ?? []).filter((candidate) => candidate.caveId !== save.id);
     room.caveEntrances.push({ id: `${save.id}:secondary`, caveId: save.id, x, y,
       templateId: save.templateId, collapsed: false, entryRoomId: entry.entryRoomId });
