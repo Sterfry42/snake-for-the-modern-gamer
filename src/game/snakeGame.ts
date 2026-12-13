@@ -154,7 +154,7 @@ import {
   type CombatDamageRequest,
   type CombatDamageResult,
 } from '../systems/combatDamage.js';
-import { firearmDirections, firearmFlight, getAdvancedFirearm } from '../systems/firearmCatalog.js';
+import { firearmDirections, firearmFlight, getAdvancedFirearm, npcFirearmHeading } from '../systems/firearmCatalog.js';
 import { advanceActorFirearmWindup, beginActorFirearmWindup } from '../actors/actorFirearmCombat.js';
 import { adoptBanditCombatProfile, advanceActorCombatSpecialization } from '../actors/actorCombatSpecialization.js';
 import {
@@ -5562,10 +5562,10 @@ export class SnakeGame implements QuestRuntime {
     return {
       ...(kit ? { arcaneRole: kit.spell ? 'wizard' as const : 'ordinary' as const, arcaneTome: kit.spellTome,
         carriedPotion: kit.carriedPotion, firearmId: kit.lootWeaponId ?? null } : {}),
-      id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true || actor.flags.nativeNemesis === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
+      id: (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true || actor.flags.nativeNemesis === true || actor.flags.nativeRuinOccupant === true) && typeof actor.flags.enemyId === 'string' ? actor.flags.enemyId : typeof actor.flags.raidCombatId === 'string' ? actor.flags.raidCombatId : actor.role === 'bandit' ? `npc-hostile:frontierBandit-${this.hashText(actor.id)}` : `actor:${actor.id}`, actorId: actor.id, roomId,
       position: { ...actor.presence.position }, name: actor.displayName,
       currentHearts: actor.health?.current ?? 1, maxHearts: actor.health?.max ?? 1,
-      encounterKind: actor.species === 'snake' ? 'rival-snake' : (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true) ? 'enemy' : 'npc-hostile',
+      encounterKind: actor.species === 'snake' ? 'rival-snake' : (actor.flags.nativeWilderness === true || actor.flags.nativeCaveDen === true || actor.flags.nativeRuinOccupant === true) ? 'enemy' : 'npc-hostile',
       fireCooldown: 0, moveCooldown: 0, aimDirection: { x: 0, y: 1 }, flashTicks: 0,
     };
   }
@@ -12857,14 +12857,15 @@ export class SnakeGame implements QuestRuntime {
     const weapon = firearms.find((entry) => {
       const definition = getAdvancedFirearm(entry.id);
       return distance > 0 && !definition?.blastRadius && !definition?.lob &&
-        (definition?.aim !== 'cardinal' || direction.x === 0 || direction.y === 0) &&
+        (!definition || Boolean(npcFirearmHeading({ ...definition, range: entry.range }, origin, destination))) &&
         this.canLawSee(room, origin, destination, entry.range);
     });
     const definition = getAdvancedFirearm(weapon?.id);
     if (!weapon && ((!target && !source.flags.bloodMoonFrenzy) || sword || firearms.length > 0 || distance > 1)) return false;
     if (cooldown) return true;
     if (weapon && definition && source.combat && !this.enemies.getEnemiesInRoom(room.id).some((enemy) => (enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)) === source.id)) {
-      const action = beginActorFirearmWindup(room.id, weapon, direction, target?.id);
+      const heading = npcFirearmHeading({ ...definition, range: weapon.range }, origin, destination);
+      const action = heading && beginActorFirearmWindup(room.id, weapon, heading, target?.id);
       if (!action) return false;
       this.actors.registry.update(source.id, (actor) => ({
         ...actor,
@@ -12884,7 +12885,8 @@ export class SnakeGame implements QuestRuntime {
       const flight = definition
         ? { ...firearmFlight(definition), remaining: weapon.range, damage: weapon.damage }
         : { speed: 2, remaining: weapon.range, damage: weapon.damage, visual: 'tracer' as const };
-      const directions = definition ? firearmDirections(definition, direction, direction) : [direction];
+      const heading = definition && npcFirearmHeading({ ...definition, range: weapon.range }, origin, destination);
+      const directions = definition && heading ? firearmDirections(definition, heading, heading) : [direction];
       let fired = false;
       for (const heading of directions) {
         const launched = target
@@ -14147,7 +14149,11 @@ export class SnakeGame implements QuestRuntime {
   private ensureActorsFromRoomContent(room: RoomSnapshot, includeRelationships = false): void {
     if (this.runtimeMode === 'authority' && includeRelationships) {
       if (room.id === this.snake.currentRoomId && !room.ruinEncounterInitialized) {
-        this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+        if (this.actors.registry.getByRoom(room.id, true).some((actor) => actor.flags.nativeRuinOccupant)) {
+          room.ruinEncounterInitialized = true;
+        } else {
+          this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+        }
       }
       if (room.village?.archetype === 'farming')
         this.farming.tendVillage(room, this.atmosphere.getState().season);
@@ -14170,6 +14176,7 @@ export class SnakeGame implements QuestRuntime {
     });
     if (this.runtimeMode === 'authority') {
       this.adoptWildernessBandits(room);
+      this.adoptRuinOccupants(room);
       this.ensureCaveDenActors(room, this.snake.currentRoomId === room.id ? this.snake.bodySegments : []);
     }
     if (this.runtimeMode === 'authority' && includeRelationships && room.wizardTower?.floor === 2 && room.wizardTowerCaptives?.length) {
@@ -14282,6 +14289,30 @@ export class SnakeGame implements QuestRuntime {
         wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows),
       }), 'wilderness-combat-adoption');
       this.enemies.removeEnemy(enemy.id);
+      this.actorMaterializationDirtyRooms.add(room.id);
+    }
+  }
+
+  /** Authored single-cell occupants use the same Actor clock and keep their scripted defeat ID. */
+  private adoptRuinOccupants(room: RoomSnapshot): void {
+    for (const enemy of [...this.enemies.getEnemiesInRoom(room.id)]) {
+      if (enemy.encounterKind !== 'enemy' || enemy.body?.length ||
+          !(enemy.id.startsWith('ruin-wizard:') || enemy.id.startsWith('ruin-bandit:')) ||
+          this.farming.carrying(enemy.id)) continue;
+      const actorId = enemy.actorId ?? actorIdForEnemy(room.id, enemy.id);
+      const actor = this.actors.getActor(actorId);
+      if (!actor?.combat || actor.health?.state === 'dead' || actor.flags.dead || actor.flags.eaten) continue;
+      this.actors.registry.update(actorId, (current) => ({
+        ...current, health: { current: enemy.currentHearts ?? 1, max: enemy.maxHearts ?? 1,
+          state: (enemy.currentHearts ?? 1) < (enemy.maxHearts ?? 1) ? 'wounded' : 'healthy' },
+        flags: { ...current.flags, nativeRuinOccupant: true, enemyId: enemy.id,
+          actorAttackCooldownUntilMs: Number(this.getFlag<number>('timeMs') ?? 0) + Math.max(0, enemy.fireCooldown) * 100 },
+        combat: current.combat ? adoptBanditCombatProfile(current.combat, { ...enemy, actorId }) : current.combat,
+      }));
+      this.actors.setPresence(actorId, createActorPresence({ roomId: room.id, position: enemy.position,
+        wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }), 'ruin-combat-adoption');
+      this.enemies.removeEnemy(enemy.id);
+      room.ruinEncounterInitialized = true;
       this.actorMaterializationDirtyRooms.add(room.id);
     }
   }
@@ -33081,7 +33112,7 @@ export class SnakeGame implements QuestRuntime {
   private considerNemesisAfterDeath(actorId: string): void {
     const actor = this.actors.getActor(actorId);
     const pending = this.getFlag<PendingNemesis[]>('npc.personal.pending') ?? [];
-    if (!actor || actor.role !== 'bandit' || actor.species !== 'human' || actor.flags.nativeCaveDen ||
+    if (!actor || actor.role !== 'bandit' || actor.species !== 'human' || (actor.flags.nativeCaveDen || actor.flags.nativeRuinOccupant) ||
         actor.flags.relationshipId || actor.flags.nemesisResurrected ||
         actor.flags.nemesisResurrectionPending || Number(actor.flags.nemesisReturns ?? 0) > 0 || actor.flags.eaten !== true ||
         pending.length >= 3 || pending.some((entry) => entry.actorId === actorId)) return;

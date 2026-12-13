@@ -28,6 +28,7 @@ import {
   firearmDirections,
   firearmFlight,
   getAdvancedFirearm,
+  npcFirearmHeading,
   type FirearmDefinition,
 } from './firearmCatalog.js';
 
@@ -1849,18 +1850,8 @@ export class EnemyManager {
     target: Vector2Like,
     room: RoomSnapshot,
   ): Vector2Like | undefined {
-    const delta = { x: target.x - from.x, y: target.y - from.y };
-    const distance = Math.hypot(delta.x, delta.y);
-    if (distance <= 0 || distance > firearm.range) return undefined;
-    const aim = normalizedAim(delta);
-    if (!aim) return undefined;
-    const cardinal =
-      Math.abs(delta.x) >= Math.abs(delta.y)
-        ? { x: Math.sign(delta.x), y: 0 }
-        : { x: 0, y: Math.sign(delta.y) };
-    const heading = firearm.aim === 'free' ? aim : cardinal;
-    if (firearm.aim === 'cardinal' && heading.x * aim.x + heading.y * aim.y < Math.cos(0.46))
-      return undefined;
+    const heading = npcFirearmHeading(firearm, from, target);
+    if (!heading) return undefined;
     if (
       traceProjectileCells(from, target).some(
         (cell) =>

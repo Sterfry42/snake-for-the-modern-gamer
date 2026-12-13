@@ -998,6 +998,34 @@ describe('actor conversations', () => {
     expect(game.getPresentActorRenderProfilesForRoom(room.id).some((entry) => entry.actorId === id)).toBe(true);
   });
 
+  it('adopts an authored wizard with its spent shield and preserves its scripted identity', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    const id = 'test-native-ruin-wizard';
+    const enemy = runtime.enemies.spawnHostileNpc(room.id, { x: 5, y: 5 }, 'Evil Wizard', 5, 'wizard-fixture', 4, id);
+    Object.assign(enemy, { id: `ruin-wizard:${room.id}:0`, encounterKind: 'enemy',
+      arcaneRole: 'wizard', arcaneTome: true, carriedPotion: null, potionEffect: 'shield', potionTicks: 10 });
+    runtime.ensureActorsFromRoomContent(room);
+    const system = game.getActorSystem();
+    const actor = system.getActor(id)!;
+    expect(actor.flags.nativeRuinOccupant).toBe(true);
+    expect(actor.flags.enemyId).toBe(enemy.id);
+    expect(actor.health?.current).toBe(4);
+    expect(actor.combat?.specialization).toMatchObject({ spell: 'firebolt', carriedPotion: null, potionTicks: 10 });
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+    const target = { kind: 'enemy' as const, id: enemy.id, actorId: id, roomId: room.id, position: { x: 5, y: 5 } };
+    expect(runtime.applyCombatDamage({ target, hearts: 1, source: 'gun' }).hit).toBe(true);
+    expect(system.getActor(id)?.health?.current).toBe(4);
+    expect(system.getActor(id)?.combat?.specialization?.potionTicks).toBe(0);
+    expect(runtime.applyCombatDamage({ target, hearts: 1, source: 'gun' }).hit).toBe(true);
+    expect(system.getActor(id)?.health?.current).toBe(3);
+    runtime.ensureActorsFromRoomContent(room);
+    expect(system.getActor(id)?.combat?.specialization?.carriedPotion).toBeNull();
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+  });
+
   it('keeps ordinary and wizard raiders native with persistent specialized loadouts', () => {
     const game = createGame();
     const room = game.getCurrentRoom();

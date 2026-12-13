@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { firearmDirections, getAdvancedFirearm } from '../firearmCatalog.js';
+import { firearmDirections, getAdvancedFirearm, npcFirearmHeading } from '../firearmCatalog.js';
 import { traceProjectileCells } from '../projectileGeometry.js';
 
 describe('advanced firearm geometry', () => {
@@ -23,6 +23,13 @@ describe('advanced firearm geometry', () => {
   it('does not cross a tile until continuous flight reaches its boundary', () => {
     expect(traceProjectileCells({ x: 0, y: 0 }, { x: 0.4, y: 0.2 })).toEqual([]);
     expect(traceProjectileCells({ x: 0.4, y: 0.2 }, { x: 0.8, y: 0.4 })).toEqual([{ x: 1, y: 0 }]);
+  });
+
+  it('uses the same near-cardinal NPC aim for guards and legacy bandits', () => {
+    const shotgun = getAdvancedFirearm('weapon-shotgun')!;
+    expect(npcFirearmHeading(shotgun, { x: 1, y: 1 }, { x: 5, y: 2 })).toEqual({ x: 1, y: 0 });
+    expect(npcFirearmHeading(shotgun, { x: 1, y: 1 }, { x: 4, y: 4 })).toBeUndefined();
+    expect(npcFirearmHeading(shotgun, { x: 1, y: 1 }, { x: 8, y: 1 })).toBeUndefined();
   });
 
   it('keeps the shotgun cardinal and gives the sniper a free-angle heading', () => {
