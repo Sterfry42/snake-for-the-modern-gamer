@@ -5739,6 +5739,7 @@ export default class SnakeScene extends Phaser.Scene {
     speaker?: { portraitId?: string; actorId?: string; species?: string },
   ): void {
     this.paused = true;
+    getDebugBus()?.setRunPhase('modal');
     this.skillTree.hideOverlay();
     this.emitPopupDebug('popup.opened', 'quest-dialogue', {
       popupType: 'dialogue',
@@ -18148,13 +18149,16 @@ export default class SnakeScene extends Phaser.Scene {
     const stack: string[] = [];
     if (this.titleVisible) stack.push('title');
     if (this.deathCutscene) stack.push('death-cutscene');
+    if (this.pauseUI?.isVisible()) stack.push('pause-menu');
     if (this.levelUpPrompt) stack.push('level-up');
+    if (this.archaeologySession) stack.push('archaeology');
+    if (this.cardGameContainer) stack.push('card-game');
+    if (this.fishingActive) stack.push('fishing');
     if (this.questPopup?.isVisible()) stack.push('quest-popup');
     if (this.villageShopPopup?.isVisible()) stack.push('choice-popup');
     if (this.datingScenePopup?.isVisible()) stack.push('dating-popup');
     if (this.saveLoadMenu) stack.push('save-load-menu');
     if (this.skillTree?.isOverlayVisible()) stack.push('skill-tree');
-    if (this.pauseUI?.isVisible()) stack.push('pause-menu');
     if (this.closeComputerTerminal) stack.push('computer-terminal');
     if (this.phone?.isOpen()) stack.push('snakephone');
     const panel = stack[stack.length - 1] ?? null;
@@ -18163,7 +18167,7 @@ export default class SnakeScene extends Phaser.Scene {
       : this.titleVisible
         ? 'title'
         : this.paused
-          ? (panel ?? 'pause-menu')
+          ? (panel ?? 'unattributed-pause')
           : null;
     const mountedPanels = [
       this.pauseUI ? 'pause-menu' : null,
@@ -18220,38 +18224,43 @@ export default class SnakeScene extends Phaser.Scene {
   } {
     const serialized = JSON.stringify(value);
     const asRecord = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-    const sectionBytes = (keys: readonly string[]): number =>
-      this.measureDebugTextBytes(
-        JSON.stringify(
-          keys.reduce<Record<string, unknown>>((section, key) => {
-            if (key in asRecord) section[key] = asRecord[key];
-            return section;
-          }, {}),
-        ),
-      );
+    const groups = {
+      player: ['snake', 'score', 'length', 'health', 'characterMode', 'snakeBody', 'snakeDirection', 'snakeLength', 'playerHealth', 'playerMaxHealth', 'snakeRoomId'],
+      world: ['worldGeneration', 'atmosphere', 'dreamWorld', 'rngState', 'roadTraffic', 'layerInstances', 'arcaneShrines'],
+      rooms: ['currentRoomId', 'visitedRooms', 'construction', 'farming', 'hosted'],
+      entities: ['animals', 'actors.save', 'events.save', 'activeVehicle'],
+      inventory: ['inventory', 'equipment', 'cosmetics', 'minecraftPlayerState'],
+      quests: ['quests', 'questsActive', 'questsAccepted', 'questsCompleted', 'fishing', 'arcadeSnake'],
+      relationships: ['relationships', 'rumors.save', 'factions.v2.save'],
+      progression: ['achievements', 'skills', 'special', 'levelProgression', 'modernRun', 'highlightReel'],
+      other: [],
+    } as const;
+    type Section = keyof typeof groups;
+    const sections = Object.fromEntries(Object.keys(groups).map((key) => [key, {}])) as Record<Section, Record<string, unknown>>;
+    const sectionFor = (key: string): Section =>
+      (Object.keys(groups) as Section[]).find((group) => (groups[group] as readonly string[]).includes(key)) ?? 'other';
+    for (const [key, entry] of Object.entries(asRecord)) {
+      if (key === 'flags' && entry && typeof entry === 'object') {
+        for (const [flag, flagValue] of Object.entries(entry)) {
+          const group: Section = /^(actors\.|events\.|animals\.|npc\.)/.test(flag) ? 'entities'
+            : /^(rumors\.|factions\.|relationship\.)/.test(flag) ? 'relationships'
+            : /^quest\./.test(flag) ? 'quests'
+            : /^(caves\.|layers\.|world\.|town\.)/.test(flag) ? 'world'
+            : 'progression';
+          sections[group]['flags.' + flag] = flagValue;
+        }
+      } else sections[sectionFor(key)][key] = entry;
+    }
     const totalBytes = this.measureDebugTextBytes(serialized);
+    const sizes = Object.fromEntries(Object.entries(sections).map(([key, entries]) =>
+      [key, Object.keys(entries).length ? this.measureDebugTextBytes(JSON.stringify(entries)) : 0],
+    )) as Record<Section, number>;
     return {
       bytes: totalBytes,
       chars: serialized.length,
       breakdown: {
         totalBytes,
-        sections: {
-          player: sectionBytes(['snake', 'score', 'length', 'health', 'characterMode']),
-          world: sectionBytes(['worldGeneration', 'atmosphere', 'dreamWorld']),
-          rooms: sectionBytes(['currentRoomId', 'visitedRooms']),
-          entities: sectionBytes(['animals', 'actors.save', 'events.save']),
-          inventory: sectionBytes(['inventory', 'equipment', 'cosmetics', 'minecraftPlayerState']),
-          quests: sectionBytes(['quests', 'fishing', 'arcadeSnake']),
-          relationships: sectionBytes(['relationships', 'rumors.save', 'factions.v2.save']),
-          progression: sectionBytes([
-            'flags',
-            'achievements',
-            'skills',
-            'modernRun',
-            'highlightReel',
-          ]),
-          other: sectionBytes(Object.keys(asRecord)),
-        },
+        sections: sizes,
         existingSaveSlots: this.countExistingSaveSlots(),
         estimatedOriginUsage: this.estimateLocalStorageUsageBytes(),
       },
@@ -21230,6 +21239,7 @@ export default class SnakeScene extends Phaser.Scene {
         playerId: this.snakeGame.getLocalPlayerId(),
       });
     this.paused = false;
+    getDebugBus()?.setRunPhase('playing');
     this.skillTree.hideOverlay();
     this.updateHouseAmbience();
     this.isDirty = true;
@@ -22889,17 +22899,19 @@ export default class SnakeScene extends Phaser.Scene {
     event: ArchaeologySessionEvent,
     snapshot: ArchaeologySessionSnapshot,
   ): void {
-    getDebugBus()?.emit({
+    getDebugBus()?.emitLazy({
       type: 'archaeology.event',
       category: 'archaeology',
       verbosity: 'normal',
       scene: this.scene.key,
       roomId: this.archaeologyReturnRoomId ?? this.snakeGame.getCurrentRoom().id,
-      data: {
-        event: this.serializeArchaeologySessionEvent(event),
-        state: this.serializeArchaeologyDebugSnapshot(snapshot),
-      },
-    });
+    }, () => ({
+      event: this.serializeArchaeologySessionEvent(event),
+      // Periodic, input and terminal snapshots carry the full board; each
+      // animation event needs only the evolving counters and its own cells.
+      state: { score: snapshot.score, depth: snapshot.depth, chain: snapshot.chain, maxChain: snapshot.maxChain,
+        resolving: snapshot.resolving, gameOver: snapshot.gameOver, cursor: snapshot.cursor },
+    }));
   }
 
   private emitArchaeologyDebugState(
@@ -22907,9 +22919,10 @@ export default class SnakeScene extends Phaser.Scene {
     reason: string,
     verbosity: 'normal' | 'verbose',
   ): void {
-    if (!this.archaeologySession) return;
+    const debug = getDebugBus();
+    if (!this.archaeologySession || !debug?.shouldEmit(verbosity)) return;
     const snapshot = this.archaeologySession.getSnapshot();
-    getDebugBus()?.emit({
+    debug.emit({
       type,
       category: 'archaeology',
       verbosity,
@@ -22917,7 +22930,7 @@ export default class SnakeScene extends Phaser.Scene {
       roomId: this.archaeologyReturnRoomId ?? this.snakeGame.getCurrentRoom().id,
       data: {
         reason,
-        state: this.serializeArchaeologyDebugSnapshot(snapshot),
+        state: this.serializeArchaeologyDebugSnapshot(snapshot, type === 'archaeology.started'),
       },
     });
   }
@@ -22957,13 +22970,14 @@ export default class SnakeScene extends Phaser.Scene {
 
   private serializeArchaeologyDebugSnapshot(
     snapshot: ArchaeologySessionSnapshot,
+    includeLegend = false,
   ): Record<string, unknown> {
     return {
       variantId: snapshot.variant.id,
       boardAscii: this.formatArchaeologyBoardAscii(snapshot.board),
       incomingRowAscii: this.formatArchaeologyRowAscii(snapshot.incomingRow),
       tileLegendVersion: 1,
-      tileLegend: ARCHAEOLOGY_ASCII_LEGEND,
+      ...(includeLegend ? { tileLegend: ARCHAEOLOGY_ASCII_LEGEND } : {}),
       cursor: snapshot.cursor,
       score: snapshot.score,
       depth: snapshot.depth,
@@ -23529,7 +23543,7 @@ export default class SnakeScene extends Phaser.Scene {
       roomId: this.archaeologyReturnRoomId ?? this.snakeGame.getCurrentRoom().id,
       data: {
         reason,
-        state: this.serializeArchaeologyDebugSnapshot(snapshot),
+        state: this.serializeArchaeologyDebugSnapshot(snapshot, true),
         rewards,
         appliedRewards: localRewards,
         payout,
