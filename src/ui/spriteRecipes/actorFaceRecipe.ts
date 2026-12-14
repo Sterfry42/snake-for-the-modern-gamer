@@ -9,6 +9,7 @@ interface ActorFacePalette extends QuestGiverSpritePalette {
   ears: number;
   hatColor: string;
   shroud?: boolean;
+  corporate?: boolean;
   threatColor?: string;
 }
 
@@ -176,6 +177,20 @@ export function buildActorFacePixels(
   for (const x of [2, 5]) {
     pixels.set(`${x},3`, variant === 'blink' ? palette.outlineColor : palette.eyeColor);
   }
+  if (palette.corporate) {
+    // White shirt, bright tie, lanyard badge and a headset microphone.
+    for (const [x, y] of [[2, 6], [5, 6], [1, 7], [6, 7], [2, 7], [5, 7], [2, 8], [5, 8]]) pixels.set(`${x},${y}`, palette.outlineColor);
+    pixels.set('3,6', '#f5f1e9');
+    pixels.set('4,6', '#f5f1e9');
+    pixels.set('3,7', palette.trimColor);
+    pixels.set('4,7', '#f5f1e9');
+    pixels.set('3,8', palette.trimColor);
+    pixels.set('4,8', palette.robeColor);
+    pixels.set('5,7', '#f5d36a');
+    pixels.set('6,3', palette.outlineColor);
+    pixels.set('6,4', palette.outlineColor);
+    pixels.set('5,4', '#b4c4d5');
+  }
   for (const x of [3, 4]) {
     pixels.set(`${x},5`, palette.shroud ? palette.robeColor : palette.trimColor);
   }
@@ -196,6 +211,7 @@ export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant,
         palette.ears,
         palette.hatColor,
         palette.shroud ? 'shroud' : 'face',
+        palette.corporate ? 'corporate' : '',
         palette.threatColor ?? '',
       ].join('-');
     },
