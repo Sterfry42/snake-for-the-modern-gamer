@@ -17158,9 +17158,9 @@ export default class SnakeScene extends Phaser.Scene {
         ? 1 + (160 - (this.time.now - this.carLastCollisionFxAtMs)) / 640
         : 1;
     const police = car.kind === 'police';
-    const normalBodyColor = occupied ? 0x2f7fb4 : 0x2f6f9e;
+    const normalBodyColor = car.raceRival?.color ?? (occupied ? 0x2f7fb4 : 0x2f6f9e);
     const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : normalBodyColor;
-    const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : 0x235878;
+    const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : car.raceRival?.color ?? 0x235878;
     g.save();
     g.translateCanvas(center.x * scale, center.y * scale);
     g.rotateCanvas(car.angle);
@@ -17174,7 +17174,7 @@ export default class SnakeScene extends Phaser.Scene {
     g.fillRoundedRect(-width * 0.34, -height * 0.15, width * 0.68, height * 0.34, 4);
     g.fillStyle(0xc9efff, occupied ? 0.92 : 0.62);
     g.fillRoundedRect(-width * 0.25, -height * 0.1, width * 0.5, height * 0.2, 3);
-    if (car.driverActorId) {
+    if (car.driverActorId || car.raceRival) {
       g.fillStyle(0xe7c19a, 1);
       g.fillCircle(-width * 0.12, -height * 0.025, cell * 0.17);
     }
