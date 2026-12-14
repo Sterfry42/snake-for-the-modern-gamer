@@ -23766,13 +23766,12 @@ export class SnakeGame implements QuestRuntime {
     const car = this.getFlag<DrivingCarState>('vehicle.active');
     const now = Number(this.getFlag('timeMs') ?? 0);
     if (mode !== 'vehicle' || !car || car.kind === 'helicopter') {
-      if (prior && !prior.result) this.setFlag(UNDERGROUND_RACE_FLAG, { ...prior, result: 'lost' });
+      if (prior && !prior.result) this.setFlag(UNDERGROUND_RACE_FLAG, { ...prior, result: 'lost', elapsedMs: Math.max(0, now - prior.startedAtMs) });
       return;
     }
     const next = raceRoomCrossing(prior, from, to, car.id, now);
     if (!next || next === prior) return;
     this.setFlag(UNDERGROUND_RACE_FLAG, next);
-    const standings = raceStandings(next, now);
     if (next.result === 'won') {
       const records = this.getFlag<Record<string, number>>('caves.raceRecords') ?? {};
       const time = next.elapsedMs!;
@@ -23786,8 +23785,6 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('ui.questInteraction', { message: `Underground Grand Prix: FIRST PLACE! ${(next.elapsedMs! / 1000).toFixed(1)}s${award ? ' · +500 score' : ''}` });
     } else if (next.result === 'lost') {
       this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: race lost or wrong checkpoint.' });
-    } else {
-      this.setFlag('ui.questInteraction', { message: `Underground Grand Prix · ${standings.find((entry) => entry.name === 'You')!.laps}/${UNDERGROUND_RACE_LAPS} laps · ${standings.map((entry) => `${entry.name}: ${entry.laps}`).join(' | ')}` });
     }
   }
 
@@ -23796,7 +23793,7 @@ export class SnakeGame implements QuestRuntime {
     if (race && !race.result) {
       const car = this.getFlag<DrivingCarState>('vehicle.active');
       const next = !car || car.id !== race.carId || car.health <= 0 || racetrackAddress(car.roomId)?.instanceId !== race.instanceId
-        ? { ...race, result: 'lost' as const } : expireRace(race, nowMs);
+        ? { ...race, result: 'lost' as const, elapsedMs: Math.max(0, nowMs - race.startedAtMs) } : expireRace(race, nowMs);
       if (next !== race) {
         this.setFlag(UNDERGROUND_RACE_FLAG, next);
         this.setFlag('ui.questInteraction', { message: 'Underground Grand Prix: race abandoned or time expired.' });
@@ -30296,7 +30293,7 @@ export class SnakeGame implements QuestRuntime {
       }
       const savedCar = this.getFlag<DrivingCarState>('vehicle.active') ?? data.activeVehicle;
       if (savedCar && savedCar.health > 0) {
-        this.setFlag('vehicle.active', savedCar);
+        this.setFlag('vehicle.active', { ...savedCar, speed: 0 });
         this.setFlag('vehicle.driving', true);
       } else {
         this.setFlag('vehicle.active', undefined);
