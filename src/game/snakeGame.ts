@@ -5297,7 +5297,8 @@ export class SnakeGame implements QuestRuntime {
       returnConnection,
       allowConnectionLanding,
       manualStop: true,
-      radius: allowConnectionLanding ? 0 : 2,
+      // A moving obstacle can occupy a town doorstep while the player is inside.
+      radius: allowConnectionLanding ? (room.town ? 1 : 0) : 2,
       isBlocked: (point) =>
         occupied.has(vectorKey(point)) || this.isEffectivelySolidCell(room, point.x, point.y),
     });
@@ -17049,20 +17050,19 @@ export class SnakeGame implements QuestRuntime {
       this.scheduleActorTravelRetry(actor.id, nowMs, 'coarse-route-unreachable');
       return 0;
     }
-    if (
-      from === goal.roomId &&
-      (!goal.targetPosition ||
-        (actor.presence?.position.x === goal.targetPosition.x &&
-          actor.presence.position.y === goal.targetPosition.y)) &&
-      actor.presence?.roomId === from &&
-      actor.activity?.kind ===
-        (goal.kind === 'sleep'
-          ? 'sleeping'
-          : goal.kind === 'work'
-            ? this.actorWorkActivityKind(actor)
-            : 'idle')
-    )
+    // Local wandering and conversations need no travel when the room is asleep.
+    if (from === goal.roomId && !goal.targetPosition) {
+      if (goal.kind === 'sleep' || goal.kind === 'work') {
+        const kind = goal.kind === 'sleep' ? 'sleeping' : this.actorWorkActivityKind(actor);
+        if (actor.activity?.kind !== kind)
+          this.actors.setActivity(
+            actor.id,
+            { kind, source: 'schedule', startedAtRoomNumber: roomNumber },
+            'coarse-logical-travel',
+          );
+      }
       return 0;
+    }
     const link = room && actorRoomConnection(room, next);
     const sourceBuilding =
       fromAnchor === next && from !== next ? this.actorTownLayerBuilding(actor, from) : undefined;
@@ -17079,8 +17079,28 @@ export class SnakeGame implements QuestRuntime {
                 actor.presence?.position ?? { x: 2, y: 2 });
     const destination = this.world.peekCachedRoom(next);
     if (destination) position = this.nearestValidActorArrival(destination, position);
+    const moved =
+      next !== from ||
+      actor.presence?.position.x !== position.x ||
+      actor.presence?.position.y !== position.y;
+    const kind =
+      arrived && goal.kind === 'work'
+        ? this.actorWorkActivityKind(actor)
+        : arrived && goal.kind === 'sleep'
+          ? 'sleeping'
+          : arrived
+            ? 'idle'
+            : 'walking';
+    if (!moved && actor.activity?.kind === kind) return 0;
+    // Commit each coarse step once so indexes never expose a new room with stale activity.
+    const logical = this.isUnloadedTownRoom(actor, next);
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
+      currentRoomId: next,
+      presence: logical
+        ? undefined
+        : createActorPresence({ roomId: next, position, anchor: position, materialized: false }),
+      activity: { kind, source: 'schedule', startedAtRoomNumber: roomNumber },
       flags: {
         ...current.flags,
         actorTravelNextAtMs: nowMs + 5000,
@@ -17089,33 +17109,6 @@ export class SnakeGame implements QuestRuntime {
         actorTravelRetryReason: undefined,
       },
     }));
-    const moved =
-      next !== from ||
-      actor.presence?.position.x !== position.x ||
-      actor.presence?.position.y !== position.y;
-    if (this.isUnloadedTownRoom(actor, next)) this.moveActorToLogicalRoom(actor.id, next);
-    else if (moved || actor.presence?.materialized)
-      this.actors.setPresence(
-        actor.id,
-        createActorPresence({ roomId: next, position, anchor: position, materialized: false }),
-        'coarse-logical-travel',
-      );
-    this.actors.setActivity(
-      actor.id,
-      {
-        kind:
-          arrived && goal.kind === 'work'
-            ? this.actorWorkActivityKind(actor)
-            : arrived && goal.kind === 'sleep'
-              ? 'sleeping'
-              : arrived
-                ? 'idle'
-                : 'walking',
-        source: 'schedule',
-        startedAtRoomNumber: roomNumber,
-      },
-      'coarse-logical-travel',
-    );
     if (destination && occupied.has(next)) this.actorMaterializationDirtyRooms.add(next);
     return moved ? 1 : 0;
   }
