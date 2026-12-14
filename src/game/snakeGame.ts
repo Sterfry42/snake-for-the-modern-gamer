@@ -26912,6 +26912,8 @@ export class SnakeGame implements QuestRuntime {
         );
       return true;
     }
+    if (bullet.magic === 'firebolt' && attribution === 'player')
+      return this.hitFireboltActor(roomId, position);
     if (!bullet.flight) {
       return (
         attribution === 'player' &&
@@ -28522,6 +28524,26 @@ export class SnakeGame implements QuestRuntime {
     return { defeated, affected };
   }
 
+  private hitFireboltActor(roomId: string, position: Vector2Like): boolean {
+    const actor = this.actors
+      .getActorsInRoom(roomId)
+      .find(
+        (entry) =>
+          entry.presence?.materialized &&
+          entry.presence.roomId === roomId &&
+          entry.presence.position.x === position.x &&
+          entry.presence.position.y === position.y &&
+          actorIsHostileToPlayer(entry, this.localPlayerId),
+      );
+    if (!actor || this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id))
+      return false;
+    return this.applyCombatDamage({
+      target: { kind: 'enemy', id: actor.id, actorId: actor.id, roomId, position },
+      hearts: 1,
+      source: 'spell',
+    }).hit;
+  }
+
   castFirebolt(): { fired: boolean; directHit: boolean } {
     const head = this.snake.bodySegments[0];
     if (!head) {
@@ -28543,29 +28565,9 @@ export class SnakeGame implements QuestRuntime {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: hit.hit };
     }
-    if (tile && tile !== '#' && tile !== '%') {
-      const actor = this.actors
-        .getActorsInRoom(roomId)
-        .find(
-          (entry) =>
-            entry.presence?.materialized &&
-            entry.presence.roomId === roomId &&
-            entry.presence.position.x === adjacent.x &&
-            entry.presence.position.y === adjacent.y &&
-            actorIsHostileToPlayer(entry, this.localPlayerId),
-        );
-      if (
-        actor &&
-        !this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id)
-      ) {
-        const hit = this.applyCombatDamage({
-          target: { kind: 'enemy', id: actor.id, actorId: actor.id, roomId, position: adjacent },
-          hearts: 1,
-          source: 'spell',
-        });
-        this.recordArcanePresentation('firebolt', undefined, direction);
-        return { fired: true, directHit: hit.hit };
-      }
+    if (tile && tile !== '#' && tile !== '%' && this.hitFireboltActor(roomId, adjacent)) {
+      this.recordArcanePresentation('firebolt', undefined, direction);
+      return { fired: true, directHit: true };
     }
     const before = this.enemies.getEnemiesInRoom(roomId);
     const beforeIds = new Set(before.map((enemy) => enemy.id));
@@ -31199,6 +31201,7 @@ export class SnakeGame implements QuestRuntime {
       'wards.contracts',
       'wards.usage',
       'followers.active',
+      'npc.travelCompanion',
       'relationships.states',
       'relationships.lastEncountered',
       'skills.ranks',
