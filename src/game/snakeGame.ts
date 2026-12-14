@@ -30288,6 +30288,8 @@ export class SnakeGame implements QuestRuntime {
       this.materializeActorsForRoom(currentRoom);
       this.respawnMissingStagedBossesAfterLoad();
       this.restoreRngState(data.rngState);
+      // Restoring a position must never immediately drive the player into a hazard.
+      this.setFlag('traversal.manualResumePending', true);
 
       return true;
     } catch (error) {
@@ -30607,13 +30609,32 @@ export class SnakeGame implements QuestRuntime {
     return center;
   }
 
+  /** Resolve a local quest-giver room to its containing world coordinate. */
+  private getQuestWorldOrigin(roomId: string): NonNullable<ReturnType<typeof parseCoordinateRoomId>> {
+    const visited = new Set<string>();
+    let current = roomId;
+    while (!visited.has(current)) {
+      visited.add(current);
+      const coordinate = parseCoordinateRoomId(current);
+      if (coordinate) return coordinate;
+      const parent =
+        this.world.peekCachedRoom(current)?.layer?.parentRoomId ??
+        this.world.getLayerInstance(current)?.parentRoomId ??
+        this.world.getLayerEntranceByLayerId(current)?.parentRoomId ??
+        /^cave:(-?\d+,-?\d+,-?\d+):/.exec(current)?.[1];
+      if (!parent) break;
+      current = parent;
+    }
+    throw new Error(`Cannot resolve quest world origin: ${roomId}`);
+  }
+
   private pickOffsetRoom(
     originRoomId: string,
     minDistance: number,
     maxDistance: number,
     salt: number,
   ): string {
-    const [x = 0, y = 0, z = 0] = originRoomId.split(',').map(Number);
+    const { x, y, z } = this.getQuestWorldOrigin(originRoomId);
     const distance =
       minDistance + Math.floor(this._rng() * Math.max(1, maxDistance - minDistance + 1));
     const variants = [
@@ -30661,7 +30682,7 @@ export class SnakeGame implements QuestRuntime {
     minRadius: number,
     maxRadius: number,
   ): string[] {
-    const [x = 0, y = 0, z = 0] = originRoomId.split(',').map(Number);
+    const { x, y, z } = this.getQuestWorldOrigin(originRoomId);
     const candidates: string[] = [];
     for (let dy = -maxRadius; dy <= maxRadius; dy += 1) {
       for (let dx = -maxRadius; dx <= maxRadius; dx += 1) {
@@ -30699,11 +30720,7 @@ export class SnakeGame implements QuestRuntime {
       return null;
     }
     const roomId = this.snake.currentRoomId;
-    const [roomX = 0, roomY = 0] = roomId.split(',').map(Number);
-    const local = {
-      x: head.x - roomX * this.config.grid.cols,
-      y: head.y - roomY * this.config.grid.rows,
-    };
+    const local = this.worldToLocalInRoom(roomId, head);
     return (
       this.getQuestRoomActors(roomId).find(
         (actor) => Math.abs(local.x - actor.x) + Math.abs(local.y - actor.y) <= 1,
@@ -30717,11 +30734,7 @@ export class SnakeGame implements QuestRuntime {
       return null;
     }
     const roomId = this.snake.currentRoomId;
-    const [roomX = 0, roomY = 0] = roomId.split(',').map(Number);
-    const local = {
-      x: head.x - roomX * this.config.grid.cols,
-      y: head.y - roomY * this.config.grid.rows,
-    };
+    const local = this.worldToLocalInRoom(roomId, head);
     return (
       this.getQuestRoomActors(roomId).find((actor) => actor.x === local.x && actor.y === local.y) ??
       null
