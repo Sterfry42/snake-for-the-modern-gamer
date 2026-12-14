@@ -430,7 +430,9 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
       priority:
         entry.worldEventTypes || entry.memoryTags
           ? entry.priority
-          : entry.tags.includes('guard')
+          : entry.tags.includes('contextual')
+            ? 48
+            : entry.tags.includes('guard')
             ? 48
             : entry.roles || entry.villageArchetypes || entry.activityKinds
               ? 10
@@ -513,7 +515,9 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   } else if (guardLore && recent.length === 0 && !global.includes(guardLore.id)) {
     selected = guardLore;
   } else {
-    selected = selectDiverseVoice(valid, {
+    const contextual = valid.filter((line) => (line.activityKinds || line.biomeIds || line.villageArchetypes || line.personalityTags) && !recent.includes(line.id) && !sharedText.includes(key(line)));
+    selected = contextual.length && random() < 0.65 ? ranked(contextual) : undefined;
+    selected ??= selectDiverseVoice(valid, {
       group: actorVoiceGroup,
       text: (line) => i18n.getActorVoice(line.id, 'line') ?? line.text,
       score,
@@ -542,6 +546,7 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
+  if (!context.civic && !context.villageArchetype && /\b(?:this|our|the) town\b/i.test(line.text)) return false;
   if (line.species && !line.species.includes(actor.species)) return false;
   if (line.biomeIds && !line.biomeIds.includes(context.biomeId)) return false;
   if (
