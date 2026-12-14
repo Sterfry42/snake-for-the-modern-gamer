@@ -2179,6 +2179,11 @@ export default class SnakeScene extends Phaser.Scene {
           '#ff6b6b',
         );
       return result;
+    } catch (error) {
+      console.error('Actor interaction failed:', error);
+      const reason = 'Interaction failed. You can retry or leave.';
+      this.showQuestHintPopup(reason, '#ff6b6b');
+      return { ok: false, reason };
     } finally {
       this.actorIntentPending = false;
     }
@@ -23765,9 +23770,12 @@ export default class SnakeScene extends Phaser.Scene {
                 }
               },
               onReject: async () => {
-                const rejected = await this.actorIntent('reject-quest');
-                if (rejected.ok) {
-                  this.juice.questRejected();
+                if (this.actorIntentPending) return;
+                try {
+                  const rejected = await this.actorIntent('reject-quest');
+                  if (rejected.ok) this.juice.questRejected();
+                } finally {
+                  // A stale or failed offer must never trap the player in dialogue.
                   this.closeQuestPopup();
                 }
               },
