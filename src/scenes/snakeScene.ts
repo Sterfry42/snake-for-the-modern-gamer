@@ -23689,7 +23689,7 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const bark = begun.actorOutcome?.bark;
     const conversationPortraitId = bark?.portraitId ?? profile.portraitId;
-    if (!skipBark) {
+    if (!skipBark && bark?.text.trim() !== '') {
       this.setChoicePopupVisible(false);
       this.showQuestDialogue(
         profile.displayName,
