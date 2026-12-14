@@ -106,6 +106,9 @@ export class AuthoritativeVehicles {
 
   input(throttle: number, steering: number): CommandResult {
     if (!this.active) return { ok: false, reason: 'You are not driving.' };
+    if (throttle !== 0 || steering !== 0) {
+      this.game.setFlag('traversal.manualResumePending', undefined);
+    }
     this.driver.input = { throttle, steering };
     return { ok: true };
   }
@@ -137,7 +140,7 @@ export class AuthoritativeVehicles {
 
   step(deltaMs: number, held: boolean, onApple?: VehicleAppleListener): void {
     const car = this.active;
-    if (!car) return;
+    if (!car || this.game.getFlag('traversal.manualResumePending')) return;
     const runtime = this.driver;
     const now = Number(this.game.getFlag<number>('timeMs') ?? 0);
     if (held) {
