@@ -16044,7 +16044,7 @@ export class SnakeGame implements QuestRuntime {
     if (destination) position = this.nearestValidActorArrival(destination, position);
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
-      flags: { ...current.flags, actorTravelNextAtMs: nowMs + 5000 },
+      flags: { ...current.flags, actorTravelNextAtMs: nowMs + 5000, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined },
     }));
     const moved =
       next !== from ||
@@ -16439,6 +16439,9 @@ export class SnakeGame implements QuestRuntime {
       flags: {
         ...current.flags,
         actorTravelNextAtMs: nowMs + ACTOR_TRAVEL_MOVE_COOLDOWN_MS,
+        actorTravelRetryKey: undefined,
+        actorTravelRetryCount: undefined,
+        actorTravelRetryReason: undefined,
       },
     }));
     this.actors.setPresence(
@@ -28680,6 +28683,7 @@ export class SnakeGame implements QuestRuntime {
         recentEvents,
         roomsVisited: this.getRoomsVisitedCount(),
         civic: this.getActorCivicConversationContext(actor),
+        inTown: Boolean(room.town || room.layer?.kind === 'townInterior'),
         villageArchetype: villageArchetypeAt(
           room.village,
           actor.presence?.roomId === room.id ? actor.presence.position : undefined,
