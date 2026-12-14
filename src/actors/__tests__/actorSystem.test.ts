@@ -28,6 +28,19 @@ function resolvedAtmosphere(dayPhase: DayPhase, globalWeather: GlobalWeather = '
 }
 
 describe('ActorSystem', () => {
+  it('prioritizes loaded schedules and drains distant dirty work across ticks', () => {
+    const actors = new ActorSystem();
+    for (let i = 0; i < 80; i++) actors.registry.ensureAnimalActor({ animalId: `rabbit-${i}`, animalType: 'rabbit', animalName: 'Rabbit', roomId: '5,0,0' });
+    const local = actors.registry.ensureAnimalActor({ animalId: 'local-rabbit', animalType: 'rabbit', animalName: 'Rabbit', roomId: '0,0,0' });
+    const tick = (nowMs: number) => actors.tick({ nowMs, deltaMs: 100, loadedRoomId: '0,0,0', roomNumber: 1, atmosphere: resolvedAtmosphere('day') });
+    const first = tick(100);
+    expect(actors.getActor(local.id)?.scheduleGoal).toBeDefined();
+    expect(first.schedulesEvaluated).toBe(33);
+    expect(first.schedulesPending).toBe(48);
+    expect(tick(200).schedulesPending).toBe(16);
+    expect(tick(300).schedulesPending).toBe(0);
+  });
+
   it('creates stable town resident actors and room indexes', () => {
     const actors = new ActorSystem();
     const actor = actors.registry.ensureTownResidentActor({
