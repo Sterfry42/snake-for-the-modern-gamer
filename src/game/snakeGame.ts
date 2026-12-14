@@ -24428,6 +24428,7 @@ export class SnakeGame implements QuestRuntime {
     const startingBond = this.getFlag('fellowship.introductions') ? 3 : 1;
     const companion: AnimalCompanion = {
       id: animal.id,
+      actorId: animal.actorId ?? actorIdForAnimal(roomId, animal.id),
       type: animal.type,
       name: definition.name,
       bond: startingBond,
@@ -30179,20 +30180,6 @@ export class SnakeGame implements QuestRuntime {
       }
       this.prepareSavedLayerRoomForLoad();
       const currentRoom = this.world.getRoom(this.snake.currentRoomId);
-      this.animals.ensureAnimals(
-        this.snake.currentRoomId,
-        currentRoom,
-        [],
-        this.getAtmosphereForRoom(currentRoom),
-      );
-      const currentHead = this.snake.bodySegments[0];
-      if (currentHead) {
-        this.animals.restoreTamedAnimals(
-          this.snake.currentRoomId,
-          this.getAnimalCompanionState(),
-          this.worldToLocalInRoom(this.snake.currentRoomId, currentHead),
-        );
-      }
       this.setFlag('save.loadedAchievements', data.achievements);
       this.actors.loadSaveData({
         actors: this.getFlag<ActorSystemSaveData['actors']>('actors.save') ?? {
@@ -30207,6 +30194,50 @@ export class SnakeGame implements QuestRuntime {
           events: [],
         },
       });
+      // Older saves derived pet Actor IDs from the destination room. Preserve
+      // the saved identity, or adopt the matching pet from the last room, and
+      // discard only redundant pet records belonging to that same companion.
+      const savedActors = this.actors.registry.getAll();
+      const companions = this.getAnimalCompanionState().map((companion) => {
+        const matches = savedActors.filter(
+          (actor) =>
+            actor.role === 'pet' &&
+            actor.flags.source === 'animal' &&
+            actor.flags.animalId === companion.id &&
+            actor.flags.animalType === companion.type,
+        );
+        const actorId =
+          companion.actorId ??
+          matches.find((actor) => actor.currentRoomId === currentRoom.id)?.id ??
+          matches[0]?.id ??
+          actorIdForAnimal(currentRoom.id, companion.id);
+        for (const actor of matches) {
+          if (actor.id !== actorId) this.actors.registry.remove(actor.id);
+        }
+        return { ...companion, actorId };
+      });
+      this.setAnimalCompanionState(companions);
+      this.animals.reserveAnimalIds([
+        ...companions.map((companion) => companion.id),
+        ...savedActors.flatMap((actor) =>
+          typeof actor.flags.animalId === 'string' ? [actor.flags.animalId] : [],
+        ),
+      ]);
+      if (getSpawnPolicy(currentRoom).animals === 'allow')
+        this.animals.ensureAnimals(
+          currentRoom.id,
+          currentRoom,
+          [],
+          this.getAtmosphereForRoom(currentRoom),
+        );
+      const currentHead = this.snake.bodySegments[0];
+      if (currentHead) {
+        this.animals.restoreTamedAnimals(
+          currentRoom.id,
+          companions,
+          this.worldToLocalInRoom(currentRoom.id, currentHead),
+        );
+      }
       // Old local saves persisted Actor assignments but not the pursuit flag.
       // Return orphaned local officers to duty instead of leaving them permanently assigned.
       const pursuit = this.getRegionalPursuit();
