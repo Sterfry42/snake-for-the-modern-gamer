@@ -18,6 +18,7 @@ interface ActorPathResult {
 }
 
 export function findActorGridPath(request: ActorPathRequest): ActorPathResult | null {
+  if (!request.goals.length) return null;
   const goalKeys = new Set(request.goals.map((goal) => vectorKey(goal)));
   if (goalKeys.has(vectorKey(request.start))) {
     return { path: [{ ...request.start }], directions: [{ x: 0, y: 0 }] };
@@ -29,23 +30,29 @@ export function findActorGridPath(request: ActorPathRequest): ActorPathResult | 
   const positions = new Map<string, Vector2Like>([
     [vectorKey(request.start), { ...request.start }],
   ]);
-  let visited = 0;
-
-  while (queue.length > 0 && visited < maxNodes) {
-    visited += 1;
-    const current = queue.shift()!;
-    const directions = [...CARDINAL_DIRECTIONS].sort((a, b) => {
-      const aNext = { x: current.x + a.x, y: current.y + a.y };
-      const bNext = { x: current.x + b.x, y: current.y + b.y };
-      return nearestGoalDistance(aNext, request.goals) - nearestGoalDistance(bNext, request.goals);
-    });
-    for (const direction of directions) {
+  // Passability is stable within a search. Check walls once even when
+  // multiple paths reach them, and only rank newly discovered neighbors.
+  const blocked = new Set<string>();
+  for (let index = 0; index < queue.length && index < maxNodes; index++) {
+    const current = queue[index]!;
+    const currentKey = vectorKey(current);
+    const neighbors: Vector2Like[] = [];
+    for (const direction of CARDINAL_DIRECTIONS) {
       const next = { x: current.x + direction.x, y: current.y + direction.y };
       const key = vectorKey(next);
-      if (cameFrom.has(key) || !request.canStandAt(next)) {
+      if (cameFrom.has(key) || blocked.has(key)) continue;
+      if (!request.canStandAt(next)) {
+        blocked.add(key);
         continue;
       }
-      cameFrom.set(key, vectorKey(current));
+      neighbors.push(next);
+    }
+    neighbors.sort(
+      (a, b) => nearestGoalDistance(a, request.goals) - nearestGoalDistance(b, request.goals),
+    );
+    for (const next of neighbors) {
+      const key = vectorKey(next);
+      cameFrom.set(key, currentKey);
       positions.set(key, next);
       if (goalKeys.has(key)) {
         return buildPath(key, cameFrom, positions);
@@ -80,5 +87,7 @@ function buildPath(
 }
 
 function nearestGoalDistance(position: Vector2Like, goals: readonly Vector2Like[]): number {
-  return Math.min(...goals.map((goal) => manhattanDistance(position, goal)));
+  let best = Infinity;
+  for (const goal of goals) best = Math.min(best, manhattanDistance(position, goal));
+  return best;
 }

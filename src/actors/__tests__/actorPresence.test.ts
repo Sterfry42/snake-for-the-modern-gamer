@@ -350,6 +350,22 @@ describe('actor presence simulation', () => {
     });
   });
 
+  it('checks blocked tiles only once per path search and skips empty destinations', () => {
+    const checked = new Set<string>();
+    const canStandAt = ({ x, y }: { x: number; y: number }) => {
+      const key = `${x},${y}`;
+      expect(checked.has(key)).toBe(false);
+      checked.add(key);
+      return x >= 0 && y >= 0 && x <= 2 && y <= 2 && key !== '1,1';
+    };
+    const start = { x: 0, y: 0 };
+    expect(findActorGridPath({ start, goals: [], canStandAt })).toBeNull();
+    expect(checked.size).toBe(0);
+    const route = findActorGridPath({ start, goals: [{ x: 2, y: 2 }], canStandAt });
+    expect(route?.directions).toHaveLength(4);
+    expect(checked.has('1,1')).toBe(true);
+  });
+
   it('finds a reusable grid path around blocking tiles', () => {
     const blocked = new Set(['1,0', '1,1']);
     const path = findActorGridPath({
