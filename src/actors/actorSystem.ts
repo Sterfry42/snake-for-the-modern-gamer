@@ -304,7 +304,7 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere }, actors.map((actor) => actor.id), 0);
+    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere }, actors.filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === room.id).map((actor) => actor.id), 0);
     return actors;
   }
 
@@ -348,7 +348,7 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere }, actors.map((actor) => actor.id), 0);
+    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere }, actors.filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === roomId).map((actor) => actor.id), 0);
     return actors;
   }
 
@@ -725,6 +725,7 @@ export class ActorSystem {
               ...current,
               scheduleGoal: goal,
               goal: goalChanged ? goal : current.goal,
+              flags: goalChanged && current.flags.actorTravelRetryKey ? { ...current.flags, actorTravelNextAtMs: undefined, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined } : current.flags,
             }))
           : actor;
       if (scheduled && scheduleChanged) {
