@@ -102,6 +102,9 @@ export interface ActorTickMetrics extends Required<ActorTickWorkMetrics> {
   activeActors: number;
   loadedRoomActors: number;
   schedulesEvaluated: number;
+  schedulesPending: number;
+  scheduleDurationMs: number;
+  offscreenDurationMs: number;
   registryMutations: number;
   tickCount: number;
 }
@@ -301,7 +304,7 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere });
+    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere }, actors.map((actor) => actor.id), 0);
     return actors;
   }
 
@@ -345,7 +348,7 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere });
+    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere }, actors.map((actor) => actor.id), 0);
     return actors;
   }
 
@@ -623,10 +626,12 @@ export class ActorSystem {
       this.lastScheduleDayPhase = dayPhase;
       this.markSchedulesDirty();
     }
+    const scheduleStarted = performance.now();
     const schedulesEvaluated = this.processDirtySchedules({
       roomNumber: context.roomNumber,
       atmosphere: context.atmosphere,
-    });
+    }, this.registry.getByRoom(context.loadedRoomId).map((actor) => actor.id), 32);
+    const scheduleDurationMs = performance.now() - scheduleStarted;
     if (context.atmosphere) {
       this.applyEnvironmentReactions(
         {
@@ -643,7 +648,9 @@ export class ActorSystem {
     const loadedWork = context.processLoadedActors?.() ?? {};
     const factionInteractions = this.resolveFactionConflicts(context.loadedRoomId);
     const combatInteractions = (loadedWork.combatInteractions ?? 0) + factionInteractions;
+    const offscreenStarted = performance.now();
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
+    const offscreenDurationMs = performance.now() - offscreenStarted;
     this.expireSpeech(context.nowMs, context.roomNumber);
     this.registry.pruneDisposableDeadActors();
     const loadedRoomActors = this.registry.getRoomActorCount(context.loadedRoomId);
@@ -654,6 +661,9 @@ export class ActorSystem {
       loadedRoomActors,
       brainsProcessed: loadedWork.brainsProcessed ?? loadedRoomActors,
       schedulesEvaluated,
+      schedulesPending: this.scheduleDirtyActors.size,
+      scheduleDurationMs,
+      offscreenDurationMs,
       pathsRequested: loadedWork.pathsRequested ?? 0,
       actorsMoved: (loadedWork.actorsMoved ?? 0) + offscreenMoves,
       conversationsProcessed: loadedWork.conversationsProcessed ?? 0,
@@ -674,10 +684,16 @@ export class ActorSystem {
     return this.tickCount;
   }
 
-  private processDirtySchedules(updateContext: ActorScheduleUpdateContext): number {
+  private processDirtySchedules(updateContext: ActorScheduleUpdateContext, immediate: readonly string[] = [], budget = Infinity): number {
     let evaluated = 0;
-    const dirtyActorIds = [...this.scheduleDirtyActors];
-    this.scheduleDirtyActors.clear();
+    const dirtyActorIds = immediate.filter((id) => this.scheduleDirtyActors.delete(id));
+    let queued = 0;
+    for (const id of this.scheduleDirtyActors) {
+      if (queued >= budget) break;
+      dirtyActorIds.push(id);
+      this.scheduleDirtyActors.delete(id);
+      queued++;
+    }
     for (const actorId of dirtyActorIds) {
       const actor = this.registry.get(actorId);
       if (!actor?.schedule) {
