@@ -2,6 +2,8 @@ import type { AnimalType } from './types.js';
 
 export interface AnimalCompanion {
   id: string;
+  /** Persistent Actor identity, independent of the room the companion follows into. */
+  actorId?: string;
   type: AnimalType;
   name: string;
   bond: number;
@@ -25,6 +27,7 @@ export function normalizeAnimalCompanions(value: unknown): AnimalCompanion[] {
     )
     .map((entry) => ({
       id: String(entry.id ?? ''),
+      ...(typeof entry.actorId === 'string' && entry.actorId ? { actorId: entry.actorId } : {}),
       type: String(entry.type ?? 'fox') as AnimalType,
       name: String(entry.name ?? 'Companion'),
       bond: Math.max(1, Math.floor(Number(entry.bond) || 1)),
