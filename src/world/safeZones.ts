@@ -54,6 +54,9 @@ const TOWN_PERIMETER_SPAWNS: SpawnPolicy = {
 };
 
 function getZoneRules(room: RoomSnapshot, localPosition?: Vector2Like): ZoneRules {
+  if (room.cave?.templateId === 'undergroundRacetrack') {
+    return { collision: null, spawning: TOWN_PERIMETER_SPAWNS };
+  }
   if (room.id === HOME_ROOM_ID) {
     return {
       collision: STANDARD_SAFE_ZONE_RULES,
