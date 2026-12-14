@@ -357,6 +357,56 @@ export class ActorRegistry {
     const incoming = createActorFromAnimal(args, definition);
     const existing = this.actors.get(incoming.id);
     if (!existing && this.deadActorIds.has(incoming.id)) return deadTombstoneActor(incoming);
+    // The AnimalManager owns the follower's physical movement. A pet must not
+    // retain wildlife travel, predator behavior, or an old room assignment.
+    if (args.isTamed) {
+      if (
+        existing &&
+        existing.kind === 'follower' &&
+        existing.role === 'pet' &&
+        existing.currentRoomId === args.roomId &&
+        existing.health?.current === incoming.health?.current &&
+        existing.health?.max === incoming.health?.max &&
+        existing.health?.state === incoming.health?.state &&
+        !existing.schedule &&
+        !existing.goal &&
+        !existing.presence &&
+        existing.brainId === 'none'
+      ) return existing;
+      const pet: Actor = {
+        ...(existing ? mergeActor(existing, incoming) : incoming),
+        currentRoomId: args.roomId,
+        presence: undefined,
+        schedule: undefined,
+        scheduleGoal: undefined,
+        goal: undefined,
+        goalStack: undefined,
+        brainId: 'none',
+        combat: undefined,
+        hostility: 'neutral',
+        playerHostility: undefined,
+        targetedThreat: undefined,
+        activity: { kind: 'idle', source: 'system' },
+      };
+      return existing ? (this.update(existing.id, () => pet) ?? pet) : this.upsert(pet);
+    }
+    if (existing?.kind === 'follower') {
+      return this.update(existing.id, () => ({
+        ...mergeActor(existing, incoming),
+        currentRoomId: args.roomId,
+        presence: undefined,
+        schedule: incoming.schedule,
+        scheduleGoal: undefined,
+        goal: incoming.goal,
+        goalStack: undefined,
+        brainId: incoming.brainId,
+        combat: incoming.combat,
+        hostility: incoming.hostility,
+        playerHostility: undefined,
+        targetedThreat: undefined,
+        activity: incoming.activity,
+      })) ?? incoming;
+    }
     if (
       existing &&
       existing.health?.current === incoming.health?.current &&
