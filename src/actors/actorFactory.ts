@@ -190,6 +190,12 @@ export function createBaseActor(args: {
   createdAtRoomNumber?: number;
 }): Actor {
   const personality = args.personality ?? [];
+  const humanoid =
+    args.species === 'human' || args.species === 'goblin' || args.species === 'moleman';
+  const carryPotion =
+    humanoid &&
+    args.health?.state !== 'dead' &&
+    stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
   return {
     id: args.id,
     kind: args.kind,
@@ -211,6 +217,7 @@ export function createBaseActor(args: {
     opinions: {},
     relationships: [],
     memory: [],
+    ...(carryPotion ? { inventory: { 'healing-potion': 1 } } : {}),
     health: args.health,
     combat: args.combat,
     hostility: args.hostility,
@@ -382,6 +389,7 @@ export function createActorFromTownResident(args: EnsureTownResidentActorArgs): 
     : species === 'human'
       ? [CIVILIAN_FIREARM]
       : [CIVILIAN_FIREARM, STANDARD_SWORD];
+  if (role === 'bandit') weapons.splice(0, weapons.length, BANDIT_FIREARM, STANDARD_SWORD);
   return createBaseActor({
     id: actorId,
     kind,
@@ -621,17 +629,29 @@ export function createActorFromRelationship(args: EnsureRelationshipActorArgs): 
     currentRoomId: args.homeRoomId,
     homeRoomId: args.homeRoomId,
     portraitId: args.portraitId,
-    hostility: args.stage === 'hostile' || args.stage === 'murderous' ? 'hostile' : 'neutral',
-    playerHostility:
-      args.stage === 'hostile' || args.stage === 'murderous'
-        ? {
-            state: 'hostile',
-            reason: 'relationship-stage-hostile',
-            startedAtRoomNumber: args.createdAtRoomNumber,
-          }
-        : undefined,
+    health: {
+      current: args.stage === 'dead' ? 0 : 3,
+      max: 3,
+      state: args.stage === 'dead' ? 'dead' : 'healthy',
+    },
+    combat: {
+      armed: true,
+      ranged: true,
+      melee: false,
+      canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM],
+      surrenderChance: 0.2,
+    },
+    hostility: args.stage === 'dead' ? 'dead' : 'neutral',
     brainId: 'romance',
-    flags: { source: 'relationship', relationshipId: args.relationshipId, stage: args.stage },
+    flags: {
+      source: 'relationship',
+      relationshipId: args.relationshipId,
+      stage: args.stage,
+      relationshipStage: args.stage,
+      romanceCandidate: true,
+      ...(args.stage === 'dead' ? { dead: true } : {}),
+    },
     createdAtRoomNumber: args.createdAtRoomNumber,
   });
 }
@@ -675,11 +695,20 @@ export function createActorFromWanderer(args: EnsureWandererActorArgs): Actor {
   return createBaseActor({
     id: args.actorId ?? actorIdForWanderer(args.encounterId),
     kind: 'wanderer',
-    role: 'wanderingCounterpart',
-    species: 'human',
+    role: args.role ?? 'wanderingCounterpart',
+    species: args.species ?? 'human',
     thickness: 'thick',
     displayName: args.displayName,
-    personality: ['sharp', 'lonely'],
+    personality: args.personality ?? ['sharp', 'lonely'],
+    health: { current: args.wounded ? 1 : 3, max: 3, state: args.wounded ? 'wounded' : 'healthy' },
+    combat: {
+      armed: true,
+      ranged: true,
+      melee: false,
+      canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM],
+      surrenderChance: 0.2,
+    },
     currentRoomId: args.roomId,
     portraitId: args.portraitId,
     brainId: 'resident',

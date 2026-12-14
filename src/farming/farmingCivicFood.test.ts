@@ -52,6 +52,7 @@ describe('municipal farming follows the actual office holder', () => {
         ...runtime,
         civic: { ...runtime.civic, mayor: { kind: 'player', playerId: id } },
       });
+    const existingBeds = game.getFarmCells(room.id).length;
     game.getInventory().addItem('farm-hoe');
     game.getInventory().addItem('seed-radish');
     elect('other-town-mayor');
@@ -60,10 +61,14 @@ describe('municipal farming follows the actual office holder', () => {
     const tilled = game.performFarmAction({ action: 'till' });
     expect(tilled.ok, tilled.message).toBe(true);
     expect(game.performFarmAction({ action: 'plant', seedItemId: 'seed-radish' }).ok).toBe(true);
-    const crop = game.getFarmCells()[0]!.crop!.instanceId;
+    const crop = game.getFarmCells().find((cell) => cell.x === target.x && cell.y === target.y)!
+      .crop!.instanceId;
     elect('successor');
     expect(game.performFarmAction({ action: 'water' }).ok).toBe(false);
-    expect(game.getFarmCells()[0]!.crop!.instanceId).toBe(crop);
+    expect(
+      game.getFarmCells().find((cell) => cell.x === target.x && cell.y === target.y)!.crop!
+        .instanceId,
+    ).toBe(crop);
     expect(game.designateMunicipalFarm().ok).toBe(false);
     elect(playerId);
     expect(game.designateMunicipalFarm().ok).toBe(true);
@@ -74,7 +79,7 @@ describe('municipal farming follows the actual office holder', () => {
     game.placeSnakeBodyAtLocal(hall.room.id, hall.entrance, { x: 1, y: 0 });
     elect(playerId);
     expect(game.performFarmAction({ action: 'till' }).ok).toBe(false);
-    expect(game.getFarmCells(room.id)).toHaveLength(1);
+    expect(game.getFarmCells(room.id)).toHaveLength(existingBeds + 1);
   });
 
   it('never grants inherited object properties as permissions', () => {

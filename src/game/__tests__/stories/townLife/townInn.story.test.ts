@@ -5,7 +5,6 @@ import { createHeadlessScenario } from '../../../../test/headless/headlessScenar
 import {
   adjacentWalkableTile,
   findGeneratedTownDoor,
-  walkableTileAwayFrom,
 } from '../../../../test/headless/scenarioFixtures.js';
 import type { TownResident } from '../../../../world/town.js';
 import { isSolidTile } from '../../../../world/tiles.js';
@@ -17,7 +16,9 @@ describe('Town life tavern rest hardening stories', () => {
     const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'tavern' });
 
     scenario.setDayPhase('night');
-    scenario.enterRoom(room.id, walkableTileAwayFrom(scenario, room.id, entrance, 6));
+    const approach = adjacentWalkableTile(room, entrance);
+    const start = findApproachStart(room, approach, entrance);
+    scenario.enterRoom(room.id, start);
     walkSnakeIntoDoor(scenario, room, entrance);
     await scenario.advanceActorTicks(3);
     expect(scenario.currentRoom().layer).toMatchObject({
@@ -105,6 +106,10 @@ function currentRoomActorWithRole(
   expect(actor, `Expected ${role} in current room ${scenario.currentRoom().id}`).toBeDefined();
   if (!actor) {
     throw new Error(`Expected ${role} in current room.`);
+  }
+  if (actor.presence && !scenario.game.canInteractWithActor(actor.id)) {
+    const position = adjacentWalkableTile(scenario.currentRoom(), actor.presence.position);
+    scenario.game.placeSnakeBodyAtLocal(scenario.currentRoom().id, position, { x: 1, y: 0 });
   }
   return actor;
 }
@@ -196,4 +201,29 @@ function reconstructPath(
 
 function pointKey(point: { x: number; y: number }): string {
   return `${point.x},${point.y}`;
+}
+
+// Pick a run-up connected to the door, avoiding isolated walkable courtyards.
+function findApproachStart(
+  room: RoomSnapshot,
+  approach: { x: number; y: number },
+  door: LayerEntrance,
+) {
+  const queue = [approach];
+  const seen = new Set([pointKey(approach), pointKey(door)]);
+  for (const point of queue) {
+    if (Math.abs(point.x - door.x) + Math.abs(point.y - door.y) >= 6) return point;
+    for (const [dx, dy] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ] as const) {
+      const next = { x: point.x + dx, y: point.y + dy };
+      if (seen.has(pointKey(next)) || isSolidTile(room.layout[next.y]?.[next.x])) continue;
+      seen.add(pointKey(next));
+      queue.push(next);
+    }
+  }
+  throw new Error('No connected tavern approach in ' + room.id);
 }

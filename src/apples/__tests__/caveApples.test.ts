@@ -84,6 +84,49 @@ describe('cave apples', () => {
     ]);
   });
 
+  it('isolates the snake body from apples in other instanced rooms', () => {
+    const first = caveRoom();
+    const second = { ...caveRoom('interior:test:1'), cave: undefined };
+    const rooms = new Map([
+      [first.id, first],
+      [second.id, second],
+    ]);
+    const world = {
+      getRoom: (id: string) => {
+        const room = rooms.get(id);
+        if (!room) throw new Error(`Unexpected room: ${id}`);
+        return room;
+      },
+      setApple: (id: string, position?: { x: number; y: number }) => {
+        const room = rooms.get(id);
+        if (!room) throw new Error(`Unexpected room: ${id}`);
+        room.apple = position;
+      },
+      hasTreasureAt: () => false,
+    };
+    const apples = new AppleService(
+      defaultGameConfig.apples,
+      defaultGameConfig.grid,
+      world as never,
+      () => 0,
+    );
+    apples.placeApple(first.id, { x: 5, y: 5 }, 'roadRash');
+    apples.placeApple(second.id, { x: 5, y: 5 }, 'roadRash');
+
+    apples.moveApples(
+      [
+        { x: 6, y: 5 },
+        { x: 4, y: 5 },
+        { x: 5, y: 6 },
+        { x: 5, y: 4 },
+      ],
+      first.id,
+    );
+
+    expect(apples.getSnapshot(first.id)?.position).toEqual({ x: 5, y: 5 });
+    expect(apples.getSnapshot(second.id)?.position).toEqual({ x: 6, y: 5 });
+  });
+
   it('moves road rash apples every step and pays a hot-catch bonus', () => {
     const room = caveRoom();
     const rooms = new Map([[room.id, room]]);

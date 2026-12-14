@@ -64,6 +64,7 @@ export const PROFESSION_QUEST_IDS = new Set([
   ...Object.values(PROFESSION_QUESTS).flat(),
   'bird-watcher',
   'archaeology.museum-curator',
+  'goblin-ledger-debt',
   'farm-helping-hand',
   'farm-first-harvest',
   'farm-harvest-order',

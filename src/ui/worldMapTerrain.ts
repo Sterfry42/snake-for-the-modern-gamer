@@ -1,6 +1,7 @@
 import { hslToHex } from '../config/palette.js';
 import { getBiomeDefinition } from '../world/biomes.js';
 import { isSolidTile, tileHasTag } from '../world/tiles.js';
+import { ruinSiteAt } from '../world/ruins.js';
 import type { RoomSnapshot } from '../world/types.js';
 
 export const ATLAS_STRIDE = 4;
@@ -43,7 +44,8 @@ export function summarizeAtlasTerrain(room: RoomSnapshot): AtlasTerrain {
           else if (tile === 'O') bridge += 1;
           else if (
             tileHasTag(tile, 'structure') ||
-            ((room.town || room.village) && isSolidTile(tile))
+            ((room.town || room.village || room.ruinedTown || ruinSiteAt(room, x + dx, y + dy)) &&
+              isSolidTile(tile))
           )
             structure += 1;
           else if (isSolidTile(tile)) rock += 1;

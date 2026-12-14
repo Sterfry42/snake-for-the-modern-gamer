@@ -28,6 +28,37 @@ function resolvedAtmosphere(dayPhase: DayPhase, globalWeather: GlobalWeather = '
 }
 
 describe('ActorSystem', () => {
+  it('prioritizes loaded schedules and drains distant dirty work across ticks', () => {
+    const actors = new ActorSystem();
+    for (let i = 0; i < 80; i++)
+      actors.registry.ensureAnimalActor({
+        animalId: `rabbit-${i}`,
+        animalType: 'rabbit',
+        animalName: 'Rabbit',
+        roomId: '5,0,0',
+      });
+    const local = actors.registry.ensureAnimalActor({
+      animalId: 'local-rabbit',
+      animalType: 'rabbit',
+      animalName: 'Rabbit',
+      roomId: '0,0,0',
+    });
+    const tick = (nowMs: number) =>
+      actors.tick({
+        nowMs,
+        deltaMs: 100,
+        loadedRoomId: '0,0,0',
+        roomNumber: 1,
+        atmosphere: resolvedAtmosphere('day'),
+      });
+    const first = tick(100);
+    expect(actors.getActor(local.id)?.scheduleGoal).toBeDefined();
+    expect(first.schedulesEvaluated).toBe(33);
+    expect(first.schedulesPending).toBe(48);
+    expect(tick(200).schedulesPending).toBe(16);
+    expect(tick(300).schedulesPending).toBe(0);
+  });
+
   it('creates stable town resident actors and room indexes', () => {
     const actors = new ActorSystem();
     const actor = actors.registry.ensureTownResidentActor({
@@ -365,6 +396,62 @@ describe('ActorSystem', () => {
     expect(relationshipActor.flags.relationshipId).toBe('resident:0,0,0:marta');
   });
 
+  it('preserves relationship stage across candidate refreshes and save round trips', () => {
+    const actors = new ActorSystem();
+    const profile = {
+      relationshipId: 'relationship:marta',
+      displayName: 'Marta',
+      species: 'human' as const,
+      homeRoomId: '0,0,0',
+    };
+    const original = actors.registry.ensureRelationshipActor({ ...profile, stage: 'married' });
+    actors.registry.update(original.id, (actor) => ({
+      ...actor,
+      inventory: { apple: 2 },
+    }));
+    const refreshed = actors.registry.ensureRelationshipActor(profile);
+    expect(refreshed.id).toBe(original.id);
+    expect(refreshed.flags.relationshipStage).toBe('married');
+    expect(refreshed.inventory).toEqual({ apple: 2 });
+    const restored = new ActorSystem();
+    restored.loadSaveData(actors.toSaveData());
+    expect(restored.registry.ensureRelationshipActor(profile).flags.relationshipStage).toBe(
+      'married',
+    );
+  });
+
+  it('keeps physical death authoritative over stale relationship refreshes', () => {
+    const actors = new ActorSystem();
+    const profile = {
+      relationshipId: 'relationship:marta',
+      displayName: 'Marta',
+      species: 'human' as const,
+      homeRoomId: '0,0,0',
+    };
+    const original = actors.registry.ensureRelationshipActor({ ...profile, stage: 'crush' });
+    expect(
+      actors.registry.ensureRelationshipActor({ ...profile, stage: 'dead' }).health?.state,
+    ).toBe('healthy');
+    actors.registry.update(original.id, (actor) => ({
+      ...actor,
+      health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
+      hostility: 'dead',
+      flags: { ...actor.flags, dead: true },
+    }));
+    const dead = actors.registry.ensureRelationshipActor(profile);
+    expect(dead.id).toBe(original.id);
+    expect(dead.health?.state).toBe('dead');
+    expect(dead.health?.current).toBe(0);
+    expect(dead.hostility).toBe('dead');
+    expect(dead.flags.dead).toBe(true);
+    const restored = new ActorSystem();
+    restored.loadSaveData(actors.toSaveData());
+    const stale = restored.registry.ensureRelationshipActor({ ...profile, stage: 'crush' });
+    expect(stale.flags.relationshipStage).toBe('dead');
+    expect(stale.health?.state).toBe('dead');
+    expect(stale.hostility).toBe('dead');
+  });
+
   it('maps every relationship species to an actor species without degrading molemen', () => {
     const actors = new ActorSystem();
 
@@ -526,6 +613,98 @@ describe('ActorSystem', () => {
     expect(actors.getActor(witness.id)?.opinions.player?.resentment).toBeGreaterThan(0);
   });
 
+  it('rewards defensive eating without inventing witness resentment', () => {
+    const actors = new ActorSystem();
+    const target = actors.registry.ensureEnemyActor({
+      enemyId: 'raider',
+      roomId: '0,0,0',
+      name: 'Marlow',
+      encounterKind: 'npc-hostile',
+      currentHearts: 1,
+      maxHearts: 1,
+    });
+    const guard = actors.registry.ensureTownResidentActor({
+      residentId: 'nina',
+      name: 'Nina',
+      role: 'guard',
+      factionId: 'hearthbound-remnant',
+      townId: 'eastmere',
+      currentRoomId: '0,0,0',
+    });
+    actors.emitWorldEvent({
+      type: 'humanoid-eaten',
+      roomId: '0,0,0',
+      targetActorIds: [target.id],
+      witnessActorIds: [guard.id],
+      severity: 65,
+      tags: ['combat', 'humanoid', 'eaten', 'raid', 'defensive-violence'],
+      summary: 'The raider was stopped.',
+    });
+    const witness = actors.getActor(guard.id)!;
+    expect(witness.opinions.player?.trust).toBeGreaterThan(guard.opinions.player?.trust ?? 0);
+    expect(witness.opinions.player?.resentment ?? 0).toBe(guard.opinions.player?.resentment ?? 0);
+    expect(actors.getActor(target.id)?.health?.state).toBe('dead');
+  });
+
+  it('distinguishes a goblin rescued from a bandit from a bandit ally witnessing the same act', () => {
+    const actors = new ActorSystem();
+    const victim = actors.registry.ensureEnemyActor({
+      enemyId: 'raider',
+      roomId: '0,0,0',
+      encounterKind: 'npc-hostile',
+      currentHearts: 1,
+    });
+    const goblin = actors.registry.ensureTownResidentActor({
+      residentId: 'goblin',
+      name: 'Nackle',
+      role: 'guard',
+      factionId: 'goblin-camps',
+      townId: 'camp',
+      currentRoomId: '0,0,0',
+    });
+    const ally = actors.registry.ensureTownResidentActor({
+      residentId: 'ally',
+      name: 'Raider',
+      role: 'bandit',
+      factionId: 'bandits',
+      townId: 'camp',
+      currentRoomId: '0,0,0',
+    });
+    actors.emitWorldEvent({
+      type: 'humanoid-eaten',
+      roomId: '0,0,0',
+      targetActorIds: [victim.id],
+      witnessActorIds: [goblin.id, ally.id],
+      severity: 65,
+      tags: ['combat', 'humanoid', 'eaten', 'defensive-violence'],
+      summary: 'The raider was stopped.',
+    });
+    expect(actors.getActor(goblin.id)?.opinions.player?.trust).toBeGreaterThan(0);
+    expect(actors.getActor(goblin.id)?.opinions.player?.resentment ?? 0).toBe(0);
+    expect(actors.getActor(ally.id)?.opinions.player?.resentment).toBeGreaterThan(0);
+  });
+
+  it('does not invent witnesses for an explicitly unwitnessed crime', () => {
+    const actors = new ActorSystem();
+    const guard = actors.registry.ensureTownResidentActor({
+      residentId: 'nina',
+      name: 'Nina',
+      role: 'guard',
+      factionId: 'hearthbound-remnant',
+      townId: 'eastmere',
+      currentRoomId: '0,0,0',
+    });
+    const event = actors.emitWorldEvent({
+      type: 'town-crime',
+      roomId: '0,0,0',
+      severity: 65,
+      tags: ['crime', 'unwitnessed'],
+      summary: 'Unseen assault.',
+    });
+    expect(event.witnessActorIds).toEqual([]);
+    expect(actors.getActor(guard.id)?.memory).toEqual(guard.memory);
+  });
+
   it('turns witnessed town crimes into guard suspicion', () => {
     const actors = new ActorSystem();
     const guard = actors.registry.ensureTownResidentActor({
@@ -586,6 +765,25 @@ describe('ActorSystem', () => {
     expect(actors.getActor(guard.id)?.memory).toHaveLength(1);
   });
 
+  it('preserves a living legacy Enemy ceasefire across repeated shell refreshes', () => {
+    const actors = new ActorSystem();
+    const args = {
+      enemyId: 'bandit-morale',
+      roomId: '0,0,0',
+      encounterKind: 'enemy' as const,
+      currentHearts: 2,
+      maxHearts: 2,
+    };
+    const bandit = actors.registry.ensureEnemyActor(args);
+    actors.setPlayerHostility(bandit.id, 'surrendering', 'witnessed-allied-violence', 1);
+    actors.registry.ensureEnemyActor(args);
+    expect(actors.getActor(bandit.id)?.hostility).toBe('surrendering');
+    expect(actors.getActor(bandit.id)?.playerHostility?.state).toBe('surrendering');
+    actors.setPlayerHostility(bandit.id, 'neutral', 'spared', 2);
+    actors.registry.ensureEnemyActor(args);
+    expect(actors.getActor(bandit.id)?.hostility).toBe('neutral');
+  });
+
   it('keeps dead consumed actors dead across later enemy syncs', () => {
     const actors = new ActorSystem();
     const target = actors.registry.ensureEnemyActor({
@@ -639,6 +837,16 @@ describe('ActorSystem', () => {
       currentRoomId: '0,0,0',
     });
 
+    actors.setPresence(
+      guard.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } }),
+      'fixture-combat-presence',
+    );
+    actors.setPresence(
+      thief.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } }),
+      'fixture-combat-presence',
+    );
     actors.resolveFactionConflicts('0,0,0');
 
     const updatedGuard = actors.getActor(guard.id);
@@ -697,6 +905,16 @@ describe('ActorSystem', () => {
       townId: 'raiders',
       currentRoomId: '0,0,0',
     });
+    actors.setPresence(
+      guard.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 8 } }),
+      'fixture-combat-presence',
+    );
+    actors.setPresence(
+      bandit.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 8 } }),
+      'fixture-combat-presence',
+    );
     actors.resolveFactionConflicts('0,0,0');
     expect(actors.getActor(guard.id)?.goal).toMatchObject({
       kind: 'attackActor',

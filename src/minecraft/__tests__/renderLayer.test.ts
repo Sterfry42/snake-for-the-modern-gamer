@@ -311,17 +311,56 @@ describe('Minecraft render layer world coordinates', () => {
   it('skips fill calls for blocks outside the viewport', () => {
     createdGraphics.length = 0;
     const chunkManager = new ChunkManager();
-    // Head near the room edge: chunk range 3 still loads chunks far past the
-    // 16×16 room, and those tiles must not burn fill calls or paint over
-    // whatever room comes next.
+    // A 16×16 viewport needs exactly one chunk even at its far edge.
     const scene = createRenderScene(15, 15);
     const layer = new MinecraftRenderLayer(scene, chunkManager);
     layer.render(scene, { player: null, creativeMode: false });
 
+    expect(chunkManager.size).toBe(1);
     const rects = createdGraphics[0]!.ops.filter((o) => o.op === 'fillRect');
     expect(rects.length).toBeGreaterThan(0);
     expect(rects.every((o) => (o.x ?? 0) >= 0 && (o.y ?? 0) >= 0)).toBe(true);
     expect(rects.every((o) => (o.x ?? 0) < 16 * 24 && (o.y ?? 0) < 16 * 24)).toBe(true);
+  });
+
+  it('keeps static terrain graphics until a block changes or the room changes', () => {
+    createdGraphics.length = 0;
+    const chunks = new ChunkManager();
+    const scene = createRenderScene(0, 0);
+    const layer = new MinecraftRenderLayer(scene, chunks);
+    layer.render(scene);
+    const terrain = createdGraphics[0]!;
+    terrain.ops.length = 0;
+    layer.setHoveredBlock(2, 2);
+    layer.render(scene);
+    expect(terrain.ops).toEqual([]);
+    expect(createdGraphics[1]!.ops.some((op) => op.op === 'strokeRect')).toBe(true);
+    chunks.removeBlock('0,0,0', 0, 0, 2, 2);
+    layer.render(scene);
+    expect(terrain.ops.some((op) => op.op === 'clear')).toBe(true);
+    terrain.ops.length = 0;
+    layer.render(createOffsetScene(-1, -1, '-1,-1,0'));
+    expect(terrain.ops.some((op) => op.op === 'clear')).toBe(true);
+    terrain.ops.length = 0;
+    layer.clear();
+    terrain.ops.length = 0;
+    layer.render(scene);
+    expect(terrain.ops.some((op) => op.op === 'fillRect')).toBe(true);
+  });
+
+  it('distinguishes a valid negative hover tile from clearing the highlight', () => {
+    createdGraphics.length = 0;
+    const chunks = new ChunkManager();
+    const scene = createOffsetScene(-1, -1, '-1,-1,0');
+    const layer = new MinecraftRenderLayer(scene, chunks);
+    layer.setHoveredBlock(-1, -1);
+    layer.render(scene);
+    const hover = createdGraphics[1]!;
+    expect(hover.ops.some((op) => op.op === 'strokeRect')).toBe(true);
+    hover.ops.length = 0;
+    layer.clearHoveredBlock();
+    layer.render(scene);
+    expect(hover.ops.some((op) => op.op === 'strokeRect')).toBe(false);
   });
 
   it('draws mobs over the terrain in room-local space', () => {

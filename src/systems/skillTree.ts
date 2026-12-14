@@ -557,6 +557,10 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     return this.spellbook.isLoaded(spellId);
   }
 
+  selectSpellForCasting(spellId: string): boolean {
+    return this.spellbook.selectForCasting(spellId);
+  }
+
   getFirstLoadedSpellId(): string | undefined {
     return this.spellbook.getLoadout()[0]?.id;
   }

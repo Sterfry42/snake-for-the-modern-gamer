@@ -1,6 +1,7 @@
 import { summarizeAtlasTerrain, type AtlasTerrain } from './worldMapTerrain.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { roomRoads } from '../world/townRoads.js';
+import { ruinSiteLabel } from '../world/ruins.js';
 import { townPublicPointsOfInterest } from '../world/town.js';
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
@@ -561,6 +562,8 @@ export class WorldMapOverlay {
     const points = [
       ...(room?.terrainFormation ? [room.terrainFormation.kind.replace(/-/g, ' ')] : []),
       ...(room?.town ? [room.town.name, ...townPublicPointsOfInterest(room)] : []),
+      ...(room?.ruinedTown ? ['Ruins of ' + (room.ruinedTown.name ?? 'a town')] : []),
+      ...(room?.ruins ?? []).filter((site) => site.condition !== 'cleared').map(ruinSiteLabel),
       ...(room?.garage && !room.town?.modularPlan ? ['Garage'] : []),
       ...(room?.townRoad ? ['Regional road'] : []),
       ...(room?.village ? ['Village'] : []),

@@ -28,6 +28,8 @@ export function placeArcaneShrine(room: RoomSnapshot, seed: string): ArcaneShrin
     room.layer ||
     room.town ||
     room.townPerimeter ||
+    room.ruinedTown ||
+    room.ruins?.length ||
     room.village ||
     room.goblinCamp ||
     room.wildernessCamp ||

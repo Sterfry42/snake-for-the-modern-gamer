@@ -5,6 +5,8 @@ import type { RoomSnapshot } from '../world/types.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import { isManualMovementArea } from '../world/manualMovementPolicy.js';
 import { isSolidTile } from '../world/tiles.js';
+import { connectionAt } from '../world/roomConnections.js';
+import { isChasmTile } from '../world/chasms.js';
 import {
   queueSnakeDirection,
   finishSnakeDirectionStep,
@@ -500,7 +502,8 @@ export class ClientMovementPredictor {
     if (
       room.cave ||
       room.layer ||
-      room.portals.some((portal) => portal.x === localX && portal.y === localY)
+      connectionAt(room, { x: localX, y: localY }) ||
+      isChasmTile(room, localX, localY)
     )
       return false;
     if (!tile || isSolidTile(tile) || tile === '~' || isManualMovementArea(room, next, this.grid))

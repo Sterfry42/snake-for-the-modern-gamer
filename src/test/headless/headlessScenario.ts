@@ -177,7 +177,10 @@ export class HeadlessScenario {
       atmosphere: { ...this.game.getAtmosphereState(), dayPhase, phaseProgress: 0 },
     });
     expect(loaded).toBe(true);
-    this.game.getActorSystem().markSchedulesDirty();
+    this.game.getActorSystem().applyScheduleGoals({
+      roomNumber: this.game.getFlag<number>('roomsVisited') ?? 0,
+      atmosphere: this.game.getAtmosphereForRoom(),
+    });
   }
 
   async advanceToDayPhase(dayPhase: 'dawn' | 'day' | 'dusk' | 'night'): Promise<void> {

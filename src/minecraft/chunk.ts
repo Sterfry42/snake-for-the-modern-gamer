@@ -37,9 +37,8 @@ function generateTerrainBlock(
   localY: number,
   chunkX: number,
   chunkY: number,
-  roomSeed: number,
+  seed: number,
 ): string {
-  const seed = hashString(`${roomSeed}:${chunkX},${chunkY}`);
   const noise1 = smoothNoise(localX * 0.15 + chunkX * 10, localY * 0.15 + chunkY * 10, seed);
   const noise2 = smoothNoise(localX * 0.08 + chunkX * 20, localY * 0.08 + chunkY * 20, seed + 1000);
 
@@ -98,11 +97,12 @@ function plantTrees(blocks: Map<string, string>, seed: number): void {
 
 export function generateChunk(roomId: string, chunkX: number, chunkY: number): Map<string, string> {
   const seed = chunkSeed(roomId, chunkX, chunkY);
+  const terrainSeed = hashString(`${seed}:${chunkX},${chunkY}`);
   const blocks = new Map<string, string>();
 
   for (let ly = 0; ly < CHUNK_SIZE; ly++) {
     for (let lx = 0; lx < CHUNK_SIZE; lx++) {
-      const type = generateTerrainBlock(lx, ly, chunkX, chunkY, seed);
+      const type = generateTerrainBlock(lx, ly, chunkX, chunkY, terrainSeed);
       blocks.set(`${lx},${ly}`, type);
     }
   }
@@ -115,6 +115,12 @@ export function generateChunk(roomId: string, chunkX: number, chunkY: number): M
 export class ChunkManager {
   private chunks = new Map<string, ChunkState>();
   private accessCounter = 0;
+  private contentRevision = 0;
+
+  /** Generated chunks are deterministic; only content changes invalidate a rendered room. */
+  getContentRevision(): number {
+    return this.contentRevision;
+  }
 
   private toKey(key: ChunkKey): string {
     return `${key.roomId}:${key.chunkX},${key.chunkY}`;
@@ -148,7 +154,7 @@ export class ChunkManager {
 
   unloadChunk(roomId: string, chunkX: number, chunkY: number): void {
     const key = this.toKey({ roomId, chunkX, chunkY });
-    this.chunks.delete(key);
+    if (this.chunks.delete(key)) this.contentRevision++;
   }
 
   getBlock(
@@ -170,36 +176,16 @@ export class ChunkManager {
     localY: number,
     blockType: string,
   ): void {
-    const key = { roomId, chunkX, chunkY };
-    const mapKey = this.toKey(key);
-    const state = this.chunks.get(mapKey);
-
+    const key = this.toKey({ roomId, chunkX, chunkY });
+    this.loadChunk(roomId, chunkX, chunkY);
+    const state = this.chunks.get(key)!;
     const cellKey = `${localX},${localY}`;
-    if (state) {
-      state.blocks.set(cellKey, blockType);
-      state.edits.set(cellKey, blockType);
-      // Re-placing a mined cell lifts its tombstone, or the save/load round
-      // trip would mine it again on the next load.
-      state.removed.delete(cellKey);
-      state.dirty = true;
-    } else {
-      this.unloadChunk(roomId, chunkX, chunkY);
-      const blocks = generateChunk(roomId, chunkX, chunkY);
-      blocks.set(cellKey, blockType);
-      this.chunks.set(mapKey, {
-        key,
-        blocks,
-        edits: new Map([[cellKey, blockType]]),
-        removed: new Set(),
-        dirty: true,
-        loaded: true,
-        lastAccessed: this.nextAccessStamp(),
-      });
-    }
-    const nextState = this.chunks.get(mapKey);
-    if (nextState) {
-      nextState.lastAccessed = this.nextAccessStamp();
-    }
+    if (state.blocks.get(cellKey) === blockType) return;
+    state.blocks.set(cellKey, blockType);
+    state.edits.set(cellKey, blockType);
+    state.removed.delete(cellKey);
+    state.dirty = true;
+    this.contentRevision++;
   }
 
   removeBlock(
@@ -209,21 +195,45 @@ export class ChunkManager {
     localX: number,
     localY: number,
   ): void {
-    const key = { roomId, chunkX, chunkY };
-    const mapKey = this.toKey(key);
-    const state = this.chunks.get(mapKey);
+    const key = this.toKey({ roomId, chunkX, chunkY });
+    this.loadChunk(roomId, chunkX, chunkY);
+    const state = this.chunks.get(key)!;
+    const cellKey = `${localX},${localY}`;
+    if (!state.blocks.delete(cellKey)) return;
+    state.removed.add(cellKey);
+    state.edits.delete(cellKey);
+    state.dirty = true;
+    this.contentRevision++;
+  }
 
-    if (state) {
-      const cellKey = `${localX},${localY}`;
-      // Tombstone only cells that actually held a block, so mining empty air
-      // does not grow a save with phantom removals.
-      if (state.blocks.delete(cellKey)) {
-        state.removed.add(cellKey);
+  /** Half-open world-tile viewport. Never materialize off-screen chunks for drawing. */
+  getBlocksInBounds(
+    roomId: string,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+  ): Array<BlockData & { chunkX: number; chunkY: number }> {
+    const result: Array<BlockData & { chunkX: number; chunkY: number }> = [];
+    if (right <= left || bottom <= top) return result;
+    for (let cy = Math.floor(top / CHUNK_SIZE); cy <= Math.floor((bottom - 1) / CHUNK_SIZE); cy++) {
+      for (
+        let cx = Math.floor(left / CHUNK_SIZE);
+        cx <= Math.floor((right - 1) / CHUNK_SIZE);
+        cx++
+      ) {
+        const blocks = this.loadChunk(roomId, cx, cy);
+        const originX = cx * CHUNK_SIZE;
+        const originY = cy * CHUNK_SIZE;
+        for (let y = Math.max(top, originY); y < Math.min(bottom, originY + CHUNK_SIZE); y++) {
+          for (let x = Math.max(left, originX); x < Math.min(right, originX + CHUNK_SIZE); x++) {
+            const type = blocks.get(`${x - originX},${y - originY}`);
+            if (type !== undefined) result.push({ x, y, type, chunkX: cx, chunkY: cy });
+          }
+        }
       }
-      state.edits.delete(cellKey);
-      state.dirty = true;
-      state.lastAccessed = this.nextAccessStamp();
     }
+    return result;
   }
 
   getBlocksInRange(
@@ -310,11 +320,9 @@ export class ChunkManager {
       removed: Array<{ x: number; y: number }>;
     }> = [];
     for (const state of this.chunks.values()) {
-      // Only dirty chunks carry state worth saving. Clean chunks are pure
-      // generated terrain and rebuild identically from (roomId, chunkX,
-      // chunkY) — serializing them bloated every save with hundreds of
-      // terrain cells per chunk. The wise old snake travels light.
-      if (!state.dirty) continue;
+      // A clean/acknowledged edit is still part of the persistent world.
+      // Save actual deltas, never generated terrain.
+      if (!state.edits.size && !state.removed.size) continue;
       const blocks: Array<{ x: number; y: number; blockType: string }> = [];
       for (const [localKey, blockType] of state.edits.entries()) {
         const [lx, ly] = localKey.split(',').map(Number);
@@ -352,6 +360,7 @@ export class ChunkManager {
       removed?: Array<{ x: number; y: number }>;
     }>,
   ): void {
+    if (data.length) this.contentRevision++;
     for (const entry of data) {
       const firstBlock = entry.blocks[0];
       const chunkX = firstBlock ? Math.floor(firstBlock.x / CHUNK_SIZE) : entry.chunkX;
@@ -417,10 +426,11 @@ export class ChunkManager {
 
   clear(): void {
     this.chunks.clear();
+    this.contentRevision++;
   }
 
   destroy(): void {
-    this.chunks.clear();
+    this.clear();
   }
 
   get size(): number {
@@ -432,7 +442,7 @@ export class ChunkManager {
     let oldestAccess = Infinity;
 
     for (const [key, state] of this.chunks) {
-      if (state.dirty) {
+      if (state.dirty || state.edits.size || state.removed.size) {
         continue;
       }
       if (state.lastAccessed < oldestAccess) {

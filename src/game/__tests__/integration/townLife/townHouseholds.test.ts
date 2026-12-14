@@ -178,13 +178,5 @@ function placeSnakeForMovement(
   local: { x: number; y: number },
   direction: { x: number; y: number },
 ): void {
-  const room = scenario.game.getRoom(roomId);
-  const world = room.id.startsWith('layer:') ? local : worldPosition(room, local);
-  const loaded = scenario.game.loadFromSaveData({
-    ...scenario.game.getSaveData(),
-    snakeRoomId: roomId,
-    snakeBody: Array.from({ length: scenario.game.getSnakeLength() }, () => ({ ...world })),
-    snakeDirection: direction,
-  });
-  expect(loaded).toBe(true);
+  scenario.game.placeSnakeBodyAtLocal(roomId, local, direction);
 }

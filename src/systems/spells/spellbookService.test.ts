@@ -40,6 +40,19 @@ describe('spellbook service', () => {
     expect(service.equip('summon-rat-familiar')).toEqual({ ok: false, reason: 'no-capacity' });
   });
 
+  it('selects a second learned spell even at capacity without forgetting the first', () => {
+    const { service } = makeSpellbook(1);
+    service.learn('firebolt');
+    service.learn('healing-glow');
+    expect(service.selectForCasting('healing-glow')).toBe(true);
+    expect(service.getLoadoutIds()).toEqual(['healing-glow']);
+    expect(service.getKnownIds()).toEqual(['firebolt', 'healing-glow']);
+    expect(service.getCurrentSpellId()).toBe('healing-glow');
+    expect(service.selectForCasting('firebolt')).toBe(true);
+    expect(service.selectForCasting('frost-nova')).toBe(false);
+    expect(service.getCurrentSpellId()).toBe('firebolt');
+  });
+
   it('falls back when removing the currently bound spell', () => {
     const { flags, service } = makeSpellbook(2);
     service.learn('arcane-pulse');

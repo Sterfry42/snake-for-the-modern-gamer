@@ -5,6 +5,8 @@ import { getWandererStats } from './wandererStats.js';
 import type { BiomeId } from '../world/biomes.js';
 import { i18n } from '../i18n/i18nManager.js';
 import type { CardId } from '../cards/cardGame.js';
+import type { ActorRole, ActorPersonalityTag } from '../actors/actorTypes.js';
+import type { NpcNameArchetype } from './npcNames.js';
 
 export type WandererEncounterKind = 'duel' | 'quest' | 'flavor';
 export type EncounterZoneTag = 'surface' | 'depths' | 'upper' | 'lower' | 'east' | 'west';
@@ -45,6 +47,18 @@ export interface WandererEncounter {
   rewardScore?: number;
   rewardCardId?: CardId | 'random';
   startsCardGame?: boolean;
+  departure?: 'leave' | 'stay';
+  rewardItemId?: string;
+  priceScore?: number;
+  requestedItemId?: string;
+  procedural?: {
+    archetype: NpcNameArchetype;
+    role: ActorRole;
+    personality: ActorPersonalityTag[];
+    wounded?: boolean;
+  };
+  personalActorId?: string;
+  personalMotive?: 'concern' | 'reunion' | 'revenge-warning' | 'revenge';
 }
 
 export interface WandererEncounterSelectionContext {
@@ -53,6 +67,7 @@ export interface WandererEncounterSelectionContext {
   biomeId: BiomeId;
   excludedIds: ReadonlySet<string>;
   history: ReadonlyMap<string, EncounterHistoryEntry>;
+  recentIds?: readonly string[];
 }
 
 export const WANDERER_ENCOUNTERS: readonly WandererEncounter[] = [
@@ -322,7 +337,13 @@ export function chooseWandererEncounter(
   rng: () => number,
   context: WandererEncounterSelectionContext,
 ): WandererEncounter | null {
-  const allEncounters = [...WANDERER_ENCOUNTERS, ...JADE_PEAK_ENCOUNTERS];
+  const allEncounters = [
+    ...WANDERER_ENCOUNTERS,
+    ...JADE_PEAK_ENCOUNTERS,
+    ...PROVENCE_ENCOUNTERS,
+    ...EVERYDAY_ENCOUNTERS,
+    ...PROCEDURAL_ENCOUNTERS,
+  ];
   const candidates = allEncounters
     .filter((encounter) => {
       if (context.roomsVisited < encounter.minRoomsVisited) {
@@ -334,17 +355,15 @@ export function chooseWandererEncounter(
       if (encounter.zoneTags && !encounter.zoneTags.some((tag) => context.zoneTags.has(tag))) {
         return false;
       }
+      if (encounter.biomeIds && !encounter.biomeIds.includes(context.biomeId)) return false;
       return true;
     })
     .map((encounter) => {
       const history = context.history.get(encounter.id);
       const seen = history?.seen ?? 0;
       const rejected = history?.rejected ?? 0;
-      const biomeBias = encounter.biomeIds?.includes(context.biomeId) ? 1.5 : 1;
-      const adjustedWeight = Math.max(
-        0.15,
-        (encounter.weight * biomeBias) / (1 + seen * 0.35 + rejected * 0.25),
-      );
+      const recentPenalty = context.recentIds?.includes(encounter.id) ? 0.04 : 1;
+      const adjustedWeight = (encounter.weight * recentPenalty) / (1 + seen + rejected);
       return { encounter, adjustedWeight };
     });
 
@@ -369,14 +388,11 @@ export function getEncounterPages(
 ): string[] {
   const translation = i18n.getNpcEncounter(encounter.id);
 
-  if (translation && history && translation.pages) {
-    return translation.pages;
+  if ((history?.seen ?? 0) > 0) {
+    const repeat = translation?.repeatPages ?? encounter.repeatPages;
+    if (repeat?.length) return repeat;
   }
-
-  if ((history?.seen ?? 0) > 0 && encounter.repeatPages && encounter.repeatPages.length > 0) {
-    return encounter.repeatPages;
-  }
-  return encounter.pages;
+  return translation?.pages ?? encounter.pages;
 }
 
 export function getEncounterStatsNote(name: string): string {
@@ -628,5 +644,564 @@ export const PROVENCE_ENCOUNTERS: readonly WandererEncounter[] = [
     acceptLabel: 'Share your tale',
     rejectLabel: 'I am not a muse',
     rewardScore: 14,
+  },
+];
+
+// Small encounters are deliberately not all quests or rewards.
+export const EVERYDAY_ENCOUNTERS: readonly WandererEncounter[] = [
+  {
+    id: 'road-survey',
+    name: 'Colin Questionnaire',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Excuse me! On a scale of one to ten, how satisfied are you with being a snake?"',
+      '"No, you don\'t have to explain. We\'re primarily interested in the number."',
+    ],
+    acceptLabel: 'Listen',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'wrong-maze',
+    name: 'Dennis',
+    kind: 'flavor',
+    weight: 0.08,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ['"Oh! Sorry. Wrong playthrough."'],
+    acceptLabel: 'Goodbye',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'lawnmower',
+    name: 'Walter Mower',
+    kind: 'flavor',
+    weight: 0.08,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Have you seen the Wise Old Snake?"',
+      '"He owes me a lawnmower. Allegedly. My wife thinks I lent it to somebody else."',
+    ],
+    acceptLabel: 'Wish him luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'traveling-card-seller',
+    name: 'Penny Pasteboard',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"I sell cards. Very portable. Especially useful if you haven\'t got pockets."',
+      '"Here, have one. If you like it, find yourself a dealer in town."',
+    ],
+    acceptLabel: 'Take card',
+    rejectLabel: 'No thanks',
+    rewardCardId: 'random',
+  },
+  {
+    id: 'apple-researcher',
+    name: 'Dr. Pip',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Excuse me. Do you actually LIKE apples?"',
+      '"Sorry, I\'m conducting research. Nobody ever asks the snakes."',
+    ],
+    acceptLabel: 'Listen',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'lost-tourist',
+    name: 'Martin Wrongturn',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Is this the way to Provence?"',
+      '"My husband said we should\'ve turned left about seventeen dimensions ago."',
+    ],
+    acceptLabel: 'Wish him luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'roadside-pilgrim',
+    name: 'Nora Bell',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Oh! A talking serpent. My mother always said I\'d meet one."',
+      '"She also said I\'d marry a dentist. No luck there so far."',
+    ],
+    acceptLabel: 'Say hello',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'royal-servant',
+    name: 'Edith Buttons',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Oh! A serpent!"',
+      '"Sorry. Haven\'t had to bow in years. Knees still remember, apparently."',
+    ],
+    acceptLabel: 'Talk',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'ordinary-accountant',
+    name: 'Clive Ledger',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ['"Nothing strange about me, mate."', '"Just enjoying the maze."'],
+    acceptLabel: 'Fair enough',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'goblin-investor',
+    name: 'Grubble Interest',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Have you heard about SnakeCoin?"',
+      '"Completely decentralized. Nobody knows where the money goes."',
+    ],
+    acceptLabel: 'No, thank you',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'retired-soldier',
+    name: 'Frank Boots',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"Used to march through places like this with a dozen others."',
+      '"These days I just like the walk. Much quieter."',
+    ],
+    acceptLabel: 'Wish him well',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'hungry-traveler',
+    name: 'Doris Crumb',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: [
+      '"I\'ve been walking all morning. Is there a village nearby?"',
+      '"No worries. I\'ll find one eventually."',
+    ],
+    acceptLabel: 'Wish her luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'free-sample',
+    name: 'Marnie Sample',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 3,
+    oneShot: true,
+    departure: 'leave',
+    pages: ['"Hello! I\'m supposed to be handing out samples. Ran out about three rooms back."'],
+    acceptLabel: 'Wish her luck',
+    rejectLabel: 'No thanks',
+  },
+];
+
+/** The scenario ID controls repetition; each occurrence gets its own Actor ID. */
+export const PROCEDURAL_ENCOUNTERS: readonly WandererEncounter[] = [
+  {
+    id: 'procedural-injured-hunter',
+    name: 'Injured hunter',
+    kind: 'flavor',
+    weight: 0.8,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: {
+      archetype: 'resident',
+      role: 'hunter',
+      personality: ['practical', 'kind'],
+      wounded: true,
+    },
+    pages: [
+      '"Bloody bear. Thought it was asleep."',
+      '"You haven\'t got a healing potion, have you? I could use one."',
+    ],
+    acceptLabel: 'Give healing potion',
+    rejectLabel: 'Leave',
+    requestedItemId: 'healing-potion',
+  },
+  {
+    id: 'procedural-roadside-apothecary',
+    name: 'Traveling apothecary',
+    kind: 'flavor',
+    weight: 0.8,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: {
+      archetype: 'merchant',
+      role: 'potionMaker',
+      personality: ['practical', 'greedy'],
+    },
+    pages: [
+      '"Hello! Fancy a healing potion? Fifteen score. It\'s properly labeled and everything."',
+      '"Drink it when you\'re hurt. Not before. People keep doing that."',
+    ],
+    acceptLabel: 'Buy potion (15 score)',
+    rejectLabel: 'No thanks',
+    priceScore: 15,
+    rewardItemId: 'healing-potion',
+  },
+  {
+    id: 'procedural-spell-introduction',
+    name: 'Traveling wizard',
+    kind: 'flavor',
+    weight: 0.7,
+    minRoomsVisited: 4,
+    oneShot: true,
+    departure: 'leave',
+    procedural: { archetype: 'mystic', role: 'wizard', personality: ['sharp', 'practical'] },
+    pages: [
+      '"Ever wanted to set something on fire without getting close to it?"',
+      '"Here. Take this firebolt tome. Mind your mana, though. Learned that one the hard way."',
+    ],
+    acceptLabel: 'Take firebolt tome',
+    rejectLabel: 'No thanks',
+    rewardItemId: 'spell-tome-firebolt',
+  },
+  {
+    id: 'procedural-card-traveler',
+    name: 'Traveling card dealer',
+    kind: 'flavor',
+    weight: 0.6,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'merchant', role: 'cardDealer', personality: ['deadpan', 'greedy'] },
+    pages: [
+      '"I sell cards. Ten score for a random one. No peeking."',
+      '"You might get something excellent. You might get something deeply upsetting. That\'s cards."',
+    ],
+    acceptLabel: 'Buy card (10 score)',
+    rejectLabel: 'Pass',
+    priceScore: 10,
+    rewardCardId: 'random',
+  },
+  {
+    id: 'procedural-retired-guard',
+    name: 'Retired guard',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: { archetype: 'guard', role: 'resident', personality: ['lawful', 'cynical'] },
+    pages: [
+      '"No collar. Good. Haven\'t got the patience for royal business anymore."',
+      '"Off for a walk. Nobody can tell me where to stand these days."',
+    ],
+    acceptLabel: 'Wish them well',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'procedural-passing-fisher',
+    name: 'Traveling fisher',
+    kind: 'flavor',
+    weight: 0.65,
+    minRoomsVisited: 4,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'fisher', personality: ['deadpan', 'practical'] },
+    pages: [
+      '"Know anywhere good to fish around here?"',
+      '"Had three fish yesterday. Two of them got away and one turned out to be a shoe."',
+    ],
+    acceptLabel: 'Wish them luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'procedural-road-companion',
+    name: 'Traveling adventurer',
+    kind: 'flavor',
+    weight: 0.6,
+    minRoomsVisited: 6,
+    zoneTags: ['surface'],
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'resident', personality: ['brave', 'kind'] },
+    pages: [
+      '"Mind if I walk with you for a little while? Roads are quieter with company."',
+      '"Until the next settlement, anyway. I have places to be."',
+    ],
+    acceptLabel: 'Travel together',
+    rejectLabel: 'Travel alone',
+  },
+  {
+    id: 'procedural-roadside-brewer',
+    name: 'Traveling brewer',
+    kind: 'flavor',
+    weight: 0.45,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: {
+      archetype: 'merchant',
+      role: 'potionMaker',
+      personality: ['deadpan', 'practical'],
+    },
+    pages: [
+      '"I used to sell miracle cures. Turns out people just wanted the healing part."',
+      '"Ten years of alchemy and all I do is put labels on bottles."',
+    ],
+    acceptLabel: 'Hear them out',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-retired-bandit',
+    name: 'Retired bandit',
+    kind: 'flavor',
+    weight: 0.5,
+    minRoomsVisited: 6,
+    departure: 'leave',
+    procedural: { archetype: 'thief', role: 'resident', personality: ['cynical', 'practical'] },
+    pages: [
+      '"Used to rob travelers. Had a very persuasive knife."',
+      '"Now I have a very persuasive bad knee. Funny how that works."',
+    ],
+    acceptLabel: 'Wish them well',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'procedural-lost-pilgrim',
+    name: 'Traveling pilgrim',
+    kind: 'flavor',
+    weight: 0.5,
+    minRoomsVisited: 4,
+    zoneTags: ['surface'],
+    departure: 'leave',
+    procedural: { archetype: 'mystic', role: 'resident', personality: ['sentimental', 'kind'] },
+    pages: [
+      '"I promised the heavens I would walk until I found an answer."',
+      '"So far the answer appears to be blisters."',
+    ],
+    acceptLabel: 'Wish them luck',
+    rejectLabel: 'Leave',
+  },
+  {
+    id: 'procedural-traveling-companion',
+    name: 'Traveling companion',
+    kind: 'flavor',
+    weight: 0.42,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'resident', personality: ['kind', 'brave'] },
+    pages: [
+      '"Mind if I walk with you for a bit? It\'s a long way on your own."',
+      '"No grand expedition. Just until the next town, or a few rooms."',
+    ],
+    acceptLabel: 'Walk together',
+    rejectLabel: 'Travel alone',
+  },
+  {
+    id: 'procedural-amateur-wizard',
+    name: 'Amateur wizard',
+    kind: 'flavor',
+    weight: 0.48,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'mystic', role: 'wizard', personality: ['nosy', 'idealistic'] },
+    pages: [
+      '"I\'m studying magic. My teacher says I have a natural gift for generating smoke."',
+      '"The fire is apparently supposed to go AWAY from you."',
+    ],
+    acceptLabel: 'Wish them luck',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-roadside-gambler',
+    name: 'Traveling gambler',
+    kind: 'flavor',
+    weight: 0.48,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'merchant', role: 'cardDealer', personality: ['greedy', 'sharp'] },
+    pages: [
+      '"Fancy a game? I\'ve had an excellent morning, and my luck is statistically certain to continue."',
+    ],
+    acceptLabel: 'Play cards',
+    rejectLabel: 'Keep moving',
+    startsCardGame: true,
+  },
+  {
+    id: 'procedural-former-bandit',
+    name: 'Former bandit',
+    kind: 'flavor',
+    weight: 0.55,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'thief', role: 'resident', personality: ['cynical', 'sentimental'] },
+    pages: [
+      '"Used to rob travelers. Gave it up. Too much walking, too little robbing."',
+      '"Turns out walking is rather nice when you\'re not carrying a stolen wardrobe."',
+    ],
+    acceptLabel: 'Talk',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-royal-theorist',
+    name: 'Conspiracy theorist',
+    kind: 'flavor',
+    weight: 0.4,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'resident', personality: ['paranoid', 'nosy'] },
+    pages: [
+      '"Ever seen the King and the Wise Old Snake in the same room?"',
+      '"No? Exactly. Now, I haven\'t either, but that\'s not the point."',
+    ],
+    acceptLabel: 'Nod politely',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-pilgrim-doubt',
+    name: 'Wandering pilgrim',
+    kind: 'flavor',
+    weight: 0.5,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: {
+      archetype: 'resident',
+      role: 'resident',
+      personality: ['religious', 'melancholy'],
+    },
+    pages: [
+      '"I keep hearing stories of angels bringing people back. Wonder what they do with somebody who\'s already quite happy being dead."',
+      '"Anyway, I\'m looking for a shrine. Good luck out there."',
+    ],
+    acceptLabel: 'Wish them well',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-roads-scholar',
+    name: 'Road scholar',
+    kind: 'flavor',
+    weight: 0.5,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'mapper', personality: ['practical', 'nosy'] },
+    pages: [
+      '"I\'m mapping the roads. Every time I think I\'ve finished, somebody opens a new route."',
+      '"Your kind must have a tremendous sense of direction. Or a very unfortunate memory."',
+    ],
+    acceptLabel: 'Chat',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-tome-reseller',
+    name: 'Book reseller',
+    kind: 'flavor',
+    weight: 0.4,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'mystic', role: 'wizard', personality: ['practical', 'greedy'] },
+    pages: [
+      '"Firebolt tome, twenty-five score. Secondhand, but I checked the important pages."',
+      '"The scorch marks were there when I bought it."',
+    ],
+    acceptLabel: 'Buy tome (25 score)',
+    rejectLabel: 'Keep moving',
+    priceScore: 25,
+    rewardItemId: 'spell-tome-firebolt',
+  },
+  {
+    id: 'procedural-secondhand-potioneer',
+    name: 'Potion reseller',
+    kind: 'flavor',
+    weight: 0.45,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'merchant', role: 'potionMaker', personality: ['deadpan', 'greedy'] },
+    pages: [
+      "\"Healing potion, twelve score. I don't make them myself, if that's what you're asking.\"",
+      '"No, I don\'t take the empty bottles back."',
+    ],
+    acceptLabel: 'Buy potion (12 score)',
+    rejectLabel: 'Keep moving',
+    priceScore: 12,
+    rewardItemId: 'healing-potion',
+  },
+  {
+    id: 'procedural-traveling-musician',
+    name: 'Traveling musician',
+    kind: 'flavor',
+    weight: 0.55,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'resident', personality: ['poetic', 'lonely'] },
+    pages: [
+      "\"I'm writing a song about these roads. So far the chorus is just 'left, left, no, the other left.'\"",
+      '"You look like somebody who\'s had a verse or two written about them."',
+    ],
+    acceptLabel: 'Listen',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-insurance-salesman',
+    name: 'Insurance salesman',
+    kind: 'flavor',
+    weight: 0.28,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: {
+      archetype: 'merchant',
+      role: 'resident',
+      personality: ['bureaucratic', 'greedy'],
+    },
+    pages: [
+      '"Have you considered snake insurance? We cover sudden loss of tail, except in all the circumstances in which tails are usually lost."',
+      '"Oh, absolutely. It\'s very popular in theory."',
+    ],
+    acceptLabel: 'Decline politely',
+    rejectLabel: 'Keep moving',
+  },
+  {
+    id: 'procedural-weary-traveler',
+    name: 'Weary traveler',
+    kind: 'flavor',
+    weight: 0.58,
+    minRoomsVisited: 5,
+    departure: 'leave',
+    procedural: { archetype: 'resident', role: 'resident', personality: ['deadpan', 'practical'] },
+    pages: [
+      '"Morning. Or evening. I\'ve lost track."',
+      '"Nice day to go absolutely nowhere in particular."',
+    ],
+    acceptLabel: 'Say hello',
+    rejectLabel: 'Keep moving',
   },
 ];

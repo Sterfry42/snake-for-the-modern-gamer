@@ -547,6 +547,14 @@ export class StructureOperations {
           return false;
         }
         context.questGiver = questHouse.questGiver;
+        const { left, top, width, height } = questHouse.bounds;
+        const protectedApproach = new Set<string>();
+        for (let y = top; y < Math.min(context.grid.rows, top + height + 4); y += 1) {
+          for (let x = left; x < left + width; x += 1) {
+            if (context.layout[y]?.[x] === '.') protectedApproach.add(vectorKey({ x, y }));
+          }
+        }
+        context.protectedCells = mergeProtectedCells(context.protectedCells, protectedApproach);
         return true;
       }
       case 'snake-mcDonalds': {

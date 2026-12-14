@@ -130,14 +130,23 @@ export class QuestController {
       this.rejectOffered();
       return null;
     }
-    this.offered = null;
     const giverRoomId = this.offeredByRoomId;
+    const baselineKey = `quest.baseline.${quest.id}`;
+    const previousBaseline = runtime.getFlag(baselineKey);
+    // Initialize before consuming the offer. If an initializer throws, the
+    // journal still has a valid offer to retry or decline.
+    try {
+      quest.onAccept(runtime);
+      runtime.onQuestAcceptedFromGiver?.(quest, giverRoomId);
+    } catch (error) {
+      runtime.setFlag(baselineKey, previousBaseline);
+      throw error;
+    }
+    this.offered = null;
     this.offeredByRoomId = undefined;
     if (!this.accepted.includes(quest.id)) {
       this.accepted.push(quest.id);
     }
-    quest.onAccept(runtime);
-    runtime.onQuestAcceptedFromGiver?.(quest, giverRoomId);
     if (quest.isCompleted(runtime)) {
       if (!this.completed.includes(quest.id)) {
         this.completed.push(quest.id);

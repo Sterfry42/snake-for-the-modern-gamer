@@ -452,7 +452,7 @@ export class MinecraftFeature extends Feature {
     const localX = targetX - roomX * scene.grid.cols;
     const localY = targetY - roomY * scene.grid.rows;
     if (localX < 0 || localY < 0 || localX >= scene.grid.cols || localY >= scene.grid.rows) {
-      this.renderLayer.setHoveredBlock(-1, -1);
+      this.renderLayer.clearHoveredBlock();
       return;
     }
 

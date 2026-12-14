@@ -99,8 +99,19 @@ export class FactionEventSystem {
   }): FactionCurrentEvent {
     const factionIds = [...new Set(input.factionIds)];
     const severity = Math.max(1, Math.min(100, Math.round(input.severity ?? 20)));
+    const baseId = `faction:${input.type}:${input.townId ?? input.roomId ?? 'world'}:${input.createdAt}:${hashKey(factionIds.join('|'))}`;
+    let id = baseId;
+    if (input.type === 'raid-active') {
+      const ongoing = this.currentEvents.find(
+        (event) =>
+          event.type === 'raid-active' && event.phase === 'active' && event.roomId === input.roomId,
+      );
+      if (ongoing) return ongoing;
+      let sequence = 1;
+      while (this.getEvent(id)) id = `${baseId}:${sequence++}`;
+    }
     const event: FactionCurrentEvent = {
-      id: `faction:${input.type}:${input.townId ?? input.roomId ?? 'world'}:${input.createdAt}:${hashKey(factionIds.join('|'))}`,
+      id,
       type: input.type,
       factionIds,
       actorIds: input.actorIds ?? [],
@@ -196,6 +207,7 @@ export class FactionEventSystem {
 
     if (
       event.tags.includes('goblin') &&
+      !event.tags.includes('defensive-violence') &&
       (event.tags.includes('crime') || event.tags.includes('eaten'))
     ) {
       created.push(
@@ -212,7 +224,14 @@ export class FactionEventSystem {
       );
     }
 
-    if (event.tags.includes('bandit') || event.tags.includes('hostile-kill')) {
+    if (
+      !event.tags.includes('conversation') &&
+      (event.tags.includes('bandit') || event.tags.includes('hostile-kill')) &&
+      !event.tags.includes('raid') &&
+      !event.tags.includes('defensive-violence') &&
+      event.type !== 'bandit-raid-started' &&
+      event.type !== 'bandit-raid-ended'
+    ) {
       created.push(
         this.createEvent({
           type: event.severity >= 50 ? 'raid-aftermath' : 'raid-warning',
@@ -291,6 +310,14 @@ export class FactionEventSystem {
     return active;
   }
 
+  resolveEvent(eventId: string, roomNumber: number): void {
+    this.currentEvents = this.currentEvents.map((event) =>
+      event.id === eventId ? { ...event, phase: 'resolved', expiresAt: roomNumber + 6 } : event,
+    );
+    for (const state of this.localStates.values())
+      state.activeEvents = state.activeEvents.filter((id) => id !== eventId);
+  }
+
   recordRaidAftermath(input: {
     roomId: string;
     townId?: string;
@@ -336,6 +363,11 @@ export class FactionEventSystem {
   tick(currentRoomNumber: number): void {
     const nextEvents: FactionCurrentEvent[] = [];
     for (const event of this.currentEvents) {
+      // An active raid owns physical attackers and shelter/closure state. Only gameplay can resolve it.
+      if (event.type === 'raid-active' && event.phase === 'active') {
+        nextEvents.push(event);
+        continue;
+      }
       if (event.expiresAt !== undefined && event.expiresAt <= currentRoomNumber) {
         if (event.phase === 'brewing' || event.phase === 'active') {
           nextEvents.push({ ...event, phase: 'aftermath', expiresAt: currentRoomNumber + 20 });

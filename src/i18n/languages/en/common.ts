@@ -15,6 +15,7 @@
  */
 import type { CommonTranslations } from '../../types.js';
 export const COMMON_EN: CommonTranslations = {
+  skyArcaneMoon: 'Arcane Moon',
   quest: {
     accept: 'Accept',
     refuse: 'Refuse',

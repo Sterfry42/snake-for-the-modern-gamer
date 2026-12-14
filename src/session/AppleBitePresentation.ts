@@ -6,19 +6,22 @@ import type { Vector2Like } from '../core/math.js';
 export class AppleBitePresentation {
   private epoch?: number;
   private readonly played = new Set<string>();
-  private pending?: {
-    spawnId: number;
-    revision: number;
-    until: number;
-    roomId: string;
-    position: Vector2Like;
-  };
+  private readonly pending = new Map<
+    number,
+    {
+      spawnId: number;
+      revision: number;
+      until: number;
+      roomId: string;
+      position: Vector2Like;
+    }
+  >();
   private readonly confirmed = new Map<number, boolean>();
 
   reset(epoch?: number): void {
     this.epoch = epoch;
     this.played.clear();
-    this.pending = undefined;
+    this.pending.clear();
     this.confirmed.clear();
   }
 
@@ -33,8 +36,7 @@ export class AppleBitePresentation {
       const oldest = this.confirmed.keys().next().value;
       if (oldest !== undefined) this.confirmed.delete(oldest);
     }
-    const predicted = this.pending?.spawnId === spawnId;
-    if (predicted) this.pending = undefined;
+    const predicted = this.pending.delete(spawnId);
     return !predicted && this.playOnce(spawnId, revision);
   }
 
@@ -70,17 +72,18 @@ export class AppleBitePresentation {
       apple.position.x !== tile.x ||
       apple.position.y !== tile.y ||
       this.confirmed.has(apple.spawnId) ||
-      this.pending?.spawnId === apple.spawnId ||
+      this.pending.has(apple.spawnId) ||
       !this.playOnce(apple.spawnId, revision)
     )
       return false;
-    this.pending = {
+    this.pending.set(apple.spawnId, {
       spawnId: apple.spawnId,
       revision,
       until: now + 400,
       roomId: apple.roomId,
       position: { ...apple.position },
-    };
+    });
+    if (this.pending.size > 64) this.pending.delete(this.pending.keys().next().value!);
     return true;
   }
 
@@ -91,22 +94,27 @@ export class AppleBitePresentation {
     eligible: boolean,
     authoritativeAtApple = true,
   ): boolean {
+    if (apple.spawnId === undefined) return false;
+    const pending = this.pending.get(apple.spawnId);
     if (
-      this.pending &&
+      pending &&
       (!eligible ||
-        this.pending.until <= now ||
-        this.pending.revision < revision ||
-        (this.pending.revision === revision && !authoritativeAtApple) ||
-        this.pending.spawnId !== apple.spawnId ||
-        this.pending.roomId !== apple.roomId ||
-        this.pending.position.x !== apple.position.x ||
-        this.pending.position.y !== apple.position.y)
+        pending.until <= now ||
+        pending.revision < revision ||
+        (pending.revision === revision && !authoritativeAtApple) ||
+        pending.roomId !== apple.roomId ||
+        pending.position.x !== apple.position.x ||
+        pending.position.y !== apple.position.y)
     )
-      this.pending = undefined;
-    return (
-      apple.spawnId !== undefined &&
-      (this.confirmed.has(apple.spawnId) || apple.spawnId === this.pending?.spawnId)
-    );
+      this.pending.delete(apple.spawnId);
+    return this.confirmed.has(apple.spawnId) || this.pending.has(apple.spawnId);
+  }
+
+  /** A removed sprite may precede its authoritative bite event on the other lane. */
+  pruneExpired(now: number): void {
+    for (const [id, pending] of this.pending) {
+      if (pending.until <= now) this.pending.delete(id);
+    }
   }
 
   private playOnce(spawnId: number, revision: number): boolean {

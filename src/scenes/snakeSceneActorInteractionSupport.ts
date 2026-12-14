@@ -12,6 +12,8 @@ export function isSnakeSceneSupportedActorInteraction(id: string): boolean {
     id === 'road-restitution' ||
     id === 'threaten' ||
     id === 'parley' ||
+    id === 'eat' ||
+    id === 'spare' ||
     id === 'romance' ||
     id === 'pickpocket' ||
     id === 'run-for-mayor' ||

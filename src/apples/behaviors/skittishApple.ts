@@ -4,6 +4,8 @@
 import { shuffle, type Vector2Like } from '../../core/math.js';
 import { AppleInstance, type AppleMoveContext, type AppleRewards } from '../types.js';
 import { CARDINAL_DIRECTIONS } from '../../core/math.js';
+import { roomTileToWorld } from '../../world/roomTileMovement.js';
+import { resolveAppleMove } from '../appleMovement.js';
 
 export class SkittishApple extends AppleInstance {
   constructor(
@@ -55,74 +57,13 @@ export class SkittishApple extends AppleInstance {
     context: AppleMoveContext,
     head: Vector2Like,
   ): { dir: Vector2Like; distance: number; blocked: boolean } {
-    if (this.roomId.startsWith('cave:')) {
-      const targetLocalX = this.position.x + dir.x;
-      const targetLocalY = this.position.y + dir.y;
-      if (
-        targetLocalX < 0 ||
-        targetLocalY < 0 ||
-        targetLocalX >= context.grid.cols ||
-        targetLocalY >= context.grid.rows
-      ) {
-        return { dir, distance: 0, blocked: true };
-      }
-      const targetRoom = context.getRoom(this.roomId);
-      const tile = targetRoom.layout[targetLocalY]?.[targetLocalX];
-      const candidateLocal = { x: targetLocalX, y: targetLocalY };
-      const blockedByApple = context.isAppleOccupied(this.roomId, candidateLocal);
-      const blockedBySnake = context.snake.some(
-        (segment) => segment.x === targetLocalX && segment.y === targetLocalY,
-      );
-      const distance = Math.abs(head.x - targetLocalX) + Math.abs(head.y - targetLocalY);
-      return {
-        dir,
-        distance,
-        blocked: tile !== '.' || blockedByApple || blockedBySnake,
-      };
-    }
-
-    const [roomX, roomY, roomZ = 0] = this.roomId.split(',').map(Number);
-    let targetLocalX = this.position.x + dir.x;
-    let targetLocalY = this.position.y + dir.y;
-    let targetRoomX = roomX;
-    let targetRoomY = roomY;
-
-    if (targetLocalX < 0) {
-      targetLocalX = context.grid.cols - 1;
-      targetRoomX -= 1;
-    } else if (targetLocalX >= context.grid.cols) {
-      targetLocalX = 0;
-      targetRoomX += 1;
-    }
-
-    if (targetLocalY < 0) {
-      targetLocalY = context.grid.rows - 1;
-      targetRoomY -= 1;
-    } else if (targetLocalY >= context.grid.rows) {
-      targetLocalY = 0;
-      targetRoomY += 1;
-    }
-
-    const targetRoomId = `${targetRoomX},${targetRoomY},${roomZ}`;
-    const targetRoom = context.getRoom(targetRoomId);
-    const tile = targetRoom.layout[targetLocalY]?.[targetLocalX];
-    const blockedByWall = tile !== '.';
-
-    const candidateLocal = { x: targetLocalX, y: targetLocalY };
-    const blockedByApple = context.isAppleOccupied(targetRoomId, candidateLocal);
-
-    const globalX = targetRoomX * context.grid.cols + targetLocalX;
-    const globalY = targetRoomY * context.grid.rows + targetLocalY;
-    const blockedBySnake = context.snake.some(
-      (segment) => segment.x === globalX && segment.y === globalY,
-    );
-
-    const distance = Math.abs(head.x - globalX) + Math.abs(head.y - globalY);
-
+    const target = resolveAppleMove(context, this.roomId, this.position, dir);
+    if (!target) return { dir, distance: 0, blocked: true };
+    const global = roomTileToWorld(target.roomId, target.position, context.grid);
     return {
       dir,
-      distance,
-      blocked: blockedByWall || blockedByApple || blockedBySnake,
+      distance: Math.abs(head.x - global.x) + Math.abs(head.y - global.y),
+      blocked: false,
     };
   }
 }

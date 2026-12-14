@@ -16,7 +16,8 @@ import type {
   AppleConsumptionContext,
 } from './types.js';
 import { AppleRegistry } from './appleRegistry.js';
-import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { roomTileToWorld, roomsShareTileSpace } from '../world/roomTileMovement.js';
+import { canOccupyAppleMoveTile, resolveAppleMove } from './appleMovement.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 
 export interface WeatherAppleContext {
@@ -208,17 +209,20 @@ export class AppleService {
     this.clearRoomApplesInternal(roomId);
   }
 
-  moveApples(snake: Vector2Like[]): Set<string> {
+  moveApples(snake: Vector2Like[], snakeRoomId?: string): Set<string> {
     const affectedRooms = new Set<string>();
     for (const apple of Array.from(this.apples.values())) {
-      const context = this.createMoveContext(apple, snake);
+      const context = this.createMoveContext(
+        apple,
+        snakeRoomId === undefined || roomsShareTileSpace(apple.roomId, snakeRoomId) ? snake : [],
+      );
       const explicitMove = apple.maybeMove(context);
       if (explicitMove) {
         const movement = this.applyMovement(
           apple,
           explicitMove.roomId,
           explicitMove.position,
-          snake,
+          context,
         );
         if (movement) {
           affectedRooms.add(movement.from);
@@ -232,7 +236,7 @@ export class AppleService {
       }
 
       const directions = apple.getMoveDirections(context);
-      const movement = this.tryDirections(apple, directions, snake);
+      const movement = this.tryDirections(apple, directions, context);
       if (movement) {
         affectedRooms.add(movement.from);
         affectedRooms.add(movement.to);
@@ -295,26 +299,20 @@ export class AppleService {
   }
 
   private appleWorldPosition(apple: AppleInstance): Vector2Like {
-    const room = parseCoordinateRoomId(apple.roomId);
-    const worldX = ((room?.x ?? 0) * this.grid.cols + apple.position.x + 0.5) * this.grid.cell;
-    const worldY = ((room?.y ?? 0) * this.grid.rows + apple.position.y + 0.5) * this.grid.cell;
-    return { x: worldX, y: worldY };
+    const position = roomTileToWorld(apple.roomId, apple.position, this.grid);
+    return { x: (position.x + 0.5) * this.grid.cell, y: (position.y + 0.5) * this.grid.cell };
   }
 
   private tryDirections(
     apple: AppleInstance,
     directions: Vector2Like[],
-    snake: Vector2Like[],
+    context: AppleMoveContext,
   ): { from: string; to: string } | null {
     for (const dir of directions) {
-      const candidate = this.resolveMove(apple, dir, snake);
-      if (!candidate) {
-        continue;
-      }
-      const movement = this.applyMovement(apple, candidate.roomId, candidate.position, snake);
-      if (movement) {
-        return movement;
-      }
+      const candidate = resolveAppleMove(context, apple.roomId, apple.position, dir);
+      if (!candidate) continue;
+      const movement = this.applyMovement(apple, candidate.roomId, candidate.position, context);
+      if (movement) return movement;
     }
     return null;
   }
@@ -323,119 +321,16 @@ export class AppleService {
     apple: AppleInstance,
     roomId: string,
     position: Vector2Like,
-    snake: Vector2Like[],
+    context: AppleMoveContext,
   ): { from: string; to: string } | null {
-    if (getSpawnPolicy(this.world.getRoom(roomId)).apples !== 'allow') {
-      return null;
-    }
+    if (!canOccupyAppleMoveTile(context, roomId, position)) return null;
     const fromRoom = apple.roomId;
-
-    const occupant = this.findApple(roomId, position);
-    if (
-      occupant &&
-      occupant !== apple &&
-      occupant.position.x === position.x &&
-      occupant.position.y === position.y
-    ) {
-      return null;
-    }
-
-    const global = this.toGlobal(roomId, position);
-    if (this.isSnakeAtGlobal(snake, global.x, global.y)) {
-      return null;
-    }
-
     this.untrackApple(apple);
-    if (fromRoom !== roomId) {
-      this.syncRoomApples(fromRoom);
-    }
+    if (fromRoom !== roomId) this.syncRoomApples(fromRoom);
     apple.relocate(roomId, position);
     this.trackApple(apple);
     this.syncRoomApples(roomId);
-
     return { from: fromRoom, to: apple.roomId };
-  }
-
-  private resolveMove(
-    apple: AppleInstance,
-    dir: Vector2Like,
-    snake: Vector2Like[],
-  ): { roomId: string; position: Vector2Like } | null {
-    if (apple.roomId.startsWith('cave:')) {
-      const localX = apple.position.x + dir.x;
-      const localY = apple.position.y + dir.y;
-      if (localX < 0 || localY < 0 || localX >= this.grid.cols || localY >= this.grid.rows) {
-        return null;
-      }
-      const targetRoom = this.world.getRoom(apple.roomId);
-      const tile = targetRoom.layout[localY]?.[localX];
-      if (tile !== '.') {
-        return null;
-      }
-      const occupant = this.findApple(apple.roomId, { x: localX, y: localY });
-      if (
-        occupant &&
-        occupant !== apple &&
-        occupant.position.x === localX &&
-        occupant.position.y === localY
-      ) {
-        return null;
-      }
-      if (this.isSnakeAtGlobal(snake, localX, localY)) {
-        return null;
-      }
-      return { roomId: apple.roomId, position: { x: localX, y: localY } };
-    }
-
-    let localX = apple.position.x + dir.x;
-    let localY = apple.position.y + dir.y;
-    const [rawRoomX, rawRoomY, rawRoomZ = 0] = apple.roomId.split(',').map(Number);
-    let roomX = rawRoomX;
-    let roomY = rawRoomY;
-    const roomZ = rawRoomZ;
-
-    if (localX < 0) {
-      localX = this.grid.cols - 1;
-      roomX -= 1;
-    } else if (localX >= this.grid.cols) {
-      localX = 0;
-      roomX += 1;
-    }
-
-    if (localY < 0) {
-      localY = this.grid.rows - 1;
-      roomY -= 1;
-    } else if (localY >= this.grid.rows) {
-      localY = 0;
-      roomY += 1;
-    }
-
-    const targetRoomId = `${roomX},${roomY},${roomZ}`;
-    if (getSpawnPolicy(this.world.getRoom(targetRoomId)).apples !== 'allow') {
-      return null;
-    }
-    const targetRoom = this.world.getRoom(targetRoomId);
-    const tile = targetRoom.layout[localY]?.[localX];
-    if (tile !== '.') {
-      return null;
-    }
-
-    const occupant = this.findApple(targetRoomId, { x: localX, y: localY });
-    if (
-      occupant &&
-      occupant !== apple &&
-      occupant.position.x === localX &&
-      occupant.position.y === localY
-    ) {
-      return null;
-    }
-
-    const global = this.toGlobal(targetRoomId, { x: localX, y: localY });
-    if (this.isSnakeAtGlobal(snake, global.x, global.y)) {
-      return null;
-    }
-
-    return { roomId: targetRoomId, position: { x: localX, y: localY } };
   }
 
   private createMoveContext(apple: AppleInstance, snake: Vector2Like[]): AppleMoveContext {
@@ -628,8 +523,6 @@ export class AppleService {
     snake: Vector2Like[],
   ): AppleSpawnOption[] {
     const options: AppleSpawnOption[] = [];
-    const isCaveRoom = roomId.startsWith('cave:');
-    const [roomX, roomY] = isCaveRoom ? [0, 0] : roomId.split(',').map(Number);
     const roomApples = this.getRoomApples(roomId);
     const room = this.world.getRoom(roomId);
 
@@ -641,9 +534,8 @@ export class AppleService {
         // Avoid spawning on treasure chests
         if (this.world.hasTreasureAt(roomId, x, y)) continue;
         if (roomApples.some((apple) => apple.position.x === x && apple.position.y === y)) continue;
-        const globalX = roomX * this.grid.cols + x;
-        const globalY = roomY * this.grid.rows + y;
-        if (this.isSnakeAtGlobal(snake, globalX, globalY)) continue;
+        const global = this.toGlobal(roomId, { x, y });
+        if (this.isSnakeAtGlobal(snake, global.x, global.y)) continue;
         options.push({ x, y, tile });
       }
     }
@@ -651,14 +543,7 @@ export class AppleService {
   }
 
   private toGlobal(roomId: string, position: Vector2Like): Vector2Like {
-    if (roomId.startsWith('cave:')) {
-      return { x: position.x, y: position.y };
-    }
-    const [roomX, roomY] = roomId.split(',').map(Number);
-    return {
-      x: roomX * this.grid.cols + position.x,
-      y: roomY * this.grid.rows + position.y,
-    };
+    return roomTileToWorld(roomId, position, this.grid);
   }
 
   private isSnakeAtGlobal(snake: Vector2Like[], x: number, y: number): boolean {

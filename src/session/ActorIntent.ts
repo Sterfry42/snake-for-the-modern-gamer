@@ -8,6 +8,8 @@ export const ACTOR_INTENTS = [
   'begin',
   'loot-remains',
   'eat-remains',
+  'eat',
+  'spare',
   'bury-remains',
   'close',
   'talk',

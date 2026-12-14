@@ -403,6 +403,10 @@ function currentRoomActorWithRole(scenario: HeadlessScenario, role: Actor['role'
   if (!actor) {
     throw new Error(`No ${role} actor in current room ${scenario.currentRoom().id}.`);
   }
+  if (actor.presence && !scenario.game.canInteractWithActor(actor.id)) {
+    const position = adjacentWalkableTile(scenario.currentRoom(), actor.presence.position);
+    scenario.game.placeSnakeBodyAtLocal(scenario.currentRoom().id, position, { x: 1, y: 0 });
+  }
   return actor;
 }
 

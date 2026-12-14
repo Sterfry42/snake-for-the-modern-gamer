@@ -169,6 +169,13 @@ export interface RoomSnapshot {
     shopkeeper: WorldHumanoidSpawn;
   };
   town?: TownStructure;
+  ruinedTown?: import('./ruins.js').RuinedTown;
+  /** Authored encounters are initialized once, including abandoned locations with no occupants. */
+  ruinEncounterInitialized?: boolean;
+  wizardTower?: import('./ruins.js').WizardTowerMetadata;
+  wizardTowerCaptives?: WorldHumanoidSpawn[];
+  ruins?: import('./ruins.js').RuinSite[];
+  ruinDecorations?: Record<string, import('./ruins.js').RuinDecoration>;
   townPerimeter?: {
     townId: string;
     sideFacingTown?: 'north' | 'south' | 'east' | 'west';

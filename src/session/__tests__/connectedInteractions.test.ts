@@ -56,6 +56,7 @@ function setup(role: ActorRole = 'shopkeeper') {
   for (const id of [alice, bob])
     game.runForPlayer(id, () => {
       game.placeSnakeBodyAtLocal(room.id, { x: id === alice ? 9 : 11, y: 10 }, { x: 0, y: -1 });
+      game.setFlag('traversal.manualResumePending', undefined);
       game.setScore(10000);
     });
   return { game, session, actor, room, alice, bob };

@@ -6,6 +6,8 @@ import {
   type AppleRewards,
 } from '../types.js';
 
+import { resolveAppleMove } from '../appleMovement.js';
+
 const HOT_TICKS = 24;
 const COOLED_BONUS_SCORE = 2;
 const HOT_BONUS_SCORE = 14;
@@ -76,7 +78,7 @@ export class RoadRashApple extends AppleInstance {
     ];
 
     for (const velocity of candidates) {
-      const target = this.resolveTarget(context, velocity);
+      const target = resolveAppleMove(context, this.roomId, this.position, velocity);
       if (target) {
         return { ...target, velocity };
       }
@@ -90,77 +92,5 @@ export class RoadRashApple extends AppleInstance {
       x: Object.is(velocity.x, -0) ? 0 : velocity.x,
       y: Object.is(velocity.y, -0) ? 0 : velocity.y,
     };
-  }
-
-  private resolveTarget(
-    context: AppleMoveContext,
-    velocity: Vector2Like,
-  ): { roomId: string; position: Vector2Like } | null {
-    if (this.roomId.startsWith('cave:')) {
-      const position = {
-        x: this.position.x + velocity.x,
-        y: this.position.y + velocity.y,
-      };
-      if (
-        position.x < 0 ||
-        position.y < 0 ||
-        position.x >= context.grid.cols ||
-        position.y >= context.grid.rows
-      ) {
-        return null;
-      }
-      return this.isBlocked(context, this.roomId, position, position)
-        ? null
-        : { roomId: this.roomId, position };
-    }
-
-    const [rawRoomX, rawRoomY, rawRoomZ = 0] = this.roomId.split(',').map(Number);
-    let localX = this.position.x + velocity.x;
-    let localY = this.position.y + velocity.y;
-    let roomX = rawRoomX;
-    let roomY = rawRoomY;
-
-    if (localX < 0) {
-      localX = context.grid.cols - 1;
-      roomX -= 1;
-    } else if (localX >= context.grid.cols) {
-      localX = 0;
-      roomX += 1;
-    }
-
-    if (localY < 0) {
-      localY = context.grid.rows - 1;
-      roomY -= 1;
-    } else if (localY >= context.grid.rows) {
-      localY = 0;
-      roomY += 1;
-    }
-
-    const roomId = `${roomX},${roomY},${rawRoomZ}`;
-    const position = { x: localX, y: localY };
-    const global = {
-      x: roomX * context.grid.cols + localX,
-      y: roomY * context.grid.rows + localY,
-    };
-    return this.isBlocked(context, roomId, position, global) ? null : { roomId, position };
-  }
-
-  private isBlocked(
-    context: AppleMoveContext,
-    roomId: string,
-    localPosition: Vector2Like,
-    globalPosition: Vector2Like,
-  ): boolean {
-    const targetRoom = context.getRoom(roomId);
-    const tile = targetRoom.layout[localPosition.y]?.[localPosition.x];
-    if (tile !== '.') {
-      return true;
-    }
-    if (context.isAppleOccupied(roomId, localPosition)) {
-      return true;
-    }
-    return context.snake.some(
-      (segment) => segment.x === globalPosition.x && segment.y === globalPosition.y,
-    );
   }
 }

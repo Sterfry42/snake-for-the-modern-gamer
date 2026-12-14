@@ -106,6 +106,10 @@ describe('actor presence simulation', () => {
     const bandit = actor('actor:bandit', 'bandits');
     goblin.currentRoomId = '0,0,0';
     bandit.currentRoomId = '0,0,0';
+    goblin.role = 'guard';
+    bandit.role = 'bandit';
+    goblin.presence = createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } });
+    bandit.presence = createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } });
 
     const updates = findFactionConflictGoals([goblin, bandit]);
 
@@ -344,6 +348,22 @@ describe('actor presence simulation', () => {
       targetPosition: { x: 2, y: 8 },
       reason: 'permanent-duty-schedule',
     });
+  });
+
+  it('checks blocked tiles only once per path search and skips empty destinations', () => {
+    const checked = new Set<string>();
+    const canStandAt = ({ x, y }: { x: number; y: number }) => {
+      const key = `${x},${y}`;
+      expect(checked.has(key)).toBe(false);
+      checked.add(key);
+      return x >= 0 && y >= 0 && x <= 2 && y <= 2 && key !== '1,1';
+    };
+    const start = { x: 0, y: 0 };
+    expect(findActorGridPath({ start, goals: [], canStandAt })).toBeNull();
+    expect(checked.size).toBe(0);
+    const route = findActorGridPath({ start, goals: [{ x: 2, y: 2 }], canStandAt });
+    expect(route?.directions).toHaveLength(4);
+    expect(checked.has('1,1')).toBe(true);
   });
 
   it('finds a reusable grid path around blocking tiles', () => {
