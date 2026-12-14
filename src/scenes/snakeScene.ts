@@ -22034,6 +22034,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (!digSite || this.distanceFromHeadToLocal(digSite.foreman) > 2) {
       return false;
     }
+    this.snakeGame.getActorsInCurrentRoom();
+    if (!this.canUseMolemanForeman(room)) return false;
     this.openMolemanInteractionMenu(room);
     return true;
   }
@@ -22559,9 +22561,15 @@ export default class SnakeScene extends Phaser.Scene {
     this.isDirty = true;
   }
 
+  private canUseMolemanForeman(room = this.snakeGame.getCurrentRoom()): boolean {
+    if (!room.molemanDigSite) return false;
+    const actorId = this.getMolemanRelationshipProfile(room).actorId;
+    return Boolean(actorId && this.snakeGame.canInteractWithActor(actorId));
+  }
+
   private openMolemanInteractionMenu(room = this.snakeGame.getCurrentRoom()): void {
     const digSite = room.molemanDigSite;
-    if (!digSite) {
+    if (!digSite || !this.canUseMolemanForeman(room)) {
       this.paused = false;
       return;
     }
@@ -22589,7 +22597,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.startMolemanExcavation(digSite.variantId);
         return;
       }
-      if (id === 'talk') {
+      if (id === 'talk' && this.canUseMolemanForeman(room)) {
         void this.showRelationshipRoot(this.getMolemanRelationshipProfile(room));
         return;
       }
@@ -22627,11 +22635,16 @@ export default class SnakeScene extends Phaser.Scene {
     this.skillTree.hideOverlay();
     const room = this.snakeGame.getCurrentRoom();
     const variantId = room.molemanDigSite?.variantId ?? 'forest';
-    this.startMolemanExcavation(variantId);
+    this.startMolemanExcavation(variantId, true);
     this.showQuestHintPopup('Cheat opened Moleman Archaeology.', '#d8b4ff');
   }
 
-  private async startMolemanExcavation(variantId: DigSiteVariantId): Promise<void> {
+  private async startMolemanExcavation(variantId: DigSiteVariantId, debug = false): Promise<void> {
+    if (!debug && !this.canUseMolemanForeman()) {
+      this.paused = false;
+      this.showQuestHintPopup('The dig foreman is unavailable.', '#ff6b6b');
+      return;
+    }
     if (this.sceneClient) {
       const result = await this.gameConnection.send({
         type: 'archaeologyAction',
