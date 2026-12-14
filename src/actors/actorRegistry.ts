@@ -443,7 +443,15 @@ export class ActorRegistry {
   }
 
   toSaveData(): ActorSaveData {
-    const actors = Object.fromEntries(this.actors);
+    // Historical actors ship in their compressed shape: the save never
+    // carries a corpse's old schedules, memories, or opinions (see
+    // compressHistoricalActor).
+    const actors = Object.fromEntries(
+      [...this.actors].map(([id, actor]) => [
+        id,
+        isDeadActor(actor) ? compressHistoricalActor(actor) : actor,
+      ]),
+    );
     return {
       version: ACTOR_SAVE_VERSION,
       actors,
@@ -487,8 +495,12 @@ export class ActorRegistry {
           presence: undefined,
         };
       }
-      this.actors.set(id, restored);
-      this.reindexActor(undefined, restored);
+      // Legacy saves can carry full-shape corpses; fold them into the
+      // compressed historical tier on the way in, the same way load-time
+      // normalization retires stale geometry flags.
+      const final = isDeadActor(restored) ? compressHistoricalActor(restored) : restored;
+      this.actors.set(id, final);
+      this.reindexActor(undefined, final);
     }
     for (const id of data.promotedActorIds ?? []) {
       this.promotedActorIds.add(id);
@@ -600,7 +612,10 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   ) {
     return next;
   }
-  return {
+  // The moment of history: a fresh corpse enters the compressed tier. The
+  // loot snapshot is copied before compression strips the living state, and
+  // remains.inventory carries the possessions forward.
+  return compressHistoricalActor({
     ...next,
     presence: { ...presence, materialized: true, stationary: true },
     hostility: 'dead',
@@ -616,7 +631,7 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
       inventory: { ...next.inventory },
     },
     inventory: {},
-  };
+  });
 }
 
 function isDisposableDeadActor(actor: Actor): boolean {
@@ -629,6 +644,54 @@ function isDisposableDeadActor(actor: Actor): boolean {
     !actor.flags.relationshipId &&
     (actor.flags.source === 'enemy' || actor.flags.source === 'animal')
   );
+}
+
+function isDeadActor(actor: Actor): boolean {
+  return actor.health?.state === 'dead' || actor.hostility === 'dead';
+}
+
+/**
+ * The compressed historical tier. A dead actor keeps its identity, its
+ * remains, its presence, its social links (ally burials read them), and its
+ * death markers — everything a living actor carries for schedules, memories,
+ * opinions, goals, and combat goes to the pyre. One canonical shape for the
+ * registry, the save snapshot, and restored legacy saves alike. The wise old
+ * snake remembers the dead, not their grocery lists.
+ */
+function compressHistoricalActor(actor: Actor): Actor {
+  return {
+    id: actor.id,
+    kind: actor.kind,
+    role: actor.role,
+    species: actor.species,
+    thickness: actor.thickness,
+    displayName: actor.displayName,
+    shortName: actor.shortName,
+    epithet: actor.epithet,
+    shopProfileId: actor.shopProfileId,
+    factionId: actor.factionId,
+    townId: actor.townId,
+    homeRoomId: actor.homeRoomId,
+    workRoomId: actor.workRoomId,
+    currentRoomId: actor.currentRoomId,
+    portraitId: actor.portraitId,
+    voiceProfileId: actor.voiceProfileId,
+    personality: [],
+    mood: actor.mood,
+    needs: actor.needs,
+    opinions: {},
+    relationships: actor.relationships,
+    memory: [],
+    health: actor.health,
+    hostility: actor.hostility,
+    presence: actor.presence,
+    inventory: actor.inventory ?? {},
+    remains: actor.remains,
+    knownToPlayer: actor.knownToPlayer,
+    flags: actor.flags,
+    createdAtRoomNumber: actor.createdAtRoomNumber,
+    lastSeenRoomNumber: actor.lastSeenRoomNumber,
+  };
 }
 
 function deadTombstoneActor(actor: Actor): Actor {
