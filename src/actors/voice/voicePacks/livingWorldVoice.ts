@@ -4,6 +4,20 @@ import type { ActorVoiceEntry } from '../voiceTypes.js';
 
 /** Ordinary living-world dialogue is reusable across barks, openings and Talk. */
 export const LIVING_WORLD_VOICE: readonly ActorVoiceEntry[] = [
+  { id: 'living-road-walking-1', bucket: 'talk', topic: 'talk.generic', text: 'I was just stretching my legs. You make that expression sound a bit unfair.', priority: 68, activityKinds: ['walking'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-road-walking-2', bucket: 'talk', topic: 'talk.generic', text: 'I can spare a minute. The road will still be here afterward.', priority: 68, activityKinds: ['walking'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-cook-1', bucket: 'talk', topic: 'talk.generic', text: 'Give it another minute. The smell is not a reliable measure of whether dinner is safe.', priority: 70, activityKinds: ['cooking'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-cook-2', bucket: 'talk', topic: 'talk.generic', text: 'You are welcome to talk, but please do not eat the ingredients.', priority: 70, activityKinds: ['cooking'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-repair-1', bucket: 'talk', topic: 'talk.generic', text: 'One loose part and the whole thing rattles. I will get it sorted.', priority: 70, activityKinds: ['repairing'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-map-1', bucket: 'talk', topic: 'talk.generic', text: 'Hold on, I am trying to remember whether that turn was before or after the big rock.', priority: 70, activityKinds: ['mapping'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-fishing-1', bucket: 'talk', topic: 'talk.generic', text: 'Quietly now. I have been waiting on this bite for ages.', priority: 70, activityKinds: ['fishing'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-fishing-2', bucket: 'talk', topic: 'talk.generic', text: 'Fishing is mostly sitting still and pretending you are doing something.', priority: 70, activityKinds: ['fishing'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-shelter-1', bucket: 'talk', topic: 'talk.generic', text: 'I am staying put until it feels safer out there. No shame in waiting.', priority: 72, activityKinds: ['sheltering'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-sky-1', bucket: 'talk', topic: 'talk.generic', text: 'I was watching the sky. Easy to forget there is a whole world above our heads.', priority: 70, activityKinds: ['observing-sky'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-training-1', bucket: 'talk', topic: 'talk.generic', text: 'Practice is going well. I have only embarrassed myself twice today.', priority: 70, activityKinds: ['training'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-alchemy-1', bucket: 'talk', topic: 'talk.generic', text: 'Do not touch that mixture. It has not decided what it wants to be yet.', priority: 70, activityKinds: ['alchemy'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+  { id: 'living-drinking-1', bucket: 'talk', topic: 'talk.generic', text: 'I am taking a little break. Sit with me a moment if you like.', priority: 70, activityKinds: ['drinking'], tags: ['ambient', 'opening', 'contextual'], source: 'fallback' },
+
   {
     id: 'living-village-normal-1',
     bucket: 'talk',
