@@ -172,13 +172,15 @@ export class QuestPopup {
     this.title?.setText(title);
     this.activeDlss5PortraitRequestKey = null;
     const corporate = speaker.actorId?.startsWith('customer-service:');
-    const texture = corporate && speaker.actorId
-      ? ensureActorWorldTextures(this.spriteFactory, { id: speaker.actorId, species: 'human' }, 88).idle
-      : this.resolvePortraitKey(speaker.portraitId, speaker.species);
-    this.portrait
-      ?.setTexture(texture)
-      .setDisplaySize(88, 88)
-      .setVisible(true);
+    const texture =
+      corporate && speaker.actorId
+        ? ensureActorWorldTextures(
+            this.spriteFactory,
+            { id: speaker.actorId, species: 'human' },
+            88,
+          ).idle
+        : this.resolvePortraitKey(speaker.portraitId, speaker.species);
+    this.portrait?.setTexture(texture).setDisplaySize(88, 88).setVisible(true);
     if (!corporate) this.startDlss5PortraitLoad(speaker.portraitId, title, speaker);
     this.acceptButton?.setText(labels.acceptLabel ?? (i18n.getCommon('quest.accept') as string));
     this.rejectButton?.setText(labels.rejectLabel ?? (i18n.getCommon('quest.refuse') as string));

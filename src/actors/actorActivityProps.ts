@@ -72,12 +72,22 @@ interface ActorSleepMarker {
 
 export function getActorActivityProp(actor: Actor): ActorActivityProp | null {
   const action = actor.combat?.specialization?.arcaneWindup;
-  if (action && actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
-      actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing') {
+  if (
+    action &&
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'fleeing'
+  ) {
     const kind = action.kind === 'drink' ? 'potion-flask' : 'firebolt';
-    return { kind, textureKey: `actor-activity-prop:${kind}`, anchor: 'bottom-right',
-      maxTileWidth: 0.5, maxTileHeight: 0.5,
-      label: action.kind === 'drink' ? 'Drinking potion' : 'Casting firebolt' };
+    return {
+      kind,
+      textureKey: `actor-activity-prop:${kind}`,
+      anchor: 'bottom-right',
+      maxTileWidth: 0.5,
+      maxTileHeight: 0.5,
+      label: action.kind === 'drink' ? 'Drinking potion' : 'Casting firebolt',
+    };
   }
   const activity = actor.activity?.kind;
   if (!activity) {

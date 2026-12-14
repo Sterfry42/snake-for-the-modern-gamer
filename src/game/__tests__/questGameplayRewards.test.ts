@@ -14,15 +14,24 @@ describe('quest progress from real gameplay reward transactions', () => {
     const roomId = game.getCurrentRoom().id;
     expect(bigCatcher.isCompleted(game)).toBe(false);
     game.recordFishingCatch(roomId, {
-      typeId: 'blue-marlin', biomeId: 'sunken-ocean', rarity: 'legendary', weight: 5.2,
+      typeId: 'blue-marlin',
+      biomeId: 'sunken-ocean',
+      rarity: 'legendary',
+      weight: 5.2,
     });
     expect(bigCatcher.isCompleted(game)).toBe(true);
     expect(legendaryHunter.isCompleted(game)).toBe(false);
     game.recordFishingCatch(roomId, {
-      typeId: 'dragon-carp', biomeId: 'jade-peak-province', rarity: 'legendary', weight: 8,
+      typeId: 'dragon-carp',
+      biomeId: 'jade-peak-province',
+      rarity: 'legendary',
+      weight: 8,
     });
     game.recordFishingCatch(roomId, {
-      typeId: 'golden-koi', biomeId: 'jade-peak-province', rarity: 'rare', weight: 2,
+      typeId: 'golden-koi',
+      biomeId: 'jade-peak-province',
+      rarity: 'rare',
+      weight: 2,
     });
     expect(legendaryHunter.isCompleted(game)).toBe(true);
     expect(rareCollector.isCompleted(game)).toBe(true);

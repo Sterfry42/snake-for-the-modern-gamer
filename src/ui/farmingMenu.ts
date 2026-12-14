@@ -402,11 +402,15 @@ export class FarmingMenu {
     this.popup.show(
       'Construction & defenses',
       [
-        ...(ruins.length || structures.length ? [{
-          id: 'demolition',
-          title: 'Demolish existing structures…',
-          description: 'Clear an abandoned lot or remove a player-built structure.',
-        }] : []),
+        ...(ruins.length || structures.length
+          ? [
+              {
+                id: 'demolition',
+                title: 'Demolish existing structures…',
+                description: 'Clear an abandoned lot or remove a player-built structure.',
+              },
+            ]
+          : []),
         ...STRUCTURE_BLUEPRINTS.filter((blueprint) => blueprint.price !== undefined).map(
           (blueprint) => ({
             id: blueprint.id,
@@ -441,36 +445,58 @@ export class FarmingMenu {
     const game = this.game();
     const room = game.getCurrentRoom();
     const targets = [
-      ...(room.ruins ?? []).filter((site) => site.condition !== 'cleared').map((site) => ({
-        id: site.id,
-        title: ruinSiteLabel(site),
-        description: `Lot (${site.bounds.left}, ${site.bounds.top}) · ${site.bounds.width}×${site.bounds.height}`,
-      })),
+      ...(room.ruins ?? [])
+        .filter((site) => site.condition !== 'cleared')
+        .map((site) => ({
+          id: site.id,
+          title: ruinSiteLabel(site),
+          description: `Lot (${site.bounds.left}, ${site.bounds.top}) · ${site.bounds.width}×${site.bounds.height}`,
+        })),
       ...game.placedStructures(room.id).map((structure) => ({
         id: structure.id,
-        title: STRUCTURE_BLUEPRINTS.find((entry) => entry.id === structure.blueprintId)?.name ?? structure.blueprintId,
+        title:
+          STRUCTURE_BLUEPRINTS.find((entry) => entry.id === structure.blueprintId)?.name ??
+          structure.blueprintId,
         description: `Built at (${structure.anchor.x}, ${structure.anchor.y})`,
       })),
     ];
-    this.popup.show('Demolition', [...targets, { id: 'back', title: 'Back', description: '' }], (id) => {
-      if (id === 'back') return this.build();
-      const target = targets.find((entry) => entry.id === id);
-      if (!target) return;
-      this.popup.show('Permanently demolish ' + target.title + '?', [
-        { id: 'yes', title: 'Demolish', description: 'Requires demolition permission. No refund.' },
-        { id: 'no', title: 'Cancel', description: '' },
-      ], (choice) => {
-        if (choice !== 'yes') return this.demolition();
-        void Promise.resolve(this.connection().send({
-          type: 'construction',
-          action: 'demolish',
-          structureId: id,
-          playerId: game.getLocalPlayerId(),
-        })).then((result) => {
-          this.notify(result.message ?? result.reason ?? (result.ok ? 'Structure demolished.' : 'Demolition rejected.'));
-          this.demolition();
-        });
-      });
-    });
+    this.popup.show(
+      'Demolition',
+      [...targets, { id: 'back', title: 'Back', description: '' }],
+      (id) => {
+        if (id === 'back') return this.build();
+        const target = targets.find((entry) => entry.id === id);
+        if (!target) return;
+        this.popup.show(
+          'Permanently demolish ' + target.title + '?',
+          [
+            {
+              id: 'yes',
+              title: 'Demolish',
+              description: 'Requires demolition permission. No refund.',
+            },
+            { id: 'no', title: 'Cancel', description: '' },
+          ],
+          (choice) => {
+            if (choice !== 'yes') return this.demolition();
+            void Promise.resolve(
+              this.connection().send({
+                type: 'construction',
+                action: 'demolish',
+                structureId: id,
+                playerId: game.getLocalPlayerId(),
+              }),
+            ).then((result) => {
+              this.notify(
+                result.message ??
+                  result.reason ??
+                  (result.ok ? 'Structure demolished.' : 'Demolition rejected.'),
+              );
+              this.demolition();
+            });
+          },
+        );
+      },
+    );
   }
 }

@@ -2,28 +2,66 @@ import { describe, expect, it } from 'vitest';
 import { ActorRegistry } from '../actors/actorRegistry.js';
 import type { Actor, ActorMemory } from '../actors/actorTypes.js';
 import { canShareMemoryWith, chooseShareableMemory } from '../actors/actorBrains.js';
-import { ambientCampfire, campMeal, campEat, campRest, personalReport, canHearPersonalReport,
-  makePersonalReportMemory, opinionAfterReport, reportKey, creditPersonalExperience, takeActorItem, recoverAtFrontierCamp } from './encounterSocial.js';
+import {
+  ambientCampfire,
+  campMeal,
+  campEat,
+  campRest,
+  personalReport,
+  canHearPersonalReport,
+  makePersonalReportMemory,
+  opinionAfterReport,
+  reportKey,
+  creditPersonalExperience,
+  takeActorItem,
+  recoverAtFrontierCamp,
+} from './encounterSocial.js';
 
 function person(id: string): Actor {
-  return new ActorRegistry().ensureWandererActor({ actorId: id, encounterId: 'test',
-    displayName: id, personality: ['kind'], roomId: '0,0,0' });
+  return new ActorRegistry().ensureWandererActor({
+    actorId: id,
+    encounterId: 'test',
+    displayName: id,
+    personality: ['kind'],
+    roomId: '0,0,0',
+  });
 }
-const aid: ActorMemory = { id: 'aid', type: 'player-aid', summary: 'Helped',
-  source: 'personal', intensity: 70, tags: ['help'], targetActorIds: ['player-a'] };
+const aid: ActorMemory = {
+  id: 'aid',
+  type: 'player-aid',
+  summary: 'Helped',
+  source: 'personal',
+  intensity: 70,
+  tags: ['help'],
+  targetActorIds: ['player-a'],
+};
 
 describe('camp inventory and recovery', () => {
   it('exposes a fire only for a living active camp in its actual room', () => {
-    const actor: Actor = { ...person('A'),
+    const actor: Actor = {
+      ...person('A'),
       presence: { roomId: '0,0,0', position: { x: 3, y: 3 }, materialized: true },
-      flags: { ambientKind: 'camp', ambientEncounterId: 'camp:1', ambientCampPhase: 1,
-        ambientCampfire: { x: 4, y: 3 } },
+      flags: {
+        ambientKind: 'camp',
+        ambientEncounterId: 'camp:1',
+        ambientCampPhase: 1,
+        ambientCampfire: { x: 4, y: 3 },
+      },
     };
     expect(ambientCampfire(actor, '0,0,0')).toEqual({ x: 4, y: 3 });
     expect(ambientCampfire(actor, '1,0,0')).toBeUndefined();
-    expect(ambientCampfire({ ...actor, flags: { ...actor.flags, ambientCampPhase: 0 } }, '0,0,0')).toBeUndefined();
-    expect(ambientCampfire({ ...actor, flags: { ...actor.flags, ambientEncounterId: undefined } }, '0,0,0')).toBeUndefined();
-    expect(ambientCampfire({ ...actor, health: { current: 0, max: 3, state: 'dead' } }, '0,0,0')).toBeUndefined();
+    expect(
+      ambientCampfire({ ...actor, flags: { ...actor.flags, ambientCampPhase: 0 } }, '0,0,0'),
+    ).toBeUndefined();
+    expect(
+      ambientCampfire(
+        { ...actor, flags: { ...actor.flags, ambientEncounterId: undefined } },
+        '0,0,0',
+      ),
+    ).toBeUndefined();
+    expect(
+      ambientCampfire({ ...actor, health: { current: 0, max: 3, state: 'dead' } }, '0,0,0'),
+    ).toBeUndefined();
   });
   it('cooks and eats existing food without creating repeat meals', () => {
     const actor = { ...person('A'), inventory: { 'raw-meat': 1 } };
@@ -86,8 +124,12 @@ describe('personal gossip', () => {
     a.memory = [travel, aid];
     b.memory = [makePersonalReportMemory(personalReport(a, aid)!, '0,0,0', 1)];
     expect(chooseShareableMemory(a, (memory) => canShareMemoryWith(a, b, memory))).toBe(travel);
-    expect(canHearPersonalReport({ ...a, flags: { dead: true } }, b, personalReport(a, travel)!)).toBe(false);
-    expect(canHearPersonalReport(a, { ...b, flags: { eaten: true } }, personalReport(a, travel)!)).toBe(false);
+    expect(
+      canHearPersonalReport({ ...a, flags: { dead: true } }, b, personalReport(a, travel)!),
+    ).toBe(false);
+    expect(
+      canHearPersonalReport(a, { ...b, flags: { eaten: true } }, personalReport(a, travel)!),
+    ).toBe(false);
     expect(personalReport(b, { ...b.memory[0]!, source: 'personal' })).toBeUndefined();
   });
 
@@ -108,8 +150,22 @@ describe('personal gossip', () => {
 describe('durable experiences and possessions', () => {
   it('preserves previous gossip while crediting actual assistance', () => {
     const actor = person('A');
-    const prior = { targetId: 'player-a', trust: 12, affection: 3, respect: 5, fear: 0, resentment: 7, attraction: 0, debt: 2 };
-    const next = creditPersonalExperience({ ...actor, opinions: { 'player-a': prior } }, 'player-a', 20, 15);
+    const prior = {
+      targetId: 'player-a',
+      trust: 12,
+      affection: 3,
+      respect: 5,
+      fear: 0,
+      resentment: 7,
+      attraction: 0,
+      debt: 2,
+    };
+    const next = creditPersonalExperience(
+      { ...actor, opinions: { 'player-a': prior } },
+      'player-a',
+      20,
+      15,
+    );
     expect(next.opinions['player-a']).toEqual({ ...prior, trust: 32, affection: 18, respect: 15 });
     expect(actor.opinions['player-a']).toBeUndefined();
   });
@@ -125,9 +181,14 @@ describe('durable experiences and possessions', () => {
 
 describe('frontier camp recovery', () => {
   it('consumes actual rations and only rests once per night', () => {
-    const actor: Actor = { ...person('camp'), goal: { kind: 'sleep', reason: 'frontier-camp', priority: 35 },
-      activity: { kind: 'sleeping', source: 'schedule' }, health: { current: 1, max: 3, state: 'wounded' },
-      inventory: { 'raw-meat': 2 }, needs: { ...person('camp').needs, food: 65, rest: 70 } };
+    const actor: Actor = {
+      ...person('camp'),
+      goal: { kind: 'sleep', reason: 'frontier-camp', priority: 35 },
+      activity: { kind: 'sleeping', source: 'schedule' },
+      health: { current: 1, max: 3, state: 'wounded' },
+      inventory: { 'raw-meat': 2 },
+      needs: { ...person('camp').needs, food: 65, rest: 70 },
+    };
     const rested = recoverAtFrontierCamp(actor, 4, false);
     expect(rested.inventory?.['raw-meat']).toBe(1);
     expect(rested.health?.current).toBe(2);

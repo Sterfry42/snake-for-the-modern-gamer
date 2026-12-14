@@ -202,7 +202,13 @@ export type ActorCombatPotion = 'potion-shield' | 'potion-speed-boost';
 
 export type ActorArcaneWindup =
   | { kind: 'drink'; roomId: string; ticks: number }
-  | { kind: 'firebolt'; roomId: string; ticks: number; direction: { x: number; y: number }; targetActorId?: string };
+  | {
+      kind: 'firebolt';
+      roomId: string;
+      ticks: number;
+      direction: { x: number; y: number };
+      targetActorId?: string;
+    };
 
 /** Equipment and learned actions are independent of profession or faction. */
 export interface ActorCombatSpecialization {

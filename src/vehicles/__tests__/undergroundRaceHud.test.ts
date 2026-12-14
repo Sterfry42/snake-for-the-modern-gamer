@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { raceHudText, raceRoomCrossing, expireRace, raceOpponentPoses, damageRaceOpponent, raceStandings } from '../undergroundRace.js';
+import {
+  raceHudText,
+  raceRoomCrossing,
+  expireRace,
+  raceOpponentPoses,
+  damageRaceOpponent,
+  raceStandings,
+} from '../undergroundRace.js';
 import { RACETRACK_ROUTE, subworldRoomId } from '../../world/subworldAddress.js';
 
 describe('underground race HUD', () => {
@@ -10,7 +17,13 @@ describe('underground race HUD', () => {
     let race = raceRoomCrossing(undefined, route[0]!, route[1]!, 'loaner', 1000);
     expect(raceHudText(race, route[1]!, 1000)).toContain('0/3 laps');
     for (let gate = 1; gate <= route.length; gate++) {
-      race = raceRoomCrossing(race, route[gate % route.length]!, route[(gate + 1) % route.length]!, 'loaner', 1000 + gate * 1000);
+      race = raceRoomCrossing(
+        race,
+        route[gate % route.length]!,
+        route[(gate + 1) % route.length]!,
+        'loaner',
+        1000 + gate * 1000,
+      );
     }
     expect(raceHudText(race, route[1]!, 7000)).toContain('1/3 laps');
   });
@@ -24,12 +37,16 @@ describe('underground race HUD', () => {
     expect(new Set(initial.map((car) => car.raceRival?.color)).size).toBe(3);
     const later = raceOpponentPoses(race, 9000, grid);
     expect(later[0]?.roomId).not.toBe(initial[0]?.roomId);
-    expect(later.every((car) => route.includes(car.roomId) && Number.isFinite(car.angle))).toBe(true);
+    expect(later.every((car) => route.includes(car.roomId) && Number.isFinite(car.angle))).toBe(
+      true,
+    );
     const hit = damageRaceOpponent(race, initial[0]!.id, 1);
     expect(raceOpponentPoses(hit, 9000, grid)[0]?.health).toBe(initial[0]!.health - 1);
     const wrecked = damageRaceOpponent(hit, initial[0]!.id, 99);
     expect(raceOpponentPoses(wrecked, 9000, grid)).toHaveLength(2);
-    expect(raceStandings(wrecked, 9000).find((entry) => entry.name === 'Turbo Tom')?.retired).toBe(true);
+    expect(raceStandings(wrecked, 9000).find((entry) => entry.name === 'Turbo Tom')?.retired).toBe(
+      true,
+    );
     expect(raceHudText(wrecked, route[1]!, 9000)).toContain('Turbo Tom: DNF');
   });
 

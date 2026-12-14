@@ -35,11 +35,17 @@ function generatedTownRooms(scenario: HeadlessScenario, radius = 10): RoomSnapsh
   const rooms: RoomSnapshot[] = [];
   for (let y = -radius; y <= radius; y += 1) {
     for (let x = -radius; x <= radius; x += 1) {
-      const room = scenario.getRoom(`${x},${y},0`);
-      if (room.town) {
+      const room = scenario.game.getWorld().getTownDistrictRoom(`${x},${y},0`);
+      if (room?.town) {
         rooms.push(room);
       }
     }
+  }
+  if (
+    !rooms.some((room) => room.town?.districtByRoomId[room.id] === 'residentialStreet') &&
+    radius < 40
+  ) {
+    return generatedTownRooms(scenario, radius * 2);
   }
   return rooms;
 }

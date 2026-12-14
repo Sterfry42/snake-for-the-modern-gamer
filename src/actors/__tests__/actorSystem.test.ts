@@ -30,9 +30,27 @@ function resolvedAtmosphere(dayPhase: DayPhase, globalWeather: GlobalWeather = '
 describe('ActorSystem', () => {
   it('prioritizes loaded schedules and drains distant dirty work across ticks', () => {
     const actors = new ActorSystem();
-    for (let i = 0; i < 80; i++) actors.registry.ensureAnimalActor({ animalId: `rabbit-${i}`, animalType: 'rabbit', animalName: 'Rabbit', roomId: '5,0,0' });
-    const local = actors.registry.ensureAnimalActor({ animalId: 'local-rabbit', animalType: 'rabbit', animalName: 'Rabbit', roomId: '0,0,0' });
-    const tick = (nowMs: number) => actors.tick({ nowMs, deltaMs: 100, loadedRoomId: '0,0,0', roomNumber: 1, atmosphere: resolvedAtmosphere('day') });
+    for (let i = 0; i < 80; i++)
+      actors.registry.ensureAnimalActor({
+        animalId: `rabbit-${i}`,
+        animalType: 'rabbit',
+        animalName: 'Rabbit',
+        roomId: '5,0,0',
+      });
+    const local = actors.registry.ensureAnimalActor({
+      animalId: 'local-rabbit',
+      animalType: 'rabbit',
+      animalName: 'Rabbit',
+      roomId: '0,0,0',
+    });
+    const tick = (nowMs: number) =>
+      actors.tick({
+        nowMs,
+        deltaMs: 100,
+        loadedRoomId: '0,0,0',
+        roomNumber: 1,
+        atmosphere: resolvedAtmosphere('day'),
+      });
     const first = tick(100);
     expect(actors.getActor(local.id)?.scheduleGoal).toBeDefined();
     expect(first.schedulesEvaluated).toBe(33);
@@ -597,9 +615,31 @@ describe('ActorSystem', () => {
 
   it('rewards defensive eating without inventing witness resentment', () => {
     const actors = new ActorSystem();
-    const target = actors.registry.ensureEnemyActor({ enemyId: 'raider', roomId: '0,0,0', name: 'Marlow', encounterKind: 'npc-hostile', currentHearts: 1, maxHearts: 1 });
-    const guard = actors.registry.ensureTownResidentActor({ residentId: 'nina', name: 'Nina', role: 'guard', factionId: 'hearthbound-remnant', townId: 'eastmere', currentRoomId: '0,0,0' });
-    actors.emitWorldEvent({ type: 'humanoid-eaten', roomId: '0,0,0', targetActorIds: [target.id], witnessActorIds: [guard.id], severity: 65, tags: ['combat', 'humanoid', 'eaten', 'raid', 'defensive-violence'], summary: 'The raider was stopped.' });
+    const target = actors.registry.ensureEnemyActor({
+      enemyId: 'raider',
+      roomId: '0,0,0',
+      name: 'Marlow',
+      encounterKind: 'npc-hostile',
+      currentHearts: 1,
+      maxHearts: 1,
+    });
+    const guard = actors.registry.ensureTownResidentActor({
+      residentId: 'nina',
+      name: 'Nina',
+      role: 'guard',
+      factionId: 'hearthbound-remnant',
+      townId: 'eastmere',
+      currentRoomId: '0,0,0',
+    });
+    actors.emitWorldEvent({
+      type: 'humanoid-eaten',
+      roomId: '0,0,0',
+      targetActorIds: [target.id],
+      witnessActorIds: [guard.id],
+      severity: 65,
+      tags: ['combat', 'humanoid', 'eaten', 'raid', 'defensive-violence'],
+      summary: 'The raider was stopped.',
+    });
     const witness = actors.getActor(guard.id)!;
     expect(witness.opinions.player?.trust).toBeGreaterThan(guard.opinions.player?.trust ?? 0);
     expect(witness.opinions.player?.resentment ?? 0).toBe(guard.opinions.player?.resentment ?? 0);
@@ -608,10 +648,37 @@ describe('ActorSystem', () => {
 
   it('distinguishes a goblin rescued from a bandit from a bandit ally witnessing the same act', () => {
     const actors = new ActorSystem();
-    const victim = actors.registry.ensureEnemyActor({ enemyId: 'raider', roomId: '0,0,0', encounterKind: 'npc-hostile', currentHearts: 1 });
-    const goblin = actors.registry.ensureTownResidentActor({ residentId: 'goblin', name: 'Nackle', role: 'guard', factionId: 'goblin-camps', townId: 'camp', currentRoomId: '0,0,0' });
-    const ally = actors.registry.ensureTownResidentActor({ residentId: 'ally', name: 'Raider', role: 'bandit', factionId: 'bandits', townId: 'camp', currentRoomId: '0,0,0' });
-    actors.emitWorldEvent({ type: 'humanoid-eaten', roomId: '0,0,0', targetActorIds: [victim.id], witnessActorIds: [goblin.id, ally.id], severity: 65, tags: ['combat', 'humanoid', 'eaten', 'defensive-violence'], summary: 'The raider was stopped.' });
+    const victim = actors.registry.ensureEnemyActor({
+      enemyId: 'raider',
+      roomId: '0,0,0',
+      encounterKind: 'npc-hostile',
+      currentHearts: 1,
+    });
+    const goblin = actors.registry.ensureTownResidentActor({
+      residentId: 'goblin',
+      name: 'Nackle',
+      role: 'guard',
+      factionId: 'goblin-camps',
+      townId: 'camp',
+      currentRoomId: '0,0,0',
+    });
+    const ally = actors.registry.ensureTownResidentActor({
+      residentId: 'ally',
+      name: 'Raider',
+      role: 'bandit',
+      factionId: 'bandits',
+      townId: 'camp',
+      currentRoomId: '0,0,0',
+    });
+    actors.emitWorldEvent({
+      type: 'humanoid-eaten',
+      roomId: '0,0,0',
+      targetActorIds: [victim.id],
+      witnessActorIds: [goblin.id, ally.id],
+      severity: 65,
+      tags: ['combat', 'humanoid', 'eaten', 'defensive-violence'],
+      summary: 'The raider was stopped.',
+    });
     expect(actors.getActor(goblin.id)?.opinions.player?.trust).toBeGreaterThan(0);
     expect(actors.getActor(goblin.id)?.opinions.player?.resentment ?? 0).toBe(0);
     expect(actors.getActor(ally.id)?.opinions.player?.resentment).toBeGreaterThan(0);
@@ -619,8 +686,21 @@ describe('ActorSystem', () => {
 
   it('does not invent witnesses for an explicitly unwitnessed crime', () => {
     const actors = new ActorSystem();
-    const guard = actors.registry.ensureTownResidentActor({ residentId: 'nina', name: 'Nina', role: 'guard', factionId: 'hearthbound-remnant', townId: 'eastmere', currentRoomId: '0,0,0' });
-    const event = actors.emitWorldEvent({ type: 'town-crime', roomId: '0,0,0', severity: 65, tags: ['crime', 'unwitnessed'], summary: 'Unseen assault.' });
+    const guard = actors.registry.ensureTownResidentActor({
+      residentId: 'nina',
+      name: 'Nina',
+      role: 'guard',
+      factionId: 'hearthbound-remnant',
+      townId: 'eastmere',
+      currentRoomId: '0,0,0',
+    });
+    const event = actors.emitWorldEvent({
+      type: 'town-crime',
+      roomId: '0,0,0',
+      severity: 65,
+      tags: ['crime', 'unwitnessed'],
+      summary: 'Unseen assault.',
+    });
     expect(event.witnessActorIds).toEqual([]);
     expect(actors.getActor(guard.id)?.memory).toEqual(guard.memory);
   });
@@ -687,7 +767,13 @@ describe('ActorSystem', () => {
 
   it('preserves a living legacy Enemy ceasefire across repeated shell refreshes', () => {
     const actors = new ActorSystem();
-    const args = { enemyId: 'bandit-morale', roomId: '0,0,0', encounterKind: 'enemy' as const, currentHearts: 2, maxHearts: 2 };
+    const args = {
+      enemyId: 'bandit-morale',
+      roomId: '0,0,0',
+      encounterKind: 'enemy' as const,
+      currentHearts: 2,
+      maxHearts: 2,
+    };
     const bandit = actors.registry.ensureEnemyActor(args);
     actors.setPlayerHostility(bandit.id, 'surrendering', 'witnessed-allied-violence', 1);
     actors.registry.ensureEnemyActor(args);
@@ -751,8 +837,16 @@ describe('ActorSystem', () => {
       currentRoomId: '0,0,0',
     });
 
-    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } }), 'fixture-combat-presence');
-    actors.setPresence(thief.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } }), 'fixture-combat-presence');
+    actors.setPresence(
+      guard.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } }),
+      'fixture-combat-presence',
+    );
+    actors.setPresence(
+      thief.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 2 } }),
+      'fixture-combat-presence',
+    );
     actors.resolveFactionConflicts('0,0,0');
 
     const updatedGuard = actors.getActor(guard.id);
@@ -811,8 +905,16 @@ describe('ActorSystem', () => {
       townId: 'raiders',
       currentRoomId: '0,0,0',
     });
-    actors.setPresence(guard.id, createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 8 } }), 'fixture-combat-presence');
-    actors.setPresence(bandit.id, createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 8 } }), 'fixture-combat-presence');
+    actors.setPresence(
+      guard.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 8 } }),
+      'fixture-combat-presence',
+    );
+    actors.setPresence(
+      bandit.id,
+      createActorPresence({ roomId: '0,0,0', position: { x: 4, y: 8 } }),
+      'fixture-combat-presence',
+    );
     actors.resolveFactionConflicts('0,0,0');
     expect(actors.getActor(guard.id)?.goal).toMatchObject({
       kind: 'attackActor',

@@ -178,238 +178,400 @@ export const NPC_ENCOUNTERS_ES: NpcTranslations = {
     rejectLabel: 'No es mi tipo de agua',
     questId: 'fisherman',
   },
-  "road-survey": {
-    pages: ["\"¡Disculpa! Del uno al diez, ¿qué tan satisfecho estás con ser serpiente?\"","\"No hace falta explicarlo. Nos interesa sobre todo el número.\""],
-    acceptLabel: "Escuchar",
-    rejectLabel: "Seguir camino",
+  'road-survey': {
+    pages: [
+      '"¡Disculpa! Del uno al diez, ¿qué tan satisfecho estás con ser serpiente?"',
+      '"No hace falta explicarlo. Nos interesa sobre todo el número."',
+    ],
+    acceptLabel: 'Escuchar',
+    rejectLabel: 'Seguir camino',
   },
-  "wrong-maze": {
-    pages: ["\"¡Ah! Perdón. Me equivoqué de partida.\""],
-    acceptLabel: "Adiós",
-    rejectLabel: "Seguir camino",
+  'wrong-maze': {
+    pages: ['"¡Ah! Perdón. Me equivoqué de partida."'],
+    acceptLabel: 'Adiós',
+    rejectLabel: 'Seguir camino',
   },
-  "lawnmower": {
-    pages: ["\"¿Has visto a la Vieja Serpiente Sabia?\"","\"Me debe un cortacésped. Supuestamente. Mi mujer cree que se lo presté a otro.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  lawnmower: {
+    pages: [
+      '"¿Has visto a la Vieja Serpiente Sabia?"',
+      '"Me debe un cortacésped. Supuestamente. Mi mujer cree que se lo presté a otro."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "traveling-card-seller": {
-    pages: ["\"Vendo cartas. Muy portátiles. Especialmente útiles si no tienes bolsillos.\"","\"Toma una. Si te gusta, busca un vendedor en el pueblo.\""],
-    acceptLabel: "Tomar carta",
-    rejectLabel: "Seguir camino",
+  'traveling-card-seller': {
+    pages: [
+      '"Vendo cartas. Muy portátiles. Especialmente útiles si no tienes bolsillos."',
+      '"Toma una. Si te gusta, busca un vendedor en el pueblo."',
+    ],
+    acceptLabel: 'Tomar carta',
+    rejectLabel: 'Seguir camino',
   },
-  "apple-researcher": {
-    pages: ["\"Disculpa. ¿De verdad te GUSTAN las manzanas?\"","\"Perdón, estoy investigando. Nadie les pregunta a las serpientes.\""],
-    acceptLabel: "Escuchar",
-    rejectLabel: "Seguir camino",
+  'apple-researcher': {
+    pages: [
+      '"Disculpa. ¿De verdad te GUSTAN las manzanas?"',
+      '"Perdón, estoy investigando. Nadie les pregunta a las serpientes."',
+    ],
+    acceptLabel: 'Escuchar',
+    rejectLabel: 'Seguir camino',
   },
-  "lost-tourist": {
-    pages: ["\"¿Por aquí se va a Provenza?\"","\"Mi marido dice que debimos girar a la izquierda hace unas diecisiete dimensiones.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'lost-tourist': {
+    pages: [
+      '"¿Por aquí se va a Provenza?"',
+      '"Mi marido dice que debimos girar a la izquierda hace unas diecisiete dimensiones."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "roadside-pilgrim": {
-    pages: ["\"¡Oh! Una serpiente que habla. Mi madre siempre dijo que conocería una.\"","\"También dijo que me casaría con un dentista. De momento, nada.\""],
-    acceptLabel: "Saludar",
-    rejectLabel: "Seguir camino",
+  'roadside-pilgrim': {
+    pages: [
+      '"¡Oh! Una serpiente que habla. Mi madre siempre dijo que conocería una."',
+      '"También dijo que me casaría con un dentista. De momento, nada."',
+    ],
+    acceptLabel: 'Saludar',
+    rejectLabel: 'Seguir camino',
   },
-  "royal-servant": {
-    pages: ["\"¡Oh! ¡Una serpiente!\"","\"Perdón. Hace años que no hago reverencias. Las rodillas aún se acuerdan.\""],
-    acceptLabel: "Hablar",
-    rejectLabel: "Seguir camino",
+  'royal-servant': {
+    pages: [
+      '"¡Oh! ¡Una serpiente!"',
+      '"Perdón. Hace años que no hago reverencias. Las rodillas aún se acuerdan."',
+    ],
+    acceptLabel: 'Hablar',
+    rejectLabel: 'Seguir camino',
   },
-  "ordinary-accountant": {
-    pages: ["\"No tengo nada de raro, colega.\"","\"Solo disfruto del laberinto.\""],
-    acceptLabel: "De acuerdo",
-    rejectLabel: "Seguir camino",
+  'ordinary-accountant': {
+    pages: ['"No tengo nada de raro, colega."', '"Solo disfruto del laberinto."'],
+    acceptLabel: 'De acuerdo',
+    rejectLabel: 'Seguir camino',
   },
-  "goblin-investor": {
-    pages: ["\"¿Has oído hablar de SnakeCoin?\"","\"Totalmente descentralizada. Nadie sabe adónde va el dinero.\""],
-    acceptLabel: "No, gracias",
-    rejectLabel: "Seguir camino",
+  'goblin-investor': {
+    pages: [
+      '"¿Has oído hablar de SnakeCoin?"',
+      '"Totalmente descentralizada. Nadie sabe adónde va el dinero."',
+    ],
+    acceptLabel: 'No, gracias',
+    rejectLabel: 'Seguir camino',
   },
-  "retired-soldier": {
-    pages: ["\"Antes marchaba por lugares así con otros doce.\"","\"Ahora solo disfruto del paseo. Mucho más tranquilo.\""],
-    acceptLabel: "Desearle lo mejor",
-    rejectLabel: "Seguir camino",
+  'retired-soldier': {
+    pages: [
+      '"Antes marchaba por lugares así con otros doce."',
+      '"Ahora solo disfruto del paseo. Mucho más tranquilo."',
+    ],
+    acceptLabel: 'Desearle lo mejor',
+    rejectLabel: 'Seguir camino',
   },
-  "hungry-traveler": {
-    pages: ["\"Llevo caminando toda la mañana. ¿Hay un pueblo cerca?\"","\"No pasa nada. Ya encontraré alguno.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'hungry-traveler': {
+    pages: [
+      '"Llevo caminando toda la mañana. ¿Hay un pueblo cerca?"',
+      '"No pasa nada. Ya encontraré alguno."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "free-sample": {
-    pages: ["\"¡Hola! Se supone que reparto muestras. Se me acabaron hace tres salas.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'free-sample': {
+    pages: ['"¡Hola! Se supone que reparto muestras. Se me acabaron hace tres salas."'],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-injured-hunter": {
-    pages: ["\"Maldito oso. Creí que dormía.\"","\"¿No tendrás una poción curativa? Me vendría bien.\""],
-    acceptLabel: "Dar poción curativa",
-    rejectLabel: "Seguir camino",
+  'procedural-injured-hunter': {
+    pages: [
+      '"Maldito oso. Creí que dormía."',
+      '"¿No tendrás una poción curativa? Me vendría bien."',
+    ],
+    acceptLabel: 'Dar poción curativa',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-roadside-apothecary": {
-    pages: ["\"¡Hola! ¿Una poción curativa? Quince puntos. Hasta tiene etiqueta.\"","\"Bébetela cuando estés herido. No antes. La gente no para de hacerlo.\""],
-    acceptLabel: "Comprar poción (15 puntos)",
-    rejectLabel: "Seguir camino",
+  'procedural-roadside-apothecary': {
+    pages: [
+      '"¡Hola! ¿Una poción curativa? Quince puntos. Hasta tiene etiqueta."',
+      '"Bébetela cuando estés herido. No antes. La gente no para de hacerlo."',
+    ],
+    acceptLabel: 'Comprar poción (15 puntos)',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-spell-introduction": {
-    pages: ["\"¿Alguna vez has querido prenderle fuego a algo sin acercarte?\"","\"Toma este tomo de rayo de fuego. Vigila tu maná. Lo aprendí por las malas.\""],
-    acceptLabel: "Tomar tomo",
-    rejectLabel: "Seguir camino",
+  'procedural-spell-introduction': {
+    pages: [
+      '"¿Alguna vez has querido prenderle fuego a algo sin acercarte?"',
+      '"Toma este tomo de rayo de fuego. Vigila tu maná. Lo aprendí por las malas."',
+    ],
+    acceptLabel: 'Tomar tomo',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-card-traveler": {
-    pages: ["\"Vendo cartas. Diez puntos por una al azar. Nada de mirar.\"","\"Puede tocarte algo excelente o profundamente inquietante. Así son las cartas.\""],
-    acceptLabel: "Comprar carta (10 puntos)",
-    rejectLabel: "Seguir camino",
+  'procedural-card-traveler': {
+    pages: [
+      '"Vendo cartas. Diez puntos por una al azar. Nada de mirar."',
+      '"Puede tocarte algo excelente o profundamente inquietante. Así son las cartas."',
+    ],
+    acceptLabel: 'Comprar carta (10 puntos)',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-retired-guard": {
-    pages: ["\"Sin collar. Bien. Ya no tengo paciencia para asuntos reales.\"","\"He salido a pasear. Ahora nadie me dice dónde ponerme.\""],
-    acceptLabel: "Desearle lo mejor",
-    rejectLabel: "Seguir camino",
+  'procedural-retired-guard': {
+    pages: [
+      '"Sin collar. Bien. Ya no tengo paciencia para asuntos reales."',
+      '"He salido a pasear. Ahora nadie me dice dónde ponerme."',
+    ],
+    acceptLabel: 'Desearle lo mejor',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-passing-fisher": {
-    pages: ["\"¿Conoces un buen sitio para pescar por aquí?\"","\"Ayer pesqué tres peces. Dos escaparon y el tercero resultó ser un zapato.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'procedural-passing-fisher': {
+    pages: [
+      '"¿Conoces un buen sitio para pescar por aquí?"',
+      '"Ayer pesqué tres peces. Dos escaparon y el tercero resultó ser un zapato."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-road-companion": {
-    pages: ["\"¿Te importa si camino contigo un rato? Los caminos son más tranquilos en compañía.\"","\"Hasta el próximo asentamiento. Tengo cosas que hacer.\""],
-    acceptLabel: "Viajar juntos",
-    rejectLabel: "Seguir camino",
+  'procedural-road-companion': {
+    pages: [
+      '"¿Te importa si camino contigo un rato? Los caminos son más tranquilos en compañía."',
+      '"Hasta el próximo asentamiento. Tengo cosas que hacer."',
+    ],
+    acceptLabel: 'Viajar juntos',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-roadside-brewer": {
-    pages: ["\"Antes vendía remedios milagrosos. Resulta que la gente solo quería curarse.\"","\"Diez años de alquimia y solo pongo etiquetas en frascos.\""],
-    acceptLabel: "Escuchar",
-    rejectLabel: "Seguir camino",
+  'procedural-roadside-brewer': {
+    pages: [
+      '"Antes vendía remedios milagrosos. Resulta que la gente solo quería curarse."',
+      '"Diez años de alquimia y solo pongo etiquetas en frascos."',
+    ],
+    acceptLabel: 'Escuchar',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-retired-bandit": {
-    pages: ["\"Antes asaltaba viajeros. Tenía un cuchillo muy convincente.\"","\"Ahora tengo una rodilla mala igual de convincente. Qué cosas.\""],
-    acceptLabel: "Desearle lo mejor",
-    rejectLabel: "Seguir camino",
+  'procedural-retired-bandit': {
+    pages: [
+      '"Antes asaltaba viajeros. Tenía un cuchillo muy convincente."',
+      '"Ahora tengo una rodilla mala igual de convincente. Qué cosas."',
+    ],
+    acceptLabel: 'Desearle lo mejor',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-lost-pilgrim": {
-    pages: ["\"Prometí a los cielos caminar hasta encontrar una respuesta.\"","\"De momento, la respuesta parece ser ampollas.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'procedural-lost-pilgrim': {
+    pages: [
+      '"Prometí a los cielos caminar hasta encontrar una respuesta."',
+      '"De momento, la respuesta parece ser ampollas."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-traveling-companion": {
-    pages: ["\"¿Te importa si camino contigo un rato? El camino es largo en solitario.\"","\"Nada de grandes expediciones. Hasta el próximo pueblo o unas pocas salas.\""],
-    acceptLabel: "Caminar juntos",
-    rejectLabel: "Seguir camino",
+  'procedural-traveling-companion': {
+    pages: [
+      '"¿Te importa si camino contigo un rato? El camino es largo en solitario."',
+      '"Nada de grandes expediciones. Hasta el próximo pueblo o unas pocas salas."',
+    ],
+    acceptLabel: 'Caminar juntos',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-amateur-wizard": {
-    pages: ["\"Estudio magia. Mi maestro dice que tengo un don natural para generar humo.\"","\"Al parecer el fuego debe ALEJARSE de ti.\""],
-    acceptLabel: "Desearle suerte",
-    rejectLabel: "Seguir camino",
+  'procedural-amateur-wizard': {
+    pages: [
+      '"Estudio magia. Mi maestro dice que tengo un don natural para generar humo."',
+      '"Al parecer el fuego debe ALEJARSE de ti."',
+    ],
+    acceptLabel: 'Desearle suerte',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-roadside-gambler": {
-    pages: ["\"¿Una partida? He tenido una mañana excelente y estadísticamente mi suerte tiene que continuar.\""],
-    acceptLabel: "Jugar a las cartas",
-    rejectLabel: "Seguir camino",
+  'procedural-roadside-gambler': {
+    pages: [
+      '"¿Una partida? He tenido una mañana excelente y estadísticamente mi suerte tiene que continuar."',
+    ],
+    acceptLabel: 'Jugar a las cartas',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-former-bandit": {
-    pages: ["\"Antes asaltaba viajeros. Lo dejé. Demasiado caminar, muy pocos asaltos.\"","\"Resulta que caminar es agradable cuando no llevas un armario robado.\""],
-    acceptLabel: "Hablar",
-    rejectLabel: "Seguir camino",
+  'procedural-former-bandit': {
+    pages: [
+      '"Antes asaltaba viajeros. Lo dejé. Demasiado caminar, muy pocos asaltos."',
+      '"Resulta que caminar es agradable cuando no llevas un armario robado."',
+    ],
+    acceptLabel: 'Hablar',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-royal-theorist": {
-    pages: ["\"¿Has visto al Rey y a la Vieja Serpiente Sabia en la misma sala?\"","\"¿No? Exacto. Yo tampoco, pero ese no es el punto.\""],
-    acceptLabel: "Asentir con educación",
-    rejectLabel: "Seguir camino",
+  'procedural-royal-theorist': {
+    pages: [
+      '"¿Has visto al Rey y a la Vieja Serpiente Sabia en la misma sala?"',
+      '"¿No? Exacto. Yo tampoco, pero ese no es el punto."',
+    ],
+    acceptLabel: 'Asentir con educación',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-pilgrim-doubt": {
-    pages: ["\"Oigo historias de ángeles que resucitan a gente. ¿Qué harán con alguien que está muy contento de estar muerto?\"","\"En fin, busco un santuario. Buena suerte ahí fuera.\""],
-    acceptLabel: "Desearle lo mejor",
-    rejectLabel: "Seguir camino",
+  'procedural-pilgrim-doubt': {
+    pages: [
+      '"Oigo historias de ángeles que resucitan a gente. ¿Qué harán con alguien que está muy contento de estar muerto?"',
+      '"En fin, busco un santuario. Buena suerte ahí fuera."',
+    ],
+    acceptLabel: 'Desearle lo mejor',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-roads-scholar": {
-    pages: ["\"Estoy cartografiando los caminos. Cada vez que creo haber terminado, alguien abre una ruta nueva.\"","\"Tu especie debe tener un gran sentido de la orientación. O una memoria terrible.\""],
-    acceptLabel: "Charlar",
-    rejectLabel: "Seguir camino",
+  'procedural-roads-scholar': {
+    pages: [
+      '"Estoy cartografiando los caminos. Cada vez que creo haber terminado, alguien abre una ruta nueva."',
+      '"Tu especie debe tener un gran sentido de la orientación. O una memoria terrible."',
+    ],
+    acceptLabel: 'Charlar',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-tome-reseller": {
-    pages: ["\"Tomo de rayo de fuego, veinticinco puntos. De segunda mano, pero revisé las páginas importantes.\"","\"Las quemaduras ya estaban cuando lo compré.\""],
-    acceptLabel: "Comprar tomo (25 puntos)",
-    rejectLabel: "Seguir camino",
+  'procedural-tome-reseller': {
+    pages: [
+      '"Tomo de rayo de fuego, veinticinco puntos. De segunda mano, pero revisé las páginas importantes."',
+      '"Las quemaduras ya estaban cuando lo compré."',
+    ],
+    acceptLabel: 'Comprar tomo (25 puntos)',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-secondhand-potioneer": {
-    pages: ["\"Poción curativa, doce puntos. No las fabrico yo, por si preguntabas.\"","\"No, no acepto los frascos vacíos.\""],
-    acceptLabel: "Comprar poción (12 puntos)",
-    rejectLabel: "Seguir camino",
+  'procedural-secondhand-potioneer': {
+    pages: [
+      '"Poción curativa, doce puntos. No las fabrico yo, por si preguntabas."',
+      '"No, no acepto los frascos vacíos."',
+    ],
+    acceptLabel: 'Comprar poción (12 puntos)',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-traveling-musician": {
-    pages: ["\"Escribo una canción sobre estos caminos. El estribillo es «izquierda, izquierda, no, la otra izquierda».\"","\"Pareces alguien a quien le han dedicado algún verso.\""],
-    acceptLabel: "Escuchar",
-    rejectLabel: "Seguir camino",
+  'procedural-traveling-musician': {
+    pages: [
+      '"Escribo una canción sobre estos caminos. El estribillo es «izquierda, izquierda, no, la otra izquierda»."',
+      '"Pareces alguien a quien le han dedicado algún verso."',
+    ],
+    acceptLabel: 'Escuchar',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-insurance-salesman": {
-    pages: ["\"¿Has pensado en un seguro para serpientes? Cubrimos la pérdida repentina de cola, salvo en todas las situaciones en que se suelen perder las colas.\"","\"Ah, sí. Es muy popular en teoría.\""],
-    acceptLabel: "Rechazar amablemente",
-    rejectLabel: "Seguir camino",
+  'procedural-insurance-salesman': {
+    pages: [
+      '"¿Has pensado en un seguro para serpientes? Cubrimos la pérdida repentina de cola, salvo en todas las situaciones en que se suelen perder las colas."',
+      '"Ah, sí. Es muy popular en teoría."',
+    ],
+    acceptLabel: 'Rechazar amablemente',
+    rejectLabel: 'Seguir camino',
   },
-  "procedural-weary-traveler": {
-    pages: ["\"Buenos días. O buenas tardes. Ya perdí la cuenta.\"","\"Buen día para ir a ninguna parte en particular.\""],
-    acceptLabel: "Saludar",
-    rejectLabel: "Seguir camino",
+  'procedural-weary-traveler': {
+    pages: [
+      '"Buenos días. O buenas tardes. Ya perdí la cuenta."',
+      '"Buen día para ir a ninguna parte en particular."',
+    ],
+    acceptLabel: 'Saludar',
+    rejectLabel: 'Seguir camino',
   },
-  "goblin-nackle-receipts": {
-    pages: ["Un goblin está agazapado sobre un libro de cuentas más grande que su torso, mordiendo una esquina con profundo resentimiento profesional.","\"Serpiente sin bolsillos. Sin zapatos. ¿Y quiere trato justo? Ja. Mala forma para hacer negocios.\"","\"Toma carta-recibo. No demuestra nada, por eso sirve para todo. Úsala mal, úsala con malicia.\""],
-    repeatPages: ["Nackle agita una hoja húmeda como la bandera de un reino condenado.","\"No más papel gratis, barriga larga. Ahora cuesta sangre o dientes.\""],
-    acceptLabel: "Tomar carta",
-    rejectLabel: "Sisear",
+  'goblin-nackle-receipts': {
+    pages: [
+      'Un goblin está agazapado sobre un libro de cuentas más grande que su torso, mordiendo una esquina con profundo resentimiento profesional.',
+      '"Serpiente sin bolsillos. Sin zapatos. ¿Y quiere trato justo? Ja. Mala forma para hacer negocios."',
+      '"Toma carta-recibo. No demuestra nada, por eso sirve para todo. Úsala mal, úsala con malicia."',
+    ],
+    repeatPages: [
+      'Nackle agita una hoja húmeda como la bandera de un reino condenado.',
+      '"No más papel gratis, barriga larga. Ahora cuesta sangre o dientes."',
+    ],
+    acceptLabel: 'Tomar carta',
+    rejectLabel: 'Sisear',
   },
-  "goblin-mott-warning": {
-    pages: ["Un goblin asoma detrás de un escudo de cocina agrietado, con la sonrisa de quien ve una trampa a punto de dar una lección.","\"Serpiente va rápido, serpiente muere plana. Mott lo vio. Mott se rio con respeto.\"","\"Toma migaja brillante de puntos. Compra protección luego. O no. Serpientes muertas son clientes silenciosos.\""],
-    acceptLabel: "Tomar migaja",
-    rejectLabel: "Ignorar",
+  'goblin-mott-warning': {
+    pages: [
+      'Un goblin asoma detrás de un escudo de cocina agrietado, con la sonrisa de quien ve una trampa a punto de dar una lección.',
+      '"Serpiente va rápido, serpiente muere plana. Mott lo vio. Mott se rio con respeto."',
+      '"Toma migaja brillante de puntos. Compra protección luego. O no. Serpientes muertas son clientes silenciosos."',
+    ],
+    acceptLabel: 'Tomar migaja',
+    rejectLabel: 'Ignorar',
   },
-  "goblin-vellum-debt": {
-    pages: ["Un escribano goblin está junto a un saco de huesos ordenados por tamaño, golpeándose los dientes con una pluma.","\"Pasó cosa mala. Sello del registro escapó. Quizá caminó. Quizá robado. Quizá Vellum-Fang lo perdió y nunca admitirá.\"","\"Serpiente encuentra sello y lo trae. Goblins dejan de decir que serpiente es tubo inútil. Quizá.\""],
-    repeatPages: ["Vellum-Fang te mira de reojo como a una deuda que aprendió a caminar.","\"Primero sello. Después hablar. Orden civilizado.\""],
-    acceptLabel: "Aceptar encargo",
-    rejectLabel: "Rechazar",
+  'goblin-vellum-debt': {
+    pages: [
+      'Un escribano goblin está junto a un saco de huesos ordenados por tamaño, golpeándose los dientes con una pluma.',
+      '"Pasó cosa mala. Sello del registro escapó. Quizá caminó. Quizá robado. Quizá Vellum-Fang lo perdió y nunca admitirá."',
+      '"Serpiente encuentra sello y lo trae. Goblins dejan de decir que serpiente es tubo inútil. Quizá."',
+    ],
+    repeatPages: [
+      'Vellum-Fang te mira de reojo como a una deuda que aprendió a caminar.',
+      '"Primero sello. Después hablar. Orden civilizado."',
+    ],
+    acceptLabel: 'Aceptar encargo',
+    rejectLabel: 'Rechazar',
   },
-  "maribel-cardwright": {
-    pages: ["Maribel está sentada tras una maleta agrietada llena de cartas pintadas, envueltas en papel encerado y viejas supersticiones.","\"Las cartas son honestas como los cuchillos. Solo te arruinan si finges que no tienen filo.\"","\"Toma una. Forma un mazo. Pierde con elegancia y aprende con la dignidad que te quede.\""],
-    repeatPages: ["Maribel da dos golpecitos a la maleta y sonríe como una crupier que oye acercarse una tormenta.","\"Otra carta para el camino. No gastes toda tu prudencia en una sola mano.\""],
-    acceptLabel: "Tomar carta",
-    rejectLabel: "Pasar",
+  'maribel-cardwright': {
+    pages: [
+      'Maribel está sentada tras una maleta agrietada llena de cartas pintadas, envueltas en papel encerado y viejas supersticiones.',
+      '"Las cartas son honestas como los cuchillos. Solo te arruinan si finges que no tienen filo."',
+      '"Toma una. Forma un mazo. Pierde con elegancia y aprende con la dignidad que te quede."',
+    ],
+    repeatPages: [
+      'Maribel da dos golpecitos a la maleta y sonríe como una crupier que oye acercarse una tormenta.',
+      '"Otra carta para el camino. No gastes toda tu prudencia en una sola mano."',
+    ],
+    acceptLabel: 'Tomar carta',
+    rejectLabel: 'Pasar',
   },
-  "osric-window": {
-    pages: ["Osric coloca cinco cartas sobre un escudo roto y mide la distancia entre ellas como un cirujano que decide dónde debe doler la historia.","\"Muy pocos puntos es cobardía. Demasiados es vanidad. El número correcto es el único con modales.\"","\"Siéntate. Una mesa. Una lección. Si Freak Dennis escucha, que aprenda el miedo mediante la aritmética.\""],
-    repeatPages: ["Osric ya ha repartido las cartas antes de que termines de llegar.","\"Otra vez. La ventana solo se abre para las serpientes dispuestas a apuntar.\""],
-    acceptLabel: "Jugar",
-    rejectLabel: "Irse",
+  'osric-window': {
+    pages: [
+      'Osric coloca cinco cartas sobre un escudo roto y mide la distancia entre ellas como un cirujano que decide dónde debe doler la historia.',
+      '"Muy pocos puntos es cobardía. Demasiados es vanidad. El número correcto es el único con modales."',
+      '"Siéntate. Una mesa. Una lección. Si Freak Dennis escucha, que aprenda el miedo mediante la aritmética."',
+    ],
+    repeatPages: [
+      'Osric ya ha repartido las cartas antes de que termines de llegar.',
+      '"Otra vez. La ventana solo se abre para las serpientes dispuestas a apuntar."',
+    ],
+    acceptLabel: 'Jugar',
+    rejectLabel: 'Irse',
   },
-  "lavender-farmer": {
-    pages: ["Una figura curtida, con camisa de lino desteñida por el sol, se arrodilla entre flores moradas y tararea una nana para las abejas.","\"La lavanda recuerda lo que la serpiente olvida. Cada vez que pasas, su aroma crece; o quizá aprendes a escuchar.\"","\"Tráeme un regalo de paciencia. Una manzana tranquila, algo que no corra ni muerda, y te mostraré lo que enseñan los campos.\""],
-    repeatPages: ["El agricultor se endereza despacio, sacudiéndose el polvo violeta de las rodillas, con la calma de quien no tiene nada que demostrar.","\"Los campos no tienen prisa. Tú tampoco deberías. Aunque será más fácil decirlo que hacerlo cuando eres escamas y hambre.\""],
-    acceptLabel: "Ofrecer paciencia",
-    rejectLabel: "Escuchar en silencio",
+  'lavender-farmer': {
+    pages: [
+      'Una figura curtida, con camisa de lino desteñida por el sol, se arrodilla entre flores moradas y tararea una nana para las abejas.',
+      '"La lavanda recuerda lo que la serpiente olvida. Cada vez que pasas, su aroma crece; o quizá aprendes a escuchar."',
+      '"Tráeme un regalo de paciencia. Una manzana tranquila, algo que no corra ni muerda, y te mostraré lo que enseñan los campos."',
+    ],
+    repeatPages: [
+      'El agricultor se endereza despacio, sacudiéndose el polvo violeta de las rodillas, con la calma de quien no tiene nada que demostrar.',
+      '"Los campos no tienen prisa. Tú tampoco deberías. Aunque será más fácil decirlo que hacerlo cuando eres escamas y hambre."',
+    ],
+    acceptLabel: 'Ofrecer paciencia',
+    rejectLabel: 'Escuchar en silencio',
   },
-  "wine-merchant": {
-    pages: ["Una figura rechoncha de labios morados y chaleco de terciopelo está junto a un carro de ánforas, agitando una copa invisible con gravedad teatral.","\"¡Ah! ¡Un entendido! O al menos alguien con cuello suficiente para alcanzar las buenas añadas. ¿Has probado alguna vez una uva que contraataca?\"","\"Necesito una muestra de los viñedos profundos. Abajo, donde las raíces beben de manantiales antiguos. Tráeme una botella que recuerde el sol.\""],
-    repeatPages: ["El mercader bebe teatralmente de una copa vacía y asiente, como si el aire hubiera mejorado.","\"Has vuelto. Bien. Las ánforas son pacientes, mi curiosidad no. ¿Encontraste las vides profundas?\""],
-    acceptLabel: "Buscar vides profundas",
-    rejectLabel: "Prefiero sidra",
+  'wine-merchant': {
+    pages: [
+      'Una figura rechoncha de labios morados y chaleco de terciopelo está junto a un carro de ánforas, agitando una copa invisible con gravedad teatral.',
+      '"¡Ah! ¡Un entendido! O al menos alguien con cuello suficiente para alcanzar las buenas añadas. ¿Has probado alguna vez una uva que contraataca?"',
+      '"Necesito una muestra de los viñedos profundos. Abajo, donde las raíces beben de manantiales antiguos. Tráeme una botella que recuerde el sol."',
+    ],
+    repeatPages: [
+      'El mercader bebe teatralmente de una copa vacía y asiente, como si el aire hubiera mejorado.',
+      '"Has vuelto. Bien. Las ánforas son pacientes, mi curiosidad no. ¿Encontraste las vides profundas?"',
+    ],
+    acceptLabel: 'Buscar vides profundas',
+    rejectLabel: 'Prefiero sidra',
   },
-  "heron-spirit": {
-    pages: ["Una alta garza gris permanece inmóvil junto a un estanque de piedra, su reflejo quieto pese a la lavanda que se balancea.","\"Caminas sobre dos patas y lo llamas progreso. Yo me sostengo sobre una y lo llamo paciencia. Veamos cuál es superior.\"","\"Golpea con certeza, pequeña serpiente. El estanque se ha tragado a muchos que confundieron quietud con debilidad.\""],
-    repeatPages: ["La garza no parpadea. No lo necesita. Lleva esperando más tiempo del que llevas vivo.","\"Luchas como una criatura que jamás conoció el silencio. Qué agotador. Qué humano.\""],
-    acceptLabel: "Aceptar desafío",
-    rejectLabel: "Dudar",
+  'heron-spirit': {
+    pages: [
+      'Una alta garza gris permanece inmóvil junto a un estanque de piedra, su reflejo quieto pese a la lavanda que se balancea.',
+      '"Caminas sobre dos patas y lo llamas progreso. Yo me sostengo sobre una y lo llamo paciencia. Veamos cuál es superior."',
+      '"Golpea con certeza, pequeña serpiente. El estanque se ha tragado a muchos que confundieron quietud con debilidad."',
+    ],
+    repeatPages: [
+      'La garza no parpadea. No lo necesita. Lleva esperando más tiempo del que llevas vivo.',
+      '"Luchas como una criatura que jamás conoció el silencio. Qué agotador. Qué humano."',
+    ],
+    acceptLabel: 'Aceptar desafío',
+    rejectLabel: 'Dudar',
   },
-  "cheese-monger": {
-    pages: ["Una figura robusta, con barba capaz de alojar una pequeña familia, está tras un mostrador cubierto de quesos en varios estados de maduración.","\"¡Ah, una serpiente! Por fin alguien que aprecia la lenta transformación. Tu especie entiende el envejecimiento como ninguna otra.\"","\"Este lleva madurando desde antes de que tu bisabuela tuviera opiniones. Prueba un bocado. Sabe a tiempo y terquedad.\""],
-    repeatPages: ["El quesero corta un trozo de queso tan viejo que suspira al partirse.","\"Pareces apreciar la complejidad. Esta rueda ha visto más estaciones que todo tu linaje.\""],
-    acceptLabel: "Probar queso curado",
-    rejectLabel: "Pasar con respeto",
+  'cheese-monger': {
+    pages: [
+      'Una figura robusta, con barba capaz de alojar una pequeña familia, está tras un mostrador cubierto de quesos en varios estados de maduración.',
+      '"¡Ah, una serpiente! Por fin alguien que aprecia la lenta transformación. Tu especie entiende el envejecimiento como ninguna otra."',
+      '"Este lleva madurando desde antes de que tu bisabuela tuviera opiniones. Prueba un bocado. Sabe a tiempo y terquedad."',
+    ],
+    repeatPages: [
+      'El quesero corta un trozo de queso tan viejo que suspira al partirse.',
+      '"Pareces apreciar la complejidad. Esta rueda ha visto más estaciones que todo tu linaje."',
+    ],
+    acceptLabel: 'Probar queso curado',
+    rejectLabel: 'Pasar con respeto',
   },
-  "provençal-poet": {
-    pages: ["Una figura delgada de camisa azul descolorida está sobre un muro de piedra, tocando un laúd y componiendo versos al viento de lavanda.","\"Serpiente, serpiente, enrollada y brillante, dime qué te ofrece hoy el valle soleado.\"","\"Escribo una epopeya. La Gran Serpiente de Provenza. Necesita un verso de valor, o hambre, o ambos.\""],
-    repeatPages: ["El bardo toca un acorde melancólico y observa una mariposa posarse sobre el laúd antes de irse.","\"Tu historia ya se escribe. La lavanda registra todo, incluso lo que olvidas.\""],
-    acceptLabel: "Compartir historia",
-    rejectLabel: "No soy una musa",
+  'provençal-poet': {
+    pages: [
+      'Una figura delgada de camisa azul descolorida está sobre un muro de piedra, tocando un laúd y componiendo versos al viento de lavanda.',
+      '"Serpiente, serpiente, enrollada y brillante, dime qué te ofrece hoy el valle soleado."',
+      '"Escribo una epopeya. La Gran Serpiente de Provenza. Necesita un verso de valor, o hambre, o ambos."',
+    ],
+    repeatPages: [
+      'El bardo toca un acorde melancólico y observa una mariposa posarse sobre el laúd antes de irse.',
+      '"Tu historia ya se escribe. La lavanda registra todo, incluso lo que olvidas."',
+    ],
+    acceptLabel: 'Compartir historia',
+    rejectLabel: 'No soy una musa',
   },
 } as const;

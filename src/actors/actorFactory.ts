@@ -190,8 +190,12 @@ export function createBaseActor(args: {
   createdAtRoomNumber?: number;
 }): Actor {
   const personality = args.personality ?? [];
-  const humanoid = args.species === 'human' || args.species === 'goblin' || args.species === 'moleman';
-  const carryPotion = humanoid && args.health?.state !== 'dead' && stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
+  const humanoid =
+    args.species === 'human' || args.species === 'goblin' || args.species === 'moleman';
+  const carryPotion =
+    humanoid &&
+    args.health?.state !== 'dead' &&
+    stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
   return {
     id: args.id,
     kind: args.kind,
@@ -625,9 +629,19 @@ export function createActorFromRelationship(args: EnsureRelationshipActorArgs): 
     currentRoomId: args.homeRoomId,
     homeRoomId: args.homeRoomId,
     portraitId: args.portraitId,
-    health: { current: args.stage === 'dead' ? 0 : 3, max: 3, state: args.stage === 'dead' ? 'dead' : 'healthy' },
-    combat: { armed: true, ranged: true, melee: false, canBeEatenWhenHostile: true,
-      weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
+    health: {
+      current: args.stage === 'dead' ? 0 : 3,
+      max: 3,
+      state: args.stage === 'dead' ? 'dead' : 'healthy',
+    },
+    combat: {
+      armed: true,
+      ranged: true,
+      melee: false,
+      canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM],
+      surrenderChance: 0.2,
+    },
     hostility: args.stage === 'dead' ? 'dead' : 'neutral',
     brainId: 'romance',
     flags: {
@@ -687,8 +701,14 @@ export function createActorFromWanderer(args: EnsureWandererActorArgs): Actor {
     displayName: args.displayName,
     personality: args.personality ?? ['sharp', 'lonely'],
     health: { current: args.wounded ? 1 : 3, max: 3, state: args.wounded ? 'wounded' : 'healthy' },
-    combat: { armed: true, ranged: true, melee: false, canBeEatenWhenHostile: true,
-      weapons: [CIVILIAN_FIREARM], surrenderChance: 0.2 },
+    combat: {
+      armed: true,
+      ranged: true,
+      melee: false,
+      canBeEatenWhenHostile: true,
+      weapons: [CIVILIAN_FIREARM],
+      surrenderChance: 0.2,
+    },
     currentRoomId: args.roomId,
     portraitId: args.portraitId,
     brainId: 'resident',

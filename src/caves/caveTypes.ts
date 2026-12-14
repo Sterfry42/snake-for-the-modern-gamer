@@ -1,5 +1,10 @@
 import type { Vector2Like } from '../core/math.js';
-import type { LocalRoomCoordinate, SubworldBoundaryMode, SubworldInstanceIdentity, SubworldEntryContext } from '../world/subworldAddress.js';
+import type {
+  LocalRoomCoordinate,
+  SubworldBoundaryMode,
+  SubworldInstanceIdentity,
+  SubworldEntryContext,
+} from '../world/subworldAddress.js';
 
 export type CaveTemplateId =
   | 'goldenAppleRush'
@@ -67,7 +72,11 @@ export interface CaveZone {
   exits: Partial<Record<CaveDirection, string>>;
 }
 
-export interface CaveInstance extends SubworldInstanceIdentity<CaveTemplateId, CaveInstanceState, number> {
+export interface CaveInstance extends SubworldInstanceIdentity<
+  CaveTemplateId,
+  CaveInstanceState,
+  number
+> {
   zones: Record<string, CaveZone>;
 }
 

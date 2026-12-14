@@ -50,7 +50,14 @@ export function roomDecorationAt(
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
   const ruin = tile === '.' ? room.ruinDecorations?.[`${x},${y}`] : undefined;
   if (ruin) {
-    const floor = ruin.floor === 'stone' ? 0x969387 : ruin.floor === 'road' ? 0x928a77 : ruin.floor === 'arcane' ? 0x675a78 : undefined;
+    const floor =
+      ruin.floor === 'stone'
+        ? 0x969387
+        : ruin.floor === 'road'
+          ? 0x928a77
+          : ruin.floor === 'arcane'
+            ? 0x675a78
+            : undefined;
     return prop(ruin.variant, floor);
   }
   if (room.town?.modularPlan && !room.layer) {
@@ -399,7 +406,12 @@ export function structureBarrierMaterial(
   y: number,
 ): 'brick' | 'metal' | 'counter' | undefined {
   if (room.layout[y]?.[x] !== '#') return undefined;
-  if (room.wizardTower || room.ruins?.some((site) => site.condition !== 'cleared' && inside(site.bounds, x, y)) || room.ruinedTown) return 'brick';
+  if (
+    room.wizardTower ||
+    room.ruins?.some((site) => site.condition !== 'cleared' && inside(site.bounds, x, y)) ||
+    room.ruinedTown
+  )
+    return 'brick';
   const restaurant = room.snakeMcDonalds ?? room.snakeCanes;
   if (restaurant && inside(restaurant.bounds, x, y)) {
     const lx = x - restaurant.bounds.left;
@@ -412,7 +424,10 @@ export function structureBarrierMaterial(
 }
 
 // Generated decoration maps are immutable after publication; demolition replaces the map.
-const ruinDecorationSignatures = new WeakMap<NonNullable<RoomSnapshot['ruinDecorations']>, string>();
+const ruinDecorationSignatures = new WeakMap<
+  NonNullable<RoomSnapshot['ruinDecorations']>,
+  string
+>();
 function ruinDecorationSignature(room: RoomSnapshot): string | undefined {
   const decorations = room.ruinDecorations;
   if (!decorations) return undefined;

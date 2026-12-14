@@ -34,7 +34,8 @@ export function recordPersonalMeeting(
   return {
     lastDay: day,
     lastRoomId: roomId,
-    meetings: (previous?.meetings ?? 0) +
+    meetings:
+      (previous?.meetings ?? 0) +
       (!previous || previous.lastDay !== day || previous.lastRoomId !== roomId ? 1 : 0),
     disposition,
     worstDisposition: Math.min(previous?.worstDisposition ?? disposition, disposition),
@@ -45,10 +46,17 @@ export function recordPersonalMeeting(
 }
 
 /** Events tied to a particular player can drive later visits without farming Talk. */
-function hasPersonalExperience(actor: Actor, playerId: string, type: 'player-aid' | 'shared-travel'): boolean {
-  return actor.memory.some((entry) => entry.type === type &&
-    (entry.targetActorIds?.includes(playerId) ||
-      (type === 'player-aid' && playerId === 'player' && !entry.targetActorIds?.length)));
+function hasPersonalExperience(
+  actor: Actor,
+  playerId: string,
+  type: 'player-aid' | 'shared-travel',
+): boolean {
+  return actor.memory.some(
+    (entry) =>
+      entry.type === type &&
+      (entry.targetActorIds?.includes(playerId) ||
+        (type === 'player-aid' && playerId === 'player' && !entry.targetActorIds?.length)),
+  );
 }
 
 export function reunionLine(
@@ -67,7 +75,8 @@ export function reunionLine(
   if (previous.bestDisposition >= 12 && disposition <= -12 && previous.disposition > -12) {
     return "I defended you when people said you were dangerous. Made me look like an idiot, didn't you?";
   }
-  if (disposition <= -12 && day - previous.lastDay >= 2) return 'Oh, absolutely not. I remember you.';
+  if (disposition <= -12 && day - previous.lastDay >= 2)
+    return 'Oh, absolutely not. I remember you.';
   if (day - previous.lastDay >= 3 && disposition >= 12) {
     if (hasPersonalExperience(actor, playerId, 'player-aid')) {
       return actor.personality.includes('deadpan')
@@ -78,7 +87,7 @@ export function reunionLine(
       return 'Well, look who it is! Remember when we traveled together?';
     }
     return actor.personality.includes('kind') || actor.personality.includes('sentimental')
-      ? "THERE you are! I thought something had happened to you."
+      ? 'THERE you are! I thought something had happened to you.'
       : "Well, look who's still alive. Good to see you.";
   }
   return undefined;
@@ -92,25 +101,38 @@ export function canPersonalVisit(
   roomId: string,
 ): boolean {
   return Boolean(
-    history && (history.meetings >= 2 ||
+    history &&
+    (history.meetings >= 2 ||
       hasPersonalExperience(actor, playerId, 'player-aid') ||
       hasPersonalExperience(actor, playerId, 'shared-travel')) &&
     day - history.lastDay >= 2 &&
     (history.lastVisitDay === undefined || day - history.lastVisitDay >= 5) &&
-    actor.knownToPlayer && actor.currentRoomId !== roomId &&
-    actor.homeRoomId !== roomId && actor.health?.state !== 'dead' &&
-    actor.health?.state !== 'downed' && !actor.flags.dead && !actor.flags.eaten &&
-    !actor.flags.regionalLawPlayerId && !actor.flags.companionPlayerId && !actor.flags.ambientEncounterId &&
-    actor.goal?.kind !== 'attackActor' && actor.goal?.kind !== 'seekPlayer' &&
-    (actor.goal?.priority ?? 0) < 55 && actor.hostility !== 'surrendering' &&
-    actor.hostility !== 'hostile' && actor.hostility !== 'fleeing' &&
+    actor.knownToPlayer &&
+    actor.currentRoomId !== roomId &&
+    actor.homeRoomId !== roomId &&
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    !actor.flags.dead &&
+    !actor.flags.eaten &&
+    !actor.flags.regionalLawPlayerId &&
+    !actor.flags.companionPlayerId &&
+    !actor.flags.ambientEncounterId &&
+    actor.goal?.kind !== 'attackActor' &&
+    actor.goal?.kind !== 'seekPlayer' &&
+    (actor.goal?.priority ?? 0) < 55 &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'hostile' &&
+    actor.hostility !== 'fleeing' &&
     actor.playerHostility?.state !== 'hostile' &&
     ['human', 'goblin', 'moleman'].includes(actor.species) &&
     personalDisposition(actor, playerId) >= 12,
   );
 }
 
-export function snapshotPersonalDisposition(history: PersonalHistory, disposition: number): PersonalHistory {
+export function snapshotPersonalDisposition(
+  history: PersonalHistory,
+  disposition: number,
+): PersonalHistory {
   return {
     ...history,
     departed: true,

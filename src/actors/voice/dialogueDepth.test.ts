@@ -58,7 +58,9 @@ describe('NPC dialogue depth', () => {
 
   it('migrates numbered party names deterministically without touching personal names', () => {
     expect(persistentPartyName('raid:1', 'Bandit 1')).not.toBe('Bandit 1');
-    expect(persistentPartyName('raid:1', 'Bandit 1')).toBe(persistentPartyName('raid:1', 'Approaching Raider 1'));
+    expect(persistentPartyName('raid:1', 'Bandit 1')).toBe(
+      persistentPartyName('raid:1', 'Approaching Raider 1'),
+    );
     expect(persistentPartyName('raid:1', 'Edgar Crowley')).toBe('Edgar Crowley');
   });
 
@@ -80,14 +82,43 @@ describe('NPC dialogue depth', () => {
 
   it('only matches moral condemnation to a nondefensive memory', () => {
     const ctx = context();
-    ctx.actor = { ...ctx.actor, role: 'guard', memory: [{
-      id: 'defense', type: 'humanoid-eaten', summary: 'Raider stopped.', source: 'witnessed', intensity: 65,
-      tags: ['humanoid', 'eaten', 'raid', 'defensive-violence'],
-    }] };
-    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-humanoid-eaten-guard')).toBe(false);
-    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-defensive-eating')).toBe(true);
-    ctx.actor.memory.push({ id: 'crime', type: 'humanoid-eaten', summary: 'Innocent attacked.', source: 'witnessed', intensity: 65, tags: ['humanoid', 'eaten', 'unjustified-violence'] });
-    expect(getEligibleActorVoiceEntries(ctx).some((entry) => entry.id === 'talk-memory-humanoid-eaten-guard')).toBe(true);
+    ctx.actor = {
+      ...ctx.actor,
+      role: 'guard',
+      memory: [
+        {
+          id: 'defense',
+          type: 'humanoid-eaten',
+          summary: 'Raider stopped.',
+          source: 'witnessed',
+          intensity: 65,
+          tags: ['humanoid', 'eaten', 'raid', 'defensive-violence'],
+        },
+      ],
+    };
+    expect(
+      getEligibleActorVoiceEntries(ctx).some(
+        (entry) => entry.id === 'talk-memory-humanoid-eaten-guard',
+      ),
+    ).toBe(false);
+    expect(
+      getEligibleActorVoiceEntries(ctx).some(
+        (entry) => entry.id === 'talk-memory-defensive-eating',
+      ),
+    ).toBe(true);
+    ctx.actor.memory.push({
+      id: 'crime',
+      type: 'humanoid-eaten',
+      summary: 'Innocent attacked.',
+      source: 'witnessed',
+      intensity: 65,
+      tags: ['humanoid', 'eaten', 'unjustified-violence'],
+    });
+    expect(
+      getEligibleActorVoiceEntries(ctx).some(
+        (entry) => entry.id === 'talk-memory-humanoid-eaten-guard',
+      ),
+    ).toBe(true);
   });
 
   it('keeps a weaker eligible topic reachable despite a large priority gap', () => {
@@ -127,23 +158,39 @@ describe('NPC dialogue depth', () => {
   });
 
   it('rotates urgent lines between different NPCs when an eligible alternative exists', () => {
-    const choices = [{ text: 'Same line.', score: 100 }, { text: 'Other line.', score: 93 }];
-    expect(selectVoiceCandidate(choices, {
-      key: (line) => voiceTextKey(line.text), score: (line) => line.score,
-      globalRecent: ['same line.'], expandFreshBy: 12, random: () => 0,
-    })).toBe(choices[1]);
+    const choices = [
+      { text: 'Same line.', score: 100 },
+      { text: 'Other line.', score: 93 },
+    ];
+    expect(
+      selectVoiceCandidate(choices, {
+        key: (line) => voiceTextKey(line.text),
+        score: (line) => line.score,
+        globalRecent: ['same line.'],
+        expandFreshBy: 12,
+        random: () => 0,
+      }),
+    ).toBe(choices[1]);
   });
 
   it('normalizes and scores each eligible candidate at most once per lottery', () => {
     const choices = Array.from({ length: 100 }, (_, index) => ({
-      topic: 'ordinary', text: `Line ${index}`, score: index,
+      topic: 'ordinary',
+      text: `Line ${index}`,
+      score: index,
     }));
     let textCalls = 0;
     let scoreCalls = 0;
     const selected = selectDiverseVoice(choices, {
       group: (line) => line.topic,
-      text: (line) => { textCalls++; return line.text; },
-      score: (line) => { scoreCalls++; return line.score; },
+      text: (line) => {
+        textCalls++;
+        return line.text;
+      },
+      score: (line) => {
+        scoreCalls++;
+        return line.score;
+      },
       recent: [voiceTextKey('Line 0')],
       random: () => 0,
     });
@@ -171,9 +218,26 @@ describe('NPC dialogue depth', () => {
         tags: ['farm'],
       },
     ];
-    expect(hasVoiceMemory(memories, { worldEventTypes: ['vehicle-crashed'], memorySources: ['witnessed'] })).toBe(false);
-    expect(hasVoiceMemory(memories, { worldEventTypes: ['vehicle-crashed'], memorySources: ['heard'], memoryTags: ['vehicle'] })).toBe(true);
-    expect(hasVoiceMemory([{ ...memories[0]!, expiresAtRoomNumber: 10 }], { worldEventTypes: ['vehicle-crashed'] }, 20)).toBe(false);
+    expect(
+      hasVoiceMemory(memories, {
+        worldEventTypes: ['vehicle-crashed'],
+        memorySources: ['witnessed'],
+      }),
+    ).toBe(false);
+    expect(
+      hasVoiceMemory(memories, {
+        worldEventTypes: ['vehicle-crashed'],
+        memorySources: ['heard'],
+        memoryTags: ['vehicle'],
+      }),
+    ).toBe(true);
+    expect(
+      hasVoiceMemory(
+        [{ ...memories[0]!, expiresAtRoomNumber: 10 }],
+        { worldEventTypes: ['vehicle-crashed'] },
+        20,
+      ),
+    ).toBe(false);
   });
 
   it('gates farmer introductions by local archetype and remembered introduction', () => {
@@ -184,12 +248,15 @@ describe('NPC dialogue depth', () => {
     expect(getEligibleActorVoiceEntries(ctx).some((line) => line.id === farmerId)).toBe(true);
     const first = selectActorConversation(ctx);
     Object.assign(ctx.flags, conversationHistoryPatch(ctx.flags, ctx.actor.id, first));
-    expect(getEligibleActorVoiceEntries(ctx).some((line) => line.tags.includes('introduction'))).toBe(false);
+    expect(
+      getEligibleActorVoiceEntries(ctx).some((line) => line.tags.includes('introduction')),
+    ).toBe(false);
   });
 
   it('uses actual activity and personal knowledge rather than invented observations', () => {
     const ctx = context();
-    const eligible = (id: string) => getEligibleActorVoiceEntries(ctx).some((line) => line.id === id);
+    const eligible = (id: string) =>
+      getEligibleActorVoiceEntries(ctx).some((line) => line.id === id);
     expect(eligible('depth-activity-fish')).toBe(false);
     expect(eligible('depth-event-crash')).toBe(false);
     ctx.actor.activity = { kind: 'fishing', source: 'schedule' };
@@ -227,6 +294,8 @@ describe('NPC dialogue depth', () => {
     expect(results.filter((line) => line.topic !== 'talk.local.civic').length).toBeGreaterThan(20);
     expect(new Set(results.map((line) => line.line)).size).toBeGreaterThan(10);
     expect(results.slice(1).every((line) => !line.tags.includes('introduction'))).toBe(true);
-    expect((ctx.flags['actor.conversation.globalRecent'] as string[]).length).toBeLessThanOrEqual(24);
+    expect((ctx.flags['actor.conversation.globalRecent'] as string[]).length).toBeLessThanOrEqual(
+      24,
+    );
   });
 });

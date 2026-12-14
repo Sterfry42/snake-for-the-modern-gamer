@@ -145,9 +145,10 @@ export function npcFirearmHeading(
   const aim = normalizedAim(delta);
   if (!aim) return undefined;
   if (weapon.aim === 'free') return aim;
-  const cardinal = Math.abs(delta.x) >= Math.abs(delta.y)
-    ? { x: Math.sign(delta.x), y: 0 }
-    : { x: 0, y: Math.sign(delta.y) };
+  const cardinal =
+    Math.abs(delta.x) >= Math.abs(delta.y)
+      ? { x: Math.sign(delta.x), y: 0 }
+      : { x: 0, y: Math.sign(delta.y) };
   return cardinal.x * aim.x + cardinal.y * aim.y >= Math.cos(0.46) ? cardinal : undefined;
 }
 

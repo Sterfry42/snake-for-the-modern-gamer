@@ -36,7 +36,12 @@ export function resolveTraversalArrival(options: {
   if (!Number.isInteger(position.x) || !Number.isInteger(position.y)) return undefined;
   const canStand = (point: Vector2Like, checkOccupancy = true) => {
     const tile = room.layout[point.y]?.[point.x];
-    if (!tile || isChasmTile(room, point.x, point.y) || (checkOccupancy && options.isBlocked?.(point))) return false;
+    if (
+      !tile ||
+      isChasmTile(room, point.x, point.y) ||
+      (checkOccupancy && options.isBlocked?.(point))
+    )
+      return false;
     if (options.canClearTerrain?.(point) && tile === '#') return true;
     return !isSolidTile(tile) && !tileHasTag(tile, 'townBlocking') && !tileHasTag(tile, 'liquid');
   };
@@ -50,25 +55,39 @@ export function resolveTraversalArrival(options: {
   }
   positions.sort((a, b) => manhattanDistance(a, position) - manhattanDistance(b, position));
   for (const point of positions) {
-    if (!canStand(point) || (isConnection(room, point) &&
-        !(options.allowConnectionLanding && sameTile(point, position)))) continue;
-    const away = returnConnection && manhattanDistance(point, returnConnection) === 1
-      ? { x: point.x - returnConnection.x, y: point.y - returnConnection.y } : undefined;
-    const facings = [away, direction, ...CARDINAL_DIRECTIONS].filter((value): value is Vector2Like =>
-      Boolean(value && Math.abs(value.x) + Math.abs(value.y) === 1));
+    if (
+      !canStand(point) ||
+      (isConnection(room, point) && !(options.allowConnectionLanding && sameTile(point, position)))
+    )
+      continue;
+    const away =
+      returnConnection && manhattanDistance(point, returnConnection) === 1
+        ? { x: point.x - returnConnection.x, y: point.y - returnConnection.y }
+        : undefined;
+    const facings = [away, direction, ...CARDINAL_DIRECTIONS].filter(
+      (value): value is Vector2Like =>
+        Boolean(value && Math.abs(value.x) + Math.abs(value.y) === 1),
+    );
     for (const facing of facings) {
       const next = { x: point.x + facing.x, y: point.y + facing.y };
       if (canStand(next, !options.manualStop) && !isConnection(room, next)) {
         return { position: { ...point }, direction: { ...facing } };
       }
     }
-    if (options.manualStop && facings.length) return { position: { ...point }, direction: { ...facings[0]! } };
+    if (options.manualStop && facings.length)
+      return { position: { ...point }, direction: { ...facings[0]! } };
   }
   return undefined;
 }
 
 /** Match a return portal to the arrival, not merely the first portal in a chamber. */
-export function reciprocalPortal(room: RoomSnapshot, sourceRoomId: string, arrival: Vector2Like): Vector2Like | undefined {
-  return roomConnections(room).filter((link) => link.kind === 'portal' && link.destinationRoomId === sourceRoomId)
-    .sort((a, b) => manhattanDistance(a.from, arrival) - manhattanDistance(b.from, arrival))[0]?.from;
+export function reciprocalPortal(
+  room: RoomSnapshot,
+  sourceRoomId: string,
+  arrival: Vector2Like,
+): Vector2Like | undefined {
+  return roomConnections(room)
+    .filter((link) => link.kind === 'portal' && link.destinationRoomId === sourceRoomId)
+    .sort((a, b) => manhattanDistance(a.from, arrival) - manhattanDistance(b.from, arrival))[0]
+    ?.from;
 }

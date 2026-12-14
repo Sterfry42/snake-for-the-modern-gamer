@@ -93,5 +93,4 @@ export class RoadRashApple extends AppleInstance {
       y: Object.is(velocity.y, -0) ? 0 : velocity.y,
     };
   }
-
 }

@@ -32,7 +32,8 @@ export function actorViolenceReaction(
     actor.flags.bloodMoonFrenzy ||
     actor.flags.regionalLawPlayerId ||
     !['human', 'goblin', 'moleman'].includes(actor.species)
-  ) return undefined;
+  )
+    return undefined;
 
   const faction = actorPrimaryFaction(actor);
   const allied = victims.some((victim) => {
@@ -41,18 +42,20 @@ export function actorViolenceReaction(
       relation === 'allied' ||
       relation === 'friendly' ||
       actor.relationships.some(
-        (link) => link.actorId === victim.id &&
-          ['family', 'friend', 'spouse'].includes(link.relationship),
+        (link) =>
+          link.actorId === victim.id && ['family', 'friend', 'spouse'].includes(link.relationship),
       )
     );
   });
   if (!allied) return undefined;
 
-  const fighter = actor.combat?.armed && (
-    actor.role === 'guard' || actor.role === 'gateGuard' ||
-    actor.role === 'bandit' || actor.flags.raidDefender === true ||
-    actor.flags.source === 'enemy'
-  );
+  const fighter =
+    actor.combat?.armed &&
+    (actor.role === 'guard' ||
+      actor.role === 'gateGuard' ||
+      actor.role === 'bandit' ||
+      actor.flags.raidDefender === true ||
+      actor.flags.source === 'enemy');
   if (!fighter) return 'flee';
   const cowardly = actor.personality.includes('cowardly');
   const wounded = actor.health?.state === 'wounded';

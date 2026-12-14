@@ -209,33 +209,57 @@ describe('world presentation builder', () => {
 
   it('preserves distinct typed apple sprites and hides only the predicted bite tile', () => {
     const room = createRoomSnapshot('1,0,0', ['................................']);
-    const primary = { roomId: room.id, position: { x: 10, y: 8 }, typeId: 'gold', color: 0xffcc00, spawnId: 11 };
+    const primary = {
+      roomId: room.id,
+      position: { x: 10, y: 8 },
+      typeId: 'gold',
+      color: 0xffcc00,
+      spawnId: 11,
+    };
     const secondary = { ...primary, position: { x: 12, y: 8 }, color: 0xffdd44, spawnId: 12 };
     room.apples = primary;
     room.appleSnapshots = [primary, secondary];
-    const build = (hiddenAppleTile?: { x: number; y: number }) => buildWorldPresentationScene({
-      rooms: [{ room, hiddenAppleTile }], currentRoomId: room.id, grid,
-      snakeBody: [{ x: 32, y: 2 }], direction: { x: 1, y: 0 }, assets: createAssets(),
-    }).sprites.filter((sprite) => sprite.kind === 'apple');
+    const build = (hiddenAppleTile?: { x: number; y: number }) =>
+      buildWorldPresentationScene({
+        rooms: [{ room, hiddenAppleTile }],
+        currentRoomId: room.id,
+        grid,
+        snakeBody: [{ x: 32, y: 2 }],
+        direction: { x: 1, y: 0 },
+        assets: createAssets(),
+      }).sprites.filter((sprite) => sprite.kind === 'apple');
     expect(build()).toMatchObject([
       { id: 'apple:1,0,0:spawn:11', color: primary.color, x: 10.5, y: 8.5 },
       { id: 'apple:1,0,0:spawn:12', color: secondary.color, x: 12.5, y: 8.5 },
     ]);
-    expect(build(primary.position)).toMatchObject([{ id: 'apple:1,0,0:spawn:12', color: secondary.color }]);
+    expect(build(primary.position)).toMatchObject([
+      { id: 'apple:1,0,0:spawn:12', color: secondary.color },
+    ]);
   });
 
   it('renders a ceased legacy shell only through its Actor presentation', () => {
     const room = createRoomSnapshot('0,0,0', ['................................']);
-    const enemy: EnemyInstance = { id: 'shell', actorId: 'actor-1', roomId: room.id,
-      position: { x: 5, y: 5 }, fireCooldown: 0, moveCooldown: 0,
-      aimDirection: { x: 1, y: 0 }, flashTicks: 0, presentAsActor: true };
+    const enemy: EnemyInstance = {
+      id: 'shell',
+      actorId: 'actor-1',
+      roomId: room.id,
+      position: { x: 5, y: 5 },
+      fireCooldown: 0,
+      moveCooldown: 0,
+      aimDirection: { x: 1, y: 0 },
+      flashTicks: 0,
+      presentAsActor: true,
+    };
     const scene = buildWorldPresentationScene({
       rooms: [{ room, enemies: [enemy], runtimeNpcs: [{ id: 'actor-1', x: 5, y: 5 }] }],
-      currentRoomId: room.id, grid, snakeBody: [{ x: 2, y: 2 }],
-      direction: { x: 1, y: 0 }, assets: createAssets(),
+      currentRoomId: room.id,
+      grid,
+      snakeBody: [{ x: 2, y: 2 }],
+      direction: { x: 1, y: 0 },
+      assets: createAssets(),
     });
-    expect(scene.sprites.filter(sprite => sprite.id === 'actor-npc:actor-1')).toHaveLength(1);
-    expect(scene.sprites.some(sprite => sprite.id.startsWith('enemy:shell:'))).toBe(false);
+    expect(scene.sprites.filter((sprite) => sprite.id === 'actor-npc:actor-1')).toHaveLength(1);
+    expect(scene.sprites.some((sprite) => sprite.id.startsWith('enemy:shell:'))).toBe(false);
   });
 
   it('keeps snake topology for projection-specific body visibility', () => {

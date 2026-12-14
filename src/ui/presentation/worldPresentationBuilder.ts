@@ -206,8 +206,14 @@ function buildRenderRoom(
     for (const cell of structure.cells) {
       if (cell.solid) {
         solidStructureCells.set(`${cell.localX},${cell.localY}`, cell.tile);
-      } else if (cell.kind === 'floor' && (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house')) {
-        pavedCells.set(`${cell.localX},${cell.localY}`, structure.blueprintId === 'paved-path' ? 0x77766c : 0x8a735b);
+      } else if (
+        cell.kind === 'floor' &&
+        (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house')
+      ) {
+        pavedCells.set(
+          `${cell.localX},${cell.localY}`,
+          structure.blueprintId === 'paved-path' ? 0x77766c : 0x8a735b,
+        );
       }
     }
   }
@@ -276,14 +282,23 @@ function pushRoomSprites(
   const primary = entry.apple === undefined ? entry.room.apples : entry.apple;
   const slots = appleRenderSlots(entry.room.room, primary ?? undefined, entry.room.appleSnapshots);
   for (const slot of slots) {
-    if (entry.hiddenAppleTile?.x === slot.position.x && entry.hiddenAppleTile?.y === slot.position.y) continue;
+    if (
+      entry.hiddenAppleTile?.x === slot.position.x &&
+      entry.hiddenAppleTile?.y === slot.position.y
+    )
+      continue;
     const activeApple = slot.snapshot ?? {
-      roomId: entry.room.id, position: slot.position, typeId: 'normal', color: paletteConfig.apple.colors.normal,
+      roomId: entry.room.id,
+      position: slot.position,
+      typeId: 'normal',
+      color: paletteConfig.apple.colors.normal,
     };
     if (activeApple.roomId !== entry.room.id) continue;
     const position = localRenderPoint(activeApple.position, placement);
     sprites.push({
-      id: slot.snapshot ? applePresentationId(activeApple) : `apple:${entry.room.id}:tile:${slot.position.x},${slot.position.y}`,
+      id: slot.snapshot
+        ? applePresentationId(activeApple)
+        : `apple:${entry.room.id}:tile:${slot.position.x},${slot.position.y}`,
       kind: 'apple',
       x: position.x + 0.5,
       y: position.y + 0.5,
@@ -379,7 +394,12 @@ function pushPlacedStructureSprites(
 ): void {
   for (const structure of placedStructuresForRoom(entry.room.structures)) {
     for (const cell of structure.cells) {
-      if (cell.solid || (cell.kind === 'floor' && (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house'))) continue;
+      if (
+        cell.solid ||
+        (cell.kind === 'floor' &&
+          (structure.blueprintId === 'paved-path' || structure.blueprintId === 'reclaimed-house'))
+      )
+        continue;
       const position = localRenderPoint({ x: cell.localX, y: cell.localY }, placement);
       sprites.push({
         id: `structure:${structure.id}:${cell.kind}:${cell.localX},${cell.localY}`,

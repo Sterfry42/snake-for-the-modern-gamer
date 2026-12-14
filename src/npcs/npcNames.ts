@@ -330,16 +330,29 @@ export function inferNpcNameArchetype(name: string): NpcNameArchetype {
 export function npcGivenName(displayName: string): string {
   return (
     displayName
-      .replace(/\s+the\s+(?:hunter|fisherman|fisher|trapper|guard|gate guard|shopkeeper|merchant|wizard|alchemist|potion maker|farmer|scribe|bartender|innkeeper|cook|miner|foreman|card dealer|mapper|trainer|blacksmith|butcher|thief|bandit|resident|villager|wanderer)$/i, '')
+      .replace(
+        /\s+the\s+(?:hunter|fisherman|fisher|trapper|guard|gate guard|shopkeeper|merchant|wizard|alchemist|potion maker|farmer|scribe|bartender|innkeeper|cook|miner|foreman|card dealer|mapper|trainer|blacksmith|butcher|thief|bandit|resident|villager|wanderer)$/i,
+        '',
+      )
       .trim() || displayName
   );
 }
 
 /** Stable migration for generated party labels, never authored personal names. */
 export function persistentPartyName(id: string, name: string): string {
-  const match = /^(Goblin )?(Bandit|Approaching Raider|Patrol Guard|Hunter|Angler) \d+$/i.exec(name);
+  const match = /^(Goblin )?(Bandit|Approaching Raider|Patrol Guard|Hunter|Angler) \d+$/i.exec(
+    name,
+  );
   if (!match) return name;
   const role = match[2]?.toLowerCase();
-  return pickNpcName(match[1] ? 'goblin' : role === 'bandit' || role === 'approaching raider'
-    ? 'thief' : role === 'patrol guard' ? 'guard' : 'resident', createRng(id));
+  return pickNpcName(
+    match[1]
+      ? 'goblin'
+      : role === 'bandit' || role === 'approaching raider'
+        ? 'thief'
+        : role === 'patrol guard'
+          ? 'guard'
+          : 'resident',
+    createRng(id),
+  );
 }

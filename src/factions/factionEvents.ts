@@ -102,7 +102,10 @@ export class FactionEventSystem {
     const baseId = `faction:${input.type}:${input.townId ?? input.roomId ?? 'world'}:${input.createdAt}:${hashKey(factionIds.join('|'))}`;
     let id = baseId;
     if (input.type === 'raid-active') {
-      const ongoing = this.currentEvents.find((event) => event.type === 'raid-active' && event.phase === 'active' && event.roomId === input.roomId);
+      const ongoing = this.currentEvents.find(
+        (event) =>
+          event.type === 'raid-active' && event.phase === 'active' && event.roomId === input.roomId,
+      );
       if (ongoing) return ongoing;
       let sequence = 1;
       while (this.getEvent(id)) id = `${baseId}:${sequence++}`;
@@ -221,8 +224,14 @@ export class FactionEventSystem {
       );
     }
 
-    if (!event.tags.includes('conversation') && (event.tags.includes('bandit') || event.tags.includes('hostile-kill')) &&
-        !event.tags.includes('raid') && !event.tags.includes('defensive-violence') && event.type !== 'bandit-raid-started' && event.type !== 'bandit-raid-ended') {
+    if (
+      !event.tags.includes('conversation') &&
+      (event.tags.includes('bandit') || event.tags.includes('hostile-kill')) &&
+      !event.tags.includes('raid') &&
+      !event.tags.includes('defensive-violence') &&
+      event.type !== 'bandit-raid-started' &&
+      event.type !== 'bandit-raid-ended'
+    ) {
       created.push(
         this.createEvent({
           type: event.severity >= 50 ? 'raid-aftermath' : 'raid-warning',
@@ -302,8 +311,11 @@ export class FactionEventSystem {
   }
 
   resolveEvent(eventId: string, roomNumber: number): void {
-    this.currentEvents = this.currentEvents.map((event) => event.id === eventId ? { ...event, phase: 'resolved', expiresAt: roomNumber + 6 } : event);
-    for (const state of this.localStates.values()) state.activeEvents = state.activeEvents.filter((id) => id !== eventId);
+    this.currentEvents = this.currentEvents.map((event) =>
+      event.id === eventId ? { ...event, phase: 'resolved', expiresAt: roomNumber + 6 } : event,
+    );
+    for (const state of this.localStates.values())
+      state.activeEvents = state.activeEvents.filter((id) => id !== eventId);
   }
 
   recordRaidAftermath(input: {

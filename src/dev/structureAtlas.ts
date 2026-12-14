@@ -178,7 +178,13 @@ const ruinSamples: Record<string, StandaloneRuinKind> = {
   'Evil wizard tower': 'wizardTower',
 };
 
-for (const name of [...Object.keys(samples), ...Object.keys(caveSamples), ...Object.keys(ruinSamples), 'Modular town', 'Ruined town']) {
+for (const name of [
+  ...Object.keys(samples),
+  ...Object.keys(caveSamples),
+  ...Object.keys(ruinSamples),
+  'Modular town',
+  'Ruined town',
+]) {
   const option = document.createElement('option');
   option.value = name;
   option.textContent = name;
@@ -195,7 +201,10 @@ function generateSample(): RoomSnapshot | null {
   const ruinKind = ruinSamples[name];
   if (ruinKind) {
     const canvas = new TerrainCanvas(grid);
-    const context: Pick<RoomGenerationContext, 'roomId' | 'grid' | 'layout' | 'canvas' | 'spawnGuard' | 'ruins' | 'ruinDecorations'> = {
+    const context: Pick<
+      RoomGenerationContext,
+      'roomId' | 'grid' | 'layout' | 'canvas' | 'spawnGuard' | 'ruins' | 'ruinDecorations'
+    > = {
       roomId: '10,10,0',
       grid,
       layout: canvas.layout,
@@ -290,7 +299,13 @@ function generateTownSample(): RoomSnapshot[] {
       return !neighbor || !town.districtByRoomId[neighbor];
     });
     const gates = town.gates.filter((gate) => gate.townRoomId === roomId).map((gate) => gate.side);
-    return projectRuinedTown(room, { placement, roomId, role: 'inside', district }, grid, sides, gates);
+    return projectRuinedTown(
+      room,
+      { placement, roomId, role: 'inside', district },
+      grid,
+      sides,
+      gates,
+    );
   });
 }
 
@@ -405,7 +420,8 @@ function generate(): void {
   for (const room of townRooms) {
     const option = document.createElement('option');
     option.value = room.id;
-    option.textContent = room.id + ' · ' + (room.town?.districtByRoomId[room.id] ?? room.ruinedTown?.district);
+    option.textContent =
+      room.id + ' · ' + (room.town?.districtByRoomId[room.id] ?? room.ruinedTown?.district);
     townRoom.append(option);
   }
   const town = townRooms[0]?.town;
@@ -423,8 +439,12 @@ function generate(): void {
         ...(town.modularPlan?.features.map((feature) => feature.kind) ?? []),
       ].join(', ')
     : townRooms[0]?.ruinedTown
-      ? townRooms[0].ruinedTown.name + ' · ' + townRooms.length + ' rooms · 0 civic residents · ' +
-        townRooms.reduce((count, room) => count + (room.ruins?.length ?? 0), 0) + ' clearable sites'
+      ? townRooms[0].ruinedTown.name +
+        ' · ' +
+        townRooms.length +
+        ' rooms · 0 civic residents · ' +
+        townRooms.reduce((count, room) => count + (room.ruins?.length ?? 0), 0) +
+        ' clearable sites'
       : '';
   currentRoom = isTown ? (townRooms[0] ?? null) : generateSample();
   if (currentRoom) {

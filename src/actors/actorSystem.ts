@@ -142,13 +142,15 @@ export class ActorSystem {
       actors.push(...this.syncTown(room.town, room.id, roomNumber, context.atmosphere));
     }
     if (room.wizardTowerCaptives?.length) {
-      actors.push(...this.syncLooseHumanoids(
-        `wizard-tower:${room.id}`,
-        room.id,
-        room.wizardTowerCaptives.map((captive) => withLooseHumanoidRole(captive, 'resident')),
-        'hearthbound-remnant',
-        roomNumber,
-      ));
+      actors.push(
+        ...this.syncLooseHumanoids(
+          `wizard-tower:${room.id}`,
+          room.id,
+          room.wizardTowerCaptives.map((captive) => withLooseHumanoidRole(captive, 'resident')),
+          'hearthbound-remnant',
+          roomNumber,
+        ),
+      );
     }
     if (room.village) {
       actors.push(
@@ -304,7 +306,13 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere }, actors.filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === room.id).map((actor) => actor.id), 0);
+    this.processDirtySchedules(
+      { roomNumber: roomNumber ?? 0, atmosphere: context.atmosphere },
+      actors
+        .filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === room.id)
+        .map((actor) => actor.id),
+      0,
+    );
     return actors;
   }
 
@@ -348,7 +356,13 @@ export class ActorSystem {
         this.scheduleDirtyActors.add(actor.id);
       }
     }
-    this.processDirtySchedules({ roomNumber: roomNumber ?? 0, atmosphere }, actors.filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === roomId).map((actor) => actor.id), 0);
+    this.processDirtySchedules(
+      { roomNumber: roomNumber ?? 0, atmosphere },
+      actors
+        .filter((actor) => (actor.presence?.roomId ?? actor.currentRoomId) === roomId)
+        .map((actor) => actor.id),
+      0,
+    );
     return actors;
   }
 
@@ -627,10 +641,14 @@ export class ActorSystem {
       this.markSchedulesDirty();
     }
     const scheduleStarted = performance.now();
-    const schedulesEvaluated = this.processDirtySchedules({
-      roomNumber: context.roomNumber,
-      atmosphere: context.atmosphere,
-    }, this.registry.getByRoom(context.loadedRoomId).map((actor) => actor.id), 32);
+    const schedulesEvaluated = this.processDirtySchedules(
+      {
+        roomNumber: context.roomNumber,
+        atmosphere: context.atmosphere,
+      },
+      this.registry.getByRoom(context.loadedRoomId).map((actor) => actor.id),
+      32,
+    );
     const scheduleDurationMs = performance.now() - scheduleStarted;
     if (context.atmosphere) {
       this.applyEnvironmentReactions(
@@ -684,7 +702,11 @@ export class ActorSystem {
     return this.tickCount;
   }
 
-  private processDirtySchedules(updateContext: ActorScheduleUpdateContext, immediate: readonly string[] = [], budget = Infinity): number {
+  private processDirtySchedules(
+    updateContext: ActorScheduleUpdateContext,
+    immediate: readonly string[] = [],
+    budget = Infinity,
+  ): number {
     let evaluated = 0;
     const dirtyActorIds = immediate.filter((id) => this.scheduleDirtyActors.delete(id));
     let queued = 0;
@@ -699,7 +721,12 @@ export class ActorSystem {
       if (!actor?.schedule) {
         continue;
       }
-      if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.hostility === 'dead' || actor.hostility === 'surrendering') {
+      if (
+        actor.health?.state === 'dead' ||
+        actor.health?.state === 'downed' ||
+        actor.hostility === 'dead' ||
+        actor.hostility === 'surrendering'
+      ) {
         continue;
       }
       evaluated += 1;
@@ -709,8 +736,8 @@ export class ActorSystem {
       });
       const previousScheduleGoal = actor.scheduleGoal;
       const currentPriority = actor.goal?.priority ?? 0;
-      const departed = actor.goal?.reason === 'encounter-departure' &&
-        actor.currentRoomId === actor.goal.roomId;
+      const departed =
+        actor.goal?.reason === 'encounter-departure' && actor.currentRoomId === actor.goal.roomId;
       const accepted =
         departed ||
         !actor.goal ||
@@ -725,7 +752,16 @@ export class ActorSystem {
               ...current,
               scheduleGoal: goal,
               goal: goalChanged ? goal : current.goal,
-              flags: goalChanged && current.flags.actorTravelRetryKey ? { ...current.flags, actorTravelNextAtMs: undefined, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined } : current.flags,
+              flags:
+                goalChanged && current.flags.actorTravelRetryKey
+                  ? {
+                      ...current.flags,
+                      actorTravelNextAtMs: undefined,
+                      actorTravelRetryKey: undefined,
+                      actorTravelRetryCount: undefined,
+                      actorTravelRetryReason: undefined,
+                    }
+                  : current.flags,
             }))
           : actor;
       if (scheduled && scheduleChanged) {
@@ -817,8 +853,10 @@ export class ActorSystem {
       if (!actor) {
         continue;
       }
-      const alreadyTargeting = actor.targetedThreat?.targetActorId === update.threat.targetActorId &&
-        actor.goal?.kind === 'attackActor' && actor.goal.targetActorId === update.threat.targetActorId;
+      const alreadyTargeting =
+        actor.targetedThreat?.targetActorId === update.threat.targetActorId &&
+        actor.goal?.kind === 'attackActor' &&
+        actor.goal.targetActorId === update.threat.targetActorId;
       if (alreadyTargeting) {
         continue;
       }
@@ -876,14 +914,17 @@ export class ActorSystem {
   emitWorldEvent(input: CreateWorldEventInput): WorldEvent {
     const witnessActorIds =
       input.witnessActorIds ??
-      (input.tags?.includes('unwitnessed') ? [] : input.roomId
-        ? this.getActorsInRoom(input.roomId)
-            .map((actor) => actor.id)
-            .filter(
-              (actorId) =>
-                actorId !== input.sourceActorId && !(input.targetActorIds ?? []).includes(actorId),
-            )
-        : []);
+      (input.tags?.includes('unwitnessed')
+        ? []
+        : input.roomId
+          ? this.getActorsInRoom(input.roomId)
+              .map((actor) => actor.id)
+              .filter(
+                (actorId) =>
+                  actorId !== input.sourceActorId &&
+                  !(input.targetActorIds ?? []).includes(actorId),
+              )
+          : []);
     const event = this.events.add({ ...input, witnessActorIds });
     this.applyEventMemory(event);
     return event;
@@ -1143,15 +1184,35 @@ function applyEventConsequences(
   const playerOpinion = actor.opinions.player;
   const defensive = event.tags.includes('defensive-violence');
   const faction = actorPrimaryFaction(actor);
-  const relations = victims.map((victim) => relationBetweenFactions(faction, actorPrimaryFaction(victim)));
-  const alliedVictim = relations.some((relation) => relation === 'allied' || relation === 'friendly') ||
-    actor.relationships.some((link) => victims.some((victim) => victim.id === link.actorId) &&
-      (link.relationship === 'family' || link.relationship === 'friend' || link.relationship === 'spouse'));
-  const supportsDefense = defensive && !alliedVictim &&
-    (relations.length ? relations.some((relation) => relation === 'hostile' || relation === 'war') : faction !== 'bandits');
+  const relations = victims.map((victim) =>
+    relationBetweenFactions(faction, actorPrimaryFaction(victim)),
+  );
+  const alliedVictim =
+    relations.some((relation) => relation === 'allied' || relation === 'friendly') ||
+    actor.relationships.some(
+      (link) =>
+        victims.some((victim) => victim.id === link.actorId) &&
+        (link.relationship === 'family' ||
+          link.relationship === 'friend' ||
+          link.relationship === 'spouse'),
+    );
+  const supportsDefense =
+    defensive &&
+    !alliedVictim &&
+    (relations.length
+      ? relations.some((relation) => relation === 'hostile' || relation === 'war')
+      : faction !== 'bandits');
 
   if (event.type === 'enemy-defeated' && isWitness && supportsDefense) {
-    return { ...actor, mood: shiftMood(actor.mood, { trust: 6, fear: -4, stress: -4 }), opinions: updateOpinion(actor.opinions, 'player', { ...playerOpinion, trust: shift(playerOpinion?.trust ?? 0, 8), respect: shift(playerOpinion?.respect ?? 0, 8) }) };
+    return {
+      ...actor,
+      mood: shiftMood(actor.mood, { trust: 6, fear: -4, stress: -4 }),
+      opinions: updateOpinion(actor.opinions, 'player', {
+        ...playerOpinion,
+        trust: shift(playerOpinion?.trust ?? 0, 8),
+        respect: shift(playerOpinion?.respect ?? 0, 8),
+      }),
+    };
   }
 
   if (event.type === 'humanoid-eaten') {
@@ -1166,10 +1227,15 @@ function applyEventConsequences(
     }
     if (isWitness) {
       if (supportsDefense) {
-        const squeamish = actor.personality.includes('softhearted') || actor.personality.includes('cowardly');
+        const squeamish =
+          actor.personality.includes('softhearted') || actor.personality.includes('cowardly');
         return {
           ...actor,
-          mood: shiftMood(actor.mood, { fear: squeamish ? 8 : -6, stress: squeamish ? 6 : -4, trust: 8 }),
+          mood: shiftMood(actor.mood, {
+            fear: squeamish ? 8 : -6,
+            stress: squeamish ? 6 : -4,
+            trust: 8,
+          }),
           opinions: updateOpinion(actor.opinions, 'player', {
             ...playerOpinion,
             trust: shift(playerOpinion?.trust ?? 0, 10),

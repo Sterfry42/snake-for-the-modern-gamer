@@ -18,7 +18,9 @@ export function appleRenderSlots(
   }
   const positions = room.apples?.length ? room.apples : room.apple ? [room.apple] : [];
   const sameTile = (a: Vector2Like, b: Vector2Like) => a.x === b.x && a.y === b.y;
-  const slots: AppleRenderSlot[] = primary ? [{ position: primary.position, snapshot: primary }] : [];
+  const slots: AppleRenderSlot[] = primary
+    ? [{ position: primary.position, snapshot: primary }]
+    : [];
   for (const position of positions) {
     if (slots.some((slot) => sameTile(slot.position, position))) continue;
     // A primary snapshot can be newer than the room's compatibility position.

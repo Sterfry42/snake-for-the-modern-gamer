@@ -1,9 +1,17 @@
 import type { GridConfig } from '../config/gameConfig.js';
-import { LAYER_ENTRANCE_TILE, LAYER_EXIT_TILE, type LayerEntrance, type LayerInstance } from '../layers/layerTypes.js';
+import {
+  LAYER_ENTRANCE_TILE,
+  LAYER_EXIT_TILE,
+  type LayerEntrance,
+  type LayerInstance,
+} from '../layers/layerTypes.js';
 import { vectorKey } from '../core/math.js';
 import type { RoomArea, RoomSnapshot } from './types.js';
 import type { RoomGenerationContext } from './generation/types.js';
-import type { MultiRoomStructurePlacement, TownRoomMembership } from './generation/multiRoomStructures.js';
+import type {
+  MultiRoomStructurePlacement,
+  TownRoomMembership,
+} from './generation/multiRoomStructures.js';
 import type { EdgeSide } from './generation/edgeAccess.js';
 import { formatRoomId, parseRoomId } from './roomAddress.js';
 import { hashChance, hashString } from './generation/worldHash.js';
@@ -154,7 +162,12 @@ export function projectRuinedTown(
   const set = (x: number, y: number, tile: string) => {
     if (layout[y]?.[x] !== undefined) layout[y]![x] = tile;
   };
-  const decorate = (x: number, y: number, variant: RuinProp | null, floor?: RuinDecoration['floor']) => {
+  const decorate = (
+    x: number,
+    y: number,
+    variant: RuinProp | null,
+    floor?: RuinDecoration['floor'],
+  ) => {
     decorations[vectorKey({ x, y })] = { variant, floor };
   };
   // E/W and furniture glyphs are tagged safe; preserve their appearance, not their gameplay.
@@ -164,7 +177,14 @@ export function projectRuinedTown(
         const tile = layout[y]?.[x];
         if (!tile || tile === '#' || tile === '~' || tile === '%' || tile === 'O') continue;
         if (tile === 'E' || tile === 'W') {
-          decorate(x, y, siteRoll(membership.placement.id, x + grid.cols * coord.x, y + grid.rows * coord.y) < 9 ? 'crackedFloor' : null, tile === 'E' ? 'road' : 'stone');
+          decorate(
+            x,
+            y,
+            siteRoll(membership.placement.id, x + grid.cols * coord.x, y + grid.rows * coord.y) < 9
+              ? 'crackedFloor'
+              : null,
+            tile === 'E' ? 'road' : 'stone',
+          );
         } else if (tile !== '.') {
           decorate(x, y, tile === 'P' ? 'ivy' : tile === 'G' || tile === 'N' ? null : 'rubble');
         }
@@ -172,11 +192,20 @@ export function projectRuinedTown(
       }
     }
     for (const building of town?.buildings ?? []) {
-      if (building.roomId !== room.id || building.kind === 'gatehouse' || !building.templateId) continue;
-      const cells = localCells(building.bounds).filter(({ x, y }) =>
-        layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~');
+      if (building.roomId !== room.id || building.kind === 'gatehouse' || !building.templateId)
+        continue;
+      const cells = localCells(building.bounds).filter(
+        ({ x, y }) => layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~',
+      );
       const id = building.id;
-      sites.push({ id, kind: 'townBuilding', originalKind: building.kind, bounds: { ...building.bounds }, cells, condition: 'ruined' });
+      sites.push({
+        id,
+        kind: 'townBuilding',
+        originalKind: building.kind,
+        bounds: { ...building.bounds },
+        cells,
+        condition: 'ruined',
+      });
       for (const { x, y } of cells) {
         const tile = layout[y]?.[x];
         if (!tile || tile === '~') continue;
@@ -184,22 +213,56 @@ export function projectRuinedTown(
         const door = x === building.door.x && y === building.door.y;
         if (tile === '#' && !door && roll >= 34) continue;
         set(x, y, '.');
-        decorate(x, y, door ? null : tile === '#' ? 'rubble' : roll < 14 ? 'brokenBeam' : roll < 24 ? 'ivy' : roll < 35 ? 'crackedFloor' : null, 'stone');
+        decorate(
+          x,
+          y,
+          door
+            ? null
+            : tile === '#'
+              ? 'rubble'
+              : roll < 14
+                ? 'brokenBeam'
+                : roll < 24
+                  ? 'ivy'
+                  : roll < 35
+                    ? 'crackedFloor'
+                    : null,
+          'stone',
+        );
       }
     }
     for (const feature of town?.modularPlan?.features ?? []) {
       if (feature.roomId !== room.id) continue;
-      const cells = localCells(feature.bounds).filter(({ x, y }) =>
-        layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~');
+      const cells = localCells(feature.bounds).filter(
+        ({ x, y }) => layout[y]?.[x] !== undefined && layout[y]?.[x] !== '~',
+      );
       const id = `${town!.id}:feature:${feature.kind}:${room.id}:${feature.bounds.left},${feature.bounds.top}`;
-      sites.push({ id, kind: 'townOutdoorFeature', originalKind: feature.kind, bounds: { ...feature.bounds }, cells, condition: 'ruined' });
+      sites.push({
+        id,
+        kind: 'townOutdoorFeature',
+        originalKind: feature.kind,
+        bounds: { ...feature.bounds },
+        cells,
+        condition: 'ruined',
+      });
       for (const { x, y } of cells) {
         const tile = layout[y]?.[x];
         if (!tile || tile === '~') continue;
         const roll = siteRoll(id, x, y);
         if (tile === '#' && roll >= 38) continue;
         set(x, y, '.');
-        decorate(x, y, feature.kind === 'graveyard' && roll < 22 ? 'headstone' : roll < 24 ? 'ivy' : roll < 37 ? 'rubble' : null, feature.kind === 'garage' ? 'stone' : undefined);
+        decorate(
+          x,
+          y,
+          feature.kind === 'graveyard' && roll < 22
+            ? 'headstone'
+            : roll < 24
+              ? 'ivy'
+              : roll < 37
+                ? 'rubble'
+                : null,
+          feature.kind === 'garage' ? 'stone' : undefined,
+        );
       }
     }
   } else {
@@ -231,13 +294,25 @@ export function projectRuinedTown(
       for (let depth = 0; depth < 5; depth += 1) {
         const { x, y } = edgeCell(side, start + i, depth, grid);
         set(x, y, '.');
-        decorate(x, y, depth === 1 && (i === 0 || i === TOWN_GATE_WIDTH - 1) ? 'brokenGate' : null, 'road');
+        decorate(
+          x,
+          y,
+          depth === 1 && (i === 0 || i === TOWN_GATE_WIDTH - 1) ? 'brokenGate' : null,
+          'road',
+        );
       }
     }
   }
   return {
     ...room,
-    ...(room.chasm ? { chasm: { ...room.chasm, mask: layout.map((row) => row.map((tile) => tile === '~' ? '1' : '0').join('')) } } : {}),
+    ...(room.chasm
+      ? {
+          chasm: {
+            ...room.chasm,
+            mask: layout.map((row) => row.map((tile) => (tile === '~' ? '1' : '0')).join('')),
+          },
+        }
+      : {}),
     layout: layout.map((row) => row.join('')),
     town: undefined,
     townPerimeter: undefined,
@@ -264,8 +339,15 @@ export function projectRuinedTown(
 export function tryPlaceWorldRuin(
   context: Pick<
     RoomGenerationContext,
-    'roomId' | 'grid' | 'layout' | 'canvas' | 'protectedCells' | 'spawnGuard' |
-    'temperatureReliefs' | 'ruins' | 'ruinDecorations'
+    | 'roomId'
+    | 'grid'
+    | 'layout'
+    | 'canvas'
+    | 'protectedCells'
+    | 'spawnGuard'
+    | 'temperatureReliefs'
+    | 'ruins'
+    | 'ruinDecorations'
   >,
   seed: string,
   forcedKind?: StandaloneRuinKind,
@@ -273,25 +355,53 @@ export function tryPlaceWorldRuin(
   const id = `${seed}:ruin:${context.roomId}`;
   const roll = hashString(id) % 1000;
   if (!forcedKind && roll >= 95) return false;
-  const kind: StandaloneRuinKind = forcedKind ??
-    (roll < 8 ? 'wizardTower' : roll < 23 ? 'church' : roll < 40 ? 'fort' : roll < 57 ? 'ancientTemple' : 'house');
-  const style = kind === 'church' ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3] : undefined;
+  const kind: StandaloneRuinKind =
+    forcedKind ??
+    (roll < 8
+      ? 'wizardTower'
+      : roll < 23
+        ? 'church'
+        : roll < 40
+          ? 'fort'
+          : roll < 57
+            ? 'ancientTemple'
+            : 'house');
+  const style =
+    kind === 'church'
+      ? (['chapel', 'church', 'desecrated'] as const)[hashString(`${id}:style`) % 3]
+      : undefined;
   const width = kind === 'church' ? (style === 'chapel' ? 11 : 15) : kind === 'fort' ? 15 : 11;
-  const height = kind === 'church' ? (style === 'chapel' ? 11 : 14) : kind === 'fort' ? 13 : kind === 'house' ? 9 : 11;
+  const height =
+    kind === 'church'
+      ? style === 'chapel'
+        ? 11
+        : 14
+      : kind === 'fort'
+        ? 13
+        : kind === 'house'
+          ? 9
+          : 11;
   const { cols, rows } = context.grid;
   if (cols < width + 10 || rows < height + 10) return false;
   const reliefCells = new Set(context.temperatureReliefs?.map(vectorKey));
   for (let attempt = 0; attempt < 24; attempt += 1) {
-    const left = 5 + hashString(`${id}:x:${attempt}`) % (cols - width - 9);
-    const top = 5 + hashString(`${id}:y:${attempt}`) % (rows - height - 9);
+    const left = 5 + (hashString(`${id}:x:${attempt}`) % (cols - width - 9));
+    const top = 5 + (hashString(`${id}:y:${attempt}`) % (rows - height - 9));
     const bounds = { left, top, width, height };
     // Reject blocked footprints before allocating their cell objects.
     let blocked = false;
     for (let y = top; y < top + height && !blocked; y++) {
       for (let x = left; x < left + width; x++) {
-        if (context.layout[y]?.[x] !== '.') { blocked = true; break; }
+        if (context.layout[y]?.[x] !== '.') {
+          blocked = true;
+          break;
+        }
         const key = vectorKey({ x, y });
-        if (context.protectedCells?.has(key) || context.spawnGuard?.protected.has(key) || reliefCells.has(key)) {
+        if (
+          context.protectedCells?.has(key) ||
+          context.spawnGuard?.protected.has(key) ||
+          reliefCells.has(key)
+        ) {
           blocked = true;
           break;
         }
@@ -299,13 +409,27 @@ export function tryPlaceWorldRuin(
     }
     if (blocked) continue;
     const cells = localCells(bounds);
-    const site: RuinSite = { id: `ruin:${context.roomId}:${hashString(id).toString(36)}`, kind, bounds, condition: kind === 'wizardTower' ? 'intact' : 'ruined', style, cells: [] };
+    const site: RuinSite = {
+      id: `ruin:${context.roomId}:${hashString(id).toString(36)}`,
+      kind,
+      bounds,
+      condition: kind === 'wizardTower' ? 'intact' : 'ruined',
+      style,
+      cells: [],
+    };
     const decorations: Record<string, RuinDecoration> = {};
     const center = Math.floor(width / 2);
     const inFootprint = (x: number, y: number) => {
       if (x < 0 || y < 0 || x >= width || y >= height) return false;
-      if (kind === 'wizardTower') return Math.min(x + y, width - 1 - x + y, x + height - 1 - y, width + height - 2 - x - y) >= 3;
-      if (kind === 'church') return (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) || (style !== 'chapel' && Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2);
+      if (kind === 'wizardTower')
+        return (
+          Math.min(x + y, width - 1 - x + y, x + height - 1 - y, width + height - 2 - x - y) >= 3
+        );
+      if (kind === 'church')
+        return (
+          (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) ||
+          (style !== 'chapel' && Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2)
+        );
       return true;
     };
     for (const { x, y } of cells) {
@@ -314,31 +438,53 @@ export function tryPlaceWorldRuin(
       const inside = inFootprint(lx, ly);
       const key = vectorKey({ x, y });
       if (!inside) {
-        if (kind === 'church' && (lx === 1 || lx === width - 2) && ly >= 3 && ly < height - 2 && ly % 3 === 0) {
+        if (
+          kind === 'church' &&
+          (lx === 1 || lx === width - 2) &&
+          ly >= 3 &&
+          ly < height - 2 &&
+          ly % 3 === 0
+        ) {
           site.cells.push({ x, y });
           decorations[key] = { variant: 'headstone' };
         }
         continue;
       }
       site.cells.push({ x, y });
-      const edge = !inFootprint(lx - 1, ly) || !inFootprint(lx + 1, ly) || !inFootprint(lx, ly - 1) || !inFootprint(lx, ly + 1);
+      const edge =
+        !inFootprint(lx - 1, ly) ||
+        !inFootprint(lx + 1, ly) ||
+        !inFootprint(lx, ly - 1) ||
+        !inFootprint(lx, ly + 1);
       const southDoor = lx === center && !inFootprint(lx, ly + 1);
       const wear = siteRoll(site.id, lx, ly);
-      const cornerTower = kind === 'fort' &&
-        (lx < 3 || lx >= width - 3) && (ly < 3 || ly >= height - 3);
-      const templeColumn = kind === 'ancientTemple' && (lx === 2 || lx === width - 3) && ly % 3 === 2;
+      const cornerTower =
+        kind === 'fort' && (lx < 3 || lx >= width - 3) && (ly < 3 || ly >= height - 3);
+      const templeColumn =
+        kind === 'ancientTemple' && (lx === 2 || lx === width - 3) && ly % 3 === 2;
       const floor = kind === 'wizardTower' ? 'arcane' : 'stone';
-      if ((edge && !southDoor && (kind === 'wizardTower' || wear >= (style === 'chapel' ? 18 : 32))) ||
-        (cornerTower && wear >= 45)) {
+      if (
+        (edge &&
+          !southDoor &&
+          (kind === 'wizardTower' || wear >= (style === 'chapel' ? 18 : 32))) ||
+        (cornerTower && wear >= 45)
+      ) {
         context.canvas.set(x, y, '#');
         continue;
       }
       let variant: RuinProp | null = edge && !southDoor ? 'rubble' : null;
       if (kind === 'church') {
         if (ly === 2 && lx === center) variant = 'altar';
-        else if (ly >= (style === 'chapel' ? 5 : 8) && ly < height - 3 && ly % 2 === 1 && Math.abs(lx - center) === 2) variant = 'brokenPew';
+        else if (
+          ly >= (style === 'chapel' ? 5 : 8) &&
+          ly < height - 3 &&
+          ly % 2 === 1 &&
+          Math.abs(lx - center) === 2
+        )
+          variant = 'brokenPew';
         else if (style === 'desecrated' && ly === 6 && lx === center) variant = 'rune';
-        else if (style === 'desecrated' && ly === 3 && Math.abs(lx - center) === 1) variant = 'candle';
+        else if (style === 'desecrated' && ly === 3 && Math.abs(lx - center) === 1)
+          variant = 'candle';
         else if (edge && !southDoor && wear < 14) variant = 'stainedGlass';
       } else if (kind === 'wizardTower') {
         if (lx === center && ly === Math.floor(height / 2)) variant = 'rune';
@@ -358,7 +504,10 @@ export function tryPlaceWorldRuin(
     }
     context.ruins = [site];
     context.ruinDecorations = decorations;
-    context.protectedCells = mergeProtectedCells(context.protectedCells, new Set(cells.map(vectorKey)));
+    context.protectedCells = mergeProtectedCells(
+      context.protectedCells,
+      new Set(cells.map(vectorKey)),
+    );
     return true;
   }
   return false;
@@ -380,11 +529,14 @@ function footprintContains(site: RuinSite, key: string): boolean {
 export function ruinSiteAt(room: RoomSnapshot, x: number, y: number): RuinSite | undefined {
   if (!room.ruins?.length) return undefined;
   const key = vectorKey({ x, y });
-  return room.ruins.find((site) =>
-    site.condition !== 'cleared' &&
-    x >= site.bounds.left && x < site.bounds.left + site.bounds.width &&
-    y >= site.bounds.top && y < site.bounds.top + site.bounds.height &&
-    footprintContains(site, key),
+  return room.ruins.find(
+    (site) =>
+      site.condition !== 'cleared' &&
+      x >= site.bounds.left &&
+      x < site.bounds.left + site.bounds.width &&
+      y >= site.bounds.top &&
+      y < site.bounds.top + site.bounds.height &&
+      footprintContains(site, key),
   );
 }
 
@@ -396,9 +548,10 @@ export function ruinSiteLabel(site: RuinSite): string {
     church: 'Ruined church',
     wizardTower: 'Wizard tower',
   };
-  if (site.kind !== 'townBuilding' && site.kind !== 'townOutdoorFeature')
-    return names[site.kind];
-  return 'Abandoned ' + (site.originalKind ?? 'lot').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  if (site.kind !== 'townBuilding' && site.kind !== 'townOutdoorFeature') return names[site.kind];
+  return (
+    'Abandoned ' + (site.originalKind ?? 'lot').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()
+  );
 }
 
 /**
@@ -417,11 +570,16 @@ export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
   const decorations = { ...room.ruinDecorations };
   const rows = room.layout.map((row) => [...row]);
   if (site.kind === 'wizardTower' && room.wizardTower?.floor === 1) {
-    const owned = room.layerEntrances?.filter((entry) => entry.layerId === wizardTowerLayerId(room.id, 2)) ?? [];
+    const owned =
+      room.layerEntrances?.filter((entry) => entry.layerId === wizardTowerLayerId(room.id, 2)) ??
+      [];
     for (const entrance of owned) {
-      if (rows[entrance.y]?.[entrance.x] === LAYER_ENTRANCE_TILE) rows[entrance.y]![entrance.x] = '.';
+      if (rows[entrance.y]?.[entrance.x] === LAYER_ENTRANCE_TILE)
+        rows[entrance.y]![entrance.x] = '.';
     }
-    room.layerEntrances = room.layerEntrances?.filter((entry) => !owned.some((door) => door.id === entry.id));
+    room.layerEntrances = room.layerEntrances?.filter(
+      (entry) => !owned.some((door) => door.id === entry.id),
+    );
     room.wizardTower = undefined;
   }
   for (const { x, y } of site.cells) {
@@ -434,13 +592,16 @@ export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
       room.portals.some((p) => p.x === x && p.y === y) ||
       room.layerEntrances?.some((p) => p.x === x && p.y === y) ||
       room.caveEntrances?.some((p) => p.x === x && p.y === y)
-    ) continue;
+    )
+      continue;
     rows[y]![x] = '.';
     delete decorations[key];
   }
   room.layout = rows.map((row) => row.join(''));
   room.ruinDecorations = decorations;
-  room.ruins = room.ruins?.map((entry) => entry.id === siteId ? { ...entry, condition: 'cleared' } : entry);
+  room.ruins = room.ruins?.map((entry) =>
+    entry.id === siteId ? { ...entry, condition: 'cleared' } : entry,
+  );
   return true;
 }
 
@@ -449,7 +610,13 @@ export function wizardTowerLayerId(rootRoomId: string, floor: 2 | 3): string {
   return `layer:ruinInterior:${rootRoomId}:wizard-tower:${floor}`;
 }
 
-function wizardTowerStairs(parentRoomId: string, rootRoomId: string, floor: 2 | 3, x: number, y: number): LayerEntrance {
+function wizardTowerStairs(
+  parentRoomId: string,
+  rootRoomId: string,
+  floor: 2 | 3,
+  x: number,
+  y: number,
+): LayerEntrance {
   const layerId = wizardTowerLayerId(rootRoomId, floor);
   return {
     id: layerId + ':stairs',
@@ -470,7 +637,9 @@ function wizardTowerStairs(parentRoomId: string, rootRoomId: string, floor: 2 | 
 }
 
 export function attachWizardTowerEntrance(room: RoomSnapshot): void {
-  const site = room.ruins?.find((entry) => entry.kind === 'wizardTower' && entry.condition === 'intact');
+  const site = room.ruins?.find(
+    (entry) => entry.kind === 'wizardTower' && entry.condition === 'intact',
+  );
   if (!site || room.wizardTower) return;
   const x = site.bounds.left + Math.floor(site.bounds.width / 2);
   const y = site.bounds.top + 2;
@@ -493,7 +662,11 @@ export function wizardTowerFloorDoorTiles(grid: GridConfig) {
 }
 
 /** Geometry is local to the registered layer and contains no safe-town glyphs. */
-export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnapshot, grid: GridConfig): RoomSnapshot {
+export function createWizardTowerFloor(
+  instance: LayerInstance,
+  parent: RoomSnapshot,
+  grid: GridConfig,
+): RoomSnapshot {
   if (!parent.wizardTower) throw new Error('Wizard tower floor requires its registered parent.');
   const { siteId, rootRoomId } = parent.wizardTower;
   const floor = instance.templateId === 'wizardTowerServants' ? 2 : 3;
@@ -508,7 +681,8 @@ export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnap
     }
   }
   const decorate = (x: number, y: number, variant: RuinProp) => {
-    if (rows[y]?.[x] === '.') decorations[vectorKey({ x, y })] = { variant, floor: floor === 3 ? 'arcane' : 'stone' };
+    if (rows[y]?.[x] === '.')
+      decorations[vectorKey({ x, y })] = { variant, floor: floor === 3 ? 'arcane' : 'stone' };
   };
   const entrances: LayerEntrance[] = [];
   const captives: NonNullable<RoomSnapshot['wizardTowerCaptives']> = [];
@@ -572,22 +746,31 @@ export function createWizardTowerFloor(instance: LayerInstance, parent: RoomSnap
 
 /** Authored caches use the ordinary treasure lifecycle; no separate reward inventory. */
 export function findRuinTreasure(room: RoomSnapshot): { x: number; y: number } | undefined {
-  const sites = (room.ruins ?? []).filter((site) =>
-    site.condition === 'ruined' && hashChance(hashString(site.id + ':cache:v1'),
-      site.kind === 'fort' || site.kind === 'ancientTemple' ? 75 :
-      site.kind === 'townBuilding' || site.kind === 'townOutdoorFeature' ? 15 : 35),
+  const sites = (room.ruins ?? []).filter(
+    (site) =>
+      site.condition === 'ruined' &&
+      hashChance(
+        hashString(site.id + ':cache:v1'),
+        site.kind === 'fort' || site.kind === 'ancientTemple'
+          ? 75
+          : site.kind === 'townBuilding' || site.kind === 'townOutdoorFeature'
+            ? 15
+            : 35,
+      ),
   );
   if (!sites.length) return undefined;
-  const reserved = new Set([
-    ...room.portals, ...(room.layerEntrances ?? []), ...(room.caveEntrances ?? []),
-  ].map(vectorKey));
+  const reserved = new Set(
+    [...room.portals, ...(room.layerEntrances ?? []), ...(room.caveEntrances ?? [])].map(vectorKey),
+  );
   for (const item of [room.apple, room.treasure, room.powerup]) {
     if (item) reserved.add(vectorKey(item));
   }
   for (const site of sites) {
     const candidates = site.cells.filter(({ x, y }) => {
       const key = vectorKey({ x, y });
-      return room.layout[y]?.[x] === '.' && !room.ruinDecorations?.[key]?.variant && !reserved.has(key);
+      return (
+        room.layout[y]?.[x] === '.' && !room.ruinDecorations?.[key]?.variant && !reserved.has(key)
+      );
     });
     if (candidates.length) {
       const point = candidates[hashString(site.id + ':cache-position') % candidates.length]!;

@@ -217,7 +217,11 @@ export class ChunkManager {
     const result: Array<BlockData & { chunkX: number; chunkY: number }> = [];
     if (right <= left || bottom <= top) return result;
     for (let cy = Math.floor(top / CHUNK_SIZE); cy <= Math.floor((bottom - 1) / CHUNK_SIZE); cy++) {
-      for (let cx = Math.floor(left / CHUNK_SIZE); cx <= Math.floor((right - 1) / CHUNK_SIZE); cx++) {
+      for (
+        let cx = Math.floor(left / CHUNK_SIZE);
+        cx <= Math.floor((right - 1) / CHUNK_SIZE);
+        cx++
+      ) {
         const blocks = this.loadChunk(roomId, cx, cy);
         const originX = cx * CHUNK_SIZE;
         const originY = cy * CHUNK_SIZE;

@@ -38,6 +38,8 @@ describe('Actor firearm windup', () => {
     if (!action) throw new Error('Expected a valid windup');
     expect(advanceActorFirearmWindup(action, 'other-room')).toEqual({ kind: 'cancel' });
     expect(beginActorFirearmWindup('room', shotgun, { x: 0, y: 0 })).toBeUndefined();
-    expect(beginActorFirearmWindup('room', { ...shotgun, id: 'weapon-rocket-launcher' }, { x: 1, y: 0 })).toBeUndefined();
+    expect(
+      beginActorFirearmWindup('room', { ...shotgun, id: 'weapon-rocket-launcher' }, { x: 1, y: 0 }),
+    ).toBeUndefined();
   });
 });

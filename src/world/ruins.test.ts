@@ -83,9 +83,11 @@ describe('world ruins', () => {
         expect(room.ruins?.[0]?.kind).toBe(kind);
         expect(room.layout.some((row) => row.includes('#'))).toBe(true);
         expect(room.layout[0][0]).toBe('.');
-        expect(room.ruins?.[0]?.cells.every(({ x, y }) =>
-          x >= 5 && x < grid.cols - 5 && y >= 5 && y < grid.rows - 5,
-        )).toBe(true);
+        expect(
+          room.ruins?.[0]?.cells.every(
+            ({ x, y }) => x >= 5 && x < grid.cols - 5 && y >= 5 && y < grid.rows - 5,
+          ),
+        ).toBe(true);
         for (const key of Object.keys(room.ruinDecorations ?? {})) {
           const [x, y] = key.split(',').map(Number);
           expect(room.layout[y][x]).toBe('.');
@@ -111,11 +113,13 @@ describe('world ruins', () => {
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) protectedCells.add(`${x},${y}`);
     }
-    expect(tryPlaceWorldRuin(
-      { ...context, canvas: empty, layout: empty.layout, protectedCells },
-      'protected',
-      'wizardTower',
-    )).toBe(false);
+    expect(
+      tryPlaceWorldRuin(
+        { ...context, canvas: empty, layout: empty.layout, protectedCells },
+        'protected',
+        'wizardTower',
+      ),
+    ).toBe(false);
   });
 
   it('uses the same modular town lots without exposing live civic services', () => {
@@ -151,12 +155,14 @@ describe('world ruins', () => {
       });
       const membership = { placement, roomId, role: 'inside' as const, district };
       const ruined = projectRuinedTown(room, membership, grid, [], []);
-      const buildings = town.buildings.filter((building) =>
-        building.roomId === roomId && building.kind !== 'gatehouse' && building.templateId,
+      const buildings = town.buildings.filter(
+        (building) =>
+          building.roomId === roomId && building.kind !== 'gatehouse' && building.templateId,
       );
       lots += buildings.length;
-      expect(ruined.ruins?.filter((site) => site.kind === 'townBuilding').map((site) => site.id))
-        .toEqual(buildings.map((building) => building.id));
+      expect(
+        ruined.ruins?.filter((site) => site.kind === 'townBuilding').map((site) => site.id),
+      ).toEqual(buildings.map((building) => building.id));
       expect(ruined.ruinedTown?.footprint).toEqual(placement.bounds);
       expect(ruined.town).toBeUndefined();
       expect(ruined.layerEntrances).toBeUndefined();
@@ -292,7 +298,9 @@ describe('world ruins', () => {
     const plan = planStructureStamp(getStructureBlueprint('farm-fence')!, point, 'north');
     construction.claimRoom(room.id, 'owner');
     expect(construction.demolishRuin(room, site.id, 'visitor')).toBe(false);
-    expect(construction.validatePlacement({ room, plan, ownerId: 'owner' }).reasons).toContain('protected-landmark');
+    expect(construction.validatePlacement({ room, plan, ownerId: 'owner' }).reasons).toContain(
+      'protected-landmark',
+    );
     expect(resolveSoilSubstrate(room, point.x, point.y)).toBeUndefined();
     expect(construction.demolishRuin(room, site.id, 'owner')).toBe(true);
     expect(construction.validatePlacement({ room, plan, ownerId: 'owner' }).valid).toBe(true);

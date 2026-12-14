@@ -160,13 +160,24 @@ export class ActionSlotController {
             : { ok: false, reason: result.message };
         },
       },
-      ...spellRegistry.list().filter((spell) => spell.id !== 'arcane-pulse' && spell.id !== 'summon-rat-familiar').map((spell): ActionAbilityDefinition => ({
-        id: spell.id, label: spell.label, kind: 'spell', description: spell.description,
-        getManaCost: () => spell.manaCost,
-        canBind: () => this.canBindSpell(spell.id, false),
-        getDisabledReason: () => this.runtime.knowsSpell(spell.id) ? 'No spell slot available.' : 'Discover this spell first.',
-        use: () => this.runtime.tryCastSpell(spell.id),
-      })),
+      ...spellRegistry
+        .list()
+        .filter((spell) => spell.id !== 'arcane-pulse' && spell.id !== 'summon-rat-familiar')
+        .map(
+          (spell): ActionAbilityDefinition => ({
+            id: spell.id,
+            label: spell.label,
+            kind: 'spell',
+            description: spell.description,
+            getManaCost: () => spell.manaCost,
+            canBind: () => this.canBindSpell(spell.id, false),
+            getDisabledReason: () =>
+              this.runtime.knowsSpell(spell.id)
+                ? 'No spell slot available.'
+                : 'Discover this spell first.',
+            use: () => this.runtime.tryCastSpell(spell.id),
+          }),
+        ),
     ];
   }
 
@@ -177,7 +188,8 @@ export class ActionSlotController {
   private canBindSpell(spellId: string, legacyUnlocked: boolean): boolean {
     return (
       (legacyUnlocked || this.runtime.knowsSpell(spellId)) &&
-      (this.runtime.isSpellLoaded(spellId) || Boolean(this.runtime.selectSpellForCasting && this.runtime.knowsSpell(spellId)))
+      (this.runtime.isSpellLoaded(spellId) ||
+        Boolean(this.runtime.selectSpellForCasting && this.runtime.knowsSpell(spellId)))
     );
   }
 
@@ -240,8 +252,14 @@ export class ActionSlotController {
   }
 
   getSpellAbilityViews(): readonly ActionAbilityView[] {
-    return this.getAbilityViews().filter((ability) => ability.kind === 'spell' &&
-      (ability.id === 'arcane-pulse' || ability.id === 'arcane-veil' || ability.id === 'summon-rat-familiar' || this.runtime.knowsSpell(ability.id)));
+    return this.getAbilityViews().filter(
+      (ability) =>
+        ability.kind === 'spell' &&
+        (ability.id === 'arcane-pulse' ||
+          ability.id === 'arcane-veil' ||
+          ability.id === 'summon-rat-familiar' ||
+          this.runtime.knowsSpell(ability.id)),
+    );
   }
 
   bind(slot: ActionSlotId, abilityId: string): ActionSlotUseResult {
@@ -256,8 +274,11 @@ export class ActionSlotController {
         reason: ability.getDisabledReason?.(stats) ?? 'That ability cannot be bound yet.',
       };
     }
-    if (ability.kind === 'spell' && !this.runtime.isSpellLoaded(ability.id) &&
-        !this.runtime.selectSpellForCasting?.(ability.id)) {
+    if (
+      ability.kind === 'spell' &&
+      !this.runtime.isSpellLoaded(ability.id) &&
+      !this.runtime.selectSpellForCasting?.(ability.id)
+    ) {
       return { ok: false, reason: 'No spell slot available.' };
     }
     this.saveState({ ...this.getState(), [slot]: ability.id });

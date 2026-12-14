@@ -6,8 +6,12 @@ export function resolveDialoguePortraitVariant(
   species?: string,
 ): QuestPortraitVariant {
   if (species === 'moleman' || portraitId?.startsWith('moleman-')) return 'moleman-neutral';
-  if (species === 'goblin' || species === 'goblinAngel' || portraitId?.startsWith('goblin-') ||
-      portraitId?.startsWith('goblin_')) {
+  if (
+    species === 'goblin' ||
+    species === 'goblinAngel' ||
+    portraitId?.startsWith('goblin-') ||
+    portraitId?.startsWith('goblin_')
+  ) {
     if (portraitId === 'goblin-happy' || portraitId === 'goblin-hostile') return portraitId;
     return 'goblin-neutral';
   }

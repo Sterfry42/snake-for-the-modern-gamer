@@ -102,7 +102,9 @@ describe('modular settlement planning', () => {
       const jail = town.buildings.find((building) => building.kind === 'jail');
       expect(jail).toMatchObject({ templateId: 'jail', enterable: true, publicAccess: true });
       expect(jail && townBuildingLayerId(jail)).toBeTruthy();
-      expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(false);
+      expect(town.modularPlan?.features.some((feature) => feature.kind === 'detention')).toBe(
+        false,
+      );
       expect(
         town.residents.filter((resident) => resident.id.includes(':resident:stall:')).length,
       ).toBe(town.modularPlan?.features.filter((feature) => feature.kind === 'stalls').length);

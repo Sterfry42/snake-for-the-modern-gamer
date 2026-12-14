@@ -29,8 +29,11 @@ export interface ActorIndicator {
 export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const indicators: ActorIndicator[] = [];
   const kit = actor.combat?.specialization;
-  const living = actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
-    actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing';
+  const living =
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'fleeing';
   if (living && kit?.arcaneWindup?.kind === 'firebolt') {
     indicators.push({ kind: 'casting', glyph: '✦', priority: 110, label: 'Casting firebolt' });
   } else if (living && kit?.arcaneWindup?.kind === 'drink') {
@@ -42,11 +45,15 @@ export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
     indicators.push({ kind: 'shielded', glyph: '◇', priority: 105, label: 'Shielded' });
   }
   const aim = actor.combat?.firearmWindup?.direction;
-  if (aim && actor.health?.state !== 'dead' && actor.health?.state !== 'downed' &&
-      actor.hostility !== 'surrendering' && actor.hostility !== 'fleeing') {
-    const glyph = Math.abs(aim.x) >= Math.abs(aim.y)
-      ? (aim.x >= 0 ? '→' : '←')
-      : (aim.y >= 0 ? '↓' : '↑');
+  if (
+    aim &&
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'fleeing'
+  ) {
+    const glyph =
+      Math.abs(aim.x) >= Math.abs(aim.y) ? (aim.x >= 0 ? '→' : '←') : aim.y >= 0 ? '↓' : '↑';
     indicators.push({ kind: 'aiming', glyph, priority: 110, label: 'Aiming' });
   }
 

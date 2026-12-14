@@ -41,8 +41,24 @@ export function actorWorldPalette(identity: ActorVisualIdentity) {
   const palette = actorFacePalette(identity.id, base, goblin, shroud);
   if (identity.id.startsWith('customer-service:')) {
     const division = identity.id.split(':')[1]?.split('-')[0];
-    const accents: Record<string, string> = { grocery: '#71ce8b', healthcare: '#55cbd2', telecom: '#8da9ff', banking: '#efbd50', insurance: '#b691df', airline: '#dd765d', utilities: '#e7df55' };
-    return { ...palette, robeColor: '#58677e', outlineColor: '#182334', trimColor: accents[division ?? ''] ?? '#d4e4ff', hat: 0, ears: 0, corporate: true };
+    const accents: Record<string, string> = {
+      grocery: '#71ce8b',
+      healthcare: '#55cbd2',
+      telecom: '#8da9ff',
+      banking: '#efbd50',
+      insurance: '#b691df',
+      airline: '#dd765d',
+      utilities: '#e7df55',
+    };
+    return {
+      ...palette,
+      robeColor: '#58677e',
+      outlineColor: '#182334',
+      trimColor: accents[division ?? ''] ?? '#d4e4ff',
+      hat: 0,
+      ears: 0,
+      corporate: true,
+    };
   }
   return identity.wizard ? { ...palette, hat: 2, hatColor: '#8461a1' } : palette;
 }

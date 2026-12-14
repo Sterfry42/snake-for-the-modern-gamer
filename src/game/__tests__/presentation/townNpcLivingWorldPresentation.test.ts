@@ -10,14 +10,35 @@ describe('Town NPC living-world presentation contracts', () => {
     const scenario = createHeadlessScenario({ seed: 'hostile-native-render' });
     const roomId = scenario.currentRoom().id;
     const actor = ensureScenarioActor(scenario, {
-      id: 'native-bandit', name: 'Native Bandit', role: 'thief', position: firstWalkableTile(scenario),
+      id: 'native-bandit',
+      name: 'Native Bandit',
+      role: 'thief',
+      position: firstWalkableTile(scenario),
     });
-    scenario.game.getActorSystem().registry.update(actor.id, (current) => ({ ...current, role: 'bandit', factionId: 'bandits' }));
+    scenario.game
+      .getActorSystem()
+      .registry.update(actor.id, (current) => ({
+        ...current,
+        role: 'bandit',
+        factionId: 'bandits',
+      }));
     scenario.game.getActorSystem().setPlayerHostility(actor.id, 'hostile', 'fixture', 0);
-    expect(scenario.game.getEnemies(roomId).some((enemy) => enemy.actorId === actor.id)).toBe(false);
-    expect(scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId)).toContain(actor.id);
-    scenario.game.getActorSystem().registry.update(actor.id, (current) => ({ ...current, hostility: 'dead', health: { current: 0, max: 1, state: 'dead' } }));
-    expect(scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId)).not.toContain(actor.id);
+    expect(scenario.game.getEnemies(roomId).some((enemy) => enemy.actorId === actor.id)).toBe(
+      false,
+    );
+    expect(
+      scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId),
+    ).toContain(actor.id);
+    scenario.game
+      .getActorSystem()
+      .registry.update(actor.id, (current) => ({
+        ...current,
+        hostility: 'dead',
+        health: { current: 0, max: 1, state: 'dead' },
+      }));
+    expect(
+      scenario.game.getPresentActorRenderProfilesForRoom(roomId).map((profile) => profile.actorId),
+    ).not.toContain(actor.id);
   });
 
   it('TOWN-LIFE-019 - Activity props describe current actions', () => {

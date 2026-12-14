@@ -222,8 +222,11 @@ describe('vehicle runtime', () => {
     game.reset();
     const save = { ...game.getSaveData(), activeVehicle };
     expect(game.loadFromSaveData(save)).toBe(true);
-    expect(scene.activeVehicle).toEqual(activeVehicle);
-    expect(game.getSaveData().flags?.['vehicle.active']).toEqual(activeVehicle);
+    // Restored drivers stay stopped until explicit input.
+    const stopped = { ...activeVehicle, speed: 0 };
+    expect(scene.activeVehicle).toEqual(stopped);
+    expect(game.getSaveData().flags?.['vehicle.active']).toEqual(stopped);
+    expect(game.getFlag('traversal.manualResumePending')).toBe(true);
     expect(game.getCars(activeVehicle.roomId).some((car) => car.id === activeVehicle.id)).toBe(
       false,
     );

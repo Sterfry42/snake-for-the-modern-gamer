@@ -430,23 +430,30 @@ export class SnakeState {
       }
     }
     // A failed entrance must never commit a head or tail movement.
-    const traversal = portalTransition ? undefined : deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
+    const traversal = portalTransition
+      ? undefined
+      : deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
     if (traversal) {
       if (traversal === 'blocked') this.commitQueuedDirectionWithoutMoving();
       return { status: 'alive', appleEaten: false, traversal };
     }
-    const portal = currentRoom.layer || portalTransition
-      ? undefined
-      : connectionAt(currentRoom, { x: localHeadX, y: localHeadY }, 'portal');
+    const portal =
+      currentRoom.layer || portalTransition
+        ? undefined
+        : connectionAt(currentRoom, { x: localHeadX, y: localHeadY }, 'portal');
     if (portal?.kind === 'portal') {
       const sourceAddress = parseCoordinateRoomId(this.roomId);
       const destinationAddress = parseCoordinateRoomId(portal.destinationRoomId);
-      verticalRoomChanged = Boolean(sourceAddress && destinationAddress && sourceAddress.z !== destinationAddress.z);
+      verticalRoomChanged = Boolean(
+        sourceAddress && destinationAddress && sourceAddress.z !== destinationAddress.z,
+      );
       const destination = deps.getRoom(portal.destinationRoomId);
       deps.prepareRoomForCollision?.(destination.id);
       const desired = portal.arrival;
-      const canClearTerrain = (position: Vector2Like) => verticalRoomChanged &&
-        Math.abs(position.x - desired.x) <= 1 && Math.abs(position.y - desired.y) <= 1 &&
+      const canClearTerrain = (position: Vector2Like) =>
+        verticalRoomChanged &&
+        Math.abs(position.x - desired.x) <= 1 &&
+        Math.abs(position.y - desired.y) <= 1 &&
         destination.layout[position.y]?.[position.x] === '#';
       const arrival = resolveTraversalArrival({
         room: destination,
@@ -456,8 +463,10 @@ export class SnakeState {
         radius: 2,
         allowConnectionLanding: verticalRoomChanged,
         canClearTerrain,
-        isBlocked: (position) => Boolean(deps.isArrivalOccupied?.(destination, position)) ||
-          (!canClearTerrain(position) && Boolean(deps.isSolidCell?.(destination, position.x, position.y))),
+        isBlocked: (position) =>
+          Boolean(deps.isArrivalOccupied?.(destination, position)) ||
+          (!canClearTerrain(position) &&
+            Boolean(deps.isSolidCell?.(destination, position.x, position.y))),
       });
       if (!arrival) {
         this.commitQueuedDirectionWithoutMoving();
@@ -573,11 +582,14 @@ export class SnakeState {
     const koiFlowActive = this.isKoiFlowActive();
     // Portal arrivals replace the old-room body below. Identical local
     // coordinates in different chambers are not a self-collision.
-    const selfCollisionIndex = verticalRoomChanged || portalTransition
-      ? -1
-      : deps.skipSelfCollision
+    const selfCollisionIndex =
+      verticalRoomChanged || portalTransition
         ? -1
-        : bodyForSelfCollision.findIndex((segment) => segment.x === head.x && segment.y === head.y);
+        : deps.skipSelfCollision
+          ? -1
+          : bodyForSelfCollision.findIndex(
+              (segment) => segment.x === head.x && segment.y === head.y,
+            );
     if (selfCollisionIndex !== -1 && !koiFlowActive) {
       if (canPhaseThroughBody(this.flags)) {
         // Immortal and invulnerability states phase through the body instead of slicing or dying.
@@ -681,13 +693,21 @@ export class SnakeState {
     }
 
     const sourceHead = previousSnapshot.body[0];
-    const portalReturn = portal?.kind === 'portal' && sourceHead && previousSnapshot.roomId !== this.roomId
-      ? {
-          sourceRoomId: previousSnapshot.roomId,
-          destinationRoomId: this.roomId,
-          position: { x: sourceHead.x - roomX * this.grid.cols, y: sourceHead.y - roomY * this.grid.rows },
-          direction: { x: sourceHead.x - roomX * this.grid.cols - portal.from.x, y: sourceHead.y - roomY * this.grid.rows - portal.from.y },
-        } : undefined;
+    const portalReturn =
+      portal?.kind === 'portal' && sourceHead && previousSnapshot.roomId !== this.roomId
+        ? {
+            sourceRoomId: previousSnapshot.roomId,
+            destinationRoomId: this.roomId,
+            position: {
+              x: sourceHead.x - roomX * this.grid.cols,
+              y: sourceHead.y - roomY * this.grid.rows,
+            },
+            direction: {
+              x: sourceHead.x - roomX * this.grid.cols - portal.from.x,
+              y: sourceHead.y - roomY * this.grid.rows - portal.from.y,
+            },
+          }
+        : undefined;
     return { status: 'alive', appleEaten, portalReturn };
   }
 

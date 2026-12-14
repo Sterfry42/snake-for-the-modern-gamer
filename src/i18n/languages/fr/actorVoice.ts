@@ -6020,6 +6020,37 @@ export const ACTOR_VOICE_FR: ActorVoiceTranslations = {
   'mannerism-nervous-6': { line: 'Doucement, petit serpent.' },
   'mannerism-nervous-7': { line: 'Si ça te va.' },
   'mannerism-nervous-8': { line: "Sans vouloir t'inquiéter..." },
+  'living-road-walking-1': {
+    line: 'Je me dégourdissais les jambes. En te voyant, je trouve cette expression un peu injuste.',
+  },
+  'living-road-walking-2': { line: 'J’ai une minute. La route sera toujours là après.' },
+  'living-cook-1': {
+    line: 'Encore une minute. L’odeur ne suffit pas à savoir si le dîner est sans danger.',
+  },
+  'living-cook-2': { line: 'On peut discuter, mais ne mange pas les ingrédients, s’il te plaît.' },
+  'living-repair-1': { line: 'Une pièce mal serrée et tout tremble. Je vais arranger ça.' },
+  'living-map-1': {
+    line: 'Attends, j’essaie de me rappeler si on tourne avant ou après le gros rocher.',
+  },
+  'living-fishing-1': { line: 'Chut. Ça fait une éternité que j’attends que ça morde.' },
+  'living-fishing-2': {
+    line: 'La pêche, c’est surtout rester immobile en faisant semblant de faire quelque chose.',
+  },
+  'living-shelter-1': {
+    line: 'Je reste ici tant que ça craint dehors. Il n’y a pas de honte à attendre.',
+  },
+  'living-sky-1': {
+    line: 'Je regardais le ciel. On oublie vite qu’il y a tout un monde au-dessus de nos têtes.',
+  },
+  'living-training-1': {
+    line: 'L’entraînement se passe bien. Je ne me suis ridiculisé que deux fois aujourd’hui.',
+  },
+  'living-alchemy-1': {
+    line: 'Ne touche pas à ce mélange. Il n’a pas encore décidé ce qu’il veut devenir.',
+  },
+  'living-drinking-1': {
+    line: 'Je fais une petite pause. Assieds-toi avec moi un instant si tu veux.',
+  },
   'living-village-normal-1': { line: "Il faut bien que quelqu'un garde les lanternes allumées." },
   'living-village-normal-2': { line: 'Un bon banc et un peu de compagnie. Ça me suffit.' },
   'living-village-normal-3': { line: 'Le marché sent meilleur que ma cuisine.' },

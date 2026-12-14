@@ -53,7 +53,12 @@ import type {
 } from './rollercoasterTypes.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { assertValidRoomId } from './roomAddress.js';
-import { createWizardTowerFloor, findRuinTreasure, ruinSiteAt, wizardTowerFloorDoorTiles } from './ruins.js';
+import {
+  createWizardTowerFloor,
+  findRuinTreasure,
+  ruinSiteAt,
+  wizardTowerFloorDoorTiles,
+} from './ruins.js';
 import {
   describeDebugRoomPurpose,
   describeDebugRoomRewardTier,
@@ -749,7 +754,9 @@ export class WorldService {
     const previous = this.caveSaves.get(save.id);
     this.caveSaves.set(save.id, { ...save });
     // Discovering a room must not evict/rebuild the entrance chamber or its live contents.
-    const contentChanged = !previous || previous.templateId !== save.templateId ||
+    const contentChanged =
+      !previous ||
+      previous.templateId !== save.templateId ||
       previous.rewardClaimed !== save.rewardClaimed ||
       previous.collectedItemIds.length !== save.collectedItemIds.length ||
       previous.killedEnemyIds.length !== save.killedEnemyIds.length;
@@ -760,7 +767,10 @@ export class WorldService {
       const root = this.rooms.peek(save.id);
       if (root?.cave) root.cave.state = save.state;
     }
-    if (previous?.secondaryEntrance && previous.secondaryEntrance.roomId !== save.secondaryEntrance?.roomId) {
+    if (
+      previous?.secondaryEntrance &&
+      previous.secondaryEntrance.roomId !== save.secondaryEntrance?.roomId
+    ) {
       const oldRoom = previous.secondaryEntrance.roomId;
       this.secondaryCavesByRoom.get(oldRoom)?.delete(save.id);
       if (!this.secondaryCavesByRoom.get(oldRoom)?.size) this.secondaryCavesByRoom.delete(oldRoom);
@@ -786,10 +796,29 @@ export class WorldService {
     if (!entry || entry.roomId !== room.id) return;
     const { x, y } = entry.position;
     if (!room.layout[y] || x < 0 || x >= room.layout[y]!.length) return;
-    if (room.caveEntrances?.some((candidate) => candidate.caveId === save.id && candidate.entryRoomId === entry.entryRoomId && candidate.x === x && candidate.y === y) && room.layout[y]?.[x] === 'V') return;
-    room.caveEntrances = (room.caveEntrances ?? []).filter((candidate) => candidate.caveId !== save.id);
-    room.caveEntrances.push({ id: `${save.id}:secondary`, caveId: save.id, x, y,
-      templateId: save.templateId, collapsed: false, entryRoomId: entry.entryRoomId });
+    if (
+      room.caveEntrances?.some(
+        (candidate) =>
+          candidate.caveId === save.id &&
+          candidate.entryRoomId === entry.entryRoomId &&
+          candidate.x === x &&
+          candidate.y === y,
+      ) &&
+      room.layout[y]?.[x] === 'V'
+    )
+      return;
+    room.caveEntrances = (room.caveEntrances ?? []).filter(
+      (candidate) => candidate.caveId !== save.id,
+    );
+    room.caveEntrances.push({
+      id: `${save.id}:secondary`,
+      caveId: save.id,
+      x,
+      y,
+      templateId: save.templateId,
+      collapsed: false,
+      entryRoomId: entry.entryRoomId,
+    });
     room.layout[y] = room.layout[y]!.slice(0, x) + 'V' + room.layout[y]!.slice(x + 1);
   }
 
@@ -855,9 +884,11 @@ export class WorldService {
     for (const instance of instances) {
       // Old checkpoints recorded one occupant's active/completed state for the entire building.
       const room = this.rooms.peek(instance.id);
-      const exit = room?.layer?.exit ?? (instance.kind === 'ruinInterior'
-        ? wizardTowerFloorDoorTiles(this.grid).exit
-        : townInteriorDoorTiles(instance.templateId, this.grid).exit);
+      const exit =
+        room?.layer?.exit ??
+        (instance.kind === 'ruinInterior'
+          ? wizardTowerFloorDoorTiles(this.grid).exit
+          : townInteriorDoorTiles(instance.templateId, this.grid).exit);
       const spawn = { x: exit.x, y: exit.y - 1 };
       const state = instance.state === 'locked' ? 'locked' : 'available';
       const restored = cloneLayerInstance({ ...instance, exit, spawn, state });
@@ -942,9 +973,10 @@ export class WorldService {
   }
 
   private createLayerInstance(entrance: LayerEntrance): LayerInstance {
-    const { spawn, exit } = entrance.kind === 'ruinInterior'
-      ? wizardTowerFloorDoorTiles(this.grid)
-      : townInteriorDoorTiles(entrance.templateId, this.grid);
+    const { spawn, exit } =
+      entrance.kind === 'ruinInterior'
+        ? wizardTowerFloorDoorTiles(this.grid)
+        : townInteriorDoorTiles(entrance.templateId, this.grid);
     return {
       id: entrance.layerId,
       kind: entrance.kind,
@@ -1831,7 +1863,8 @@ function parseCaveRoomId(
   const parts = caveId.split(':');
   return {
     parentRoomId: parts[1] || '0,0,0',
-    templateId: savedTemplateId ?? (caveId.endsWith(':track') ? 'undergroundRacetrack' : 'simpleTreasure'),
+    templateId:
+      savedTemplateId ?? (caveId.endsWith(':track') ? 'undergroundRacetrack' : 'simpleTreasure'),
   };
 }
 
@@ -1924,7 +1957,12 @@ function townInteriorPalette(
   switch (templateId) {
     case 'wizardTowerServants':
     case 'wizardTowerSanctum':
-      return { title: titleOverride ?? 'Wizard Tower', backgroundColor: 0x2c2637, wallColor: 0x554364, wallOutlineColor: 0x29252d };
+      return {
+        title: titleOverride ?? 'Wizard Tower',
+        backgroundColor: 0x2c2637,
+        wallColor: 0x554364,
+        wallOutlineColor: 0x29252d,
+      };
     case 'thievesGuild':
       return {
         title: titleOverride ?? 'Thieves Guild',

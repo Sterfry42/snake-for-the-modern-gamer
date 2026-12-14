@@ -36,7 +36,8 @@ export interface NpcVoiceContext {
 // Legacy fallback for the village shop popup. Actor-backed NPCs use actorVoice instead.
 const SHOPKEEPER_FALLBACK_LINES: readonly NpcVoiceLine[] = [
   ...LIVING_WORLD_VOICE.filter(
-    (entry) => entry.tags.includes('opening') &&
+    (entry) =>
+      entry.tags.includes('opening') &&
       !entry.personalityTags &&
       !entry.villageArchetypes &&
       !entry.species &&

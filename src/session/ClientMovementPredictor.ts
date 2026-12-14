@@ -502,7 +502,8 @@ export class ClientMovementPredictor {
     if (
       room.cave ||
       room.layer ||
-      connectionAt(room, { x: localX, y: localY }) || isChasmTile(room, localX, localY)
+      connectionAt(room, { x: localX, y: localY }) ||
+      isChasmTile(room, localX, localY)
     )
       return false;
     if (!tile || isSolidTile(tile) || tile === '~' || isManualMovementArea(room, next, this.grid))

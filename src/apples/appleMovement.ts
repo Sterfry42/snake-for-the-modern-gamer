@@ -1,7 +1,11 @@
 import type { Vector2Like } from '../core/math.js';
 import { isChasmTile } from '../world/chasms.js';
 import { getSpawnPolicy } from '../world/safeZones.js';
-import { resolveRoomTileStep, roomTileToWorld, roomsShareTileSpace } from '../world/roomTileMovement.js';
+import {
+  resolveRoomTileStep,
+  roomTileToWorld,
+  roomsShareTileSpace,
+} from '../world/roomTileMovement.js';
 import type { AppleMoveContext } from './types.js';
 
 export function canOccupyAppleMoveTile(

@@ -32,7 +32,11 @@ describe('SnakeGame layer traversal', () => {
     const grid = defaultGameConfig.grid;
     const canvas = new TerrainCanvas(grid);
     const context: Parameters<typeof tryPlaceWorldRuin>[0] = {
-      roomId: room.id, grid, canvas, layout: canvas.layout, spawnGuard: null,
+      roomId: room.id,
+      grid,
+      canvas,
+      layout: canvas.layout,
+      spawnGuard: null,
     };
     expect(tryPlaceWorldRuin(context, 'tower-traversal', 'wizardTower')).toBe(true);
     room.layout = canvas.toRows();
@@ -86,8 +90,8 @@ describe('SnakeGame layer traversal', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     const origin = game.getRoom('0,0,0');
     const upper = game.getRoom('0,0,1');
-    origin.layout = origin.layout.map(row => '.'.repeat(row.length));
-    upper.layout = upper.layout.map(row => '.'.repeat(row.length));
+    origin.layout = origin.layout.map((row) => '.'.repeat(row.length));
+    upper.layout = upper.layout.map((row) => '.'.repeat(row.length));
     origin.portals = [{ x: 6, y: 12, destRoomId: upper.id, destX: 5, destY: 12 }];
     game.placeSnakeBodyAtLocal(origin.id, { x: 5, y: 12 }, { x: 1, y: 0 });
     expect(game.actionStep(false)).toMatchObject({ status: 'alive', roomChanged: true });

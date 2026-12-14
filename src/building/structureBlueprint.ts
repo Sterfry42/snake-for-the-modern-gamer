@@ -66,11 +66,19 @@ export const STRUCTURE_BLUEPRINTS: readonly StructureBlueprint[] = [
     agriculture: { climateControlled: true },
   },
   {
-    ...blueprintFromPattern('reclaimed-house', 'Small Homestead', ['#####', '#EEE#', '#EBE#', '##D##'], { x: 2, y: 3 }),
+    ...blueprintFromPattern(
+      'reclaimed-house',
+      'Small Homestead',
+      ['#####', '#EEE#', '#EBE#', '##D##'],
+      { x: 2, y: 3 },
+    ),
     price: 60,
   },
   {
-    ...blueprintFromPattern('paved-path', 'Stone Road (3 × 3)', ['EEE', 'EEE', 'EEE'], { x: 1, y: 1 }),
+    ...blueprintFromPattern('paved-path', 'Stone Road (3 × 3)', ['EEE', 'EEE', 'EEE'], {
+      x: 1,
+      y: 1,
+    }),
     price: 12,
   },
   { ...blueprintFromPattern('farm-fence', 'Fence', ['#'], { x: 0, y: 0 }), price: 5 },

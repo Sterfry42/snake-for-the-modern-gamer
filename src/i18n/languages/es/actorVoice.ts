@@ -6005,6 +6005,33 @@ export const ACTOR_VOICE_ES: ActorVoiceTranslations = {
   'talk-wanted-shop': {
     line: 'Aqui cada rumor tiene dientes. {{name}} lo sabe, y aun asi te concede otra palabra.',
   },
+  'living-road-walking-1': {
+    line: 'Estaba estirando las piernas. Viéndote a ti, la expresión parece un poco injusta.',
+  },
+  'living-road-walking-2': { line: 'Tengo un minuto. El camino no se va a ir a ninguna parte.' },
+  'living-cook-1': {
+    line: 'Dale otro minuto. El olor no es de fiar para saber si la cena es segura.',
+  },
+  'living-cook-2': { line: 'Podemos hablar, pero por favor no te comas los ingredientes.' },
+  'living-repair-1': { line: 'Una pieza suelta y todo traquetea. Ya lo arreglo.' },
+  'living-map-1': {
+    line: 'Espera, intento recordar si había que girar antes o después de la roca grande.',
+  },
+  'living-fishing-1': { line: 'Silencio. Llevo una eternidad esperando que pique algo.' },
+  'living-fishing-2': {
+    line: 'Pescar consiste sobre todo en quedarse quieto y fingir que uno hace algo.',
+  },
+  'living-shelter-1': {
+    line: 'Me quedo aquí hasta que sea más seguro salir. No hay vergüenza en esperar.',
+  },
+  'living-sky-1': {
+    line: 'Miraba el cielo. Es fácil olvidar que tenemos todo un mundo sobre la cabeza.',
+  },
+  'living-training-1': {
+    line: 'El entrenamiento va bien. Hoy solo he hecho el ridículo dos veces.',
+  },
+  'living-alchemy-1': { line: 'No toques esa mezcla. Todavía no ha decidido qué quiere ser.' },
+  'living-drinking-1': { line: 'Estoy descansando un poco. Si quieres, siéntate conmigo un rato.' },
   'living-village-normal-1': { line: 'Alguien tiene que mantener encendidos los faroles.' },
   'living-village-normal-2': { line: 'Un buen banco y un poco de compañía. Con eso me basta.' },
   'living-village-normal-3': { line: 'El mercado huele mejor que mi comida.' },

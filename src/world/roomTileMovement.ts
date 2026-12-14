@@ -48,5 +48,7 @@ export function resolveRoomTileStep(
 export function physicalRoomNeighbor(roomId: string, dx: number, dy: number): string | undefined {
   if (!dx && !dy) return roomId;
   const room = parseCoordinateRoomId(roomId);
-  return room ? formatRoomId({ x: room.x + dx, y: room.y + dy, z: room.z }) : racetrackNeighbor(roomId, dx, dy);
+  return room
+    ? formatRoomId({ x: room.x + dx, y: room.y + dy, z: room.z })
+    : racetrackNeighbor(roomId, dx, dy);
 }

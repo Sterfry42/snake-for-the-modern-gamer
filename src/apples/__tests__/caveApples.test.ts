@@ -87,7 +87,10 @@ describe('cave apples', () => {
   it('isolates the snake body from apples in other instanced rooms', () => {
     const first = caveRoom();
     const second = { ...caveRoom('interior:test:1'), cave: undefined };
-    const rooms = new Map([[first.id, first], [second.id, second]]);
+    const rooms = new Map([
+      [first.id, first],
+      [second.id, second],
+    ]);
     const world = {
       getRoom: (id: string) => {
         const room = rooms.get(id);
@@ -111,7 +114,12 @@ describe('cave apples', () => {
     apples.placeApple(second.id, { x: 5, y: 5 }, 'roadRash');
 
     apples.moveApples(
-      [{ x: 6, y: 5 }, { x: 4, y: 5 }, { x: 5, y: 6 }, { x: 5, y: 4 }],
+      [
+        { x: 6, y: 5 },
+        { x: 4, y: 5 },
+        { x: 5, y: 6 },
+        { x: 5, y: 4 },
+      ],
       first.id,
     );
 

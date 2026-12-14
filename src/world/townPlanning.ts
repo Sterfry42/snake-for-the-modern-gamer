@@ -366,22 +366,35 @@ export function planModularTown(
     const roll = infillRng();
     if (extraHomeTemplate && lot.district === 'residentialStreet' && roll < 0.35) {
       const id = `${town.id}:building:home-infill-${infillHome++}`;
-      if (takeLot({
-        ...extraHomeTemplate,
-        id,
-        displayName: 'Residence',
-        interiorTitle: 'Town Home',
-        ownerResidentId: undefined,
-        ownerResidentRole: 'resident',
-      })) continue;
+      if (
+        takeLot({
+          ...extraHomeTemplate,
+          id,
+          displayName: 'Residence',
+          interiorTitle: 'Town Home',
+          ownerResidentId: undefined,
+          ownerResidentRole: 'resident',
+        })
+      )
+        continue;
     }
     lots.shift();
     const kind: TownOutdoorKind =
-      roll < 0.05 ? 'vacant' :
-      roll < 0.20 ? 'construction' :
-      roll < 0.35 ? 'ruins' :
-      lot.district === 'residentialStreet' && roll < 0.65 ? 'garden' : 'park';
-    plan.features.push({ kind, roomId: lot.roomId, bounds: { ...lot.bounds }, facesSouth: lot.facesSouth });
+      roll < 0.05
+        ? 'vacant'
+        : roll < 0.2
+          ? 'construction'
+          : roll < 0.35
+            ? 'ruins'
+            : lot.district === 'residentialStreet' && roll < 0.65
+              ? 'garden'
+              : 'park';
+    plan.features.push({
+      kind,
+      roomId: lot.roomId,
+      bounds: { ...lot.bounds },
+      facesSouth: lot.facesSouth,
+    });
   }
   const guild = town.buildings.find((building) => building.kind === 'guildAccess');
   if (guild) {

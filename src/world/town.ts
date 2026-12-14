@@ -2441,7 +2441,8 @@ export function createTownDistrictRoom(args: {
           else if (feature.kind === 'stalls')
             setTile(layout, x, y, (x - left) % 3 === 1 && y === top + 1 ? 'S' : '.');
           else if (feature.kind === 'park') {
-            const border = x === left || x === left + width - 1 || y === top || y === top + height - 1;
+            const border =
+              x === left || x === left + width - 1 || y === top || y === top + height - 1;
             setTile(layout, x, y, border && (x + y) % 4 === 0 ? 'P' : 'E');
           } else if (feature.kind === 'ruins') {
             const brokenWall = (x === left + 1 || y === top + 1) && (x + y) % 4 !== 0;

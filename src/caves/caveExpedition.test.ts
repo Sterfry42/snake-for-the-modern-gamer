@@ -8,7 +8,8 @@ describe('subworld topology', () => {
     const root = 'cave:12,-8,0:0';
     expect(subworldRoomId(root, { x: 0, y: 0, z: 0 })).toBe(root);
     expect(parseSubworldRoomId(subworldRoomId(root, { x: 0, y: 0, z: -5 }))).toEqual({
-      instanceId: root, local: { x: 0, y: 0, z: -5 },
+      instanceId: root,
+      local: { x: 0, y: 0, z: -5 },
     });
     expect(parseSubworldRoomId('layer:town:building')?.instanceId).toBe('layer:town:building');
     expect(parseSubworldRoomId('12,-8,0')).toBeUndefined();
@@ -25,7 +26,13 @@ describe('subworld topology', () => {
     const root = 'cave:2,3,0:0';
     const templateId = 'crystalLabyrinth' as const;
     const save = createDefaultCaveSave(root, '2,3,0', templateId);
-    const args = { parentRoomId: '2,3,0', templateId, grid: { cols: 32, rows: 24, cell: 16 }, worldSeed: 'test', returnPosition: { x: 1, y: 1 } };
+    const args = {
+      parentRoomId: '2,3,0',
+      templateId,
+      grid: { cols: 32, rows: 24, cell: 16 },
+      worldSeed: 'test',
+      returnPosition: { x: 1, y: 1 },
+    };
     const zones = expeditionZones(templateId)!;
     for (const zone of Object.values(zones)) {
       const caveId = subworldRoomId(root, zone.localCoord);
@@ -35,9 +42,15 @@ describe('subworld topology', () => {
         const destination = generateCave({ ...args, caveId: portal.destRoomId, save }).room;
         expect(destination.layout[portal.destY]?.[portal.destX]).toBe('.');
       }
-      if (room.treasure) expect(generateCave({ ...args, caveId, save: { ...save, rewardClaimed: true } }).room.treasure).toBeUndefined();
+      if (room.treasure)
+        expect(
+          generateCave({ ...args, caveId, save: { ...save, rewardClaimed: true } }).room.treasure,
+        ).toBeUndefined();
     }
-    expect(generateCave({ ...args, caveId: subworldRoomId(root, { x: 2, y: -1, z: 0 }), save }).room.treasure).toBeDefined();
+    expect(
+      generateCave({ ...args, caveId: subworldRoomId(root, { x: 2, y: -1, z: 0 }), save }).room
+        .treasure,
+    ).toBeDefined();
   });
   it('provides reciprocal portals without arriving directly on their triggers', () => {
     const zones = expeditionZones('crystalLabyrinth')!;
@@ -46,7 +59,9 @@ describe('subworld topology', () => {
       for (const portal of expeditionPortals(root, zone, zones, 32, 24)) {
         const dest = parseSubworldRoomId(portal.destRoomId)!;
         const next = zones[`${dest.local.x},${dest.local.y},${dest.local.z}`]!;
-        const back = expeditionPortals(root, next, zones, 32, 24).find(p => p.destRoomId === subworldRoomId(root, zone.localCoord))!;
+        const back = expeditionPortals(root, next, zones, 32, 24).find(
+          (p) => p.destRoomId === subworldRoomId(root, zone.localCoord),
+        )!;
         expect(back).toBeDefined();
         expect({ x: portal.destX, y: portal.destY }).not.toEqual({ x: back.x, y: back.y });
       }

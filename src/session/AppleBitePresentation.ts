@@ -6,13 +6,16 @@ import type { Vector2Like } from '../core/math.js';
 export class AppleBitePresentation {
   private epoch?: number;
   private readonly played = new Set<string>();
-  private readonly pending = new Map<number, {
-    spawnId: number;
-    revision: number;
-    until: number;
-    roomId: string;
-    position: Vector2Like;
-  }>();
+  private readonly pending = new Map<
+    number,
+    {
+      spawnId: number;
+      revision: number;
+      until: number;
+      roomId: string;
+      position: Vector2Like;
+    }
+  >();
   private readonly confirmed = new Map<number, boolean>();
 
   reset(epoch?: number): void {
@@ -93,12 +96,17 @@ export class AppleBitePresentation {
   ): boolean {
     if (apple.spawnId === undefined) return false;
     const pending = this.pending.get(apple.spawnId);
-    if (pending && (
-      !eligible || pending.until <= now || pending.revision < revision ||
-      (pending.revision === revision && !authoritativeAtApple) ||
-      pending.roomId !== apple.roomId ||
-      pending.position.x !== apple.position.x || pending.position.y !== apple.position.y
-    )) this.pending.delete(apple.spawnId);
+    if (
+      pending &&
+      (!eligible ||
+        pending.until <= now ||
+        pending.revision < revision ||
+        (pending.revision === revision && !authoritativeAtApple) ||
+        pending.roomId !== apple.roomId ||
+        pending.position.x !== apple.position.x ||
+        pending.position.y !== apple.position.y)
+    )
+      this.pending.delete(apple.spawnId);
     return this.confirmed.has(apple.spawnId) || this.pending.has(apple.spawnId);
   }
 

@@ -36,7 +36,12 @@ export function tryPlaceMolemanDigSite(
     name: `${variant.i18nNameKey} Site`,
     variantId: variant.id,
     foreman: {
-      ...createHumanoidSpawn(pickOne(MOLEMAN_FOREMAN_NAMES, rng), foremanX, foremanY, 'moleman-foreman'),
+      ...createHumanoidSpawn(
+        pickOne(MOLEMAN_FOREMAN_NAMES, rng),
+        foremanX,
+        foremanY,
+        'moleman-foreman',
+      ),
       id: `moleman-foreman-${bounds.left}-${bounds.top}`,
     },
     bounds,

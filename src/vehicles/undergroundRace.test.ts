@@ -13,7 +13,12 @@ describe('underground race', () => {
     expect(racetrackNeighbor(root, -1, 0)).toBeUndefined();
     const car = { roomId: root, x: 31.5, y: 10, angle: 0 };
     expect(resolveCarRoomPosition(car, car, grid).car.roomId).toBe(route[1]);
-    expect(getCarCollisionRooms(car, grid, [{ x: 31, y: 10 }, { x: 32, y: 10 }]).get(route[1]!)).toEqual([{ x: 0, y: 10 }]);
+    expect(
+      getCarCollisionRooms(car, grid, [
+        { x: 31, y: 10 },
+        { x: 32, y: 10 },
+      ]).get(route[1]!),
+    ).toEqual([{ x: 0, y: 10 }]);
   });
   it('requires all gates in order, in the same car, for three laps', () => {
     let race: UndergroundRace | undefined;

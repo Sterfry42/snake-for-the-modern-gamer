@@ -142,7 +142,9 @@ describe('summon rat familiar action slot', () => {
     flags.set('arcane.spellbook.known', ['firebolt']);
     flags.set('arcane.spellbook.loadout', ['firebolt']);
     const controller = new ActionSlotController(runtime);
-    expect(controller.getSpellAbilityViews().find((view) => view.id === 'firebolt')?.canBind).toBe(true);
+    expect(controller.getSpellAbilityViews().find((view) => view.id === 'firebolt')?.canBind).toBe(
+      true,
+    );
     expect(controller.bind('q', 'firebolt').ok).toBe(true);
     expect(controller.use('q').ok).toBe(true);
     expect(runtime.tryCastSpell).toHaveBeenCalledWith('firebolt');

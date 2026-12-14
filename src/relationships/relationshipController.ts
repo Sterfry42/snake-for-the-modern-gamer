@@ -911,9 +911,7 @@ export class RelationshipController {
     const candidates = this.getAllStates().filter(
       (state) => state.romanceOptIn && state.id !== last,
     );
-    const dangerous = candidates.find(
-      (state) => state.stage === 'murderous',
-    );
+    const dangerous = candidates.find((state) => state.stage === 'murderous');
     const neglected = candidates.find(
       (state) =>
         (state.stage === 'dating' || state.stage === 'lover') &&
@@ -923,7 +921,8 @@ export class RelationshipController {
       (state) => state.stage === 'dating' || state.stage === 'lover' || state.stage === 'crush',
     );
     const grievance = candidates.find((state) => state.stage === 'hostile');
-    const chosen = dangerous ?? grievance ?? neglected ?? warm[Math.floor(rng() * Math.max(1, warm.length))];
+    const chosen =
+      dangerous ?? grievance ?? neglected ?? warm[Math.floor(rng() * Math.max(1, warm.length))];
     if (!chosen) return null;
     this.runtime.setFlag(LAST_ENCOUNTER_FLAG, chosen.id);
 
@@ -941,9 +940,14 @@ export class RelationshipController {
       };
     }
     if (grievance?.id === chosen.id) {
-      return { relationshipId: chosen.id, kind: 'jealous', title: chosen.displayName,
+      return {
+        relationshipId: chosen.id,
+        kind: 'jealous',
+        title: chosen.displayName,
         pages: [`${chosen.displayName} approaches, visibly furious.`, '"We need to talk."'],
-        acceptLabel: 'Talk', rejectLabel: 'Leave' };
+        acceptLabel: 'Talk',
+        rejectLabel: 'Leave',
+      };
     }
     if (neglected?.id === chosen.id) {
       return {

@@ -43,12 +43,23 @@ export function selectVoiceCandidate<T, K>(
   const global = options.globalRecent ?? [];
   const freshGlobal = pool.filter((choice) => !global.includes(options.key(choice)));
   // Keep urgent context, but prefer an eligible alternative within that context.
-  const expandedGlobal = freshGlobal.length ? freshGlobal : scored.filter(({ choice, score }) =>
-    score >= highest - (options.expandFreshBy ?? options.nearTop ?? 0) &&
-    !recent.includes(options.key(choice)) && !global.includes(options.key(choice)) &&
-    (options.canExpand?.(choice) ?? true)).map(({ choice }) => choice);
+  const expandedGlobal = freshGlobal.length
+    ? freshGlobal
+    : scored
+        .filter(
+          ({ choice, score }) =>
+            score >= highest - (options.expandFreshBy ?? options.nearTop ?? 0) &&
+            !recent.includes(options.key(choice)) &&
+            !global.includes(options.key(choice)) &&
+            (options.canExpand?.(choice) ?? true),
+        )
+        .map(({ choice }) => choice);
   const alternativesGlobal = pool.filter((choice) => options.key(choice) !== global[0]);
-  const selectedPool = expandedGlobal.length ? expandedGlobal : alternativesGlobal.length ? alternativesGlobal : pool;
+  const selectedPool = expandedGlobal.length
+    ? expandedGlobal
+    : alternativesGlobal.length
+      ? alternativesGlobal
+      : pool;
   return selectedPool[Math.floor(options.random() * selectedPool.length)] ?? selectedPool[0];
 }
 
@@ -83,9 +94,8 @@ export function selectDiverseVoice<T>(
   // survives the personal cooldown. Sorting must not rescore the catalog.
   const keyed = choices.map((choice) => ({ choice, key: voiceTextKey(options.text(choice)) }));
   const fresh = keyed.filter(({ key }) => !recent.has(key));
-  const alternatives = fresh.length === 0
-    ? keyed.filter(({ key }) => key !== options.recent?.[0])
-    : [];
+  const alternatives =
+    fresh.length === 0 ? keyed.filter(({ key }) => key !== options.recent?.[0]) : [];
   const personalPool = fresh.length > 0 ? fresh : alternatives.length > 0 ? alternatives : keyed;
   const noImmediateRepeat = personalPool.filter(({ key }) => key !== options.globalRecent?.[0]);
   const pool = noImmediateRepeat.length > 0 ? noImmediateRepeat : personalPool;
@@ -101,8 +111,8 @@ export function selectDiverseVoice<T>(
     }
     const previous = entries.get(key);
     if (!previous || score > previous.score) {
-      const weight = (1 + Math.max(0, Math.min(150, score)) / 30) *
-        (globalRecent.has(key) ? 0.18 : 1);
+      const weight =
+        (1 + Math.max(0, Math.min(150, score)) / 30) * (globalRecent.has(key) ? 0.18 : 1);
       entries.set(key, { choice, score, weight });
     }
   }
@@ -182,7 +192,11 @@ export function conversationHistoryPatch(
     [`${prefix}last.${actorBucket}`]: result.id,
     [recentKey]: rotate(recentKey, result.id, 6),
     [globalKey]: rotate(globalKey, result.id, 24),
-    'actor.voice.sharedRecentText': rotate('actor.voice.sharedRecentText', voiceTextKey(result.line), 24),
+    'actor.voice.sharedRecentText': rotate(
+      'actor.voice.sharedRecentText',
+      voiceTextKey(result.line),
+      24,
+    ),
     [countKey]: Number(flags[countKey] ?? 0) + 1,
     [totalKey]: Number(flags[totalKey] ?? 0) + 1,
   };

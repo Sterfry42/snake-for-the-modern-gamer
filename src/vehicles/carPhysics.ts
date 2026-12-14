@@ -127,7 +127,14 @@ export function resolveCarRoomPosition<T extends CarPhysicsState>(
     y -= grid.rows;
   }
   const roomId = physicalRoomNeighbor(current.roomId, roomX - parsed.x, roomY - parsed.y);
-  if (!roomId) return { car: next, transitioned: false, boundarySides, occupiedCellsBefore, occupiedCellsAfter: occupiedCellsBefore };
+  if (!roomId)
+    return {
+      car: next,
+      transitioned: false,
+      boundarySides,
+      occupiedCellsBefore,
+      occupiedCellsAfter: occupiedCellsBefore,
+    };
   const pose = { ...next, roomId, x, y };
   return {
     car: pose,

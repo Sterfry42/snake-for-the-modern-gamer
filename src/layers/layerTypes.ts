@@ -1,5 +1,9 @@
 import type { Vector2Like } from '../core/math.js';
-import type { SubworldBoundaryMode, SubworldInstanceIdentity, SubworldEntryContext } from '../world/subworldAddress.js';
+import type {
+  SubworldBoundaryMode,
+  SubworldInstanceIdentity,
+  SubworldEntryContext,
+} from '../world/subworldAddress.js';
 
 export type LayerKind = 'townInterior' | 'ruinInterior';
 
@@ -64,7 +68,11 @@ export interface LayerZone {
   completed?: boolean;
 }
 
-export interface LayerInstance extends SubworldInstanceIdentity<LayerTemplateId, LayerInstanceState, string> {
+export interface LayerInstance extends SubworldInstanceIdentity<
+  LayerTemplateId,
+  LayerInstanceState,
+  string
+> {
   kind: LayerKind;
   entranceId: string;
   spawn: Vector2Like;

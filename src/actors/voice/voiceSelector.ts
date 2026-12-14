@@ -1,5 +1,10 @@
 import { npcGivenName } from '../../npcs/npcNames.js';
-import { hasVoiceMemory, selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voiceSelection.js';
+import {
+  hasVoiceMemory,
+  selectDiverseVoice,
+  selectVoiceCandidate,
+  voiceTextKey,
+} from './voiceSelection.js';
 import { applyActorVoiceStyle } from './actorVoiceStyle.js';
 import { ASK_AROUND_VOICE } from './voicePacks/askAroundVoice.js';
 import { ASK_PERSONAL_VOICE } from './voicePacks/askPersonalVoice.js';
@@ -105,7 +110,10 @@ export function selectActorConversation(
   );
   const recent = recentTextKeys(recentIds);
   const shared = context.flags['actor.voice.sharedRecentText'];
-  const globalRecent = [...(Array.isArray(shared) ? shared.filter((id): id is string => typeof id === 'string') : []), ...recentTextKeys(globalConversationIds(context))];
+  const globalRecent = [
+    ...(Array.isArray(shared) ? shared.filter((id): id is string => typeof id === 'string') : []),
+    ...recentTextKeys(globalConversationIds(context)),
+  ];
   const recentGroups = recentIds.flatMap((id) => {
     const entry = VOICE_BY_ID.get(id);
     return entry ? [conversationGroup(entry)] : [];
@@ -163,8 +171,13 @@ export function selectActorConversation(
   const firstIntroduction =
     context.bucket === 'talk' && !hasActorTalked(context) && introductions.length > 0;
   const raids = pool.filter((entry) => entry.tags.includes('raid') && entry.memoryTags);
-  const moonAftermath = pool.filter((entry) => entry.tags.includes('aftermath') && entry.tags.includes('blood-moon'));
-  const firstMoonReaction = context.bucket === 'talk' && moonAftermath.length > 0 && moonAftermath.every((entry) => !wasEntryHeard(entry, context));
+  const moonAftermath = pool.filter(
+    (entry) => entry.tags.includes('aftermath') && entry.tags.includes('blood-moon'),
+  );
+  const firstMoonReaction =
+    context.bucket === 'talk' &&
+    moonAftermath.length > 0 &&
+    moonAftermath.every((entry) => !wasEntryHeard(entry, context));
   const firstRaidReaction =
     context.bucket === 'talk' &&
     raids.length > 0 &&
@@ -180,8 +193,15 @@ export function selectActorConversation(
     selected = ranked(civic);
   } else if (firstIntroduction) {
     selected = varied(introductions);
-  } else if (context.bucket === 'talk' && pool.some((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)) && random() < 0.65) {
-    selected = ranked(pool.filter((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)), 8);
+  } else if (
+    context.bucket === 'talk' &&
+    pool.some((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)) &&
+    random() < 0.65
+  ) {
+    selected = ranked(
+      pool.filter((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)),
+      8,
+    );
   } else if (total <= 1 && recentIds.length === 0) {
     // Preserve the first meaningful answer to a direct question.
     selected = ranked(pool);
@@ -260,11 +280,7 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
   ) {
     return false;
   }
-  if (
-    !context.town &&
-    !context.civic &&
-    /\b(?:this|the|our) town\b/i.test(entry.text)
-  ) {
+  if (!context.town && !context.civic && /\b(?:this|the|our) town\b/i.test(entry.text)) {
     return false;
   }
   if (
@@ -309,7 +325,10 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
     return false;
   if (entry.healthBands && !entry.healthBands.includes(healthBand(context))) return false;
   if (!hasVoiceMemory(actor.memory, entry, context.roomsVisited)) return false;
-  if (entry.activityKinds && (!actor.activity || !entry.activityKinds.includes(actor.activity.kind))) {
+  if (
+    entry.activityKinds &&
+    (!actor.activity || !entry.activityKinds.includes(actor.activity.kind))
+  ) {
     return false;
   }
   if (
@@ -414,7 +433,9 @@ function materialize(
 ): ActorConversationResult {
   const source = entry.source ?? inferSource(entry);
   const rumor = chooseRumorForEntry(entry, context);
-  const translated = i18n.getActorVoice(entry.id, 'line') ?? translatedMoonVoice(entry.id, i18n.getCurrentLanguage());
+  const translated =
+    i18n.getActorVoice(entry.id, 'line') ??
+    translatedMoonVoice(entry.id, i18n.getCurrentLanguage());
   const base = fillSlots(translated ?? entry.text, context, entry);
   const line =
     entry.bucket === 'talk' &&

@@ -11,8 +11,12 @@ import {
 function makeActor() {
   const registry = new ActorRegistry();
   const actor = registry.ensureTownResidentActor({
-    residentId: 'vera', name: 'Vera Quill', role: 'hunter', townId: 'test',
-    currentRoomId: '0,0,0', homeRoomId: '0,0,0',
+    residentId: 'vera',
+    name: 'Vera Quill',
+    role: 'hunter',
+    townId: 'test',
+    currentRoomId: '0,0,0',
+    homeRoomId: '0,0,0',
   });
   actor.knownToPlayer = true;
   actor.personality = ['kind'];
@@ -50,13 +54,20 @@ describe('personal encounter history', () => {
   it('gates reunions on absence, familiarity, location, life, and cooldown', () => {
     const actor = makeActor();
     const history = recordPersonalMeeting(
-      recordPersonalMeeting(undefined, 1, '0,0,0', 30), 2, '0,0,0', 40,
+      recordPersonalMeeting(undefined, 1, '0,0,0', 30),
+      2,
+      '0,0,0',
+      40,
     );
     expect(canPersonalVisit(actor, history, 'player', 3, '1,0,0')).toBe(false);
     expect(canPersonalVisit(actor, history, 'player', 4, '1,0,0')).toBe(true);
     expect(canPersonalVisit(actor, history, 'player', 4, '0,0,0')).toBe(false);
-    expect(canPersonalVisit(actor, { ...history, lastVisitDay: 3 }, 'player', 4, '1,0,0')).toBe(false);
-    expect(canPersonalVisit({ ...actor, flags: { dead: true } }, history, 'player', 4, '1,0,0')).toBe(false);
+    expect(canPersonalVisit(actor, { ...history, lastVisitDay: 3 }, 'player', 4, '1,0,0')).toBe(
+      false,
+    );
+    expect(
+      canPersonalVisit({ ...actor, flags: { dead: true } }, history, 'player', 4, '1,0,0'),
+    ).toBe(false);
   });
   it('picks the oldest eligible deadline rather than the newest entry', () => {
     const pending = [
@@ -70,12 +81,17 @@ describe('personal encounter history', () => {
   it('keeps an explicitly retained eaten actor through save and revives that identity once', () => {
     const registry = new ActorRegistry();
     const actor = registry.ensureEnemyActor({
-      actorId: 'bandit:test', enemyId: 'test', roomId: '0,0,0', name: 'Terry',
-      currentHearts: 0, maxHearts: 3,
+      actorId: 'bandit:test',
+      enemyId: 'test',
+      roomId: '0,0,0',
+      name: 'Terry',
+      currentHearts: 0,
+      maxHearts: 3,
     });
     expect(registry.resurrectConsumedActor(actor.id)).toBeUndefined();
     registry.update(actor.id, (current) => ({
-      ...current, thickness: 'medium',
+      ...current,
+      thickness: 'medium',
       flags: { ...current.flags, eaten: true, dead: true, nemesisResurrectionPending: true },
     }));
     expect(registry.pruneDisposableDeadActors()).toBe(0);

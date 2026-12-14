@@ -67,8 +67,12 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
     context.threats.length > 0 &&
     !actor?.flags.bloodMoonFrenzy &&
     (actor?.goal?.reason === 'witnessed-violence-flee' ||
-      (!isHostile && !isCombatDutyRole(actor?.role) &&
-        (context.roomDangerActive || fear >= 30 || stress >= 30 || actor?.flags.raidShelter === true)));
+      (!isHostile &&
+        !isCombatDutyRole(actor?.role) &&
+        (context.roomDangerActive ||
+          fear >= 30 ||
+          stress >= 30 ||
+          actor?.flags.raidShelter === true)));
 
   if (shouldFlee) {
     return {
@@ -79,8 +83,14 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   }
 
   // Casual chatter is never a competing combat AI.
-  if (actor && (actor.goal?.kind === 'attackActor' || actor.goal?.reason === 'hostile-player' || actor.goal?.reason === 'blood-moon' ||
-      actor.hostility === 'surrendering' || actor.health?.state === 'downed')) {
+  if (
+    actor &&
+    (actor.goal?.kind === 'attackActor' ||
+      actor.goal?.reason === 'hostile-player' ||
+      actor.goal?.reason === 'blood-moon' ||
+      actor.hostility === 'surrendering' ||
+      actor.health?.state === 'downed')
+  ) {
     return { kind: 'hold', preferredDirections: [HOLD], moveCooldown: 2 };
   }
   const shareableMemory = actor ? chooseShareableMemory(actor) : undefined;
@@ -91,10 +101,17 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
       })
     : undefined;
   const gossipMemory = gossipTarget?.memoryToShare ?? shareableMemory;
-  if (gossipMemory && gossipTarget?.hasRumorOpportunity && !context.roomDangerActive && context.random() < 0.35) {
+  if (
+    gossipMemory &&
+    gossipTarget?.hasRumorOpportunity &&
+    !context.roomDangerActive &&
+    context.random() < 0.35
+  ) {
     return {
       kind: 'shareRumor',
-      preferredDirections: isAnchored ? [HOLD] : directionsToward(context.body.position, gossipTarget.position),
+      preferredDirections: isAnchored
+        ? [HOLD]
+        : directionsToward(context.body.position, gossipTarget.position),
       moveCooldown: 4 + Math.floor(context.random() * 4),
       memoryToShare: gossipMemory,
       targetActorId: gossipTarget.actorId,
@@ -132,11 +149,18 @@ export function decideActorBrain(context: ActorBrainContext): ActorBrainDecision
   };
 }
 
-export function chooseShareableMemory(actor: Actor, accept: (memory: ActorMemory) => boolean = () => true): ActorMemory | undefined {
+export function chooseShareableMemory(
+  actor: Actor,
+  accept: (memory: ActorMemory) => boolean = () => true,
+): ActorMemory | undefined {
   for (let index = actor.memory.length - 1; index >= 0; index--) {
     const memory = actor.memory[index];
     if (!memory) continue;
-    if (memory.type === 'personal-gossip' || memory.type === 'player-aid' || memory.type === 'shared-travel') {
+    if (
+      memory.type === 'personal-gossip' ||
+      memory.type === 'player-aid' ||
+      memory.type === 'shared-travel'
+    ) {
       if (personalReport(actor, memory) && accept(memory)) return memory;
       continue;
     }
@@ -161,8 +185,12 @@ export function chooseShareableMemory(actor: Actor, accept: (memory: ActorMemory
 export function canShareMemoryWith(source: Actor, target: Actor, memory: ActorMemory): boolean {
   const report = personalReport(source, memory);
   if (report) return canHearPersonalReport(source, target, report);
-  return memory.type !== 'personal-gossip' && memory.type !== 'player-aid' && memory.type !== 'shared-travel' &&
-    !target.memory.some((heard) => heard.summary === memory.summary);
+  return (
+    memory.type !== 'personal-gossip' &&
+    memory.type !== 'player-aid' &&
+    memory.type !== 'shared-travel' &&
+    !target.memory.some((heard) => heard.summary === memory.summary)
+  );
 }
 
 function chooseNearbySocialTarget(

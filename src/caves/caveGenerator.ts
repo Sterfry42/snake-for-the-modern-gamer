@@ -98,9 +98,14 @@ export function generateCave(args: {
       // Reserve a cross-shaped passage and a broad strip around all entrances.
       for (let y = 4; y < grid.rows - 7; y++) {
         for (let x = 4; x < grid.cols - 4; x++) {
-          const cx = Math.floor(grid.cols / 2), cy = Math.floor(grid.rows / 2);
-          if (Math.abs(x - cx) <= 5 || Math.abs(y - cy) <= 3 ||
-              room.portals.some(portal => Math.abs(x - portal.x) + Math.abs(y - portal.y) < 5)) continue;
+          const cx = Math.floor(grid.cols / 2),
+            cy = Math.floor(grid.rows / 2);
+          if (
+            Math.abs(x - cx) <= 5 ||
+            Math.abs(y - cy) <= 3 ||
+            room.portals.some((portal) => Math.abs(x - portal.x) + Math.abs(y - portal.y) < 5)
+          )
+            continue;
           const value = rng();
           if (value < chamber.density) setTile(layout, x, y, chamber.water ? '~' : '#');
         }
@@ -139,7 +144,10 @@ export function generateCave(args: {
   }
 
   clearAround(layout, exit, 1);
-  const externalExit = !zones || zoneId === CAVE_ZONE_ORIGIN_ID || (templateId === 'deepPassage' && zoneId === '0,0,-5');
+  const externalExit =
+    !zones ||
+    zoneId === CAVE_ZONE_ORIGIN_ID ||
+    (templateId === 'deepPassage' && zoneId === '0,0,-5');
   setTile(layout, exit.x, exit.y, externalExit ? CAVE_EXIT_TILE : '.');
   room.layout = rowsToStrings(layout);
   const instance: CaveInstance = {

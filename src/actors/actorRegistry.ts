@@ -90,13 +90,23 @@ export class ActorRegistry {
   /** Exceptional resurrection of an explicitly retained, consumed enemy. */
   resurrectConsumedActor(actorId: string): Actor | undefined {
     const actor = this.actors.get(actorId);
-    if (!actor || actor.health?.state !== 'dead' || actor.flags.eaten !== true ||
-        actor.flags.nemesisResurrectionPending !== true || actor.remains ||
-        actor.flags.nemesisResurrected) return undefined;
+    if (
+      !actor ||
+      actor.health?.state !== 'dead' ||
+      actor.flags.eaten !== true ||
+      actor.flags.nemesisResurrectionPending !== true ||
+      actor.remains ||
+      actor.flags.nemesisResurrected
+    )
+      return undefined;
     const next: Actor = {
       ...actor,
       thickness: 'thick',
-      health: { current: Math.max(1, actor.health.max), max: Math.max(1, actor.health.max), state: 'healthy' },
+      health: {
+        current: Math.max(1, actor.health.max),
+        max: Math.max(1, actor.health.max),
+        state: 'healthy',
+      },
       hostility: 'neutral',
       playerHostility: undefined,
       targetedThreat: undefined,
@@ -233,7 +243,13 @@ export class ActorRegistry {
             flags:
               nextTravelAt === undefined
                 ? actor.flags
-                : { ...actor.flags, actorTravelNextAtMs: nextTravelAt, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined },
+                : {
+                    ...actor.flags,
+                    actorTravelNextAtMs: nextTravelAt,
+                    actorTravelRetryKey: undefined,
+                    actorTravelRetryCount: undefined,
+                    actorTravelRetryReason: undefined,
+                  },
             currentRoomId: presence.roomId,
             presence,
           },
@@ -247,7 +263,15 @@ export class ActorRegistry {
         : {
             ...actor,
             goal,
-            flags: actor.flags.actorTravelRetryKey ? { ...actor.flags, actorTravelNextAtMs: undefined, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined } : actor.flags,
+            flags: actor.flags.actorTravelRetryKey
+              ? {
+                  ...actor.flags,
+                  actorTravelNextAtMs: undefined,
+                  actorTravelRetryKey: undefined,
+                  actorTravelRetryCount: undefined,
+                  actorTravelRetryReason: undefined,
+                }
+              : actor.flags,
             goalStack:
               interrupt && actor.goal && actor.goal.reason !== goal.reason
                 ? [...(actor.goalStack ?? []), actor.goal].slice(-8)
@@ -260,7 +284,12 @@ export class ActorRegistry {
     return this.update(actorId, (actor) => {
       const stack = actor.goalStack ?? [];
       if (stack.length === 0) {
-        const goal = actor.scheduleGoal ?? { kind: 'wander' as const, priority: 1, roomId: actor.currentRoomId, reason: 'routine' };
+        const goal = actor.scheduleGoal ?? {
+          kind: 'wander' as const,
+          priority: 1,
+          roomId: actor.currentRoomId,
+          reason: 'routine',
+        };
         return actorGoalEquals(actor.goal, goal) ? actor : { ...actor, goal };
       }
       const goal = stack[stack.length - 1]!;
@@ -275,14 +304,24 @@ export class ActorRegistry {
   /** Finish one named commitment without cancelling a newer interruption. */
   completeGoal(actorId: string, reason: string): Actor | undefined {
     return this.update(actorId, (actor) => {
-      if (actor.health?.state === 'dead' || actor.health?.state === 'downed' || actor.hostility === 'dead') return actor;
+      if (
+        actor.health?.state === 'dead' ||
+        actor.health?.state === 'downed' ||
+        actor.hostility === 'dead'
+      )
+        return actor;
       const stack = actor.goalStack ?? [];
       const remaining = stack.filter((goal) => goal.reason !== reason);
       if (actor.goal?.reason !== reason) {
         return remaining.length === stack.length ? actor : { ...actor, goalStack: remaining };
       }
-      const goal = remaining.pop() ?? actor.scheduleGoal ??
-        { kind: 'wander' as const, priority: 1, roomId: actor.currentRoomId, reason: 'routine' };
+      const goal = remaining.pop() ??
+        actor.scheduleGoal ?? {
+          kind: 'wander' as const,
+          priority: 1,
+          roomId: actor.currentRoomId,
+          reason: 'routine',
+        };
       return { ...actor, goal, goalStack: remaining };
     });
   }
@@ -373,7 +412,8 @@ export class ActorRegistry {
         !existing.goal &&
         !existing.presence &&
         existing.brainId === 'none'
-      ) return existing;
+      )
+        return existing;
       const pet: Actor = {
         ...(existing ? mergeActor(existing, incoming) : incoming),
         currentRoomId: args.roomId,
@@ -392,21 +432,23 @@ export class ActorRegistry {
       return existing ? (this.update(existing.id, () => pet) ?? pet) : this.upsert(pet);
     }
     if (existing?.kind === 'follower') {
-      return this.update(existing.id, () => ({
-        ...mergeActor(existing, incoming),
-        currentRoomId: args.roomId,
-        presence: undefined,
-        schedule: incoming.schedule,
-        scheduleGoal: undefined,
-        goal: incoming.goal,
-        goalStack: undefined,
-        brainId: incoming.brainId,
-        combat: incoming.combat,
-        hostility: incoming.hostility,
-        playerHostility: undefined,
-        targetedThreat: undefined,
-        activity: incoming.activity,
-      })) ?? incoming;
+      return (
+        this.update(existing.id, () => ({
+          ...mergeActor(existing, incoming),
+          currentRoomId: args.roomId,
+          presence: undefined,
+          schedule: incoming.schedule,
+          scheduleGoal: undefined,
+          goal: incoming.goal,
+          goalStack: undefined,
+          brainId: incoming.brainId,
+          combat: incoming.combat,
+          hostility: incoming.hostility,
+          playerHostility: undefined,
+          targetedThreat: undefined,
+          activity: incoming.activity,
+        })) ?? incoming
+      );
     }
     if (
       existing &&
@@ -427,10 +469,14 @@ export class ActorRegistry {
     if (!existing && this.deadActorIds.has(incoming.id)) return deadTombstoneActor(incoming);
     if (existing && args.encounterKind === 'npc-hostile') {
       // A combat representation may identify an Actor, but cannot reclassify them.
-      if (existing.health?.state === 'dead' || existing.flags.enemyId === args.enemyId) return existing;
-      return this.update(existing.id, (actor) => ({
-        ...actor, flags: { ...actor.flags, enemyId: args.enemyId },
-      })) ?? existing;
+      if (existing.health?.state === 'dead' || existing.flags.enemyId === args.enemyId)
+        return existing;
+      return (
+        this.update(existing.id, (actor) => ({
+          ...actor,
+          flags: { ...actor.flags, enemyId: args.enemyId },
+        })) ?? existing
+      );
     }
     if (
       existing &&
@@ -666,8 +712,19 @@ export class ActorRegistry {
 
 function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   if (next.flags.eaten === true) {
-    return next.remains || next.presence || next.goal || next.goalStack?.length || Object.keys(next.inventory ?? {}).length
-      ? { ...next, remains: undefined, presence: undefined, goal: undefined, goalStack: undefined, inventory: {} }
+    return next.remains ||
+      next.presence ||
+      next.goal ||
+      next.goalStack?.length ||
+      Object.keys(next.inventory ?? {}).length
+      ? {
+          ...next,
+          remains: undefined,
+          presence: undefined,
+          goal: undefined,
+          goalStack: undefined,
+          inventory: {},
+        }
       : next;
   }
   if (previous === next) return next;
@@ -838,7 +895,10 @@ function mergeActor(existing: Actor, incoming: Actor): Actor {
       existing.relationships.length > 0 ? existing.relationships : incoming.relationships,
     memory: existing.memory.length > 0 ? existing.memory : incoming.memory,
     health: existingDead ? existing.health : (incoming.health ?? existing.health),
-    combat: existing.combat?.specialization || existing.combat?.firearmWindup ? existing.combat : (incoming.combat ?? existing.combat),
+    combat:
+      existing.combat?.specialization || existing.combat?.firearmWindup
+        ? existing.combat
+        : (incoming.combat ?? existing.combat),
     hostility: existingDead
       ? 'dead'
       : incomingHostile

@@ -148,11 +148,7 @@ export class GameInteractionMenus {
       };
     }
     const state = this.states.get(playerId);
-    if (
-      !state ||
-      state.actorId !== command.actorId ||
-      state.id !== command.revision
-    )
+    if (!state || state.actorId !== command.actorId || state.id !== command.revision)
       return { ok: false, reason: 'That interaction is no longer current.' };
     if (command.action === 'close') return this.close(playerId, state.id);
     if (command.action === 'reject-quest') {

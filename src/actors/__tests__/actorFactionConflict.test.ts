@@ -108,9 +108,16 @@ describe('predator and prey faction conflict', () => {
     const wolf = animalActor('wolf', 'wolf:1', 2, 2);
     const absent = animalActor('possum', 'possum:absent', 3, 2);
     absent.presence!.materialized = false;
-    const surrendered = { ...animalActor('possum', 'possum:surrendered', 2, 3), hostility: 'surrendering' as const };
+    const surrendered = {
+      ...animalActor('possum', 'possum:surrendered', 2, 3),
+      hostility: 'surrendering' as const,
+    };
     const target = animalActor('possum', 'possum:live', 5, 5);
-    expect(findFactionConflictGoals([wolf, absent, surrendered, target]).find((u) => u.actorId === wolf.id)?.goal.targetActorId).toBe(target.id);
+    expect(
+      findFactionConflictGoals([wolf, absent, surrendered, target]).find(
+        (u) => u.actorId === wolf.id,
+      )?.goal.targetActorId,
+    ).toBe(target.id);
   });
 
   it('ignores prey in other rooms', () => {

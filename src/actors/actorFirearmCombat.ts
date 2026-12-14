@@ -14,13 +14,23 @@ export function beginActorFirearmWindup(
   const aim = normalizedAim(direction);
   if (!definition || !aim || definition.blastRadius || definition.lob) return undefined;
   const duration = definition.aim === 'free' ? 6 : 4;
-  return { roomId, weapon: { ...weapon }, direction: aim, ticks: duration, duration, targetActorId };
+  return {
+    roomId,
+    weapon: { ...weapon },
+    direction: aim,
+    ticks: duration,
+    duration,
+    targetActorId,
+  };
 }
 
 export function advanceActorFirearmWindup(
   action: ActorFirearmWindup,
   roomId: string,
-): { kind: 'cancel' } | { kind: 'wait'; action: ActorFirearmWindup } | { kind: 'fire'; action: ActorFirearmWindup } {
+):
+  | { kind: 'cancel' }
+  | { kind: 'wait'; action: ActorFirearmWindup }
+  | { kind: 'fire'; action: ActorFirearmWindup } {
   if (action.roomId !== roomId) return { kind: 'cancel' };
   if (action.ticks > 1) return { kind: 'wait', action: { ...action, ticks: action.ticks - 1 } };
   return { kind: 'fire', action };

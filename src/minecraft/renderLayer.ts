@@ -105,7 +105,11 @@ export class MinecraftRenderLayer {
     if (this.terrainKey !== terrainKey) {
       this.graphics.clear();
       const chunks = this.chunkManager.getBlocksInBounds(
-        room.id, originX, originY, originX + scene.grid.cols, originY + scene.grid.rows,
+        room.id,
+        originX,
+        originY,
+        originX + scene.grid.cols,
+        originY + scene.grid.rows,
       );
       for (const block of chunks) {
         if (!isMinecraftBlockType(block.type)) continue;
@@ -149,12 +153,22 @@ export class MinecraftRenderLayer {
     }
 
     const hover = this.hoveredBlock;
-    if (hover && hover.x >= originX && hover.x < originX + scene.grid.cols &&
-        hover.y >= originY && hover.y < originY + scene.grid.rows) {
+    if (
+      hover &&
+      hover.x >= originX &&
+      hover.x < originX + scene.grid.cols &&
+      hover.y >= originY &&
+      hover.y < originY + scene.grid.rows
+    ) {
       const chunkX = Math.floor(hover.x / CHUNK_SIZE);
       const chunkY = Math.floor(hover.y / CHUNK_SIZE);
-      const type = this.chunkManager.getBlock(room.id, chunkX, chunkY,
-        hover.x - chunkX * CHUNK_SIZE, hover.y - chunkY * CHUNK_SIZE);
+      const type = this.chunkManager.getBlock(
+        room.id,
+        chunkX,
+        chunkY,
+        hover.x - chunkX * CHUNK_SIZE,
+        hover.y - chunkY * CHUNK_SIZE,
+      );
       if (type && isMinecraftBlockType(type)) {
         const x = (hover.x - originX) * cellSize;
         const y = (hover.y - originY) * cellSize;

@@ -244,7 +244,11 @@ import {
   type CarInputUpdate,
 } from '../vehicles/carInput.js';
 import { carForwardVector, carRightVector, distanceToCarHull } from '../vehicles/carPhysics.js';
-import { raceHudText, UNDERGROUND_RACE_FLAG, type UndergroundRace } from '../vehicles/undergroundRace.js';
+import {
+  raceHudText,
+  UNDERGROUND_RACE_FLAG,
+  type UndergroundRace,
+} from '../vehicles/undergroundRace.js';
 import type { AnimalCompanionView } from '../animals/companions.js';
 import { isSnakeSceneRuntimeReady } from './snakeSceneStartup.js';
 import type { InventorySystem } from '../inventory/inventory.js';
@@ -12141,7 +12145,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.titleVisible) {
       this.graphics?.clear();
       this.aircraftGraphics?.clear();
-    this.groundVehicleGraphics?.clear();
+      this.groundVehicleGraphics?.clear();
       this.longshotScope?.setVisible(false);
       this.longshotScopeKey = '';
       this.questHud?.setVisible(false);
@@ -14145,7 +14149,8 @@ export default class SnakeScene extends Phaser.Scene {
           ),
     );
     let currentApple = roomSnapshot ? (roomSnapshot.apples ?? null) : this.currentApple;
-    let visibleAppleSnapshots = roomSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(room.id);
+    let visibleAppleSnapshots =
+      roomSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(room.id);
     let hiddenAppleTile: Vector2Like | undefined;
     if (this.sceneClient && !binocularsView) {
       this.appleBites.useEpoch(snapshot.replication?.epoch);
@@ -14161,20 +14166,39 @@ export default class SnakeScene extends Phaser.Scene {
       const actualHead = authoritativePlayer?.body[0];
       const apples = visibleAppleSnapshots ?? (currentApple ? [currentApple] : []);
       this.appleBites.pruneExpired(now);
-      const visible = apples.filter(apple => {
+      const visible = apples.filter((apple) => {
         const authoritativeAtApple =
           actualHead?.x === apple.position.x + roomX * this.grid.cols &&
           actualHead?.y === apple.position.y + roomY * this.grid.rows;
         const localEligible = eligible && apple.roomId === room.id;
-        let hidden = this.appleBites.hidden(apple, revision, now, localEligible, authoritativeAtApple);
+        let hidden = this.appleBites.hidden(
+          apple,
+          revision,
+          now,
+          localEligible,
+          authoritativeAtApple,
+        );
         if (!hidden && localEligible && head && predictedMovement && predictedRevision > revision) {
           const tile = { x: head.x - roomX * this.grid.cols, y: head.y - roomY * this.grid.rows };
-          if (this.appleBites.predict(apple, tile, predictedRevision, now, predictedMovement.direction)) {
+          if (
+            this.appleBites.predict(
+              apple,
+              tile,
+              predictedRevision,
+              now,
+              predictedMovement.direction,
+            )
+          ) {
             this.playAppleBite(this.tileToWorldLocalInRoom(tile), apple.typeId);
             hidden = true;
           }
         }
-        if (hidden && currentApple && apple.position.x === currentApple.position.x && apple.position.y === currentApple.position.y) {
+        if (
+          hidden &&
+          currentApple &&
+          apple.position.x === currentApple.position.x &&
+          apple.position.y === currentApple.position.y
+        ) {
           hiddenAppleTile = apple.position;
           currentApple = null;
         }
@@ -14253,21 +14277,24 @@ export default class SnakeScene extends Phaser.Scene {
     });
     const presentationScene =
       roomSnapshot && (firstPersonRendered || (dlss5PresentationEnabled && !binocularsView))
-        ? this.buildCurrentWorldPresentationScene({ ...roomSnapshot, appleSnapshots: visibleAppleSnapshots }, {
-            snakeBody,
-            direction,
-            apple: currentApple,
-            hiddenAppleTile,
-            enemies,
-            followers,
-            animals,
-            bullets,
-            footballs,
-            bombs: visibleBombs,
-            alchemyStation,
-            computer,
-            atmosphere,
-          })
+        ? this.buildCurrentWorldPresentationScene(
+            { ...roomSnapshot, appleSnapshots: visibleAppleSnapshots },
+            {
+              snakeBody,
+              direction,
+              apple: currentApple,
+              hiddenAppleTile,
+              enemies,
+              followers,
+              animals,
+              bullets,
+              footballs,
+              bombs: visibleBombs,
+              alchemyStation,
+              computer,
+              atmosphere,
+            },
+          )
         : null;
     const displayPresentationScene =
       presentationScene && dlss5PresentationEnabled
@@ -14473,7 +14500,11 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.heartsHud.setPosition(10, 10);
     this.heartsHud.setVisible(!this.isInHouse());
-    const raceHud = raceHudText(this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG), room.id, Number(this.getFlag<number>('timeMs') ?? 0));
+    const raceHud = raceHudText(
+      this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG),
+      room.id,
+      Number(this.getFlag<number>('timeMs') ?? 0),
+    );
     const carHudVisible = Boolean((this.drivingCar || raceHud) && !this.isInHouse());
     if (this.drivingCar) {
       const carHearts = `${'♥'.repeat(Math.max(0, this.drivingCar.health))}${'♡'.repeat(
@@ -14487,7 +14518,10 @@ export default class SnakeScene extends Phaser.Scene {
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
     } else {
-      this.carHud.setText(raceHud ?? '').setPosition(10, this.heartsHud.getBounds().bottom + 3).setVisible(carHudVisible);
+      this.carHud
+        .setText(raceHud ?? '')
+        .setPosition(10, this.heartsHud.getBounds().bottom + 3)
+        .setVisible(carHudVisible);
     }
     const heartsBounds = carHudVisible ? this.carHud.getBounds() : this.heartsHud.getBounds();
     const livesGap = 4;
@@ -14908,9 +14942,10 @@ export default class SnakeScene extends Phaser.Scene {
             roomId === centerRoomId
               ? (centerSnapshot?.apples ?? this.currentApple)
               : this.snakeGame.getApple(roomId),
-          appleSnapshots: roomId === centerRoomId
-            ? centerSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(roomId)
-            : this.snakeGame.getAppleSnapshots(roomId),
+          appleSnapshots:
+            roomId === centerRoomId
+              ? (centerSnapshot?.appleSnapshots ?? this.snakeGame.getAppleSnapshots(roomId))
+              : this.snakeGame.getAppleSnapshots(roomId),
           enemies:
             roomId === centerRoomId
               ? (centerSnapshot?.enemies ?? this.snakeGame.getEnemies(roomId))
@@ -17153,7 +17188,8 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const width = CAR_WIDTH_TILES * cell * scale;
     const height = CAR_HEIGHT_TILES * cell * scale;
-    const g = this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
+    const g =
+      this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
     const impactPulse =
       occupied && this.time.now - this.carLastCollisionFxAtMs < 160
         ? 1 + (160 - (this.time.now - this.carLastCollisionFxAtMs)) / 640
@@ -17161,7 +17197,8 @@ export default class SnakeScene extends Phaser.Scene {
     const police = car.kind === 'police';
     const normalBodyColor = car.raceRival?.color ?? (occupied ? 0x2f7fb4 : 0x2f6f9e);
     const bodyColor = car.health <= 2 ? 0xa93a3a : police ? 0xe9edf3 : normalBodyColor;
-    const hoodColor = car.health <= 2 ? 0x7f2525 : police ? 0x15273c : car.raceRival?.color ?? 0x235878;
+    const hoodColor =
+      car.health <= 2 ? 0x7f2525 : police ? 0x15273c : (car.raceRival?.color ?? 0x235878);
     g.save();
     g.translateCanvas(center.x * scale, center.y * scale);
     g.rotateCanvas(car.angle);
@@ -18225,36 +18262,82 @@ export default class SnakeScene extends Phaser.Scene {
     const serialized = JSON.stringify(value);
     const asRecord = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
     const groups = {
-      player: ['snake', 'score', 'length', 'health', 'characterMode', 'snakeBody', 'snakeDirection', 'snakeLength', 'playerHealth', 'playerMaxHealth', 'snakeRoomId'],
-      world: ['worldGeneration', 'atmosphere', 'dreamWorld', 'rngState', 'roadTraffic', 'layerInstances', 'arcaneShrines'],
+      player: [
+        'snake',
+        'score',
+        'length',
+        'health',
+        'characterMode',
+        'snakeBody',
+        'snakeDirection',
+        'snakeLength',
+        'playerHealth',
+        'playerMaxHealth',
+        'snakeRoomId',
+      ],
+      world: [
+        'worldGeneration',
+        'atmosphere',
+        'dreamWorld',
+        'rngState',
+        'roadTraffic',
+        'layerInstances',
+        'arcaneShrines',
+      ],
       rooms: ['currentRoomId', 'visitedRooms', 'construction', 'farming', 'hosted'],
       entities: ['animals', 'actors.save', 'events.save', 'activeVehicle'],
       inventory: ['inventory', 'equipment', 'cosmetics', 'minecraftPlayerState'],
-      quests: ['quests', 'questsActive', 'questsAccepted', 'questsCompleted', 'fishing', 'arcadeSnake'],
+      quests: [
+        'quests',
+        'questsActive',
+        'questsAccepted',
+        'questsCompleted',
+        'fishing',
+        'arcadeSnake',
+      ],
       relationships: ['relationships', 'rumors.save', 'factions.v2.save'],
-      progression: ['achievements', 'skills', 'special', 'levelProgression', 'modernRun', 'highlightReel'],
+      progression: [
+        'achievements',
+        'skills',
+        'special',
+        'levelProgression',
+        'modernRun',
+        'highlightReel',
+      ],
       other: [],
     } as const;
     type Section = keyof typeof groups;
-    const sections = Object.fromEntries(Object.keys(groups).map((key) => [key, {}])) as Record<Section, Record<string, unknown>>;
+    const sections = Object.fromEntries(Object.keys(groups).map((key) => [key, {}])) as Record<
+      Section,
+      Record<string, unknown>
+    >;
     const sectionFor = (key: string): Section =>
-      (Object.keys(groups) as Section[]).find((group) => (groups[group] as readonly string[]).includes(key)) ?? 'other';
+      (Object.keys(groups) as Section[]).find((group) =>
+        (groups[group] as readonly string[]).includes(key),
+      ) ?? 'other';
     for (const [key, entry] of Object.entries(asRecord)) {
       if (key === 'flags' && entry && typeof entry === 'object') {
         for (const [flag, flagValue] of Object.entries(entry)) {
-          const group: Section = /^(actors\.|events\.|animals\.|npc\.)/.test(flag) ? 'entities'
-            : /^(rumors\.|factions\.|relationship\.)/.test(flag) ? 'relationships'
-            : /^quest\./.test(flag) ? 'quests'
-            : /^(caves\.|layers\.|world\.|town\.)/.test(flag) ? 'world'
-            : 'progression';
+          const group: Section = /^(actors\.|events\.|animals\.|npc\.)/.test(flag)
+            ? 'entities'
+            : /^(rumors\.|factions\.|relationship\.)/.test(flag)
+              ? 'relationships'
+              : /^quest\./.test(flag)
+                ? 'quests'
+                : /^(caves\.|layers\.|world\.|town\.)/.test(flag)
+                  ? 'world'
+                  : 'progression';
           sections[group]['flags.' + flag] = flagValue;
         }
       } else sections[sectionFor(key)][key] = entry;
     }
     const totalBytes = this.measureDebugTextBytes(serialized);
-    const sizes = Object.fromEntries(Object.entries(sections).map(([key, entries]) =>
-      [key, Object.keys(entries).length ? this.measureDebugTextBytes(JSON.stringify(entries)) : 0],
-    )) as Record<Section, number>;
+    const sizes = Object.fromEntries(
+      Object.entries(sections).map(([key, entries]) => [
+        key,
+        Object.keys(entries).length ? this.measureDebugTextBytes(JSON.stringify(entries)) : 0,
+      ]),
+    ) as Record<Section, number>;
     return {
       bytes: totalBytes,
       chars: serialized.length,
@@ -18345,9 +18428,9 @@ export default class SnakeScene extends Phaser.Scene {
       );
       return true;
     }
-    const profile = this.snakeGame.getPresentRelationshipProfilesForRoom(room.id).find(
-      (entry) => entry.id === `resident:${room.id}:${shopkeeper.id}`,
-    );
+    const profile = this.snakeGame
+      .getPresentRelationshipProfilesForRoom(room.id)
+      .find((entry) => entry.id === `resident:${room.id}:${shopkeeper.id}`);
     if (!profile) return false;
     void this.showRelationshipRoot(profile);
     return true;
@@ -18438,68 +18521,72 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const categoryOptions = options.filter((option) => option.id.startsWith(category + ':'));
     categoryOptions.push({ id: 'back', title: 'Back', description: 'Browse other categories.' });
-    this.villageShopPopup.show(`${shopkeeperName}'s Contract Stump`, categoryOptions, async (id) => {
-      if (id === 'back') {
-        this.showGoblinShopRoot(shopkeeperName);
-        return;
-      }
-      if (id === 'leave') {
-        this.closeVillageShop();
-        return;
-      }
-      const [, offerId] = id.split(':');
-      if (id.startsWith('style:')) {
-        const result = await this.purchaseGoblinStyle();
-        this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
-        this.showGoblinShopRoot(shopkeeperName);
-        return;
-      }
-      if (id.startsWith('hire:')) {
-        const result = await this.gameConnection.send({
-          type: 'specialShopAction',
-          action: 'goblin-hire',
-          playerId: this.snakeGame.getLocalPlayerId(),
-        });
-        this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
-        this.showGoblinShopRoot(shopkeeperName);
-        return;
-      }
-      if (id.startsWith('supply:')) {
-        const supplyId = id.split(':')[1];
-        if (supplyId === 'fishing-rod') {
-          const item = getItem('fishing-rod');
-          if (!item || item.kind !== 'equipment') {
-            this.showQuestHintPopup('That item does not exist.', '#ff6b6b');
-            this.showGoblinShopRoot(shopkeeperName);
-            return;
-          }
-          if (this.snakeGame.getInventory().getItemCount('fishing-rod') > 0) {
-            this.showQuestHintPopup('You already have a fishing rod.', '#9ad1ff');
-            this.showGoblinShopRoot(shopkeeperName);
-            return;
-          }
-          if (this.score < 42) {
-            this.showQuestHintPopup('A goblin fishing rod costs 42 score.', '#ff6b6b');
-            this.showGoblinShopRoot(shopkeeperName);
-            return;
-          }
-          const result = await this.gameConnection.send({
-            type: 'specialShopAction',
-            action: 'goblin-rod',
-            playerId: this.snakeGame.getLocalPlayerId(),
-          });
-          this.showQuestHintPopup(
-            result.message ?? result.reason ?? 'Unavailable.',
-            result.ok ? '#5dd6a2' : '#ff6b6b',
-          );
+    this.villageShopPopup.show(
+      `${shopkeeperName}'s Contract Stump`,
+      categoryOptions,
+      async (id) => {
+        if (id === 'back') {
           this.showGoblinShopRoot(shopkeeperName);
           return;
         }
-      }
-      const result = await this.purchaseGoblinWard(offerId);
-      this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
-      this.showGoblinShopRoot(shopkeeperName);
-    });
+        if (id === 'leave') {
+          this.closeVillageShop();
+          return;
+        }
+        const [, offerId] = id.split(':');
+        if (id.startsWith('style:')) {
+          const result = await this.purchaseGoblinStyle();
+          this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
+          this.showGoblinShopRoot(shopkeeperName);
+          return;
+        }
+        if (id.startsWith('hire:')) {
+          const result = await this.gameConnection.send({
+            type: 'specialShopAction',
+            action: 'goblin-hire',
+            playerId: this.snakeGame.getLocalPlayerId(),
+          });
+          this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
+          this.showGoblinShopRoot(shopkeeperName);
+          return;
+        }
+        if (id.startsWith('supply:')) {
+          const supplyId = id.split(':')[1];
+          if (supplyId === 'fishing-rod') {
+            const item = getItem('fishing-rod');
+            if (!item || item.kind !== 'equipment') {
+              this.showQuestHintPopup('That item does not exist.', '#ff6b6b');
+              this.showGoblinShopRoot(shopkeeperName);
+              return;
+            }
+            if (this.snakeGame.getInventory().getItemCount('fishing-rod') > 0) {
+              this.showQuestHintPopup('You already have a fishing rod.', '#9ad1ff');
+              this.showGoblinShopRoot(shopkeeperName);
+              return;
+            }
+            if (this.score < 42) {
+              this.showQuestHintPopup('A goblin fishing rod costs 42 score.', '#ff6b6b');
+              this.showGoblinShopRoot(shopkeeperName);
+              return;
+            }
+            const result = await this.gameConnection.send({
+              type: 'specialShopAction',
+              action: 'goblin-rod',
+              playerId: this.snakeGame.getLocalPlayerId(),
+            });
+            this.showQuestHintPopup(
+              result.message ?? result.reason ?? 'Unavailable.',
+              result.ok ? '#5dd6a2' : '#ff6b6b',
+            );
+            this.showGoblinShopRoot(shopkeeperName);
+            return;
+          }
+        }
+        const result = await this.purchaseGoblinWard(offerId);
+        this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
+        this.showGoblinShopRoot(shopkeeperName);
+      },
+    );
   }
 
   private async purchaseGoblinWard(offerId: string): Promise<CommandResult> {
@@ -22899,19 +22986,29 @@ export default class SnakeScene extends Phaser.Scene {
     event: ArchaeologySessionEvent,
     snapshot: ArchaeologySessionSnapshot,
   ): void {
-    getDebugBus()?.emitLazy({
-      type: 'archaeology.event',
-      category: 'archaeology',
-      verbosity: 'normal',
-      scene: this.scene.key,
-      roomId: this.archaeologyReturnRoomId ?? this.snakeGame.getCurrentRoom().id,
-    }, () => ({
-      event: this.serializeArchaeologySessionEvent(event),
-      // Periodic, input and terminal snapshots carry the full board; each
-      // animation event needs only the evolving counters and its own cells.
-      state: { score: snapshot.score, depth: snapshot.depth, chain: snapshot.chain, maxChain: snapshot.maxChain,
-        resolving: snapshot.resolving, gameOver: snapshot.gameOver, cursor: snapshot.cursor },
-    }));
+    getDebugBus()?.emitLazy(
+      {
+        type: 'archaeology.event',
+        category: 'archaeology',
+        verbosity: 'normal',
+        scene: this.scene.key,
+        roomId: this.archaeologyReturnRoomId ?? this.snakeGame.getCurrentRoom().id,
+      },
+      () => ({
+        event: this.serializeArchaeologySessionEvent(event),
+        // Periodic, input and terminal snapshots carry the full board; each
+        // animation event needs only the evolving counters and its own cells.
+        state: {
+          score: snapshot.score,
+          depth: snapshot.depth,
+          chain: snapshot.chain,
+          maxChain: snapshot.maxChain,
+          resolving: snapshot.resolving,
+          gameOver: snapshot.gameOver,
+          cursor: snapshot.cursor,
+        },
+      }),
+    );
   }
 
   private emitArchaeologyDebugState(
@@ -25595,7 +25692,9 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.isFirstPersonPresentationActive()) {
       return;
     }
-    const residents = roomIds.flatMap((roomId) => this.snakeGame.getPresentActorRenderProfilesForRoom(roomId));
+    const residents = roomIds.flatMap((roomId) =>
+      this.snakeGame.getPresentActorRenderProfilesForRoom(roomId),
+    );
     residents.forEach((resident, index) => {
       const sprite = this.ensureVillageResidentSprite(index).setDepth(24);
       const indicator = this.ensureVillageResidentIndicatorText(index);
@@ -25768,7 +25867,8 @@ export default class SnakeScene extends Phaser.Scene {
           target.speechText,
           target.badgeText,
           target.activityPropSprite,
-        ]) object.setVisible(false);
+        ])
+          object.setVisible(false);
         this.residentPresentationKey = '';
         continue;
       }

@@ -33,7 +33,12 @@ import {
   formationTransition,
 } from './generation/terrainFormations.js';
 import { vectorKey } from '../core/math.js';
-import { attachWizardTowerEntrance, isRuinedTownPlacement, projectRuinedTown, tryPlaceWorldRuin } from './ruins.js';
+import {
+  attachWizardTowerEntrance,
+  isRuinedTownPlacement,
+  projectRuinedTown,
+  tryPlaceWorldRuin,
+} from './ruins.js';
 import { GeographyField } from './generation/geographyField.js';
 import { parseCoordinateRoomId, formatRoomId } from './roomAddress.js';
 import type { TerrainRoomDiagnostics } from './generation/terrainDiagnostics.js';
@@ -157,7 +162,10 @@ export class RoomGenerator implements RoomGenerationOperations {
     const membership = this.structureResolver.getTownMembership(roomId);
     return Boolean(
       membership?.district &&
-      !isRuinedTownPlacement(membership.placement, this.worldGenerationIdentity.terrainVersion ?? 0),
+      !isRuinedTownPlacement(
+        membership.placement,
+        this.worldGenerationIdentity.terrainVersion ?? 0,
+      ),
     );
   }
 
@@ -320,19 +328,28 @@ export class RoomGenerator implements RoomGenerationOperations {
       townRoads: context.townRoads,
     };
     const membership = context.townMembership ?? context.townAdjacency;
-    if (membership && isRuinedTownPlacement(membership.placement, this.worldGenerationIdentity.terrainVersion ?? 0)) {
+    if (
+      membership &&
+      isRuinedTownPlacement(membership.placement, this.worldGenerationIdentity.terrainVersion ?? 0)
+    ) {
       const sides = ['north', 'south', 'east', 'west'] as const;
       const connections = this.structureResolver.getTownConnections(room.id);
-      const externalSides = membership.role === 'inside'
-        ? sides.filter((side) => {
-            const neighbor = connections[side];
-            return !neighbor || !room.town?.districtByRoomId[neighbor];
-          })
-        : membership.adjacentSidesFacingTown ?? [];
+      const externalSides =
+        membership.role === 'inside'
+          ? sides.filter((side) => {
+              const neighbor = connections[side];
+              return !neighbor || !room.town?.districtByRoomId[neighbor];
+            })
+          : (membership.adjacentSidesFacingTown ?? []);
       const opposite = { north: 'south', south: 'north', east: 'west', west: 'east' } as const;
-      const gateSides = membership.role === 'inside'
-        ? room.town?.gates.filter((gate) => gate.townRoomId === room.id).map((gate) => gate.side) ?? []
-        : room.town?.gates.filter((gate) => gate.approachRoomId === room.id).map((gate) => opposite[gate.side]) ?? [];
+      const gateSides =
+        membership.role === 'inside'
+          ? (room.town?.gates
+              .filter((gate) => gate.townRoomId === room.id)
+              .map((gate) => gate.side) ?? [])
+          : (room.town?.gates
+              .filter((gate) => gate.approachRoomId === room.id)
+              .map((gate) => opposite[gate.side]) ?? []);
       return projectRuinedTown(room, membership, context.grid, externalSides, gateSides);
     }
     attachWizardTowerEntrance(room);
@@ -599,7 +616,8 @@ export class RoomGenerator implements RoomGenerationOperations {
     if (
       (this.worldGenerationIdentity.terrainVersion ?? 0) >= 4 &&
       tryPlaceWorldRuin(context, this.worldGenerationIdentity.seed)
-    ) return;
+    )
+      return;
     const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);
     const camp = tryPlaceWildernessCamp(
       context.layout,

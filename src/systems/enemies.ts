@@ -344,7 +344,9 @@ export class EnemyManager {
     room: RoomSnapshot,
     occupied: readonly Vector2Like[],
   ): boolean {
-    const tower = room.ruins?.find((site) => site.kind === 'wizardTower' && site.condition !== 'cleared');
+    const tower = room.ruins?.find(
+      (site) => site.kind === 'wizardTower' && site.condition !== 'cleared',
+    );
     const town = room.ruinedTown;
     const towerFight = room.wizardTower?.floor === 3 || (!!tower && !room.wizardTower);
     if (!tower && !town && !room.wizardTower) return false;
@@ -372,27 +374,35 @@ export class EnemyManager {
     const occupiedLocals = this.toLocalOccupied(roomId, occupied);
     const candidates = this.collectDryEnemyCandidates(room, [
       ...occupiedLocals,
-      ...existing.flatMap((enemy) => enemy.body?.length ? enemy.body : [enemy.position]),
+      ...existing.flatMap((enemy) => (enemy.body?.length ? enemy.body : [enemy.position])),
     ]).filter(({ x, y }) => {
-      if (x < 4 || y < 4 || x >= this.grid.cols - 4 || y >= this.grid.rows - 4)
-        return false;
+      if (x < 4 || y < 4 || x >= this.grid.cols - 4 || y >= this.grid.rows - 4) return false;
       if (!towerFight) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'road';
-      if (!tower) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'arcane' && y < this.grid.rows - 7;
-      return x > tower.bounds.left + 1 &&
+      if (!tower)
+        return room.ruinDecorations?.[`${x},${y}`]?.floor === 'arcane' && y < this.grid.rows - 7;
+      return (
+        x > tower.bounds.left + 1 &&
         y > tower.bounds.top + 1 &&
         x < tower.bounds.left + tower.bounds.width - 2 &&
-        y < tower.bounds.top + tower.bounds.height - 2;
+        y < tower.bounds.top + tower.bounds.height - 2
+      );
     });
     if (!candidates.length) return true;
     const key = tower?.id ?? town?.id ?? roomId;
     const center = tower
-      ? { x: tower.bounds.left + Math.floor(tower.bounds.width / 2), y: tower.bounds.top + Math.floor(tower.bounds.height / 2) }
+      ? {
+          x: tower.bounds.left + Math.floor(tower.bounds.width / 2),
+          y: tower.bounds.top + Math.floor(tower.bounds.height / 2),
+        }
       : { x: Math.floor(this.grid.cols / 2), y: Math.floor(this.grid.rows / 2) };
-    const ranked = candidates.map((position) => ({
-      position,
-      score: towerFight ? manhattanDistance(position, center)
-        : stableStringHashPositive(`${key}:${position.x},${position.y}`),
-    })).sort((a, b) => a.score - b.score);
+    const ranked = candidates
+      .map((position) => ({
+        position,
+        score: towerFight
+          ? manhattanDistance(position, center)
+          : stableStringHashPositive(`${key}:${position.x},${position.y}`),
+      }))
+      .sort((a, b) => a.score - b.score);
     const count = towerFight ? 1 : Math.min(2, ranked.length);
     for (let index = 0; index < count; index += 1) {
       const id = prefix + index;
@@ -410,7 +420,13 @@ export class EnemyManager {
         name: towerFight ? 'Evil Wizard' : 'Bandit',
         currentHearts: hearts,
         maxHearts: hearts,
-        ...(towerFight ? { arcaneRole: 'wizard' as const, arcaneTome: true, carriedPotion: 'potion-shield' as const } : {}),
+        ...(towerFight
+          ? {
+              arcaneRole: 'wizard' as const,
+              arcaneTome: true,
+              carriedPotion: 'potion-shield' as const,
+            }
+          : {}),
       });
     }
     this.enemies.set(roomId, existing);
@@ -1467,8 +1483,11 @@ export class EnemyManager {
 
     const headLocal = globalToLocal(roomId, head, this.grid);
     const target = enemies.find(
-      (enemy) => enemy.position.x === headLocal.x && enemy.position.y === headLocal.y &&
-        canEatEnemyKind(enemy.encounterKind) && canConsume(enemy),
+      (enemy) =>
+        enemy.position.x === headLocal.x &&
+        enemy.position.y === headLocal.y &&
+        canEatEnemyKind(enemy.encounterKind) &&
+        canConsume(enemy),
     );
     if (!target) {
       return { eaten: false };
@@ -1557,7 +1576,8 @@ export class EnemyManager {
           enemy.position.y === local.y &&
           enemy.encounterKind !== 'enemy' &&
           enemy.encounterKind !== 'rival-snake' &&
-          enemy.encounterKind !== 'roaming-snake' && isHarmful(enemy),
+          enemy.encounterKind !== 'roaming-snake' &&
+          isHarmful(enemy),
       ) ?? null
     );
   }
@@ -1618,11 +1638,24 @@ export class EnemyManager {
   }
 
   /** Classic grid firebolts retain the same source attribution as other Actor projectiles. */
-  fireActorMagicProjectile(roomId: string, origin: Vector2Like, direction: Vector2Like, sourceActorId: string, targetActorId?: string): void {
+  fireActorMagicProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    sourceActorId: string,
+    targetActorId?: string,
+  ): void {
     const bullets = this.bullets.get(roomId) ?? [];
-    bullets.push({ id: `bullet-${this.idCounter++}`, roomId, position: { ...origin },
-      direction: { ...direction }, owner: 'enemy', style: 'npc-hostile', magic: 'firebolt',
-      actorShot: { sourceActorId, targetActorId } });
+    bullets.push({
+      id: `bullet-${this.idCounter++}`,
+      roomId,
+      position: { ...origin },
+      direction: { ...direction },
+      owner: 'enemy',
+      style: 'npc-hostile',
+      magic: 'firebolt',
+      actorShot: { sourceActorId, targetActorId },
+    });
     this.bullets.set(roomId, bullets);
   }
 

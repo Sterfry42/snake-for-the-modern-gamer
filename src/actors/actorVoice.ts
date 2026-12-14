@@ -4,7 +4,12 @@ import type { BiomeId } from '../world/biomes.js';
 import type { VillageArchetype } from '../world/village.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
-import { hasVoiceMemory, selectDiverseVoice, selectVoiceCandidate, voiceTextKey } from './voice/voiceSelection.js';
+import {
+  hasVoiceMemory,
+  selectDiverseVoice,
+  selectVoiceCandidate,
+  voiceTextKey,
+} from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
@@ -434,10 +439,10 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
           : entry.tags.includes('contextual')
             ? 48
             : entry.tags.includes('guard')
-            ? 48
-            : entry.roles || entry.villageArchetypes || entry.activityKinds
-              ? 10
-              : 1,
+              ? 48
+              : entry.roles || entry.villageArchetypes || entry.activityKinds
+                ? 10
+                : 1,
       tags: entry.tags,
       actorRoles: entry.roles,
       species: entry.species,
@@ -494,15 +499,23 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
       return line ? [voiceTextKey(line.text)] : [];
     });
   const sharedText = [...history('actor.voice.sharedRecentText'), ...textKeys(global)];
-  const key = (line: ActorVoiceLine) => voiceTextKey(i18n.getActorVoice(line.id, 'line') ?? line.text);
+  const key = (line: ActorVoiceLine) =>
+    voiceTextKey(i18n.getActorVoice(line.id, 'line') ?? line.text);
   const score = (line: ActorVoiceLine) => line.priority + moodPriorityBonus(line, context);
   const hostile = valid.filter((line) =>
     line.hostility?.includes(context.actor.hostility ?? 'neutral'),
   );
   const urgent = valid.filter((line) => line.priority >= 85 && !recent.includes(line.id));
   const ranked = (choices: readonly ActorVoiceLine[]) =>
-    selectVoiceCandidate(choices, { key, score, recent: textKeys(recent), globalRecent: sharedText,
-      nearTop: 6, expandFreshBy: 12, random });
+    selectVoiceCandidate(choices, {
+      key,
+      score,
+      recent: textKeys(recent),
+      globalRecent: sharedText,
+      nearTop: 6,
+      expandFreshBy: 12,
+      random,
+    });
   const royal = valid.find((line) => line.id === 'actor-secret-royal');
   const guardLore = valid.find((line) => line.id === 'actor-guard-king');
   let selected: ActorVoiceLine | undefined;
@@ -516,7 +529,12 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   } else if (guardLore && recent.length === 0 && !global.includes(guardLore.id)) {
     selected = guardLore;
   } else {
-    const contextual = valid.filter((line) => (line.activityKinds || line.biomeIds || line.villageArchetypes || line.personalityTags) && !recent.includes(line.id) && !sharedText.includes(key(line)));
+    const contextual = valid.filter(
+      (line) =>
+        (line.activityKinds || line.biomeIds || line.villageArchetypes || line.personalityTags) &&
+        !recent.includes(line.id) &&
+        !sharedText.includes(key(line)),
+    );
     selected = contextual.length && random() < 0.65 ? ranked(contextual) : undefined;
     selected ??= selectDiverseVoice(valid, {
       group: actorVoiceGroup,
@@ -547,7 +565,8 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
-  if (!context.inTown && !context.civic && /\b(?:this|our|the) town\b/i.test(line.text)) return false;
+  if (!context.inTown && !context.civic && /\b(?:this|our|the) town\b/i.test(line.text))
+    return false;
   if (line.species && !line.species.includes(actor.species)) return false;
   if (line.biomeIds && !line.biomeIds.includes(context.biomeId)) return false;
   if (
@@ -568,7 +587,10 @@ function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boo
     return false;
   }
   if (!hasVoiceMemory(actor.memory, line, context.roomsVisited)) return false;
-  if (line.activityKinds && (!actor.activity || !line.activityKinds.includes(actor.activity.kind))) {
+  if (
+    line.activityKinds &&
+    (!actor.activity || !line.activityKinds.includes(actor.activity.kind))
+  ) {
     return false;
   }
   if (line.minimumFocus && (actor.focus ?? 0) < line.minimumFocus) {
