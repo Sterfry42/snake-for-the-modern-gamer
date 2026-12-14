@@ -27,6 +27,7 @@ export interface ActorVoiceContext {
   recentEvents: string[];
   civic?: ActorCivicConversationContext;
   villageArchetype?: VillageArchetype;
+  inTown?: boolean;
   roomsVisited?: number;
   random?(): number;
 }
@@ -546,7 +547,7 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
-  if (!context.civic && !context.villageArchetype && /\b(?:this|our|the) town\b/i.test(line.text)) return false;
+  if (!context.inTown && !context.civic && /\b(?:this|our|the) town\b/i.test(line.text)) return false;
   if (line.species && !line.species.includes(actor.species)) return false;
   if (line.biomeIds && !line.biomeIds.includes(context.biomeId)) return false;
   if (
