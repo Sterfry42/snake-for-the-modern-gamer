@@ -180,6 +180,8 @@ export function selectActorConversation(
     selected = ranked(civic);
   } else if (firstIntroduction) {
     selected = varied(introductions);
+  } else if (context.bucket === 'talk' && pool.some((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)) && random() < 0.65) {
+    selected = ranked(pool.filter((entry) => entry.tags.includes('contextual') && !wasEntryHeard(entry, context)), 8);
   } else if (total <= 1 && recentIds.length === 0) {
     // Preserve the first meaningful answer to a direct question.
     selected = ranked(pool);
@@ -259,7 +261,6 @@ function isEntryValid(entry: ActorVoiceEntry, context: ActorConversationContext)
     return false;
   }
   if (
-    entry.topic === 'talk.generic' &&
     !context.town &&
     !context.civic &&
     /\b(?:this|the|our) town\b/i.test(entry.text)
