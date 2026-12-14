@@ -600,7 +600,7 @@ import type { CaveRuntimeState, CaveSaveState } from '../caves/caveTypes.js';
 import { isCaveRoomId } from '../caves/caveGenerator.js';
 import { CaveRuntime, type CaveDwellerRewardResult } from '../caves/caveRuntime.js';
 import { racetrackAddress } from '../world/subworldAddress.js';
-import { UNDERGROUND_RACE_FLAG, UNDERGROUND_RACE_LAPS, raceRoomCrossing, raceStandings, expireRace, type UndergroundRace } from '../vehicles/undergroundRace.js';
+import { UNDERGROUND_RACE_FLAG, raceRoomCrossing, raceOpponentPoses, damageRaceOpponent, expireRace, type UndergroundRace } from '../vehicles/undergroundRace.js';
 import {
   LAYER_ENTRANCE_TILE,
   type LayerEntrance,
@@ -20434,13 +20434,21 @@ export class SnakeGame implements QuestRuntime {
     return [
       ...parked,
       ...this.world.getRoadTrafficCars(room, Number(this.getFlag<number>('timeMs') ?? 0)),
+      ...this.getRaceOpponentCars(roomId).filter((car) => car.roomId === roomId),
     ];
+  }
+
+  private getRaceOpponentCars(roomId: string): DrivingCarState[] {
+    const address = racetrackAddress(roomId);
+    const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
+    if (!address || race?.instanceId !== address.instanceId) return [];
+    return raceOpponentPoses(race, Number(this.getFlag<number>('timeMs') ?? 0), this.config.grid);
   }
 
   /** Transfer a real vehicle out of the shared fleet, not just its visible sprite. */
   takeCar(roomId: string, carId: string): boolean {
     const car = this.getCars(roomId).find((entry) => entry.id === carId);
-    if (!car || car.policeAirborne) return false;
+    if (!car || car.policeAirborne || car.raceRival) return false;
     const room = this.world.getRoom(roomId);
     const driver = car.roadTraffic ? this.ensureRoadDriver(room, car) : undefined;
     const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
@@ -20865,7 +20873,8 @@ export class SnakeGame implements QuestRuntime {
   private getCollisionVehicles(
     roomId: string,
   ): Array<{ car: ParkedCar; roomId: string; cells: Vector2Like[] }> {
-    const candidates = this.getCars(roomId).map((car) => ({ car, roomId }));
+    const candidates = this.getCars(roomId).filter((car) => !car.raceRival).map((car) => ({ car, roomId }));
+    for (const car of this.getRaceOpponentCars(roomId)) candidates.push({ car, roomId: car.roomId });
     for (const player of this.getPlayers()) {
       const car = isPlayerInWorld(player) ? this.getPlayerVehicle(player) : undefined;
       if (
@@ -20989,6 +20998,14 @@ export class SnakeGame implements QuestRuntime {
     deferExplosion = false,
     attribution: 'player' | 'world' = 'player',
   ): void {
+    if (car.raceRival) {
+      const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
+      if (race) {
+        this.setFlag(UNDERGROUND_RACE_FLAG, damageRaceOpponent(race, car.id, amount));
+        if (car.health <= amount) this.explodeCar(roomId, VehicleSimulation.center(car), 2, deferExplosion, attribution);
+      }
+      return;
+    }
     const playerDriver = this.getPlayers().find((player) => this.getPlayerVehicle(player) === car);
     if (playerDriver) {
       car.health = Math.max(0, car.health - amount);
