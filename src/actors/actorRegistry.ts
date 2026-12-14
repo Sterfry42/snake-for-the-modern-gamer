@@ -233,7 +233,7 @@ export class ActorRegistry {
             flags:
               nextTravelAt === undefined
                 ? actor.flags
-                : { ...actor.flags, actorTravelNextAtMs: nextTravelAt },
+                : { ...actor.flags, actorTravelNextAtMs: nextTravelAt, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined },
             currentRoomId: presence.roomId,
             presence,
           },
@@ -247,6 +247,7 @@ export class ActorRegistry {
         : {
             ...actor,
             goal,
+            flags: actor.flags.actorTravelRetryKey ? { ...actor.flags, actorTravelNextAtMs: undefined, actorTravelRetryKey: undefined, actorTravelRetryCount: undefined, actorTravelRetryReason: undefined } : actor.flags,
             goalStack:
               interrupt && actor.goal && actor.goal.reason !== goal.reason
                 ? [...(actor.goalStack ?? []), actor.goal].slice(-8)
