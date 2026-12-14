@@ -244,6 +244,7 @@ import {
   type CarInputUpdate,
 } from '../vehicles/carInput.js';
 import { carForwardVector, carRightVector, distanceToCarHull } from '../vehicles/carPhysics.js';
+import { raceHudText, UNDERGROUND_RACE_FLAG, type UndergroundRace } from '../vehicles/undergroundRace.js';
 import type { AnimalCompanionView } from '../animals/companions.js';
 import { isSnakeSceneRuntimeReady } from './snakeSceneStartup.js';
 import type { InventorySystem } from '../inventory/inventory.js';
@@ -9626,6 +9627,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (!success) {
       return false;
     }
+    this.resetCarControls();
     this.connectGameSession();
     this.currentSnapshot = this.gameSession.getSnapshot();
     this.restoreCharacterSaveState();
@@ -14470,7 +14472,8 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.heartsHud.setPosition(10, 10);
     this.heartsHud.setVisible(!this.isInHouse());
-    const carHudVisible = Boolean(this.drivingCar && !this.isInHouse());
+    const raceHud = raceHudText(this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG), room.id, Number(this.getFlag<number>('timeMs') ?? 0));
+    const carHudVisible = Boolean((this.drivingCar || raceHud) && !this.isInHouse());
     if (this.drivingCar) {
       const carHearts = `${'♥'.repeat(Math.max(0, this.drivingCar.health))}${'♡'.repeat(
         Math.max(0, CAR_MAX_HEARTS - this.drivingCar.health),
@@ -14478,12 +14481,12 @@ export default class SnakeScene extends Phaser.Scene {
       setHudTextColor(this.carHud, this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df');
       this.carHud
         .setText(
-          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}`,
+          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}${raceHud ? '\n' + raceHud : ''}`,
         )
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
     } else {
-      this.carHud.setVisible(false);
+      this.carHud.setText(raceHud ?? '').setPosition(10, this.heartsHud.getBounds().bottom + 3).setVisible(carHudVisible);
     }
     const heartsBounds = carHudVisible ? this.carHud.getBounds() : this.heartsHud.getBounds();
     const livesGap = 4;
