@@ -151,11 +151,20 @@ export class GameInteractionMenus {
     if (
       !state ||
       state.actorId !== command.actorId ||
-      state.id !== command.revision ||
-      !this.getView(playerId)
+      state.id !== command.revision
     )
       return { ok: false, reason: 'That interaction is no longer current.' };
     if (command.action === 'close') return this.close(playerId, state.id);
+    if (command.action === 'reject-quest') {
+      // Refusal is a dismissal, not a request to mutate an unrelated offer.
+      const offered = state.offeredQuest;
+      if (offered && !offered.large && this.game.getOfferedQuest()?.id === offered.id)
+        this.game.rejectOfferedQuest();
+      state.offeredQuest = undefined;
+      return { ok: true, actorOutcome: { revision: state.id } };
+    }
+    if (!this.getView(playerId))
+      return { ok: false, reason: 'That interaction is no longer current.' };
     const action = command.action;
     const menu = this.game.getActorInteractionMenu(command.actorId);
     const derived = [
@@ -223,7 +232,7 @@ export class GameInteractionMenus {
         large,
         state: request.state,
       };
-    } else if (action === 'accept-quest' || action === 'reject-quest') {
+    } else if (action === 'accept-quest') {
       const offered = state.offeredQuest;
       if (
         !offered ||
@@ -232,17 +241,19 @@ export class GameInteractionMenus {
           : this.game.getOfferedQuest()?.id) !== offered.id
       )
         return { ok: false, reason: 'That quest is no longer offered.' };
-      if (offered.large) {
-        if (action === 'accept-quest') {
+      try {
+        if (offered.large) {
           const result = this.game.acceptTownLargeQuest(command.actorId);
           if (!result.ok) return { ok: false, reason: result.message };
-        }
-      } else if (action === 'accept-quest') {
-        if (!this.game.acceptOfferedQuest(command.actorId))
+        } else if (!this.game.acceptOfferedQuest(command.actorId)) {
           return { ok: false, reason: 'That quest is no longer offered, or your journal is full.' };
-      } else this.game.rejectOfferedQuest();
+        }
+      } catch (error) {
+        console.error('Quest initialization failed:', error);
+        return { ok: false, reason: 'Could not start that quest. You can retry or leave.' };
+      }
       state.offeredQuest = undefined;
-      if (action === 'accept-quest' && this.game.getCompletedQuestIds().includes(offered.id))
+      if (this.game.getCompletedQuestIds().includes(offered.id))
         outcome.pages = ["Oh, you've already done it! Here is your reward."];
     } else if ((action === 'dating' || action === 'dating-refresh') && profile) {
       const cutscene = action === 'dating' ? this.game.popRelationshipCutscene(profile.id) : null;
@@ -457,11 +468,16 @@ export class GameInteractionMenus {
     }
     if (state.kind === 'quest') {
       let accepted = false;
-      if (state.large) {
-        if (this.game.getTownLargeQuestForActor(state.actorId)?.id === state.questId)
-          accepted = this.game.acceptTownLargeQuest(state.actorId).ok;
-      } else if (this.game.getOfferedQuest()?.id === state.questId) {
-        accepted = Boolean(this.game.acceptOfferedQuest(state.actorId));
+      try {
+        if (state.large) {
+          if (this.game.getTownLargeQuestForActor(state.actorId)?.id === state.questId)
+            accepted = this.game.acceptTownLargeQuest(state.actorId).ok;
+        } else if (this.game.getOfferedQuest()?.id === state.questId) {
+          accepted = Boolean(this.game.acceptOfferedQuest(state.actorId));
+        }
+      } catch (error) {
+        console.error('Quest initialization failed:', error);
+        return { ok: false, reason: 'Could not start that quest. You can retry or leave.' };
       }
       if (!accepted) return { ok: false, reason: 'That quest is no longer available.' };
       this.dialogue(
