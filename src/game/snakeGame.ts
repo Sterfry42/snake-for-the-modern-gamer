@@ -5816,7 +5816,6 @@ export class SnakeGame implements QuestRuntime {
     }
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
     if (
-      !this.serverSimulationFidelity ||
       nowMs >= this.nextBusinessRecoveryAtMs ||
       nowMs < this.lastFidelityNowMs
     ) {
@@ -16021,6 +16020,12 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     const arrived = next === goal.roomId;
+    if (!arrived && next === from) {
+      this.scheduleActorTravelRetry(actor.id, nowMs, 'coarse-route-unreachable');
+      return 0;
+    }
+    if (arrived && !goal.targetPosition && actor.presence?.roomId === from &&
+        actor.activity?.kind === (goal.kind === 'sleep' ? 'sleeping' : goal.kind === 'work' ? this.actorWorkActivityKind(actor) : 'idle')) return 0;
     const link = room && actorRoomConnection(room, next);
     const sourceBuilding =
       fromAnchor === next && from !== next ? this.actorTownLayerBuilding(actor, from) : undefined;
@@ -16103,7 +16108,6 @@ export class SnakeGame implements QuestRuntime {
     const nearbyDue = !this.serverSimulationFidelity || nowMs >= this.nextNearbyActorWorkAtMs;
     if (nearbyDue) this.nextNearbyActorWorkAtMs = nowMs + 500;
     if (
-      this.serverSimulationFidelity &&
       this.farActorWorkCursor >= this.farActorWork.length &&
       nowMs >= this.nextFarActorWorkAtMs
     ) {
@@ -16148,11 +16152,9 @@ export class SnakeGame implements QuestRuntime {
             (actor) => relevantRooms.has(actor.currentRoomId ?? '') || isImportantNearby(actor),
           )
       : [];
-    const farIds = this.farActorWork.slice(this.farActorWorkCursor, this.farActorWorkCursor + 128);
+    const farIds = this.farActorWork.slice(this.farActorWorkCursor, this.farActorWorkCursor + 32);
     this.farActorWorkCursor += farIds.length;
-    const candidates = !this.serverSimulationFidelity
-      ? this.actors.registry.getForWork('travel')
-      : [
+    const candidates = [
           ...new Map(
             [
               ...near,
@@ -16177,7 +16179,6 @@ export class SnakeGame implements QuestRuntime {
         continue;
       }
       if (
-        this.serverSimulationFidelity &&
         actor.currentRoomId &&
         !relevantRooms.has(actor.currentRoomId) &&
         !isImportantNearby(actor)
@@ -16186,7 +16187,7 @@ export class SnakeGame implements QuestRuntime {
           actorsMoved += this.advanceCoarseActorTravel(actor, nowMs, roomNumber, occupiedRooms);
         continue;
       }
-      if (this.serverSimulationFidelity && !nearbyDue) continue;
+      if (!nearbyDue) continue;
       if (goalRoomId === actor.currentRoomId) {
         if (
           actor.goal?.kind === 'sleep' &&
@@ -16215,13 +16216,12 @@ export class SnakeGame implements QuestRuntime {
           actorsMoved += this.advanceCoarseActorTravel(actor, nowMs, roomNumber, occupiedRooms);
         continue;
       }
+      // Respect cooldown before any terrain generation or layer resolution.
+      const nextAvailableAtMs = Number(actor.flags.actorTravelNextAtMs ?? 0);
+      if (nextAvailableAtMs > nowMs) continue;
       const currentRoom = this.tryGetActorTravelRoom(currentRoomId, actor);
       if (!currentRoom) {
         this.scheduleActorTravelRetry(actor.id, nowMs, 'logical-room-unmaterialized');
-        continue;
-      }
-      const nextAvailableAtMs = Number(actor.flags.actorTravelNextAtMs ?? 0);
-      if (nextAvailableAtMs > nowMs) {
         continue;
       }
       const nextRoomId = this.selectNextActorTravelRoomForActor(actor, currentRoom, goalRoomId);
@@ -16243,12 +16243,16 @@ export class SnakeGame implements QuestRuntime {
         });
         continue;
       }
-      this.actors.recordActorTelemetry('actor.travel_leg_selected', actor.id, 'offscreen-travel', {
+      const legKey = `${currentRoom.id}:${nextRoomId}:${goalRoomId}`;
+      if (actor.flags.actorTravelLegKey !== legKey) {
+        this.actors.registry.update(actor.id, (current) => ({ ...current, flags: { ...current.flags, actorTravelLegKey: legKey } }));
+        this.actors.recordActorTelemetry('actor.travel_leg_selected', actor.id, 'offscreen-travel', {
         fromRoomId: currentRoom.id,
         toRoomId: nextRoomId,
         finalRoomId: goalRoomId,
         target: { ...travelTarget },
-      });
+        });
+      }
       if (!actor.presence && currentRoom.layer?.parentRoomId === nextRoomId) {
         const arrival = this.resolveOffscreenActorTransitionArrival(currentRoom, nextRoomId);
         this.actors.setPresence(
@@ -16485,7 +16489,10 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private scheduleActorTravelRetry(actorId: string, nowMs: number, reason: string): void {
-    const retryMultiplier = reason === 'logical-room-unmaterialized' ? 300 : 10;
+    const actor = this.actors.getActor(actorId);
+    const retryKey = `${actor?.currentRoomId}:${actor?.goal?.roomId}:${reason}`;
+    const attempts = actor?.flags.actorTravelRetryKey === retryKey ? Number(actor.flags.actorTravelRetryCount ?? 0) + 1 : 1;
+    const retryMultiplier = reason === 'logical-room-unmaterialized' ? 300 : Math.min(75, 10 * 2 ** Math.min(3, attempts - 1));
     const retryAtMs = nowMs + ACTOR_TRAVEL_MOVE_COOLDOWN_MS * retryMultiplier;
     this.actors.registry.update(actorId, (current) => ({
       ...current,
@@ -16493,10 +16500,13 @@ export class SnakeGame implements QuestRuntime {
         ...current.flags,
         actorTravelNextAtMs: retryAtMs,
         actorTravelRetryReason: reason,
+        actorTravelRetryKey: retryKey,
+        actorTravelRetryCount: attempts,
       },
     }));
     this.actors.recordActorTelemetry('actor.travel_retry_scheduled', actorId, reason, {
       retryAtMs,
+      attempts,
     });
   }
 
@@ -16530,7 +16540,7 @@ export class SnakeGame implements QuestRuntime {
       if (actor.flags.actorBusinessRecoveryKey === recoveryKey) {
         continue;
       }
-      const precise = !this.serverSimulationFidelity || occupiedRooms.has(target.roomId);
+      const precise = occupiedRooms.has(target.roomId);
       const room = precise ? this.tryGetActorTravelRoom(target.roomId, actor) : undefined;
       if (precise && !room) continue;
       const position = room
