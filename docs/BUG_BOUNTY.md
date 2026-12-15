@@ -38,6 +38,8 @@ Unified relationship interaction runs before several older bespoke handlers.
 
 **Fix direction:** Move all special behavior into one canonical actor interaction system, then delete legacy fallbacks.
 
+**Progress (bounded slice):** Option *construction* is now canonical — `buildRelationshipPopupOptions()` in `src/scenes/snakeSceneActorInteractionSupport.ts` owns the popup's option order, no-menu fallback, disabled-option `-closed` mapping, and pickpocket gating; `SnakeScene.actorInteractionOptions()` only gathers inputs, the dead `shouldSuppressGenericTownOption` husk is deleted, and seven new tests in `snakeSceneActorInteractionAdapter.test.ts` pin the assembly. Remaining hazard: option *dispatch* — the bespoke `if (id === ...)` chain in `snakeScene.ts` and the special-shop routing still sit outside `ACTOR_INTENTS`/`GameInteractionMenus.act()` validation, and the scene whitelist still silently drops `inspect`, remains actions, `give-gift`, and all `quest:*` options.
+
 ## #48 — Full Playwright e2e suite is red on HEAD under parallel execution
 
 **Status:** Repro needed  

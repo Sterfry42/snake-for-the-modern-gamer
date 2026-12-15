@@ -222,9 +222,9 @@ import { createRng, type RandomGenerator } from '../core/rng.js';
 import { MAYORAL_PLATFORMS } from '../civic/mayoralPlatforms.js';
 import type { MayoralPlatformId } from '../civic/civicTypes.js';
 import {
+  buildRelationshipPopupOptions,
   getSnakeSceneSpecialShop,
   hasSnakeSceneButcherSegmentSale,
-  isSnakeSceneSupportedActorInteraction,
 } from './snakeSceneActorInteractionSupport.js';
 import {
   CAR_HEIGHT_TILES,
@@ -24179,91 +24179,33 @@ export default class SnakeScene extends Phaser.Scene {
     profile: RelationshipCandidateProfile,
     canPickpocket: boolean,
   ): Array<{ id: string; title: string; description: string }> {
-    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
-    if (fine?.pursuing) {
-      return [
-        {
-          id: `pay-fine:${fine.cost}`,
-          title: `Pay Fine - ${fine.cost} score`,
-          description: 'Lower the issuing town’s wanted level by one.',
-        },
-        {
-          id: 'refuse-fine',
-          title: 'Refuse',
-          description: fine.refusalEscalates
-            ? 'Refusal will raise your wanted level and trigger the alarm.'
-            : 'The fine remains outstanding.',
-        },
-      ];
-    }
+    // The scene gathers inputs; the canonical assembler owns the shape, the
+    // order, and every fallback.
+    const fineOffer = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
     const actorMenu = profile.actorId
       ? this.snakeGame.getActorInteractionMenu(profile.actorId)
       : null;
-    const weddingOptions = this.snakeGame.canCompleteWeddingWithProfile(profile)
-      ? [
-          {
-            id: 'complete-wedding',
-            title: 'Complete Wedding',
-            description: 'Give them the Deep-Lying Bouquet and make the proposal official.',
-          },
-        ]
-      : [];
-    if (!actorMenu) {
-      return [
-        ...weddingOptions,
-        {
-          id: 'talk',
-          title: 'Talk',
-          description: 'Get a line from them. This does not start romance.',
-        },
-        {
-          id: 'romance',
-          title: 'Romance',
-          description: 'Open the dating scene and opt into dating-game nonsense.',
-        },
-        ...(canPickpocket
-          ? [
-              {
-                id: 'pickpocket',
-                title: 'Pick Pocket',
-                description:
-                  'Lift score or contraband. Trust is also in the pocket, unfortunately.',
-              },
-            ]
-          : []),
-        { id: 'leave', title: 'Leave', description: 'Keep things safely ordinary.' },
-      ];
-    }
-    const phoneOptions =
-      !this.sceneClient &&
-      profile.actorId &&
-      this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
-      !this.snakeGame
-        .getPhoneState()
-        .contacts.some((contact) => contact.actorId === profile.actorId)
-        ? [
-            {
-              id: 'exchange-numbers',
-              title: 'Exchange Numbers',
-              description: 'Ask to stay in touch by phone.',
-            },
-          ]
-        : [];
-    const options = actorMenu.options
-      .filter((option) => isSnakeSceneSupportedActorInteraction(option.id))
-      .filter((option) => option.enabled || option.id === 'shop')
-      .filter((option) => option.id !== 'pickpocket' || canPickpocket)
-      .map((option) => ({
-        id: option.enabled ? option.id : `${option.id}-closed`,
-        title: option.enabled ? option.label : `${option.label} [CLOSED]`,
-        description: option.reason ?? actorInteractionDescription(option.id),
-      }));
-    return [
-      ...weddingOptions,
-      ...this.townSpecialistInteractionOptions(profile),
-      ...phoneOptions,
-      ...options.filter((option) => !this.shouldSuppressGenericTownOption(profile, option.id)),
-    ];
+    return buildRelationshipPopupOptions({
+      menuOptions: actorMenu?.options ?? null,
+      fineOffer: fineOffer
+        ? {
+            pursuing: fineOffer.pursuing,
+            cost: fineOffer.cost,
+            refusalEscalates: fineOffer.refusalEscalates,
+          }
+        : null,
+      weddingAvailable: this.snakeGame.canCompleteWeddingWithProfile(profile),
+      phoneExchangeAvailable:
+        !this.sceneClient &&
+        Boolean(profile.actorId) &&
+        this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
+        !this.snakeGame
+          .getPhoneState()
+          .contacts.some((contact) => contact.actorId === profile.actorId),
+      canPickpocket,
+      specialistOptions: this.townSpecialistInteractionOptions(profile),
+      describeOption: (id) => actorInteractionDescription(id),
+    });
   }
 
   private townSpecialistInteractionOptions(
@@ -24307,14 +24249,6 @@ export default class SnakeScene extends Phaser.Scene {
           description: nearbyGate.prompt,
         });
       }
-    }
-    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
-    if (fine) {
-      options.push({
-        id: `pay-fine:${fine.cost}`,
-        title: `Pay Fine - ${fine.cost} score`,
-        description: 'Lower wanted by one and give paperwork a brief victory.',
-      });
     }
     if (town && district === 'guildHideout' && guildActor) {
       options.push({
@@ -24367,16 +24301,6 @@ export default class SnakeScene extends Phaser.Scene {
           });
       },
     );
-  }
-
-  private shouldSuppressGenericTownOption(
-    _profile: RelationshipCandidateProfile,
-    optionId: string,
-  ): boolean {
-    if (optionId !== 'shop') {
-      return false;
-    }
-    return false;
   }
 
   private actorInteractionTitle(profile: RelationshipCandidateProfile): string {
