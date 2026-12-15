@@ -19,7 +19,7 @@ export type LightSourceKind =
   | 'meteor'
   | 'lightning'
   | 'magic';
-export type SkyEvent = 'none' | 'bloodMoon' | 'eclipse' | 'meteorShower' | 'aurora';
+export type SkyEvent = 'none' | 'bloodMoon' | 'arcaneMoon' | 'eclipse' | 'meteorShower' | 'aurora';
 export type WeatherIconId =
   | 'sunny'
   | 'clear-night'

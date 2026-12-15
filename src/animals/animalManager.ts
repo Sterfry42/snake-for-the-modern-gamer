@@ -13,6 +13,7 @@ import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import type { AnimalDefinition, AnimalInstance, AnimalType } from './types.js';
 import { AnimalRegistry } from './animalRegistry.js';
 import { canTameAnimal } from './taming.js';
+import { parseCoordinateRoomId } from '../world/roomAddress.js';
 
 interface AnimalStepParams {
   farm?: import('../farming/farmInteractions.js').FarmInteractions;
@@ -802,12 +803,21 @@ export class AnimalManager {
     this.animals.set(toRoomId, [...destinationAnimals, ...transferred]);
   }
 
+  /** Keep newly generated animals from reusing IDs restored from a saved world. */
+  reserveAnimalIds(ids: readonly string[]): void {
+    for (const id of ids) {
+      const numericId = /^animal-(\d+)$/.exec(id)?.[1];
+      if (numericId !== undefined) this.nextId = Math.max(this.nextId, Number(numericId) + 1);
+    }
+  }
+
   restoreTamedAnimals(
     roomId: string,
-    companions: readonly { id: string; type: AnimalType }[],
+    companions: readonly { id: string; type: AnimalType; actorId?: string }[],
     destination: Vector2Like,
   ): void {
     if (companions.length === 0) return;
+    this.reserveAnimalIds(companions.map((companion) => companion.id));
     const existing = this.animals.get(roomId) ?? [];
     const existingIds = new Set(existing.map((animal) => animal.id));
     const restored = companions
@@ -816,6 +826,7 @@ export class AnimalManager {
         const definition = AnimalRegistry.getDefinition(companion.type);
         return {
           id: companion.id,
+          actorId: companion.actorId ?? `animal:${roomId}:${companion.id}`,
           type: companion.type,
           roomId,
           position: {
@@ -877,10 +888,11 @@ export class AnimalManager {
   }
 
   private worldToLocal(roomId: string, worldPos: Vector2Like): Vector2Like {
-    const [roomX, roomY] = roomId.split(',').map(Number);
+    const coordinate = parseCoordinateRoomId(roomId);
+    if (!coordinate) return { ...worldPos };
     return {
-      x: worldPos.x - roomX * this.grid.cols,
-      y: worldPos.y - roomY * this.grid.rows,
+      x: worldPos.x - coordinate.x * this.grid.cols,
+      y: worldPos.y - coordinate.y * this.grid.rows,
     };
   }
 

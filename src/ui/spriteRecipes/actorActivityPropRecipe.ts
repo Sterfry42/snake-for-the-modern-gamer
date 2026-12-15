@@ -23,6 +23,7 @@ const VARIANTS: readonly ActorActivityPropVariant[] = [
   'cards',
   'map-compass',
   'potion-flask',
+  'firebolt',
   'chef-knife',
   'training-dumbbell',
   'tool',
@@ -79,6 +80,20 @@ export const actorActivityPropRecipe: RuntimeSpriteRecipe<
         break;
       case 'potion-flask':
         drawPotionFlask(context, size, palette);
+        break;
+      case 'firebolt':
+        context.fillStyle = palette.outlineColor;
+        context.beginPath();
+        context.arc(size * 0.5, size * 0.5, size * 0.39, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = '#f07832';
+        context.beginPath();
+        context.arc(size * 0.5, size * 0.5, size * 0.31, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = '#ffe49a';
+        context.beginPath();
+        context.arc(size * 0.53, size * 0.47, size * 0.16, 0, Math.PI * 2);
+        context.fill();
         break;
       case 'chef-knife':
         drawChefKnife(context, size, palette);

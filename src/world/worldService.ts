@@ -32,6 +32,7 @@ import {
 } from './generation/worldGenerationIdentity.js';
 import { maybePlaceCaveEntrance } from '../caves/caveEntrancePlacement.js';
 import { generateCave, isCaveRoomId } from '../caves/caveGenerator.js';
+import { parseSubworldRoomId } from './subworldAddress.js';
 import type { CaveInstanceSaveData, CaveTemplateId } from '../caves/caveTypes.js';
 import {
   LAYER_EXIT_TILE,
@@ -52,6 +53,12 @@ import type {
 } from './rollercoasterTypes.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { assertValidRoomId } from './roomAddress.js';
+import {
+  createWizardTowerFloor,
+  findRuinTreasure,
+  ruinSiteAt,
+  wizardTowerFloorDoorTiles,
+} from './ruins.js';
 import {
   describeDebugRoomPurpose,
   describeDebugRoomRewardTier,
@@ -117,6 +124,8 @@ export class WorldService {
 
   restoreArcaneShrines(data?: Record<string, ArcaneShrine>): void {
     this.visitedArcaneShrines.clear();
+    this.caveSaves.clear();
+    this.secondaryCavesByRoom.clear();
     for (const [roomId, shrine] of Object.entries(data ?? {})) {
       this.rememberArcaneShrine(roomId, shrine);
       const room = this.rooms.peek(roomId);
@@ -137,6 +146,7 @@ export class WorldService {
   private readonly worldSeed: string;
   private readonly generatorWorldConfig: WorldConfig;
   private readonly caveSaves = new Map<string, CaveInstanceSaveData>();
+  private readonly secondaryCavesByRoom = new Map<string, Set<string>>();
   private readonly townsById = new Map<string, TownStructure>();
   private readonly connectedRoadTowns = new Map<string, Set<string>>();
   private readonly townRoomIdsByTownId = new Map<string, Set<string>>();
@@ -493,33 +503,34 @@ export class WorldService {
         },
       });
       const generationStartedAt = performance.now();
-      if (roomId.startsWith('layer:')) {
-        const instance = this.layerInstances.get(roomId);
-        if (!instance) {
-          throw new Error(
-            `Unknown layer room "${roomId}". Layer rooms must be entered through a registered LayerEntrance.`,
-          );
+      const subworld = parseSubworldRoomId(roomId);
+      if (subworld) {
+        let generated: RoomSnapshot;
+        if (roomId.startsWith('layer:')) {
+          const instance = this.layerInstances.get(roomId);
+          if (!instance) {
+            throw new Error(
+              `Unknown layer room "${roomId}". Layer rooms must be entered through a registered LayerEntrance.`,
+            );
+          }
+          generated = this.createLayerRoom(instance);
+        } else {
+          const save = this.caveSaves.get(subworld.instanceId);
+          const parsed = parseCaveRoomId(subworld.instanceId, save?.templateId);
+          generated = generateCave({
+            caveId: roomId,
+            parentRoomId: parsed.parentRoomId,
+            templateId: parsed.templateId,
+            grid: this.grid,
+            worldSeed: this.worldSeed,
+            returnPosition: { x: Math.floor(this.grid.cols / 2), y: this.grid.rows - 3 },
+            save,
+          }).room;
         }
-        const room = this.rooms.prepare(this.createLayerRoom(instance));
-        this.restoreParkedVehicles(room);
-        this.rooms.set(roomId, room);
-        this.registerRoomIndexes(room);
-        this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
-        return room;
-      }
-      if (isCaveRoomId(roomId)) {
-        const save = this.caveSaves.get(roomId);
-        const parsed = parseCaveRoomId(roomId, save?.templateId);
-        const generated = generateCave({
-          caveId: roomId,
-          parentRoomId: parsed.parentRoomId,
-          templateId: parsed.templateId,
-          grid: this.grid,
-          worldSeed: this.worldSeed,
-          returnPosition: { x: Math.floor(this.grid.cols / 2), y: this.grid.rows - 3 },
-          save,
-        });
-        const room = this.rooms.prepare(generated.room);
+        const room = this.rooms.prepare(generated);
+        for (const entrance of room.layerEntrances ?? []) {
+          this.registerLayerEntrance(entrance);
+        }
         this.restoreParkedVehicles(room);
         this.rooms.set(roomId, room);
         this.registerRoomIndexes(room);
@@ -535,8 +546,11 @@ export class WorldService {
       this.registerRoomIndexes(room);
       this.addReciprocalPortalsFromExistingRooms(room);
       const suppressPickupSpawns = Boolean(room.town || room.townPerimeter);
+      // Authored ruin caches use the existing chest lifecycle.
+      room.treasure ??= findRuinTreasure(room);
       // Small chance to spawn a treasure chest in new rooms
       if (
+        !room.treasure &&
         !suppressPickupSpawns &&
         this.rng() < (this.pickupChanceProvider.getTreasureChance?.() ?? 0.1)
       ) {
@@ -566,6 +580,19 @@ export class WorldService {
         worldConfig: this.generatorWorldConfig,
         worldSeed: this.worldSeed,
       });
+      for (const entrance of room.caveEntrances ?? []) {
+        const legacyId = entrance.caveId.replace(/:track$/, '');
+        const saved = this.caveSaves.get(legacyId) ?? this.caveSaves.get(`${legacyId}:track`);
+        if (saved) {
+          entrance.caveId = saved.id;
+          entrance.templateId = saved.templateId;
+          entrance.collapsed = saved.state === 'collapsed';
+        }
+      }
+      for (const id of this.secondaryCavesByRoom.get(room.id) ?? []) {
+        const save = this.caveSaves.get(id);
+        if (save) this.applySecondaryCaveEntrance(room, save);
+      }
       // Register Jade Peak rooms for bullet train destination pool
       if (room.biomeId === 'jade-peak-province') {
         this.bulletTrainResolver.registerJadePeakRoom(roomId);
@@ -724,14 +751,75 @@ export class WorldService {
   }
 
   setCaveSave(save: CaveInstanceSaveData): void {
+    const previous = this.caveSaves.get(save.id);
     this.caveSaves.set(save.id, { ...save });
-    this.unregisterRoomIndexes(save.id);
-    this.rooms.delete(save.id);
+    // Discovering a room must not evict/rebuild the entrance chamber or its live contents.
+    const contentChanged =
+      !previous ||
+      previous.templateId !== save.templateId ||
+      previous.rewardClaimed !== save.rewardClaimed ||
+      previous.collectedItemIds.length !== save.collectedItemIds.length ||
+      previous.killedEnemyIds.length !== save.killedEnemyIds.length;
+    if (contentChanged && this.rooms.has(save.id)) {
+      this.unregisterRoomIndexes(save.id);
+      this.rooms.delete(save.id);
+    } else {
+      const root = this.rooms.peek(save.id);
+      if (root?.cave) root.cave.state = save.state;
+    }
+    if (
+      previous?.secondaryEntrance &&
+      previous.secondaryEntrance.roomId !== save.secondaryEntrance?.roomId
+    ) {
+      const oldRoom = previous.secondaryEntrance.roomId;
+      this.secondaryCavesByRoom.get(oldRoom)?.delete(save.id);
+      if (!this.secondaryCavesByRoom.get(oldRoom)?.size) this.secondaryCavesByRoom.delete(oldRoom);
+    }
+    if (save.secondaryEntrance) {
+      const id = save.secondaryEntrance.roomId;
+      const entries = this.secondaryCavesByRoom.get(id) ?? new Set<string>();
+      entries.add(save.id);
+      this.secondaryCavesByRoom.set(id, entries);
+    }
+    const secondary = save.secondaryEntrance && this.rooms.peek(save.secondaryEntrance.roomId);
+    if (secondary) this.applySecondaryCaveEntrance(secondary, save);
     const parent = this.rooms.get(save.parentRoomId);
     const entrance = parent?.caveEntrances?.find((entry) => entry.caveId === save.id);
     if (entrance) {
       entrance.collapsed = save.state === 'collapsed';
+      entrance.templateId = save.templateId;
     }
+  }
+
+  private applySecondaryCaveEntrance(room: RoomSnapshot, save: CaveInstanceSaveData): void {
+    const entry = save.secondaryEntrance;
+    if (!entry || entry.roomId !== room.id) return;
+    const { x, y } = entry.position;
+    if (!room.layout[y] || x < 0 || x >= room.layout[y]!.length) return;
+    if (
+      room.caveEntrances?.some(
+        (candidate) =>
+          candidate.caveId === save.id &&
+          candidate.entryRoomId === entry.entryRoomId &&
+          candidate.x === x &&
+          candidate.y === y,
+      ) &&
+      room.layout[y]?.[x] === 'V'
+    )
+      return;
+    room.caveEntrances = (room.caveEntrances ?? []).filter(
+      (candidate) => candidate.caveId !== save.id,
+    );
+    room.caveEntrances.push({
+      id: `${save.id}:secondary`,
+      caveId: save.id,
+      x,
+      y,
+      templateId: save.templateId,
+      collapsed: false,
+      entryRoomId: entry.entryRoomId,
+    });
+    room.layout[y] = room.layout[y]!.slice(0, x) + 'V' + room.layout[y]!.slice(x + 1);
   }
 
   getCaveSave(caveId: string): CaveInstanceSaveData | undefined {
@@ -796,7 +884,11 @@ export class WorldService {
     for (const instance of instances) {
       // Old checkpoints recorded one occupant's active/completed state for the entire building.
       const room = this.rooms.peek(instance.id);
-      const exit = room?.layer?.exit ?? townInteriorDoorTiles(instance.templateId, this.grid).exit;
+      const exit =
+        room?.layer?.exit ??
+        (instance.kind === 'ruinInterior'
+          ? wizardTowerFloorDoorTiles(this.grid).exit
+          : townInteriorDoorTiles(instance.templateId, this.grid).exit);
       const spawn = { x: exit.x, y: exit.y - 1 };
       const state = instance.state === 'locked' ? 'locked' : 'available';
       const restored = cloneLayerInstance({ ...instance, exit, spawn, state });
@@ -881,7 +973,10 @@ export class WorldService {
   }
 
   private createLayerInstance(entrance: LayerEntrance): LayerInstance {
-    const { spawn, exit } = townInteriorDoorTiles(entrance.templateId, this.grid);
+    const { spawn, exit } =
+      entrance.kind === 'ruinInterior'
+        ? wizardTowerFloorDoorTiles(this.grid)
+        : townInteriorDoorTiles(entrance.templateId, this.grid);
     return {
       id: entrance.layerId,
       kind: entrance.kind,
@@ -920,6 +1015,9 @@ export class WorldService {
   private createLayerRoom(instance: LayerInstance): RoomSnapshot {
     if (instance.kind === 'townInterior') {
       return this.createTownInteriorLayerRoom(instance);
+    }
+    if (instance.kind === 'ruinInterior') {
+      return createWizardTowerFloor(instance, this.getRoom(instance.parentRoomId), this.grid);
     }
     throw new Error(`Unsupported layer template "${instance.kind}:${instance.templateId}".`);
   }
@@ -1728,6 +1826,7 @@ export class WorldService {
     const shrine = room.arcaneShrine;
     const free = (x: number, y: number) =>
       room.layout[y]?.[x] === '.' &&
+      !ruinSiteAt(room, x, y) &&
       (!shrine || Math.abs(x - shrine.x) > 1 || Math.abs(y - shrine.y) > 1);
     const tries = 50;
     for (let i = 0; i < tries; i++) {
@@ -1764,7 +1863,8 @@ function parseCaveRoomId(
   const parts = caveId.split(':');
   return {
     parentRoomId: parts[1] || '0,0,0',
-    templateId: savedTemplateId ?? 'simpleTreasure',
+    templateId:
+      savedTemplateId ?? (caveId.endsWith(':track') ? 'undergroundRacetrack' : 'simpleTreasure'),
   };
 }
 
@@ -1781,11 +1881,14 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'wizardShop':
       return 'marketStreet';
     case 'townHall':
+    case 'jail':
       return 'townCenter';
     case 'inn':
       return 'tavernInterior';
     case 'residentialHome':
       return 'residentialStreet';
+    default:
+      return undefined;
   }
 }
 
@@ -1802,6 +1905,9 @@ function townInteriorResidentsForBuilding(
     : undefined;
   const owner = byId ?? byRole;
   switch (instance.templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return [];
     case 'generalStore':
     case 'butcherShop':
     case 'potionMaker':
@@ -1820,6 +1926,8 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'jail':
+      return [];
     case 'townHall': {
       const roles = new Set(['civicOfficial', 'scribe']);
       const officials = town.residents.filter((resident) => roles.has(resident.role));
@@ -1847,6 +1955,14 @@ function townInteriorPalette(
   wallOutlineColor: number;
 } {
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return {
+        title: titleOverride ?? 'Wizard Tower',
+        backgroundColor: 0x2c2637,
+        wallColor: 0x554364,
+        wallOutlineColor: 0x29252d,
+      };
     case 'thievesGuild':
       return {
         title: titleOverride ?? 'Thieves Guild',
@@ -1896,6 +2012,13 @@ function townInteriorPalette(
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
       };
+    case 'jail':
+      return {
+        title: titleOverride ?? 'Jail',
+        backgroundColor: 0x161b20,
+        wallColor: 0x3c454a,
+        wallOutlineColor: 0x939fa3,
+      };
     case 'townHall':
       return {
         title: titleOverride ?? 'Town Hall',
@@ -1934,8 +2057,11 @@ function townInteriorBounds(
 ): { left: number; top: number; width: number; height: number } {
   const full = { left: 3, top: 3, width: cols - 6, height: rows - 5 };
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
     case 'tavern':
     case 'thievesGuild':
+    case 'jail':
       return full;
     case 'generalStore':
     case 'butcherShop':
@@ -2017,6 +2143,21 @@ function stampTownInteriorTemplate(
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
       break;
+    case 'jail': {
+      // Closed holding cells and a walkable public corridor. No arrest state yet.
+      const cellWidth = Math.floor((bounds.width - 2) / 3);
+      const cellFront = top + Math.floor(bounds.height / 2);
+      for (let index = 0; index < 3; index += 1) {
+        const cellLeft = left + 1 + index * cellWidth;
+        fillTile(cellLeft, cellFront, cellWidth, 1, '#');
+        if (index > 0) fillTile(cellLeft, top + 1, 1, cellFront - top, '#');
+        setTile(cellLeft + 2, top + 2, 'B');
+        setTile(cellLeft + 2, top + 4, 'L');
+      }
+      fillTile(left + 2, bottom - 4, 3, 1, 'A');
+      setTile(right - 3, bottom - 4, 'S');
+      break;
+    }
     case 'townHall':
       fillTile(left + 2, top + 2, bounds.width - 4, 1, 'A');
       fillTile(centerX - 5, centerY - 2, 10, 2, 'S');
@@ -2059,6 +2200,9 @@ function townInteriorResidentPositions(
   const centerX = bounds.left + Math.floor(bounds.width / 2);
   const centerY = bounds.top + Math.floor(bounds.height / 2);
   switch (templateId) {
+    case 'wizardTowerServants':
+    case 'wizardTowerSanctum':
+      return [];
     case 'tavern':
       return [
         { x: centerX - 8, y: bounds.top + 4 },
@@ -2072,6 +2216,8 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'jail':
+      return [];
     case 'inn':
       return [{ x: centerX, y: bounds.top + 5 }];
     case 'residentialHome':

@@ -104,6 +104,22 @@ describe('predator and prey faction conflict', () => {
     ).toBe(false);
   });
 
+  it('ignores nonmaterialized and surrendered targets and chooses a living nearby opponent', () => {
+    const wolf = animalActor('wolf', 'wolf:1', 2, 2);
+    const absent = animalActor('possum', 'possum:absent', 3, 2);
+    absent.presence!.materialized = false;
+    const surrendered = {
+      ...animalActor('possum', 'possum:surrendered', 2, 3),
+      hostility: 'surrendering' as const,
+    };
+    const target = animalActor('possum', 'possum:live', 5, 5);
+    expect(
+      findFactionConflictGoals([wolf, absent, surrendered, target]).find(
+        (u) => u.actorId === wolf.id,
+      )?.goal.targetActorId,
+    ).toBe(target.id);
+  });
+
   it('ignores prey in other rooms', () => {
     const wolf = animalActor('wolf', 'wolf:1', 2, 2);
     const possum = animalActor('possum', 'possum:1', 5, 5);

@@ -189,6 +189,54 @@ describe('SnakeState self-collision tail rule', () => {
 });
 
 describe('SnakeState portals', () => {
+  it('does not collide with old chamber body coordinates on a same-depth portal', () => {
+    const sourceRoom: RoomSnapshot = {
+      ...room,
+      id: 'cave:0,0,0:0',
+      portals: [{ x: 4, y: 4, destRoomId: 'cave:0,0,0:0:zone:0,-1,0', destX: 2, destY: 4 }],
+    };
+    const destination: RoomSnapshot = {
+      ...room,
+      id: sourceRoom.portals[0]!.destRoomId,
+      portals: [],
+    };
+    const snake = new SnakeState(grid, snakeConfig, sourceRoom.id);
+    const result = snake.step({
+      getRoom: (id) => (id === destination.id ? destination : sourceRoom),
+      ensureApple: () => undefined,
+      getBossManager: () => bossManager,
+    });
+    expect(result.status).toBe('alive');
+    expect(snake.currentRoomId).toBe(destination.id);
+    expect(snake.bodySegments).toHaveLength(snakeConfig.initialBody.length);
+    expect(snake.bodySegments.every(({ x, y }) => x === 2 && y === 4)).toBe(true);
+  });
+
+  it('rejects a blocked portal before changing the room or body', () => {
+    const sourceRoom: RoomSnapshot = {
+      ...room,
+      id: 'cave:0,0,0:0',
+      portals: [{ x: 4, y: 4, destRoomId: 'cave:test:1', destX: 5, destY: 5 }],
+    };
+    const destination: RoomSnapshot = {
+      ...room,
+      id: 'cave:test:1',
+      layout: room.layout.map((row) => '#'.repeat(row.length)),
+      portals: [],
+    };
+    const snake = new SnakeState(grid, snakeConfig, sourceRoom.id);
+    const before = snake.bodySegments.map((point) => ({ ...point }));
+    expect(
+      snake.step({
+        getRoom: (id) => (id === destination.id ? destination : sourceRoom),
+        ensureApple: () => undefined,
+        getBossManager: () => bossManager,
+      }),
+    ).toMatchObject({ status: 'alive', traversal: 'blocked' });
+    expect(snake.currentRoomId).toBe(sourceRoom.id);
+    expect(snake.bodySegments).toEqual(before);
+  });
+
   it('lands on explicit portal coordinates for non-coordinate room ids', () => {
     const sourceRoom: RoomSnapshot = {
       ...room,

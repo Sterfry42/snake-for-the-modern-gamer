@@ -55,6 +55,9 @@ import type {
   ModularTownLayoutId,
 } from '../world/generation/multiRoomStructures.js';
 import { hashString } from '../world/generation/worldHash.js';
+import { projectRuinedTown, tryPlaceWorldRuin, type StandaloneRuinKind } from '../world/ruins.js';
+import { TerrainCanvas } from '../world/generation/terrainCanvas.js';
+import type { RoomGenerationContext } from '../world/generation/types.js';
 
 const grid = defaultGameConfig.grid;
 const palette = {
@@ -167,7 +170,21 @@ const caveSamples = {
   'Shrine of Bad Probability': 'shrineOfBadProbability',
   'Random structure cave': 'randomStructureRoom',
 } as const;
-for (const name of [...Object.keys(samples), ...Object.keys(caveSamples), 'Modular town']) {
+const ruinSamples: Record<string, StandaloneRuinKind> = {
+  'Ruined house': 'house',
+  'Ruined fort': 'fort',
+  'Ancient temple': 'ancientTemple',
+  'Ruined church': 'church',
+  'Evil wizard tower': 'wizardTower',
+};
+
+for (const name of [
+  ...Object.keys(samples),
+  ...Object.keys(caveSamples),
+  ...Object.keys(ruinSamples),
+  'Modular town',
+  'Ruined town',
+]) {
   const option = document.createElement('option');
   option.value = name;
   option.textContent = name;
@@ -181,6 +198,29 @@ function color(value: number): string {
 function generateSample(): RoomSnapshot | null {
   const name = structure.value;
   const biome = biomeSelect.value as BiomeId;
+  const ruinKind = ruinSamples[name];
+  if (ruinKind) {
+    const canvas = new TerrainCanvas(grid);
+    const context: Pick<
+      RoomGenerationContext,
+      'roomId' | 'grid' | 'layout' | 'canvas' | 'spawnGuard' | 'ruins' | 'ruinDecorations'
+    > = {
+      roomId: '10,10,0',
+      grid,
+      layout: canvas.layout,
+      canvas,
+      spawnGuard: null,
+    };
+    if (!tryPlaceWorldRuin(context, seed.value, ruinKind)) return null;
+    return {
+      id: context.roomId,
+      layout: canvas.toRows(),
+      portals: [],
+      ...createBiomePaletteFromBiome(getBiomeDefinition(biome), context.roomId),
+      ruins: context.ruins,
+      ruinDecorations: context.ruinDecorations,
+    };
+  }
   const template = caveSamples[name as keyof typeof caveSamples];
   if (template) {
     return generateCave({
@@ -241,16 +281,32 @@ function generateTownSample(): RoomSnapshot[] {
     exitGateSides: [footprint.exitSide],
     modularGrid: grid,
   });
-  return Object.entries(districts).map(([roomId, districtKind]) =>
-    createTownDistrictRoom({
+  return Object.entries(footprint.districts).map(([offset, district]) => {
+    const [x = 0, y = 0] = offset.split(',').map(Number);
+    const roomId = `${10 + x},${10 + y},0`;
+    const connections = getHumanTownConnections(placement, roomId);
+    const room = createTownDistrictRoom({
       town,
       roomId,
-      districtKind,
+      districtKind: district,
       grid,
       ...createBiomePaletteFromBiome(getBiomeDefinition(biome), roomId),
-      connections: getHumanTownConnections(placement, roomId),
-    }),
-  );
+      connections,
+    });
+    if (structure.value !== 'Ruined town') return room;
+    const sides = (['north', 'south', 'east', 'west'] as const).filter((side) => {
+      const neighbor = connections[side];
+      return !neighbor || !town.districtByRoomId[neighbor];
+    });
+    const gates = town.gates.filter((gate) => gate.townRoomId === roomId).map((gate) => gate.side);
+    return projectRuinedTown(
+      room,
+      { placement, roomId, role: 'inside', district },
+      grid,
+      sides,
+      gates,
+    );
+  });
 }
 
 const spriteCache = new Map<FurnitureSpriteVariant, HTMLCanvasElement>();
@@ -357,14 +413,15 @@ function drawTownOverview(): void {
 }
 
 function generate(): void {
-  const isTown = structure.value === 'Modular town';
+  const isTown = structure.value === 'Modular town' || structure.value === 'Ruined town';
   townControls.hidden = !isTown;
   townRooms = isTown ? generateTownSample() : [];
   townRoom.replaceChildren();
   for (const room of townRooms) {
     const option = document.createElement('option');
     option.value = room.id;
-    option.textContent = room.id + ' · ' + room.town?.districtByRoomId[room.id];
+    option.textContent =
+      room.id + ' · ' + (room.town?.districtByRoomId[room.id] ?? room.ruinedTown?.district);
     townRoom.append(option);
   }
   const town = townRooms[0]?.town;
@@ -381,7 +438,14 @@ function generate(): void {
         ...town.buildings.map((building) => building.shortLabel ?? building.kind),
         ...(town.modularPlan?.features.map((feature) => feature.kind) ?? []),
       ].join(', ')
-    : '';
+    : townRooms[0]?.ruinedTown
+      ? townRooms[0].ruinedTown.name +
+        ' · ' +
+        townRooms.length +
+        ' rooms · 0 civic residents · ' +
+        townRooms.reduce((count, room) => count + (room.ruins?.length ?? 0), 0) +
+        ' clearable sites'
+      : '';
   currentRoom = isTown ? (townRooms[0] ?? null) : generateSample();
   if (currentRoom) {
     let changed = 0;

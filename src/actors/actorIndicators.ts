@@ -1,12 +1,20 @@
 import type { Actor } from './actorTypes.js';
 import { lawEnforcementMode } from '../world/regionalLaw.js';
+import { actorIsHostileToPlayer } from './actorSpeech.js';
 
 type ActorIndicatorKind =
   | 'alert'
+  | 'aiming'
+  | 'casting'
+  | 'potion'
+  | 'shielded'
+  | 'chilled'
   | 'quest'
   | 'romance'
   | 'spouse'
   | 'hostile'
+  | 'surrendering'
+  | 'fleeing'
   | 'suspicious'
   | 'wounded'
   | 'faction';
@@ -20,11 +28,43 @@ export interface ActorIndicator {
 
 export function getActorIndicators(actor: Actor, max = 2): ActorIndicator[] {
   const indicators: ActorIndicator[] = [];
+  const kit = actor.combat?.specialization;
+  const living =
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'fleeing';
+  if (living && kit?.arcaneWindup?.kind === 'firebolt') {
+    indicators.push({ kind: 'casting', glyph: '✦', priority: 110, label: 'Casting firebolt' });
+  } else if (living && kit?.arcaneWindup?.kind === 'drink') {
+    indicators.push({ kind: 'potion', glyph: '♧', priority: 110, label: 'Drinking potion' });
+  }
+  if (living && (actor.combat?.chillTicks ?? 0) > 0) {
+    indicators.push({ kind: 'chilled', glyph: '❄', priority: 115, label: 'Frozen' });
+  } else if (living && kit?.potionEffect === 'shield' && (kit.potionTicks ?? 0) > 0) {
+    indicators.push({ kind: 'shielded', glyph: '◇', priority: 105, label: 'Shielded' });
+  }
+  const aim = actor.combat?.firearmWindup?.direction;
+  if (
+    aim &&
+    actor.health?.state !== 'dead' &&
+    actor.health?.state !== 'downed' &&
+    actor.hostility !== 'surrendering' &&
+    actor.hostility !== 'fleeing'
+  ) {
+    const glyph =
+      Math.abs(aim.x) >= Math.abs(aim.y) ? (aim.x >= 0 ? '→' : '←') : aim.y >= 0 ? '↓' : '↑';
+    indicators.push({ kind: 'aiming', glyph, priority: 110, label: 'Aiming' });
+  }
 
   const lawMode = actor.flags.regionalLawPlayerId
     ? lawEnforcementMode(Number(actor.flags.regionalLawResponseLevel ?? 0))
     : 'none';
-  if (actor.hostility === 'hostile' || actor.hostility === 'surrendering' || lawMode === 'combat') {
+  if (actor.hostility === 'surrendering' || actor.playerHostility?.state === 'surrendering') {
+    indicators.push({ kind: 'surrendering', glyph: '⚑', priority: 120, label: 'Surrendered' });
+  } else if (actor.hostility === 'fleeing' || actor.playerHostility?.state === 'fleeing') {
+    indicators.push({ kind: 'fleeing', glyph: '»', priority: 120, label: 'Retreating' });
+  } else if (actorIsHostileToPlayer(actor)) {
     indicators.push({ kind: 'hostile', glyph: '!', priority: 100, label: 'Hostile' });
   } else if (
     lawMode === 'fine' ||

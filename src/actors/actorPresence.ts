@@ -378,7 +378,14 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.currentRoomId &&
       actor.hostility !== 'dead' &&
       actor.health?.state !== 'dead' &&
-      actor.factionId,
+      actor.health?.state !== 'downed' &&
+      actor.hostility !== 'surrendering' &&
+      actor.hostility !== 'downed' &&
+      actor.playerHostility?.state !== 'surrendering' &&
+      !actor.flags.dead &&
+      !actor.flags.eaten &&
+      actor.presence?.materialized &&
+      actor.presence.roomId === actor.currentRoomId,
   );
 
   for (const actor of liveActors) {
@@ -389,13 +396,23 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.role !== 'duelist' &&
       actor.role !== 'guard' &&
       actor.role !== 'gateGuard' &&
-      !actor.combat?.armed &&
+      !(actor.flags.source === 'enemy' && actor.combat?.armed) &&
       actor.flags.raidDefender !== true
     ) {
       continue;
     }
     const actorFaction = actorPrimaryFaction(actor);
-    const target = liveActors.find((candidate) => {
+    if (
+      actor.hostility === 'fleeing' ||
+      actor.playerHostility?.state === 'fleeing' ||
+      (actor.playerHostility?.state === 'hostile' &&
+        actor.playerHostility.reason === 'witnessed-allied-violence' &&
+        actor.goal?.reason === 'hostile-player')
+    )
+      continue;
+    // Preserve a committed non-faction fight instead of stealing its target.
+    if (actor.goal?.kind === 'attackActor' && actor.goal.reason !== 'faction-conflict') continue;
+    const candidates = liveActors.filter((candidate) => {
       if (candidate.id === actor.id) return false;
       if (candidate.currentRoomId !== actor.currentRoomId) return false;
       const relation = relationBetweenFactions(actorFaction, actorPrimaryFaction(candidate));
@@ -411,9 +428,15 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       }
       return true;
     });
-    if (!target) {
-      continue;
-    }
+    const origin = actor.presence!.position;
+    const target =
+      candidates.find((candidate) => candidate.id === actor.goal?.targetActorId) ??
+      candidates.sort(
+        (a, b) =>
+          manhattanDistance(origin, a.presence!.position) -
+          manhattanDistance(origin, b.presence!.position),
+      )[0];
+    if (!target) continue;
     updates.push({
       actorId: actor.id,
       goal: {

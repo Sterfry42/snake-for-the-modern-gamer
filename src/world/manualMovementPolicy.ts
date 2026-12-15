@@ -9,13 +9,17 @@ export function getTownTurnBasedBounds(grid: Pick<GridConfig, 'cols' | 'rows'>):
 
 function boundsForPoints(points: readonly Vector2Like[]): Rect | undefined {
   if (!points.length) return undefined;
-  const xs = points.map((point) => point.x);
-  const ys = points.map((point) => point.y);
-  const left = Math.min(...xs);
-  const top = Math.min(...ys);
-  const width = Math.max(...xs) - left + 1;
-  const height = Math.max(...ys) - top + 1;
-  return { left, top, width, height };
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const { x, y } of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  return { left, top, width: right - left + 1, height: bottom - top + 1 };
 }
 
 /** Canonical movement region in room-local coordinates. Walls are excluded by the predicate. */
@@ -69,10 +73,25 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
             ? 'WETCKBPLDRZ'
             : '';
   if (!tags) return undefined;
-  const points = room.layout.flatMap((row, y) =>
-    [...row].flatMap((value, x) => (tags.includes(value) ? [{ x, y }] : [])),
-  );
-  return boundsForPoints(points);
+  // This runs on movement queries. Accumulate extrema directly instead of
+  // creating arrays and position objects for every tile on every query.
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (let y = 0; y < room.layout.length; y++) {
+    const row = room.layout[y]!;
+    for (let x = 0; x < row.length; x++) {
+      if (!tags.includes(row[x]!)) continue;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = y;
+    }
+  }
+  return Number.isFinite(left)
+    ? { left, top, width: right - left + 1, height: bottom - top + 1 }
+    : undefined;
 }
 
 /**

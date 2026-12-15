@@ -592,6 +592,7 @@ interface TintProfile {
 const SKY_EVENT_TINTS: Record<SkyEvent, TintProfile | null> = {
   none: null,
   bloodMoon: { color: 0x5a0b1a, baseAlpha: 0.18, alphaGain: 0.12, amount: 0.78 },
+  arcaneMoon: { color: 0x6444bd, baseAlpha: 0.16, alphaGain: 0.11, amount: 0.7 },
   eclipse: { color: 0x05070d, baseAlpha: 0.28, alphaGain: 0.12, amount: 0.86 },
   meteorShower: { color: 0x1d2748, baseAlpha: 0.1, alphaGain: 0.06, amount: 0.45 },
   aurora: { color: 0x2c5770, baseAlpha: 0.08, alphaGain: 0.08, amount: 0.5 },

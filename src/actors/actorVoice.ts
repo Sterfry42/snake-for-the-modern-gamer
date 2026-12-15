@@ -1,9 +1,15 @@
+import { npcGivenName } from '../npcs/npcNames.js';
 import type { Actor, ActorHostilityState, ActorPersonalityTag, ActorRole } from './actorTypes.js';
 import type { BiomeId } from '../world/biomes.js';
 import type { VillageArchetype } from '../world/village.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { LIVING_WORLD_VOICE } from './voice/voicePacks/livingWorldVoice.js';
-import { selectVoiceCandidate } from './voice/voiceSelection.js';
+import {
+  hasVoiceMemory,
+  selectDiverseVoice,
+  selectVoiceCandidate,
+  voiceTextKey,
+} from './voice/voiceSelection.js';
 import { applyActorVoiceStyle } from './voice/actorVoiceStyle.js';
 import type { ActorCivicContextTag, ActorCivicConversationContext } from './voice/voiceTypes.js';
 
@@ -26,15 +32,23 @@ export interface ActorVoiceContext {
   recentEvents: string[];
   civic?: ActorCivicConversationContext;
   villageArchetype?: VillageArchetype;
+  inTown?: boolean;
+  roomsVisited?: number;
   random?(): number;
 }
 
 interface ActorVoiceLine extends ActorVoiceLineResult {
   actorRoles?: ActorRole[];
+  species?: readonly Actor['species'][];
+  biomeIds?: readonly BiomeId[];
+  memorySources?: readonly Actor['memory'][number]['source'][];
+  worldEventTypes?: readonly string[];
+  activityKinds?: readonly NonNullable<Actor['activity']>['kind'][];
   villageArchetypes?: VillageArchetype[];
   personalityTags?: ActorPersonalityTag[];
   hostility?: ActorHostilityState[];
   memoryTags?: string[];
+  excludedMemoryTags?: string[];
   minimumFocus?: number;
   requiresSoul?: 'wound' | 'secret' | 'insecurity';
   requiresKingLore?: boolean;
@@ -47,6 +61,7 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     text: 'Those crops were not yours to take. We worked for them.',
     priority: 89,
     memoryTags: ['village-crop-theft'],
+    memorySources: ['witnessed', 'personal'],
     tags: ['memory', 'farm'],
     portraitId: 'villager-neutral',
   },
@@ -55,6 +70,7 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     text: 'I saw what happened in the fields. I hope you needed it more than we did.',
     priority: 89,
     memoryTags: ['village-crop-theft'],
+    memorySources: ['witnessed', 'personal'],
     tags: ['memory', 'farm'],
     portraitId: 'villager-neutral',
   },
@@ -162,8 +178,22 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     id: 'actor-hostile-warning',
     text: 'Back up. I am done making this a conversation.',
     priority: 120,
-    hostility: ['hostile', 'surrendering'],
+    hostility: ['hostile'],
     tags: ['combat', 'hostile'],
+  },
+  {
+    id: 'actor-reaction-surrendering',
+    text: 'Please. Enough.',
+    priority: 120,
+    hostility: ['surrendering'],
+    tags: ['combat', 'reaction'],
+  },
+  {
+    id: 'actor-reaction-fleeing',
+    text: 'Stay away from me!',
+    priority: 120,
+    hostility: ['fleeing', 'afraid'],
+    tags: ['combat', 'reaction'],
   },
   {
     id: 'actor-remembers-hunt-shopkeeper',
@@ -246,8 +276,9 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
   {
     id: 'actor-heard-nearby',
     text: 'I did not see it. I heard enough to know everyone will claim they saw it by supper.',
-    priority: 86,
+    priority: 76,
     memoryTags: ['heard'],
+    memorySources: ['heard'],
     tags: ['heard', 'memory'],
     portraitId: 'villager-neutral',
   },
@@ -261,10 +292,43 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     portraitId: 'guard-neutral',
   },
   {
+    id: 'actor-raid-gratitude-eaten',
+    text: 'You saved us. Thank you. I think I need a minute to process how you did it.',
+    priority: 125,
+    memoryTags: ['raid-player-ate-attackers'],
+    tags: ['memory', 'raid'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-raid-gratitude-eaten-alt',
+    text: 'The bandits are gone, and we owe you. Please tell me you are full.',
+    priority: 124,
+    memoryTags: ['raid-player-ate-attackers'],
+    tags: ['memory', 'raid'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-raid-gratitude-defended',
+    text: 'You stood with us when those bandits came. We will not forget it.',
+    priority: 125,
+    memoryTags: ['raid-player-defended'],
+    tags: ['memory', 'raid'],
+    portraitId: 'villager-neutral',
+  },
+  {
+    id: 'actor-remembers-defensive-eating',
+    text: 'You stopped that attacker. Thank you.',
+    priority: 112,
+    memoryTags: ['defensive-violence', 'eaten'],
+    memorySources: ['witnessed'],
+    tags: ['memory', 'raid'],
+  },
+  {
     id: 'actor-remembers-humanoid-eaten',
     text: 'People are not food. The fact that I had to say that has changed the room.',
     priority: 110,
-    memoryTags: ['humanoid', 'eaten'],
+    memoryTags: ['eaten'],
+    excludedMemoryTags: ['defensive-violence', 'raid', 'hostile-kill'],
     tags: ['memory', 'fear'],
     portraitId: 'villager-old-neutral',
   },
@@ -369,9 +433,24 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
     (entry): ActorVoiceLine => ({
       id: entry.id,
       text: entry.text,
-      priority: entry.tags.includes('guard') ? 48 : entry.roles || entry.villageArchetypes ? 10 : 1,
+      priority:
+        entry.worldEventTypes || entry.memoryTags
+          ? entry.priority
+          : entry.tags.includes('contextual')
+            ? 48
+            : entry.tags.includes('guard')
+              ? 48
+              : entry.roles || entry.villageArchetypes || entry.activityKinds
+                ? 10
+                : 1,
       tags: entry.tags,
       actorRoles: entry.roles,
+      species: entry.species,
+      biomeIds: entry.biomeIds,
+      activityKinds: entry.activityKinds,
+      memoryTags: entry.memoryTags,
+      memorySources: entry.memorySources,
+      worldEventTypes: entry.worldEventTypes,
       personalityTags: entry.personalityTags,
       villageArchetypes: entry.villageArchetypes,
       portraitId: entry.tags.includes('guard')
@@ -383,6 +462,18 @@ const ACTOR_VOICE_LINES: readonly ActorVoiceLine[] = [
   ),
 ];
 
+const ACTOR_VOICE_BY_ID = new Map(ACTOR_VOICE_LINES.map((line) => [line.id, line]));
+
+function actorVoiceGroup(line: ActorVoiceLine): string {
+  if (line.tags?.includes('memory')) return 'memory';
+  if (line.activityKinds) return 'activity';
+  if (line.tags?.includes('folklore') || line.tags?.includes('king')) return 'lore';
+  if (line.tags?.includes('civic')) return 'civic';
+  if (line.villageArchetypes || line.biomeIds) return 'location';
+  if (line.actorRoles) return 'identity';
+  return line.personalityTags ? 'personality' : 'everyday';
+}
+
 export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLineResult {
   const valid = ACTOR_VOICE_LINES.filter((line) => isActorLineValid(line, context));
   const fallback =
@@ -392,13 +483,73 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
   }
   const lastId = context.flags[`actor.voice.last.${context.actor.id}`];
   const random = context.random ?? Math.random;
-  const selected =
-    selectVoiceCandidate(valid, {
-      key: (line) => line.id,
-      score: (line) => line.priority + moodPriorityBonus(line, context),
-      recent: typeof lastId === 'string' ? [lastId] : [],
+  const history = (key: string): string[] => {
+    const ids = context.flags[key];
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  };
+  const actorHistory = history(`actor.voice.recent.${context.actor.id}`);
+  const recent = [...actorHistory, ...(typeof lastId === 'string' ? [lastId] : [])];
+  const global = [
+    ...history('actor.voice.globalRecent'),
+    ...history('actor.conversation.globalRecent'),
+  ];
+  const textKeys = (ids: readonly string[]): string[] =>
+    ids.flatMap((id) => {
+      const line = ACTOR_VOICE_BY_ID.get(id);
+      return line ? [voiceTextKey(line.text)] : [];
+    });
+  const sharedText = [...history('actor.voice.sharedRecentText'), ...textKeys(global)];
+  const key = (line: ActorVoiceLine) =>
+    voiceTextKey(i18n.getActorVoice(line.id, 'line') ?? line.text);
+  const score = (line: ActorVoiceLine) => line.priority + moodPriorityBonus(line, context);
+  const hostile = valid.filter((line) =>
+    line.hostility?.includes(context.actor.hostility ?? 'neutral'),
+  );
+  const urgent = valid.filter((line) => line.priority >= 85 && !recent.includes(line.id));
+  const ranked = (choices: readonly ActorVoiceLine[]) =>
+    selectVoiceCandidate(choices, {
+      key,
+      score,
+      recent: textKeys(recent),
+      globalRecent: sharedText,
+      nearTop: 6,
+      expandFreshBy: 12,
       random,
-    }) ?? fallback;
+    });
+  const royal = valid.find((line) => line.id === 'actor-secret-royal');
+  const guardLore = valid.find((line) => line.id === 'actor-guard-king');
+  let selected: ActorVoiceLine | undefined;
+  if (hostile.length > 0) {
+    selected = ranked(hostile);
+  } else if (urgent.length > 0) {
+    selected = ranked(urgent);
+  } else if (royal && actorHistory.length === 0 && !global.includes(royal.id)) {
+    // The first telling is deliberately variable within one authored line.
+    selected = royal;
+  } else if (guardLore && recent.length === 0 && !global.includes(guardLore.id)) {
+    selected = guardLore;
+  } else {
+    const contextual = valid.filter(
+      (line) =>
+        (line.activityKinds || line.biomeIds || line.villageArchetypes || line.personalityTags) &&
+        !recent.includes(line.id) &&
+        !sharedText.includes(key(line)),
+    );
+    selected = contextual.length && random() < 0.65 ? ranked(contextual) : undefined;
+    selected ??= selectDiverseVoice(valid, {
+      group: actorVoiceGroup,
+      text: (line) => i18n.getActorVoice(line.id, 'line') ?? line.text,
+      score,
+      recent: textKeys(recent),
+      globalRecent: sharedText,
+      recentGroups: recent.flatMap((id) => {
+        const line = ACTOR_VOICE_BY_ID.get(id);
+        return line ? [actorVoiceGroup(line)] : [];
+      }),
+      random,
+    });
+  }
+  selected ??= fallback;
   const translated = i18n.getActorVoice(selected.id, 'line');
   const text = fillActorVoiceSlots(translated ?? selected.text, context);
   return {
@@ -414,6 +565,10 @@ export function selectActorVoiceLine(context: ActorVoiceContext): ActorVoiceLine
 
 function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boolean {
   const { actor } = context;
+  if (!context.inTown && !context.civic && /\b(?:this|our|the) town\b/i.test(line.text))
+    return false;
+  if (line.species && !line.species.includes(actor.species)) return false;
+  if (line.biomeIds && !line.biomeIds.includes(context.biomeId)) return false;
   if (
     line.villageArchetypes &&
     (!context.villageArchetype || !line.villageArchetypes.includes(context.villageArchetype))
@@ -431,9 +586,10 @@ function isActorLineValid(line: ActorVoiceLine, context: ActorVoiceContext): boo
   ) {
     return false;
   }
+  if (!hasVoiceMemory(actor.memory, line, context.roomsVisited)) return false;
   if (
-    line.memoryTags &&
-    !actor.memory.some((memory) => line.memoryTags?.some((tag) => memory.tags.includes(tag)))
+    line.activityKinds &&
+    (!actor.activity || !line.activityKinds.includes(actor.activity.kind))
   ) {
     return false;
   }
@@ -609,7 +765,7 @@ function fillActorVoiceSlots(text: string, context: ActorVoiceContext): string {
   const kingLore = rollKingLoreNouns(random);
   return text
     .split('{{name}}')
-    .join(context.actor.displayName)
+    .join(npcGivenName(context.actor.displayName))
     .split('{{town}}')
     .join(context.civic?.townName ?? 'town')
     .split('{{mayor}}')

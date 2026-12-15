@@ -18,6 +18,9 @@ import { isSolidTile } from '../world/tiles.js';
 import { getSafeZoneRules } from '../world/safeZones.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { physicalRoomNeighbor, roomTileToWorld } from '../world/roomTileMovement.js';
+import { reciprocalPortal, resolveTraversalArrival } from '../world/traversalArrival.js';
+import { connectionAt, type PortalReturn } from '../world/roomConnections.js';
 
 export interface SnakeStepOutcome {
   status: 'alive' | 'dead';
@@ -32,6 +35,7 @@ export interface SnakeStepOutcome {
     | 'predator-collision';
   appleEaten?: boolean;
   traversal?: 'blocked' | 'transitioned';
+  portalReturn?: PortalReturn;
 }
 
 export interface SnakeStepDependencies {
@@ -40,6 +44,7 @@ export interface SnakeStepDependencies {
   prepareRoomForCollision?: (roomId: string) => void;
   isSolidCell?: (room: RoomSnapshot, x: number, y: number) => boolean;
   isTraversalBoundary?: (room: RoomSnapshot, x: number, y: number) => boolean;
+  isArrivalOccupied?: (room: RoomSnapshot, position: Vector2Like) => boolean;
   resolveTraversal?: (room: RoomSnapshot, x: number, y: number) => SnakeStepOutcome['traversal'];
   getBossManager(): BossManager;
   skipSelfCollision?: boolean;
@@ -407,28 +412,69 @@ export class SnakeState {
         localHeadX >= this.grid.cols ||
         localHeadY >= this.grid.rows
       ) {
-        this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
-        return { status: 'dead', reason: 'wall' };
+        const dx = Math.floor(localHeadX / this.grid.cols);
+        const dy = Math.floor(localHeadY / this.grid.rows);
+        const next = physicalRoomNeighbor(this.roomId, dx, dy);
+        if (!next) {
+          this.markDeathPosition(head, this.roomId, { x: localHeadX, y: localHeadY }, '#');
+          return { status: 'dead', reason: 'wall' };
+        }
+        localHeadX -= dx * this.grid.cols;
+        localHeadY -= dy * this.grid.rows;
+        head = { x: localHeadX, y: localHeadY };
+        this.roomId = next;
+        roomChanged = true;
+        portalTransition = true;
       }
     }
     // A failed entrance must never commit a head or tail movement.
-    const traversal = deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
+    const traversal = portalTransition
+      ? undefined
+      : deps.resolveTraversal?.(currentRoom, localHeadX, localHeadY);
     if (traversal) {
       if (traversal === 'blocked') this.commitQueuedDirectionWithoutMoving();
       return { status: 'alive', appleEaten: false, traversal };
     }
-    const portal = currentRoom.layer
-      ? undefined
-      : currentRoom.portals.find((p) => p.x === localHeadX && p.y === localHeadY);
-    if (portal) {
-      const [, , destZ = 0] = this.parseRoomCoordinates(portal.destRoomId);
-      const destinationOrigin = this.getRoomWorldOrigin(portal.destRoomId);
-      head = {
-        x: destinationOrigin.x + portal.destX,
-        y: destinationOrigin.y + portal.destY,
-      };
-      verticalRoomChanged = destZ !== roomZ;
-      this.roomId = portal.destRoomId;
+    const portal =
+      currentRoom.layer || portalTransition
+        ? undefined
+        : connectionAt(currentRoom, { x: localHeadX, y: localHeadY }, 'portal');
+    if (portal?.kind === 'portal') {
+      const sourceAddress = parseCoordinateRoomId(this.roomId);
+      const destinationAddress = parseCoordinateRoomId(portal.destinationRoomId);
+      verticalRoomChanged = Boolean(
+        sourceAddress && destinationAddress && sourceAddress.z !== destinationAddress.z,
+      );
+      const destination = deps.getRoom(portal.destinationRoomId);
+      deps.prepareRoomForCollision?.(destination.id);
+      const desired = portal.arrival;
+      const canClearTerrain = (position: Vector2Like) =>
+        verticalRoomChanged &&
+        Math.abs(position.x - desired.x) <= 1 &&
+        Math.abs(position.y - desired.y) <= 1 &&
+        destination.layout[position.y]?.[position.x] === '#';
+      const arrival = resolveTraversalArrival({
+        room: destination,
+        position: desired,
+        direction: this.direction,
+        returnConnection: reciprocalPortal(destination, currentRoom.id, desired),
+        radius: 2,
+        allowConnectionLanding: verticalRoomChanged,
+        canClearTerrain,
+        isBlocked: (position) =>
+          Boolean(deps.isArrivalOccupied?.(destination, position)) ||
+          (!canClearTerrain(position) &&
+            Boolean(deps.isSolidCell?.(destination, position.x, position.y))),
+      });
+      if (!arrival) {
+        this.commitQueuedDirectionWithoutMoving();
+        return { status: 'alive', appleEaten: false, traversal: 'blocked' };
+      }
+      head = roomTileToWorld(destination.id, arrival.position, this.grid);
+      this.direction = arrival.direction;
+      this.nextDirection = arrival.direction;
+      this.bufferedDirection = null;
+      this.roomId = portal.destinationRoomId;
       roomChanged = true;
       portalTransition = true;
     }
@@ -437,6 +483,7 @@ export class SnakeState {
     const newRoomX = Math.floor(head.x / this.grid.cols);
     const newRoomY = Math.floor(head.y / this.grid.rows);
     if (
+      !portalTransition &&
       !currentRoom.cave &&
       !currentRoom.layer &&
       coordinateRoom &&
@@ -447,7 +494,7 @@ export class SnakeState {
     }
 
     if (roomChanged) {
-      deps.ensureApple(this.roomId, this.body, this.scoreValue);
+      deps.ensureApple(this.roomId, portalTransition ? [head] : this.body, this.scoreValue);
       deps.prepareRoomForCollision?.(this.roomId);
     }
 
@@ -529,11 +576,16 @@ export class SnakeState {
     );
     const bodyForSelfCollision = appleEaten ? this.body : this.getBodyWithoutMovingTail();
     const koiFlowActive = this.isKoiFlowActive();
-    const selfCollisionIndex = verticalRoomChanged
-      ? -1
-      : deps.skipSelfCollision
+    // Portal arrivals replace the old-room body below. Identical local
+    // coordinates in different chambers are not a self-collision.
+    const selfCollisionIndex =
+      verticalRoomChanged || portalTransition
         ? -1
-        : bodyForSelfCollision.findIndex((segment) => segment.x === head.x && segment.y === head.y);
+        : deps.skipSelfCollision
+          ? -1
+          : bodyForSelfCollision.findIndex(
+              (segment) => segment.x === head.x && segment.y === head.y,
+            );
     if (selfCollisionIndex !== -1 && !koiFlowActive) {
       if (canPhaseThroughBody(this.flags)) {
         // Immortal and invulnerability states phase through the body instead of slicing or dying.
@@ -636,7 +688,23 @@ export class SnakeState {
       this.flags['traversal.exitDirectionLockTicks'] = exitDirectionLockTicks - 1;
     }
 
-    return { status: 'alive', appleEaten };
+    const sourceHead = previousSnapshot.body[0];
+    const portalReturn =
+      portal?.kind === 'portal' && sourceHead && previousSnapshot.roomId !== this.roomId
+        ? {
+            sourceRoomId: previousSnapshot.roomId,
+            destinationRoomId: this.roomId,
+            position: {
+              x: sourceHead.x - roomX * this.grid.cols,
+              y: sourceHead.y - roomY * this.grid.rows,
+            },
+            direction: {
+              x: sourceHead.x - roomX * this.grid.cols - portal.from.x,
+              y: sourceHead.y - roomY * this.grid.rows - portal.from.y,
+            },
+          }
+        : undefined;
+    return { status: 'alive', appleEaten, portalReturn };
   }
 
   private markDeathPosition(
@@ -739,6 +807,7 @@ export class SnakeState {
     this.nextDirection = { ...direction };
     this.bufferedDirection = null;
     this.flags['internal.currentHead'] = { ...world };
+    delete this.flags['internal.lastRemovedTail'];
   }
 
   private resolveSelfCollision(head: Vector2Like): boolean {
@@ -832,7 +901,7 @@ export class SnakeState {
         if (x < 0 || y < 0 || x >= this.grid.cols || y >= this.grid.rows) {
           continue;
         }
-        this.clearWallTile(room, x, y);
+        if (room.layout[y]?.[x] === '#') this.clearWallTile(room, x, y);
       }
     }
   }
@@ -850,11 +919,7 @@ export class SnakeState {
   }
 
   private getRoomWorldOrigin(roomId: string): Vector2Like {
-    const [roomX, roomY] = this.parseRoomCoordinates(roomId);
-    return {
-      x: roomX * this.grid.cols,
-      y: roomY * this.grid.rows,
-    };
+    return roomTileToWorld(roomId, { x: 0, y: 0 }, this.grid);
   }
 
   private repairInvalidBodyPosition(): void {

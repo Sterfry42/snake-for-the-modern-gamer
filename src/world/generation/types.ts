@@ -81,6 +81,8 @@ export interface RoomGenerationContext {
   village?: RoomSnapshot['village'];
   goblinCamp?: RoomSnapshot['goblinCamp'];
   town?: RoomSnapshot['town'];
+  ruins?: RoomSnapshot['ruins'];
+  ruinDecorations?: RoomSnapshot['ruinDecorations'];
   layerEntrances?: RoomSnapshot['layerEntrances'];
   townPerimeter?: RoomSnapshot['townPerimeter'];
   snakeMcDonalds?: RoomSnapshot['snakeMcDonalds'];

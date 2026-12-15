@@ -1,4 +1,4 @@
-import type { RandomGenerator } from '../core/rng.js';
+import { createRng, type RandomGenerator } from '../core/rng.js';
 
 export type NpcNameArchetype =
   | 'resident'
@@ -62,6 +62,16 @@ export const HUMAN_RESIDENT_NAMES = [
   'Silas Weather',
   'Nora Kettle',
   'Ember Vale',
+  'Harold Turnip',
+  'Susan Smalltalk',
+  'Dennis',
+  'Patricia Puddle',
+  'Gertie Moth',
+  'Walter Weather',
+  'Mabel Mail',
+  'Kevin',
+  'Eunice Kettle',
+  'Morris Noakes',
 ] as const;
 
 export const GUARD_NAMES = [
@@ -85,6 +95,14 @@ export const GUARD_NAMES = [
   'Old Noll',
   'Captain Sera',
   'Tess Red-Sash',
+  'Officer Banks',
+  'Bert Barricade',
+  'Sergeant Stop',
+  'Mabel Citation',
+  'Connie Stable',
+  'Dora Checkpoint',
+  'Ned Notice',
+  'Ivy Fine',
 ] as const;
 
 export const MERCHANT_NAMES = [
@@ -108,6 +126,16 @@ export const MERCHANT_NAMES = [
   'Dovie Basket',
   'Sable Bloom',
   'Elian Stock',
+  'Mabel Markdown',
+  'Shelly Shelf',
+  'Ronald Refund',
+  'Penny Pricecheck',
+  'Barry Bargain',
+  'Tammy Till',
+  'Debbie Debit',
+  'Clara Clearance',
+  'Vernon Voucher',
+  'Cash Register',
 ] as const;
 
 export const SCRIBE_NAMES = [
@@ -126,6 +154,11 @@ export const SCRIBE_NAMES = [
   'Aster Copy',
   'Hale Minute',
   'Rina Record',
+  'Dot Comma',
+  'Mona Margin',
+  'Perry Paragraph',
+  'Alma Appendix',
+  'Colin Carboncopy',
 ] as const;
 
 export const THIEF_NAMES = [
@@ -149,6 +182,11 @@ export const THIEF_NAMES = [
   'Nix the Kindly',
   'Doorless Vell',
   'Saffron Lie',
+  'Little Alibi',
+  'Pocket Pat',
+  'Someone Else',
+  'Left-Hand Len',
+  'Dennis the Innocent',
 ] as const;
 
 export const GOBLIN_NAMES = [
@@ -177,6 +215,16 @@ export const GOBLIN_NAMES = [
   'Little Audit',
   'Pox Initial',
   'Needle Bill',
+  'Glim Fineprint',
+  'Grubble Interest',
+  'Nib Rebate',
+  'Grunk Deductible',
+  'Claus Clause',
+  'Receiptus',
+  'Bix the Solvent',
+  'Murk Smallprint',
+  'Grit Escrow',
+  'Pip Audit',
 ] as const;
 
 export const MYSTIC_NAMES = [
@@ -196,6 +244,12 @@ export const MYSTIC_NAMES = [
   'Brother Pale',
   'Candle Vey',
   'Lumen Pike',
+  'Gerald the Adequate',
+  'Mortimer the Unlicensed',
+  'The Magnificent Craig',
+  'Archibald the Unwise',
+  'Sister Wasabi',
+  'Brother Lumen',
 ] as const;
 
 export const WANDERER_NAMES = [
@@ -214,6 +268,29 @@ export const WANDERER_NAMES = [
   'Joss Without Rain',
   'Sable Knife',
   'Nessa Farroad',
+  'Eddie Everywhere',
+  'Marta Wrong-Turn',
+  'Roadside Ron',
+  'Daria Detour',
+  'Nobody in Particular',
+] as const;
+
+export const MOLEMAN_FOREMAN_NAMES = [
+  'Foreman Grub',
+  'Foreman Nib',
+  'Foreman Toma',
+  'Foreman Rusk',
+  'Foreman Peb',
+  'Foreman Dugg',
+  'Foreman Clod',
+  'Foreman Burrowby',
+  'Foreman Gravel',
+  'Foreman Shovelton',
+  'Foreman Ernest Earth',
+  'Foreman Mudd',
+  'Foreman Deepwell',
+  'Foreman Pickett',
+  'Foreman Drilbert',
 ] as const;
 
 export const NPC_NAME_POOLS: Record<NpcNameArchetype, readonly string[]> = {
@@ -247,4 +324,35 @@ export function inferNpcNameArchetype(name: string): NpcNameArchetype {
   if (/miko|shrine|aurex|belisar|cyrene|saint|sister|brother|lumen/.test(lowered)) return 'mystic';
   if (/wanderer|fisher|freak|road|farroad/.test(lowered)) return 'wanderer';
   return 'resident';
+}
+
+/** A role suffix is a display title, not part of the speaker's given name. */
+export function npcGivenName(displayName: string): string {
+  return (
+    displayName
+      .replace(
+        /\s+the\s+(?:hunter|fisherman|fisher|trapper|guard|gate guard|shopkeeper|merchant|wizard|alchemist|potion maker|farmer|scribe|bartender|innkeeper|cook|miner|foreman|card dealer|mapper|trainer|blacksmith|butcher|thief|bandit|resident|villager|wanderer)$/i,
+        '',
+      )
+      .trim() || displayName
+  );
+}
+
+/** Stable migration for generated party labels, never authored personal names. */
+export function persistentPartyName(id: string, name: string): string {
+  const match = /^(Goblin )?(Bandit|Approaching Raider|Patrol Guard|Hunter|Angler) \d+$/i.exec(
+    name,
+  );
+  if (!match) return name;
+  const role = match[2]?.toLowerCase();
+  return pickNpcName(
+    match[1]
+      ? 'goblin'
+      : role === 'bandit' || role === 'approaching raider'
+        ? 'thief'
+        : role === 'patrol guard'
+          ? 'guard'
+          : 'resident',
+    createRng(id),
+  );
 }

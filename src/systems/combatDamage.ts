@@ -4,6 +4,8 @@ import type { Vector2Like } from '../core/math.js';
 export interface CombatTarget {
   kind: 'enemy' | 'boss' | 'animal' | 'vehicle';
   id: string;
+  /** Persistent actor for an attackable humanoid whose combat body is not yet materialized. */
+  actorId?: string;
   roomId: string;
   position: Vector2Like;
 }

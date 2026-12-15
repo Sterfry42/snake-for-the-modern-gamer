@@ -26,7 +26,11 @@ export function isViewportNpc(actor: Actor): boolean {
     actor.hostility !== 'dead' &&
     !actor.flags.dead &&
     !actor.flags.eaten &&
-    !['enemy', 'animal', 'boss', 'follower', 'summon'].includes(actor.kind),
+    (!['enemy', 'animal', 'boss', 'follower', 'summon'].includes(actor.kind) ||
+      (actor.kind === 'enemy' &&
+        ['human', 'goblin', 'moleman'].includes(actor.species) &&
+        actor.playerHostility !== undefined &&
+        actor.playerHostility.state !== 'hostile')),
   );
 }
 
@@ -86,7 +90,9 @@ export interface ClientRoomSnapshot {
   farm?: readonly import('../farming/farmingTypes.js').FarmCell[];
   caveEntrances?: unknown[];
   layerEntrances?: unknown[];
+  /** Primary apple for compatibility with single-apple consumers. */
   apples?: AppleSnapshot | null;
+  appleSnapshots?: readonly AppleSnapshot[];
   enemies?: readonly EnemyInstance[];
   followers?: readonly EnemyInstance[];
   bosses?: readonly Boss[];

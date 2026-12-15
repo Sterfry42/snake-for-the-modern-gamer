@@ -6,11 +6,12 @@ import {
   CARDINAL_DIRECTIONS,
   manhattanDistance,
   stableStringHashPositive,
+  vectorKey,
   type Vector2Like,
 } from '../core/math.js';
 import { findActorGridPath } from '../actors/actorNavigation.js';
 import { encounterSightRadius, trackActorTarget } from '../actors/actorPerception.js';
-import { isCaveRoomId } from '../caves/caveGenerator.js';
+import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type { RandomGenerator } from '../core/rng.js';
 import { colorToCss } from '../ui/colorUtils.js';
 import type { RoomSnapshot } from '../world/types.js';
@@ -27,6 +28,7 @@ import {
   firearmDirections,
   firearmFlight,
   getAdvancedFirearm,
+  npcFirearmHeading,
   type FirearmDefinition,
 } from './firearmCatalog.js';
 
@@ -34,6 +36,10 @@ export interface EnemyInstance {
   id: string;
   actorId?: string;
   visualIdentity?: ActorVisualIdentity;
+  /** Player-relative presentation only; Actor remains the disposition authority. */
+  hostileToPlayer?: boolean;
+  /** Render and interact through the Actor presentation, not a second Enemy sprite. */
+  presentAsActor?: boolean;
   roomId: string;
   position: Vector2Like;
   body?: Vector2Like[];
@@ -193,7 +199,7 @@ interface EnemyStepResult {
 }
 
 function localToGlobal(roomId: string, position: Vector2Like, grid: GridConfig): Vector2Like {
-  if (isCaveRoomId(roomId)) {
+  if (!parseCoordinateRoomId(roomId)) {
     return { ...position };
   }
   const [roomX, roomY] = roomId.split(',').map(Number);
@@ -204,7 +210,7 @@ function localToGlobal(roomId: string, position: Vector2Like, grid: GridConfig):
 }
 
 function globalToLocal(roomId: string, position: Vector2Like, grid: GridConfig): Vector2Like {
-  if (isCaveRoomId(roomId)) {
+  if (!parseCoordinateRoomId(roomId)) {
     return { ...position };
   }
   const [roomX, roomY] = roomId.split(',').map(Number);
@@ -268,6 +274,7 @@ export class EnemyManager {
     if (roomId === '0,-1,0') {
       return;
     }
+    if (this.ensureRuinOccupants(roomId, room, occupied)) return;
     if (room.village || room.town || room.townPerimeter) {
       return;
     }
@@ -331,6 +338,102 @@ export class EnemyManager {
     this.enemies.set(roomId, [enemy]);
   }
 
+  /** Authored ruin encounters use the same combat and Actor identity paths as bandits. */
+  ensureRuinOccupants(
+    roomId: string,
+    room: RoomSnapshot,
+    occupied: readonly Vector2Like[],
+  ): boolean {
+    const tower = room.ruins?.find(
+      (site) => site.kind === 'wizardTower' && site.condition !== 'cleared',
+    );
+    const town = room.ruinedTown;
+    const towerFight = room.wizardTower?.floor === 3 || (!!tower && !room.wizardTower);
+    if (!tower && !town && !room.wizardTower) return false;
+    if (room.ruinEncounterInitialized) return true;
+    if (room.wizardTower?.defeated) {
+      room.ruinEncounterInitialized = true;
+      return true;
+    }
+    const occupiedByBandits =
+      town?.role === 'inside' &&
+      town.occupation === 'bandits' &&
+      (town.district === 'townCenter' || stableStringHashPositive(roomId + town.id) % 100 < 45);
+    if (!towerFight && !occupiedByBandits) {
+      room.ruinEncounterInitialized = true;
+      return true;
+    }
+    const existing = this.enemies.get(roomId) ?? [];
+    const prefix = `ruin-${towerFight ? 'wizard' : 'bandit'}:${roomId}:`;
+    // A restored enemy snapshot may precede the room's initialization marker.
+    // Do not introduce duplicate enemy/Actor identities in that case.
+    if (existing.some((enemy) => enemy.id.startsWith(prefix))) {
+      room.ruinEncounterInitialized = true;
+      return true;
+    }
+    const occupiedLocals = this.toLocalOccupied(roomId, occupied);
+    const candidates = this.collectDryEnemyCandidates(room, [
+      ...occupiedLocals,
+      ...existing.flatMap((enemy) => (enemy.body?.length ? enemy.body : [enemy.position])),
+    ]).filter(({ x, y }) => {
+      if (x < 4 || y < 4 || x >= this.grid.cols - 4 || y >= this.grid.rows - 4) return false;
+      if (!towerFight) return room.ruinDecorations?.[`${x},${y}`]?.floor === 'road';
+      if (!tower)
+        return room.ruinDecorations?.[`${x},${y}`]?.floor === 'arcane' && y < this.grid.rows - 7;
+      return (
+        x > tower.bounds.left + 1 &&
+        y > tower.bounds.top + 1 &&
+        x < tower.bounds.left + tower.bounds.width - 2 &&
+        y < tower.bounds.top + tower.bounds.height - 2
+      );
+    });
+    if (!candidates.length) return true;
+    const key = tower?.id ?? town?.id ?? roomId;
+    const center = tower
+      ? {
+          x: tower.bounds.left + Math.floor(tower.bounds.width / 2),
+          y: tower.bounds.top + Math.floor(tower.bounds.height / 2),
+        }
+      : { x: Math.floor(this.grid.cols / 2), y: Math.floor(this.grid.rows / 2) };
+    const ranked = candidates
+      .map((position) => ({
+        position,
+        score: towerFight
+          ? manhattanDistance(position, center)
+          : stableStringHashPositive(`${key}:${position.x},${position.y}`),
+      }))
+      .sort((a, b) => a.score - b.score);
+    const count = towerFight ? 1 : Math.min(2, ranked.length);
+    for (let index = 0; index < count; index += 1) {
+      const id = prefix + index;
+      const hearts = towerFight ? 5 : 2;
+      existing.push({
+        id,
+        actorId: `enemy:${roomId}:${id}`,
+        roomId,
+        position: ranked[index]!.position,
+        fireCooldown: 5,
+        moveCooldown: 3,
+        aimDirection: { x: 0, y: 1 },
+        flashTicks: 0,
+        encounterKind: 'enemy',
+        name: towerFight ? 'Evil Wizard' : 'Bandit',
+        currentHearts: hearts,
+        maxHearts: hearts,
+        ...(towerFight
+          ? {
+              arcaneRole: 'wizard' as const,
+              arcaneTome: true,
+              carriedPotion: 'potion-shield' as const,
+            }
+          : {}),
+      });
+    }
+    this.enemies.set(roomId, existing);
+    room.ruinEncounterInitialized = true;
+    return true;
+  }
+
   spawnRivalSnake(
     roomId: string,
     room: RoomSnapshot,
@@ -371,6 +474,7 @@ export class EnemyManager {
     occupiedLocals: readonly Vector2Like[],
   ): Vector2Like[] {
     const candidates: Vector2Like[] = [];
+    const occupiedKeys = new Set(occupiedLocals.map(vectorKey));
     for (let y = 0; y < this.grid.rows; y++) {
       for (let x = 0; x < this.grid.cols; x++) {
         if (!this.isDryEnemyTile(room.layout[y]?.[x])) continue;
@@ -378,7 +482,7 @@ export class EnemyManager {
         if (room.treasure && room.treasure.x === x && room.treasure.y === y) continue;
         if (room.powerup && room.powerup.x === x && room.powerup.y === y) continue;
         if (room.questGiver && room.questGiver.x === x && room.questGiver.y === y) continue;
-        if (occupiedLocals.some((segment) => segment.x === x && segment.y === y)) continue;
+        if (occupiedKeys.has(vectorKey({ x, y }))) continue;
         candidates.push({ x, y });
       }
     }
@@ -502,7 +606,7 @@ export class EnemyManager {
     const existing = (this.enemies.get(roomId) ?? []).find((enemy) => enemy.id === id);
     if (existing) {
       existing.actorId = actorId ?? existing.actorId;
-      existing.position = { ...position };
+      existing.name = name;
       existing.currentHearts = Math.min(
         existing.currentHearts ?? currentHearts,
         Math.max(1, currentHearts),
@@ -1367,7 +1471,11 @@ export class EnemyManager {
     return { bulletHits: 0, meleeHits, hitStyle: meleeHitStyle };
   }
 
-  consumeEnemyAt(roomId: string, head: Vector2Like): { eaten: boolean; enemy?: EnemyInstance } {
+  consumeEnemyAt(
+    roomId: string,
+    head: Vector2Like,
+    canConsume: (enemy: EnemyInstance) => boolean = () => true,
+  ): { eaten: boolean; enemy?: EnemyInstance } {
     const enemies = this.enemies.get(roomId) ?? [];
     if (enemies.length === 0) {
       return { eaten: false };
@@ -1375,9 +1483,13 @@ export class EnemyManager {
 
     const headLocal = globalToLocal(roomId, head, this.grid);
     const target = enemies.find(
-      (enemy) => enemy.position.x === headLocal.x && enemy.position.y === headLocal.y,
+      (enemy) =>
+        enemy.position.x === headLocal.x &&
+        enemy.position.y === headLocal.y &&
+        canEatEnemyKind(enemy.encounterKind) &&
+        canConsume(enemy),
     );
-    if (!target || !canEatEnemyKind(target.encounterKind)) {
+    if (!target) {
       return { eaten: false };
     }
     const remaining = enemies.filter((enemy) => enemy.id !== target.id);
@@ -1451,7 +1563,11 @@ export class EnemyManager {
     return this.getHarmfulOccupantAt(roomId, worldPosition) !== null;
   }
 
-  getHarmfulOccupantAt(roomId: string, worldPosition: Vector2Like): EnemyInstance | null {
+  getHarmfulOccupantAt(
+    roomId: string,
+    worldPosition: Vector2Like,
+    isHarmful: (enemy: EnemyInstance) => boolean = () => true,
+  ): EnemyInstance | null {
     const local = globalToLocal(roomId, worldPosition, this.grid);
     return (
       (this.enemies.get(roomId) ?? []).find(
@@ -1460,7 +1576,8 @@ export class EnemyManager {
           enemy.position.y === local.y &&
           enemy.encounterKind !== 'enemy' &&
           enemy.encounterKind !== 'rival-snake' &&
-          enemy.encounterKind !== 'roaming-snake', // Not a talkable NPC
+          enemy.encounterKind !== 'roaming-snake' &&
+          isHarmful(enemy),
       ) ?? null
     );
   }
@@ -1518,6 +1635,28 @@ export class EnemyManager {
       style: 'npc-hostile',
       ...(sourceActorId ? { actorShot: { sourceActorId } } : {}),
     });
+  }
+
+  /** Classic grid firebolts retain the same source attribution as other Actor projectiles. */
+  fireActorMagicProjectile(
+    roomId: string,
+    origin: Vector2Like,
+    direction: Vector2Like,
+    sourceActorId: string,
+    targetActorId?: string,
+  ): void {
+    const bullets = this.bullets.get(roomId) ?? [];
+    bullets.push({
+      id: `bullet-${this.idCounter++}`,
+      roomId,
+      position: { ...origin },
+      direction: { ...direction },
+      owner: 'enemy',
+      style: 'npc-hostile',
+      magic: 'firebolt',
+      actorShot: { sourceActorId, targetActorId },
+    });
+    this.bullets.set(roomId, bullets);
   }
 
   fireActorProjectile(
@@ -1717,7 +1856,7 @@ export class EnemyManager {
     if (!duelist || duelist.currentHearts === undefined || duelist.maxHearts === undefined) {
       return null;
     }
-    const [roomX, roomY] = isCaveRoomId(roomId) ? [0, 0] : roomId.split(',').map(Number);
+    const [roomX, roomY] = !parseCoordinateRoomId(roomId) ? [0, 0] : roomId.split(',').map(Number);
     return {
       id: duelist.id,
       name: duelist.name ?? 'Nameless Horror',
@@ -1748,18 +1887,8 @@ export class EnemyManager {
     target: Vector2Like,
     room: RoomSnapshot,
   ): Vector2Like | undefined {
-    const delta = { x: target.x - from.x, y: target.y - from.y };
-    const distance = Math.hypot(delta.x, delta.y);
-    if (distance <= 0 || distance > firearm.range) return undefined;
-    const aim = normalizedAim(delta);
-    if (!aim) return undefined;
-    const cardinal =
-      Math.abs(delta.x) >= Math.abs(delta.y)
-        ? { x: Math.sign(delta.x), y: 0 }
-        : { x: 0, y: Math.sign(delta.y) };
-    const heading = firearm.aim === 'free' ? aim : cardinal;
-    if (firearm.aim === 'cardinal' && heading.x * aim.x + heading.y * aim.y < Math.cos(0.46))
-      return undefined;
+    const heading = npcFirearmHeading(firearm, from, target);
+    if (!heading) return undefined;
     if (
       traceProjectileCells(from, target).some(
         (cell) =>
@@ -2074,7 +2203,7 @@ export class EnemyManager {
   }
 
   private toLocalOccupied(roomId: string, occupied: readonly Vector2Like[]): Vector2Like[] {
-    if (isCaveRoomId(roomId)) {
+    if (!parseCoordinateRoomId(roomId)) {
       return occupied.map((segment) => ({ ...segment }));
     }
     const [roomX, roomY] = roomId.split(',').map(Number);

@@ -54,10 +54,29 @@ const TOWN_PERIMETER_SPAWNS: SpawnPolicy = {
 };
 
 function getZoneRules(room: RoomSnapshot, localPosition?: Vector2Like): ZoneRules {
+  if (room.cave?.templateId === 'undergroundRacetrack') {
+    return { collision: null, spawning: TOWN_PERIMETER_SPAWNS };
+  }
   if (room.id === HOME_ROOM_ID) {
     return {
       collision: STANDARD_SAFE_ZONE_RULES,
       spawning: { ...SAFE_SETTLEMENT_SPAWNS, apples: 'suppress' },
+    };
+  }
+  if (
+    room.ruinedTown ||
+    room.wizardTower ||
+    room.ruins?.some((site) => site.kind === 'wizardTower' && site.condition !== 'cleared')
+  ) {
+    return {
+      collision: null,
+      spawning: {
+        ...ALLOW_SPAWNS,
+        enemies: room.ruinedTown && room.ruinedTown.role !== 'inside' ? 'suppress' : 'allow',
+        apples: room.wizardTower && room.wizardTower.floor > 1 ? 'suppress' : 'allow',
+        bosses: 'suppress',
+        animals: 'suppress',
+      },
     };
   }
   if (room.town || room.layer?.kind === 'townInterior') {

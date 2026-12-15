@@ -133,6 +133,25 @@ export function firearmDirections(
   }));
 }
 
+/** Shared NPC aim geometry. The caller supplies its room's visibility/obstacle policy. */
+export function npcFirearmHeading(
+  weapon: FirearmDefinition,
+  from: Vector2Like,
+  target: Vector2Like,
+): Vector2Like | undefined {
+  const delta = { x: target.x - from.x, y: target.y - from.y };
+  const distance = Math.hypot(delta.x, delta.y);
+  if (distance <= 0 || distance > weapon.range) return undefined;
+  const aim = normalizedAim(delta);
+  if (!aim) return undefined;
+  if (weapon.aim === 'free') return aim;
+  const cardinal =
+    Math.abs(delta.x) >= Math.abs(delta.y)
+      ? { x: Math.sign(delta.x), y: 0 }
+      : { x: 0, y: Math.sign(delta.y) };
+  return cardinal.x * aim.x + cardinal.y * aim.y >= Math.cos(0.46) ? cardinal : undefined;
+}
+
 /** The same projectile payload drives player and NPC versions of a firearm. */
 export function firearmFlight(weapon: FirearmDefinition) {
   return {

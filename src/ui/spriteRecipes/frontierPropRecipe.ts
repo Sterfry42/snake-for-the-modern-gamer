@@ -1,4 +1,5 @@
 import type { Actor } from '../../actors/actorTypes.js';
+import { ambientCampfire } from '../../npcs/encounterSocial.js';
 import { actorVisualIdentity, type ActorVisualIdentity } from '../../actors/actorVisualIdentity.js';
 import type { RuntimeSpriteRecipe } from '../runtimeSpriteFactory.js';
 import { drawStructureProp } from './structurePropArt.js';
@@ -37,7 +38,8 @@ export function frontierProps(actors: readonly Actor[]): FrontierProp[] {
         y: actor.presence.anchor?.y ?? actor.presence.position.y,
       });
     }
-    const fire = actor.flags.frontierCampfire;
+    const ambientFire = actor.presence ? ambientCampfire(actor, actor.presence.roomId) : undefined;
+    const fire = ambientFire ?? actor.flags.frontierCampfire;
     if (
       actor.presence &&
       fire &&

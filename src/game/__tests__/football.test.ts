@@ -1,7 +1,8 @@
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import type { Vector2Like } from '../../core/math.js';
 import { actorIdForTownResident, actorIdForWanderer } from '../../actors/actorFactory.js';
-import type { EnemyInstance } from '../../systems/enemies.js';
+import { getBanditFirearm, withBanditArcana, type EnemyInstance } from '../../systems/enemies.js';
+import { createActorPresence } from '../../actors/actorPresence.js';
 import type { RoomSnapshot } from '../../world/types.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
 import { SnakeGame } from '../snakeGame.js';
@@ -43,11 +44,33 @@ interface SnakeGamePrivate {
   ensureActorsFromRoomContent(room: RoomSnapshot): void;
   findEncounterSpawn(roomId: string): Vector2Like | null;
   materializeActorsForRoom(room: RoomSnapshot): number;
+  ensureCaveDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void;
+  hasLivingCaveDenActors(roomId: string): boolean;
   maybeMarkTownHostility(room: RoomSnapshot): void;
   queueLibertyLandmarkReveal(roomId: string, room: RoomSnapshot): void;
   noteBanditRaidDefeat(enemy: EnemyInstance, eaten: boolean): void;
+  applyCombatDamage(request: {
+    target: { kind: 'enemy'; id: string; actorId: string; roomId: string; position: Vector2Like };
+    hearts: number;
+    source: 'gun';
+  }): { hit: boolean; defeated: boolean };
   tickFactionRaidGameplay(): void;
   tickNpcBodies(room: RoomSnapshot): void;
+  findBanditRaidSpawnPositions(room: RoomSnapshot, count: number): Vector2Like[];
+  canNpcBodyStandAt(
+    room: RoomSnapshot,
+    body: {
+      actorId: string;
+      relationshipId: string;
+      roomId: string;
+      position: Vector2Like;
+      anchor: Vector2Like;
+      wanderRadius: number;
+      stationary: boolean;
+      moveCooldown: number;
+    },
+    position: Vector2Like,
+  ): boolean;
   shareActorGossip(
     room: RoomSnapshot,
     sourceActor: {
@@ -329,28 +352,19 @@ describe('world rumors', () => {
       shopkeeper: { id: 'shop', name: 'Rook', x: 8, y: 4, portraitId: 'sage-2' },
     } as unknown as never;
     (game.getSnakeBody() as Vector2Like[])[0] = { x: 3, y: 4 };
+    const runtime = game as unknown as SnakeGamePrivate;
+    runtime.ensureActorsFromRoomContent(room);
+    runtime.materializeActorsForRoom(room);
     game.setFlag('equipment.gunEnabled', true);
 
     expect(game.firePlayerShot({ x: 1, y: 0 })).toBe(true);
 
-    const enemies = game
-      .getEnemies(room.id)
-      .filter((enemy) => enemy.encounterKind === 'npc-hostile');
-    expect(enemies).toHaveLength(1);
-    expect(enemies[0]?.id).toBe(`npc-hostile:resident:${room.id}:lina`);
-    expect(enemies[0]?.actorId).toBe(
-      actorIdForTownResident(`village:${room.id}`, 'lina', 'resident'),
-    );
-    expect(enemies[0]?.position).toEqual(
-      game.getRelationshipNpcBodyPosition({
-        id: `resident:${room.id}:lina`,
-        actorId: actorIdForTownResident(`village:${room.id}`, 'lina', 'resident'),
-        displayName: 'Lina',
-        species: 'human',
-        homeRoomId: room.id,
-        factionId: 'hearthbound-remnant',
-      }),
-    );
+    const id = actorIdForTownResident(`village:${room.id}`, 'lina', 'resident');
+    const actors = game.getActorsInCurrentRoom().filter((actor) => actor.id === id);
+    expect(actors).toHaveLength(1);
+    expect(actors[0]?.presence).toMatchObject({ materialized: true, position: { x: 5, y: 4 } });
+    expect(actors[0]?.playerHostility?.state).toBe('hostile');
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === id)).toBe(false);
     expect(
       game.getRelationshipState({
         id: `resident:${room.id}:lina`,
@@ -360,7 +374,7 @@ describe('world rumors', () => {
     ).toBe('hostile');
   });
 
-  it('does not recreate an NPC combat body after that NPC has been eaten', () => {
+  it('does not recreate an NPC combat body after that NPC has been eaten', async () => {
     const game = createGame();
     const room = game.getCurrentRoom();
     room.layout = Array.from({ length: defaultGameConfig.grid.rows }, () =>
@@ -372,17 +386,19 @@ describe('world rumors', () => {
     } as unknown as never;
     const relationshipId = `resident:${room.id}:lina`;
     (game.getSnakeBody() as Vector2Like[])[0] = { x: 3, y: 4 };
+    const runtime = game as unknown as SnakeGamePrivate;
+    runtime.ensureActorsFromRoomContent(room);
+    runtime.materializeActorsForRoom(room);
     game.setFlag('equipment.gunEnabled', true);
 
     game.firePlayerShot({ x: 1, y: 0 });
-    const hostile = game
-      .getEnemies(room.id)
-      .find((enemy) => enemy.id === `npc-hostile:${relationshipId}`)!;
-    expect(
-      (game as unknown as SnakeGamePrivate).enemies.consumeEnemyAt(room.id, hostile.position).eaten,
-    ).toBe(true);
-    (game as unknown as SnakeGamePrivate).relationshipController.recordEaten(relationshipId, 1);
-    (game as unknown as SnakeGamePrivate).npcBodies.delete(relationshipId);
+    const id = actorIdForTownResident(`village:${room.id}`, 'lina', 'resident');
+    const system = game.getActorSystem();
+    expect(system.getActor(id)?.playerHostility?.state).toBe('hostile');
+    system.setPlayerHostility(id, 'surrendering', 'surrender', 1);
+    expect(await game.chooseActorInteraction(id, 'eat')).toMatchObject({ ok: true });
+    runtime.materializeActorsForRoom(room);
+    expect(system.getActor(id)?.flags.eaten).toBe(true);
     expect(
       game.getEnemies(room.id).some((enemy) => enemy.id === `npc-hostile:${relationshipId}`),
     ).toBe(false);
@@ -421,6 +437,9 @@ describe('world rumors', () => {
     } as unknown as never;
     const relationshipId = `resident:${room.id}:lina`;
     (game.getSnakeBody() as Vector2Like[])[0] = { x: 3, y: 4 };
+    const runtime = game as unknown as SnakeGamePrivate;
+    runtime.ensureActorsFromRoomContent(room);
+    runtime.materializeActorsForRoom(room);
     game.setFlag('equipment.gunEnabled', true);
 
     for (let i = 0; i < 3; i++) {
@@ -919,19 +938,31 @@ describe('actor conversations', () => {
 
     const event = game.startBanditRaidForCurrentRoom(55);
     const bandits = game
-      .getEnemies(room.id)
-      .filter((enemy) => enemy.id.startsWith('npc-hostile:raidBandit-'));
-
+      .getActorSystem()
+      .getActorsInRoom(room.id)
+      .filter((actor) => actor.flags.activeRaidId === event.id);
     expect(event.type).toBe('raid-active');
     expect(bandits.length).toBeGreaterThanOrEqual(3);
-    expect(
-      bandits.every((enemy) => enemy.maxHearts === 1 && enemy.encounterKind === 'npc-hostile'),
-    ).toBe(true);
-    expect(game.getActorSystem().getActor(bandits[0]!.actorId!)?.factionId).toBe('bandits');
-
+    expect(bandits.every((actor) => actor.health?.max === 1 && actor.factionId === 'bandits')).toBe(
+      true,
+    );
     for (const bandit of bandits) {
-      (game as unknown as SnakeGamePrivate).noteBanditRaidDefeat(bandit, false);
-      (game as unknown as SnakeGamePrivate).enemies.damageEnemyAt(room.id, bandit.position, 1);
+      const shells = game.getEnemies(room.id).filter((enemy) => enemy.actorId === bandit.id);
+      expect(shells.length).toBeLessThanOrEqual(1);
+      if (bandit.flags.raidNative) expect(shells).toHaveLength(0);
+      expect(
+        (game as unknown as SnakeGamePrivate).applyCombatDamage({
+          target: {
+            kind: 'enemy',
+            id: bandit.id,
+            actorId: bandit.id,
+            roomId: room.id,
+            position: bandit.presence!.position,
+          },
+          hearts: 100,
+          source: 'gun',
+        }).defeated,
+      ).toBe(true);
     }
     (game as unknown as SnakeGamePrivate).tickFactionRaidGameplay();
 
@@ -942,6 +973,257 @@ describe('actor conversations', () => {
     expect(game.getRecentWorldRumors().some((rumor) => rumor.tags.includes('raid-aftermath'))).toBe(
       true,
     );
+  });
+
+  it('keeps cave den monsters as native Actors and unlocks the reward only after clearing the roster', () => {
+    const game = createGame();
+    const room = game.getRoom('cave:2,0,0:0');
+    expect(room.cave).toBeDefined();
+    room.cave!.enemyCount = 3;
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    runtime.ensureCaveDenActors(room, []);
+    const actors = game
+      .getActorSystem()
+      .getActorsInRoom(room.id)
+      .filter((actor) => actor.flags.nativeCaveDen);
+    expect(actors).toHaveLength(3);
+    expect(game.getEnemies(room.id)).toHaveLength(0);
+    expect(runtime.hasLivingCaveDenActors(room.id)).toBe(true);
+    for (const actor of actors) {
+      expect(
+        runtime.applyCombatDamage({
+          target: {
+            kind: 'enemy',
+            id: actor.id,
+            actorId: actor.id,
+            roomId: room.id,
+            position: actor.presence!.position,
+          },
+          hearts: 100,
+          source: 'gun',
+        }).defeated,
+      ).toBe(true);
+    }
+    expect(runtime.hasLivingCaveDenActors(room.id)).toBe(false);
+    runtime.ensureCaveDenActors(room, []);
+    expect(
+      game
+        .getActorSystem()
+        .getActorsInRoom(room.id)
+        .filter((actor) => actor.flags.nativeCaveDen),
+    ).toHaveLength(0);
+  });
+
+  it('adopts an ordinary generated wilderness bandit without losing its identity', () => {
+    const game = createGame();
+    const room = game.getRoom('20,20,0');
+    room.town = undefined;
+    room.village = undefined;
+    room.goblinCamp = undefined;
+    room.ruins = undefined;
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    let id = '';
+    for (let i = 0; i < 1000; i++) {
+      const candidate = `ordinary-wilderness-${i}`;
+      const kit = withBanditArcana({
+        id: 'enemy-test',
+        actorId: candidate,
+        roomId: room.id,
+        position: { x: 5, y: 5 },
+        encounterKind: 'enemy',
+        fireCooldown: 0,
+        moveCooldown: 0,
+        aimDirection: { x: 0, y: 1 },
+        flashTicks: 0,
+      });
+      if (kit.arcaneRole === 'ordinary' && !kit.carriedPotion && !getBanditFirearm(kit)) {
+        id = candidate;
+        break;
+      }
+    }
+    expect(id).not.toBe('');
+    const enemy = runtime.enemies.spawnHostileNpc(
+      room.id,
+      { x: 5, y: 5 },
+      'Bandit',
+      2,
+      'test-wilderness',
+      1,
+      id,
+    );
+    enemy.id = 'enemy-test';
+    enemy.encounterKind = 'enemy';
+    runtime.ensureActorsFromRoomContent(room);
+    const actor = game.getActorSystem().getActor(id)!;
+    expect(actor.flags.nativeWilderness).toBe(true);
+    expect(actor.presence?.position).toEqual({ x: 5, y: 5 });
+    expect(actor.health?.current).toBe(1);
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+    expect(
+      game.getPresentActorRenderProfilesForRoom(room.id).some((entry) => entry.actorId === id),
+    ).toBe(true);
+  });
+
+  it('adopts an authored wizard with its spent shield and preserves its scripted identity', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    const id = 'test-native-ruin-wizard';
+    const enemy = runtime.enemies.spawnHostileNpc(
+      room.id,
+      { x: 5, y: 5 },
+      'Evil Wizard',
+      5,
+      'wizard-fixture',
+      4,
+      id,
+    );
+    Object.assign(enemy, {
+      id: `ruin-wizard:${room.id}:0`,
+      encounterKind: 'enemy',
+      arcaneRole: 'wizard',
+      arcaneTome: true,
+      carriedPotion: null,
+      potionEffect: 'shield',
+      potionTicks: 10,
+    });
+    runtime.ensureActorsFromRoomContent(room);
+    const system = game.getActorSystem();
+    const actor = system.getActor(id)!;
+    expect(actor.flags.nativeRuinOccupant).toBe(true);
+    expect(actor.flags.enemyId).toBe(enemy.id);
+    expect(actor.health?.current).toBe(4);
+    expect(actor.combat?.specialization).toMatchObject({
+      spell: 'firebolt',
+      carriedPotion: null,
+      potionTicks: 10,
+    });
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+    const target = {
+      kind: 'enemy' as const,
+      id: enemy.id,
+      actorId: id,
+      roomId: room.id,
+      position: { x: 5, y: 5 },
+    };
+    expect(runtime.applyCombatDamage({ target, hearts: 1, source: 'gun' }).hit).toBe(true);
+    expect(system.getActor(id)?.health?.current).toBe(4);
+    expect(system.getActor(id)?.combat?.specialization?.potionTicks).toBe(0);
+    expect(runtime.applyCombatDamage({ target, hearts: 1, source: 'gun' }).hit).toBe(true);
+    expect(system.getActor(id)?.health?.current).toBe(3);
+    runtime.ensureActorsFromRoomContent(room);
+    expect(system.getActor(id)?.combat?.specialization?.carriedPotion).toBeNull();
+    expect(game.getEnemies(room.id).some((entry) => entry.actorId === id)).toBe(false);
+  });
+
+  it('lets combatants leave edge spawns and pursue beyond their idle radius', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const runtime = game as unknown as SnakeGamePrivate;
+    const system = game.getActorSystem();
+    const actor = system.registry.ensureTownResidentActor({
+      actorId: 'edge-raider',
+      residentId: 'edge-raider',
+      name: 'Edge Raider',
+      role: 'bandit',
+      factionId: 'bandits',
+      townId: 'test',
+      currentRoomId: room.id,
+    });
+    const position = { x: defaultGameConfig.grid.cols - 1, y: defaultGameConfig.grid.rows - 1 };
+    const body = {
+      actorId: actor.id,
+      relationshipId: actor.id,
+      roomId: room.id,
+      position,
+      anchor: position,
+      wanderRadius: 2,
+      stationary: false,
+      moveCooldown: 0,
+    };
+    system.registry.update(actor.id, (current) => ({
+      ...current,
+      goal: {
+        kind: 'attackActor',
+        priority: 90,
+        roomId: room.id,
+        targetActorId: 'defender',
+        reason: 'faction-conflict',
+      },
+    }));
+    expect(runtime.canNpcBodyStandAt(room, body, { x: position.x - 1, y: position.y })).toBe(true);
+    expect(runtime.canNpcBodyStandAt(room, body, { x: 10, y: 10 })).toBe(true);
+    expect(runtime.canNpcBodyStandAt(room, body, { x: position.x + 1, y: position.y })).toBe(false);
+    const spawns = runtime.findBanditRaidSpawnPositions(room, 3);
+    expect(spawns).toHaveLength(3);
+    expect(spawns.every(({ x, y }) => x > 0 && y > 0 && x < position.x && y < position.y)).toBe(
+      true,
+    );
+  });
+
+  it('keeps ordinary and wizard raiders native with persistent specialized loadouts', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const system = game.getActorSystem();
+    const makeRaider = (wizard: boolean, position: Vector2Like) => {
+      let chosenId: string | undefined;
+      for (let index = 0; index < 1000; index++) {
+        const actorId = `test-raid-${index}`;
+        const receipt: EnemyInstance = {
+          id: 'npc-hostile:raidBandit-test',
+          actorId,
+          roomId: room.id,
+          position,
+          encounterKind: 'npc-hostile',
+          fireCooldown: 0,
+          moveCooldown: 0,
+          aimDirection: { x: 0, y: 1 },
+          flashTicks: 0,
+        };
+        const kit = withBanditArcana(receipt);
+        if (
+          wizard
+            ? kit.arcaneRole === 'wizard'
+            : kit.arcaneRole === 'ordinary' && !kit.carriedPotion && !getBanditFirearm(kit)
+        ) {
+          chosenId = actorId;
+          break;
+        }
+      }
+      if (!chosenId) throw new Error('Could not find a deterministic raid kit');
+      const actor = system.registry.ensureTownResidentActor({
+        actorId: chosenId,
+        residentId: chosenId,
+        name: chosenId,
+        role: 'bandit',
+        factionId: 'bandits',
+        townId: 'test',
+        currentRoomId: room.id,
+      });
+      system.setPresence(
+        actor.id,
+        createActorPresence({ roomId: room.id, position }),
+        'raid-fixture',
+      );
+      return system.getActor(actor.id)!;
+    };
+    const ordinary = makeRaider(false, { x: 4, y: 4 });
+    const wizard = makeRaider(true, { x: 6, y: 4 });
+    game.startBanditRaidForCurrentRoom(55, [ordinary, wizard]);
+    expect(system.getActor(ordinary.id)?.flags.raidNative).toBe(true);
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
+    expect(system.getActor(wizard.id)?.flags.raidNative).toBe(true);
+    expect(system.getActor(wizard.id)?.combat?.specialization?.spell).toBe('firebolt');
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === wizard.id)).toBe(false);
+    (game as unknown as SnakeGamePrivate).tickFactionRaidGameplay();
+    expect(game.getEnemies(room.id).some((enemy) => enemy.actorId === ordinary.id)).toBe(false);
+    expect(game.getEnemies(room.id).filter((enemy) => enemy.actorId === wizard.id)).toHaveLength(0);
+    expect(system.getActor(wizard.id)?.combat?.specialization?.spell).toBe('firebolt');
   });
 
   it('marks local shopkeepers and guards as raid responders while shops close', () => {

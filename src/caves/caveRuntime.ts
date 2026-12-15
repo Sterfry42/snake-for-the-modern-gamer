@@ -9,13 +9,14 @@ import type { AppleService } from '../apples/appleService.js';
 import type { AppleSnapshot } from '../apples/types.js';
 import type { Vector2Like } from '../core/math.js';
 import { getItem } from '../inventory/itemRegistry.js';
+import { createParkedCar } from '../vehicles/car.js';
 import type { InventorySystem } from '../inventory/inventory.js';
-import type { EnemyManager } from '../systems/enemies.js';
+import type { RoomSnapshot } from '../world/types.js';
 import type { SnakeState } from '../systems/snakeState.js';
-import { isBlockingTownTile } from '../world/town.js';
+import { resolveTraversalArrival, type TraversalArrival } from '../world/traversalArrival.js';
+import { connectionAt } from '../world/roomConnections.js';
 import type { WorldService } from '../world/worldService.js';
 import {
-  CAVE_EXIT_TILE,
   CAVE_RUBBLE_TILE,
   type CaveEntrance,
   type CaveInstanceSaveData,
@@ -24,6 +25,7 @@ import {
 } from './caveTypes.js';
 import { createDefaultCaveSave, isCaveRoomId } from './caveGenerator.js';
 import { getCaveTemplate } from './caveTemplates.js';
+import { deepPassageDestination } from './caveExpedition.js';
 
 export type CaveExitReason = 'manual' | 'timer' | 'reward';
 
@@ -36,13 +38,20 @@ export interface CaveDwellerRewardResult {
 
 /**
  * Live references into the owning SnakeGame. Accessors (not captured
- * objects) because load/reseed replace world, apples, and enemies.
+ * objects) because load/reseed replace world and apples.
  */
 export interface CaveRuntimeContext {
   getWorld(): WorldService;
   getSnake(): SnakeState;
   getApples(): AppleService;
-  getEnemies(): EnemyManager;
+  ensureDenActors(room: RoomSnapshot, occupied: readonly Vector2Like[]): void;
+  resolveArrival?(
+    room: RoomSnapshot,
+    position: Vector2Like,
+    direction: Vector2Like,
+    returnConnection?: Vector2Like,
+    allowConnectionLanding?: boolean,
+  ): TraversalArrival | undefined;
   getInventory(): InventorySystem;
   getGrid(): { readonly cols: number; readonly rows: number };
   getVisitedRooms(): Set<string>;
@@ -59,30 +68,43 @@ export class CaveRuntime {
     this.context = context;
   }
 
-  handleHeadTransition(previousRoom: string, roomsChanged: Set<string>): void {
+  handleHeadTransition(previousRoom: string): void {
     const world = this.context.getWorld();
     const head = this.context.getSnake().bodySegments[0];
     if (!head) {
       return;
     }
     const room = world.getRoom(this.context.getSnake().currentRoomId);
-    const local = this.context.worldToLocal(room.id, head);
-    if (room.cave && room.layout[local.y]?.[local.x] === CAVE_EXIT_TILE) {
-      this.exit(roomsChanged, 'manual');
-      return;
+    const active = this.context.getFlag<CaveRuntimeState>('caves.active');
+    if (room.cave && active?.caveId === room.cave.id && previousRoom !== room.id) {
+      const save = world.getCaveSave(active.caveId);
+      if (save && !save.discoveredZones.includes(room.cave.zoneId)) {
+        save.discoveredZones = [...save.discoveredZones, room.cave.zoneId];
+        this.writeCaveSave(save);
+        world.setCaveSave(save);
+      }
+      this.context.getVisitedRooms().add(room.id);
     }
-    const entrance = room.caveEntrances?.find(
-      (entry) => !entry.collapsed && entry.x === local.x && entry.y === local.y,
-    );
-    if (!entrance || previousRoom !== room.id) {
-      return;
-    }
-    this.enterCave(entrance, room.id, local, roomsChanged);
+  }
+
+  /** Resolve a cave connection before SnakeState commits the ordinary tile step. */
+  resolveTraversal(
+    room: RoomSnapshot,
+    position: Vector2Like,
+    roomsChanged: Set<string>,
+  ): 'blocked' | 'transitioned' | undefined {
+    const link =
+      connectionAt(room, position, 'cave-exit') ?? connectionAt(room, position, 'cave-entry');
+    if (link?.kind === 'cave-exit') this.exit(roomsChanged, 'manual');
+    else if (link?.kind === 'cave-entry')
+      this.enterCave(link.entrance, room.id, position, roomsChanged);
+    else return undefined;
+    return this.context.getSnake().currentRoomId === room.id ? 'blocked' : 'transitioned';
   }
 
   tickTimer(roomsChanged: Set<string>): boolean {
     const runtime = this.context.getFlag<CaveRuntimeState>('caves.active');
-    if (!runtime?.timerTicks) {
+    if (runtime?.timerTicks === undefined) {
       return false;
     }
     if (this.context.getSnake().currentRoomId !== runtime.caveId) {
@@ -99,8 +121,9 @@ export class CaveRuntime {
     if (next > 0) {
       return false;
     }
+    const previous = this.context.getSnake().currentRoomId;
     this.exit(roomsChanged, 'timer');
-    return true;
+    return this.context.getSnake().currentRoomId !== previous;
   }
 
   handleAppleEaten(roomsChanged: Set<string>): AppleSnapshot | null {
@@ -147,17 +170,43 @@ export class CaveRuntime {
       },
       runtime.parentRoomId,
     );
+    const currentRoom = world.getRoom(snake.currentRoomId);
+    let exitRoomId = runtime.parentRoomId;
+    let exitPosition = runtime.returnPosition;
+    const destination =
+      runtime.templateId === 'deepPassage' && reason === 'manual'
+        ? deepPassageDestination(runtime.parentRoomId, currentRoom.cave?.zoneId ?? '')
+        : undefined;
+    if (destination) {
+      const target = world.getRoom(destination);
+      const existing = save.secondaryEntrance;
+      const position = existing?.position ?? this.findSecondaryEntrance(target);
+      if (!position) {
+        this.context.setFlag('ui.questInteraction', { message: 'The lower passage is blocked.' });
+        return;
+      }
+      exitRoomId = destination;
+      exitPosition = position;
+      save.secondaryEntrance = { roomId: destination, position, entryRoomId: currentRoom.id };
+    }
+    const arrival = this.resolveArrival(
+      world.getRoom(exitRoomId),
+      exitPosition,
+      { x: 0, y: 1 },
+      undefined,
+      true,
+    );
+    if (!arrival) {
+      this.context.setFlag('ui.questInteraction', { message: 'The cave exit is blocked.' });
+      return;
+    }
     const collapse = reason === 'timer' ? template.collapseOnTimerEnd : template.collapseOnExit;
     save.state = collapse ? 'collapsed' : 'completed';
     this.writeCaveSave(save);
     world.setCaveSave(save);
     this.collapseParentEntrance(runtime, collapse);
     this.context.getApples().clearRoomApple(runtime.caveId);
-    const exitDirection = this.findSafeCaveExitDirection(
-      runtime.parentRoomId,
-      runtime.returnPosition,
-    );
-    snake.teleportTo(runtime.parentRoomId, runtime.returnPosition, exitDirection);
+    snake.teleportTo(exitRoomId, arrival.position, arrival.direction);
     this.context.setFlag('traversal.exitDirectionLockTicks', 1);
     this.context.setFlag('caves.active', undefined);
     this.context.setFlag('caves.timer', undefined);
@@ -169,10 +218,46 @@ export class CaveRuntime {
       reason,
     });
     this.context.setFlag('ui.questInteraction', {
-      message: collapse ? 'The cave collapses behind you.' : 'You climb back out of the cave.',
+      message: collapse
+        ? 'The cave collapses behind you.'
+        : destination
+          ? 'You emerge five layers below the original entrance. The passage remains open.'
+          : 'You climb back out of the cave.',
     });
     roomsChanged.add(runtime.caveId);
     roomsChanged.add(runtime.parentRoomId);
+    roomsChanged.add(currentRoom.id);
+    roomsChanged.add(exitRoomId);
+  }
+
+  private findSecondaryEntrance(
+    room: import('../world/types.js').RoomSnapshot,
+  ): Vector2Like | undefined {
+    if (room.layer || room.cave) return undefined;
+    const grid = this.context.getGrid();
+    const reserved = [
+      ...room.portals,
+      ...(room.caveEntrances ?? []),
+      ...(room.layerEntrances ?? []),
+      room.treasure,
+      room.powerup,
+      room.arcaneShrine,
+      room.questGiver,
+      ...(room.cars ?? []),
+    ].filter(Boolean);
+    for (let y = 2; y < grid.rows - 2; y++) {
+      for (let x = 2; x < grid.cols - 2; x++) {
+        if (reserved.some((point) => point && Math.abs(point.x - x) + Math.abs(point.y - y) < 3))
+          continue;
+        if (
+          room.layout[y]?.[x] === '.' &&
+          room.layout[y + 1]?.[x] === '.' &&
+          room.layout[y + 2]?.[x] === '.'
+        )
+          return { x, y };
+      }
+    }
+    return undefined;
   }
 
   markRewardClaimed(roomId: string): void {
@@ -182,15 +267,16 @@ export class CaveRuntime {
     const world = this.context.getWorld();
     const runtime = this.context.getFlag<CaveRuntimeState>('caves.active');
     const room = world.getRoom(roomId);
-    const templateId = runtime?.templateId ?? room.cave?.templateId;
-    const parentRoomId = runtime?.parentRoomId ?? room.cave?.parentRoomId;
+    const instanceId = room.cave?.id ?? roomId;
+    const templateId = room.cave?.templateId ?? runtime?.templateId;
+    const parentRoomId = room.cave?.parentRoomId ?? runtime?.parentRoomId;
     if (!templateId || !parentRoomId) {
       return;
     }
     const save = this.ensureCaveSave(
       {
-        id: `${roomId}:entrance`,
-        caveId: roomId,
+        id: `${instanceId}:entrance`,
+        caveId: instanceId,
         x: 0,
         y: 0,
         templateId,
@@ -344,28 +430,46 @@ export class CaveRuntime {
   ): void {
     const world = this.context.getWorld();
     const snake = this.context.getSnake();
-    const save = this.ensureCaveSave(entrance, parentRoomId);
+    const originRoomId = entrance.caveId.split(':')[1] || parentRoomId;
+    const save = this.ensureCaveSave(entrance, originRoomId);
+    if (!entrance.entryRoomId) save.originReturnPosition = returnPosition;
+    const originReturn = save.originReturnPosition ?? returnPosition;
     if (save.state === 'collapsed') {
       this.context.setFlag('ui.questInteraction', { message: 'The cave has collapsed.' });
       return;
     }
+    // Register creation metadata before generating geometry; gameplay state is committed only after a safe arrival.
+    if (!world.getCaveSave(save.id)) world.setCaveSave(save);
+    const entryRoomId = entrance.entryRoomId ?? entrance.caveId;
+    const caveRoom = world.getRoom(entryRoomId);
+    const grid = this.context.getGrid();
+    const spawn = caveRoom.cave?.spawn ?? { x: Math.floor(grid.cols / 2), y: grid.rows - 3 };
+    const arrival = this.resolveArrival(caveRoom, spawn, { x: 0, y: -1 }, caveRoom.cave?.exit);
+    if (!arrival) {
+      this.context.setFlag('ui.questInteraction', { message: 'The cave entrance is blocked.' });
+      return;
+    }
+    const issueRaceCar = save.templateId === 'undergroundRacetrack' && !save.raceCarIssued;
+    if (issueRaceCar) save.raceCarIssued = true;
     save.state = 'active';
     this.writeCaveSave(save);
     world.setCaveSave(save);
-    const caveRoom = world.getRoom(entrance.caveId);
-    const grid = this.context.getGrid();
-    const spawn = caveRoom.cave?.spawn ?? {
-      x: Math.floor(grid.cols / 2),
-      y: grid.rows - 3,
-    };
-    snake.teleportTo(entrance.caveId, spawn, { x: 0, y: -1 });
-    this.context.getVisitedRooms().add(entrance.caveId);
+    if (issueRaceCar) {
+      const car = createParkedCar(`${save.id}:loaner`, {
+        x: Math.floor(grid.cols / 2) + 4,
+        y: Math.floor(grid.rows / 2) + 2,
+      });
+      caveRoom.cars = [...(caveRoom.cars ?? []), car];
+      world.noteCarParked(caveRoom.id, car);
+    }
+    snake.teleportTo(entryRoomId, arrival.position, arrival.direction);
+    this.context.getVisitedRooms().add(entryRoomId);
     const template = getCaveTemplate(entrance.templateId);
     const runtime: CaveRuntimeState = {
       caveId: entrance.caveId,
-      parentRoomId,
+      parentRoomId: originRoomId,
       entranceId: entrance.id,
-      returnPosition,
+      returnPosition: originReturn,
       templateId: entrance.templateId,
     };
     if (template.timerSeconds) {
@@ -381,33 +485,43 @@ export class CaveRuntime {
       }
     }
     if (caveRoom.cave?.enemyCount) {
-      this.context
-        .getEnemies()
-        .ensureCaveEnemies(caveRoom.id, caveRoom, snake.bodySegments, caveRoom.cave.enemyCount);
+      this.context.ensureDenActors(caveRoom, snake.bodySegments);
     }
     this.context.setFlag('caves.active', runtime);
     this.context.setFlag('traversal.manualResumePending', true);
-    this.context.setFlag('ui.questInteraction', { message: 'You descend into the cave.' });
+    this.context.setFlag('ui.questInteraction', {
+      message:
+        entrance.templateId === 'undergroundRacetrack'
+          ? 'Underground Racetrack! Board the loaner and drive east to start a three-lap race.'
+          : 'You descend into the cave.',
+    });
     roomsChanged.add(parentRoomId);
-    roomsChanged.add(entrance.caveId);
+    roomsChanged.add(entryRoomId);
   }
 
-  private findSafeCaveExitDirection(roomId: string, position: Vector2Like): Vector2Like {
-    const room = this.context.getWorld().getRoom(roomId);
-    const candidates: Vector2Like[] = [
-      { x: 0, y: 1 },
-      { x: 1, y: 0 },
-      { x: -1, y: 0 },
-      { x: 0, y: -1 },
-    ];
-    return (
-      candidates.find((direction) => {
-        const x = position.x + direction.x;
-        const y = position.y + direction.y;
-        const tile = room.layout[y]?.[x];
-        return Boolean(tile && tile !== '#' && tile !== '~' && !isBlockingTownTile(tile));
-      }) ?? candidates[0]!
-    );
+  private resolveArrival(
+    room: RoomSnapshot,
+    position: Vector2Like,
+    direction: Vector2Like,
+    returnConnection?: Vector2Like,
+    allowConnectionLanding = false,
+  ): TraversalArrival | undefined {
+    if (this.context.resolveArrival)
+      return this.context.resolveArrival(
+        room,
+        position,
+        direction,
+        returnConnection,
+        allowConnectionLanding,
+      );
+    return resolveTraversalArrival({
+      room,
+      position,
+      direction,
+      returnConnection,
+      allowConnectionLanding,
+      radius: allowConnectionLanding ? 0 : 2,
+    });
   }
 
   private refillCaveRushApples(
@@ -492,7 +606,9 @@ export class CaveRuntime {
 
   private ensureCaveSave(entrance: CaveEntrance, parentRoomId: string): CaveInstanceSaveData {
     const caveState = this.getCaveSaveState();
-    const existing = caveState.caveInstances[entrance.caveId];
+    const existing =
+      this.context.getWorld().getCaveSave(entrance.caveId) ??
+      caveState.caveInstances[entrance.caveId];
     if (existing) {
       return { ...existing };
     }

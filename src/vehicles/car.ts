@@ -32,6 +32,8 @@ export interface ParkedCar {
   driverActorId?: string;
   roadTrafficSpeed?: number;
   roadDestinationTownId?: string;
+  /** Circuit-owned opponent; never transferred to a player as a parked car. */
+  raceRival?: { name: string; color: number };
 }
 
 export interface GarageMechanic {
@@ -93,5 +95,6 @@ export function projectCar(car: ParkedCar): ParkedCar {
     ...(car.policeAirborne ? { policeAirborne: car.policeAirborne } : {}),
     ...(car.driverActorId ? { driverActorId: car.driverActorId } : {}),
     ...(car.roadDestinationTownId ? { roadDestinationTownId: car.roadDestinationTownId } : {}),
+    ...(car.raceRival ? { raceRival: { ...car.raceRival } } : {}),
   };
 }

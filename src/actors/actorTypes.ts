@@ -191,8 +191,44 @@ export interface ActorCombatProfile {
   canBeEatenWhenHostile: boolean;
   weapons?: ActorWeaponEntry[];
   activeWeaponId?: string;
+  firearmWindup?: ActorFirearmWindup;
+  specialization?: ActorCombatSpecialization;
+  chillTicks?: number;
   slashCooldown?: number;
   surrenderChance?: number;
+}
+
+export type ActorCombatPotion = 'potion-shield' | 'potion-speed-boost';
+
+export type ActorArcaneWindup =
+  | { kind: 'drink'; roomId: string; ticks: number }
+  | {
+      kind: 'firebolt';
+      roomId: string;
+      ticks: number;
+      direction: { x: number; y: number };
+      targetActorId?: string;
+    };
+
+/** Equipment and learned actions are independent of profession or faction. */
+export interface ActorCombatSpecialization {
+  spell?: 'firebolt';
+  spellTome?: boolean;
+  carriedPotion: ActorCombatPotion | null;
+  potionTicks?: number;
+  potionEffect?: 'shield' | 'speed';
+  arcaneWindup?: ActorArcaneWindup;
+  lootWeaponId?: string;
+}
+
+/** A committed shot belongs to the firing Actor, not its render body. */
+export interface ActorFirearmWindup {
+  roomId: string;
+  weapon: ActorWeaponEntry;
+  direction: { x: number; y: number };
+  ticks: number;
+  duration: number;
+  targetActorId?: string;
 }
 
 export interface ActorWeaponEntry {
@@ -442,6 +478,8 @@ export interface Actor {
   mood: ActorMood;
   needs: ActorNeeds;
   opinions: Record<string, ActorOpinion>;
+  /** Last applied dating score contribution, so unrelated world opinions are never reset. */
+  datingContribution?: Omit<ActorOpinion, 'targetId' | 'debt'>;
   relationships: ActorSocialLink[];
   memory: ActorMemory[];
   health?: ActorHealth;
@@ -540,6 +578,10 @@ export interface EnsureRelationshipActorArgs {
 
 export interface EnsureWandererActorArgs {
   actorId?: string;
+  role?: ActorRole;
+  species?: ActorSpecies;
+  personality?: ActorPersonalityTag[];
+  wounded?: boolean;
   encounterId: string;
   displayName: string;
   roomId?: string;

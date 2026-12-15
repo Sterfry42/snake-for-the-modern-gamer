@@ -22,12 +22,12 @@ describe('guild market contact interactions', () => {
     ).toMatchObject({ enabled: true });
   });
 
-  it('does not enable the market for a hostile contact', () => {
+  it('offers no interaction, including the guild market, for a hostile contact', () => {
     expect(
       buildActorInteractionMenu(
         { ...contact, hostility: 'hostile' },
         { services: { guildMarket: true } },
-      ).options.find((option) => option.id === 'shop'),
-    ).toMatchObject({ enabled: false });
+      ).options,
+    ).toEqual([]);
   });
 });

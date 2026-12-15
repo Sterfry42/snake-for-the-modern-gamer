@@ -1,6 +1,8 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import { clamp, smoothstep, type Vector2Like } from '../core/math.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { racetrackAddress } from '../world/subworldAddress.js';
+import { physicalRoomNeighbor } from '../world/roomTileMovement.js';
 import type { VehicleTraction } from './vehicleTerrain.js';
 import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from './car.js';
 
@@ -81,7 +83,8 @@ export function resolveCarRoomPosition<T extends CarPhysicsState>(
   next: T,
   grid: Pick<GridConfig, 'cols' | 'rows'>,
 ): CarRoomResolution<T> {
-  const parsed = parseCoordinateRoomId(current.roomId);
+  const track = racetrackAddress(current.roomId);
+  const parsed = parseCoordinateRoomId(current.roomId) ?? track?.local;
   const occupiedCellsBefore = getCarCollisionCells(next);
   if (!parsed) {
     return {
@@ -123,7 +126,15 @@ export function resolveCarRoomPosition<T extends CarPhysicsState>(
   } else if (boundarySides.includes('south')) {
     y -= grid.rows;
   }
-  const roomId = `${roomX},${roomY},${parsed.z}`;
+  const roomId = physicalRoomNeighbor(current.roomId, roomX - parsed.x, roomY - parsed.y);
+  if (!roomId)
+    return {
+      car: next,
+      transitioned: false,
+      boundarySides,
+      occupiedCellsBefore,
+      occupiedCellsAfter: occupiedCellsBefore,
+    };
   const pose = { ...next, roomId, x, y };
   return {
     car: pose,
@@ -141,23 +152,25 @@ export function getCarCollisionRooms(
   cells = getCarCollisionCells(car),
 ): ReadonlyMap<string, Vector2Like[]> {
   const rooms = new Map<string, Vector2Like[]>();
-  const coordinate = cells.some(
+  const crossesBoundary = cells.some(
     (cell) => cell.x < 0 || cell.y < 0 || cell.x >= grid.cols || cell.y >= grid.rows,
-  )
-    ? parseCoordinateRoomId(car.roomId)
-    : null;
+  );
+  const track = crossesBoundary ? racetrackAddress(car.roomId) : undefined;
+  const coordinate = crossesBoundary ? (parseCoordinateRoomId(car.roomId) ?? track?.local) : null;
   if (!coordinate) {
     rooms.set(car.roomId, cells);
     return rooms;
   }
+  const neighbors = new Map<string, string | undefined>();
   for (const cell of cells) {
     const dx = Math.floor(cell.x / grid.cols);
     const dy = Math.floor(cell.y / grid.rows);
-    const roomId =
-      dx === 0 && dy === 0
-        ? car.roomId
-        : `${coordinate.x + dx},${coordinate.y + dy},${coordinate.z}`;
-    const local = { x: cell.x - dx * grid.cols, y: cell.y - dy * grid.rows };
+    const key = `${dx},${dy}`;
+    if (!neighbors.has(key)) neighbors.set(key, physicalRoomNeighbor(car.roomId, dx, dy));
+    const destination = neighbors.get(key);
+    const roomId = destination ?? car.roomId;
+    // An unconnected boundary remains outside the room and therefore solid.
+    const local = destination ? { x: cell.x - dx * grid.cols, y: cell.y - dy * grid.rows } : cell;
     const existing = rooms.get(roomId);
     if (existing) existing.push(local);
     else rooms.set(roomId, [local]);

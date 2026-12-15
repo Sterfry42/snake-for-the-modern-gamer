@@ -47,7 +47,7 @@ export function maybePlaceCaveEntrance(args: {
   const top = candidates.slice(0, Math.min(6, candidates.length));
   const picked = top[Math.floor(rng() * top.length)] ?? top[0]!;
   const templateId = pickWeightedCaveTemplate(rng());
-  const caveId = createCaveId(room.id, 0);
+  const caveId = createCaveId(room.id, 0) + (templateId === 'undergroundRacetrack' ? ':track' : '');
   const entrance: CaveEntrance = {
     id: `${caveId}:entrance`,
     caveId,

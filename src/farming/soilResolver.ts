@@ -2,6 +2,7 @@ import type { RoomSnapshot } from '../world/types.js';
 import { getBiomeDefinition } from '../world/biomes.js';
 import type { SoilSubstrate } from './farmingTypes.js';
 import { isTownGardenPlot } from '../world/townPlanning.js';
+import { ruinSiteAt } from '../world/ruins.js';
 
 export function isWildernessRoom(room: RoomSnapshot): boolean {
   const coordinate = /^-?\d+,-?\d+,0$/.test(room.id);
@@ -36,7 +37,7 @@ export function resolveSoilSubstrate(
   )
     return undefined;
   const tile = room.layout[y]?.[x];
-  if (tile !== '.') return undefined;
+  if (tile !== '.' || ruinSiteAt(room, x, y)) return undefined;
   if (room.layer || room.cave || room.id === '0,-1,0') return undefined;
   if (
     room.portals.some((cell) => cell.x === x && cell.y === y) ||

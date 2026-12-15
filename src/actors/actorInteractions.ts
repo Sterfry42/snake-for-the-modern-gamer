@@ -1,4 +1,5 @@
 import type { Actor } from './actorTypes.js';
+import { actorCanBeEatenByChoice, actorIsHostileToPlayer } from './actorSpeech.js';
 import { getActorIndicators, type ActorIndicator } from './actorIndicators.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { isTownShopRole } from '../world/townRoles.js';
@@ -55,6 +56,7 @@ export interface ActorInteractionMenuModel {
 }
 
 export interface ActorInteractionContext {
+  playerId?: string;
   base?: ActorBaseInteractionContext;
   services?: ActorServiceInteractionContext;
   social?: ActorSocialInteractionContext;
@@ -104,8 +106,19 @@ export function buildActorInteractionMenu(
   actor: Actor,
   context: ActorInteractionContext = {},
 ): ActorInteractionMenuModel {
+  if (actorIsHostileToPlayer(actor, context.playerId)) return menu(actor, []);
+  if (actor.hostility === 'surrendering') {
+    return menu(actor, [
+      { id: 'talk', label: tActor('talk'), enabled: true, priority: 90 },
+      ...(actorCanBeEatenByChoice(actor)
+        ? [{ id: 'eat' as const, label: tActor('eat'), enabled: true, priority: 95 }]
+        : []),
+      { id: 'spare', label: tActor('spare'), enabled: true, priority: 85 },
+      { id: 'leave', label: tActor('leave'), enabled: true, priority: 0 },
+    ]);
+  }
   const normalized = normalizeInteractionContext(context);
-  const baseOptions = buildBaseInteractionOptions(actor);
+  const baseOptions = buildBaseInteractionOptions(actor, context.playerId);
   if (baseOptions.some((option) => option.id === 'wake')) {
     return menu(actor, baseOptions);
   }
@@ -114,7 +127,6 @@ export function buildActorInteractionMenu(
     ...buildServiceInteractionOptions(actor, normalized.services),
     ...buildSocialInteractionOptions(actor, normalized.social),
     ...buildCrimeInteractionOptions(actor, normalized.crime),
-    ...buildCombatInteractionOptions(actor),
     ...buildCivicInteractionOptions(actor, normalized.civic),
   ];
   if (!options.some((option) => option.id === 'leave')) {
@@ -123,9 +135,9 @@ export function buildActorInteractionMenu(
   return menu(actor, options);
 }
 
-function buildBaseInteractionOptions(actor: Actor): ActorInteractionOption[] {
+function buildBaseInteractionOptions(actor: Actor, playerId?: string): ActorInteractionOption[] {
   const options: ActorInteractionOption[] = [];
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
+  const hostile = actorIsHostileToPlayer(actor, playerId);
   const humanoid =
     actor.species === 'human' ||
     actor.species === 'goblin' ||
@@ -188,7 +200,7 @@ function buildServiceInteractionOptions(
   context: ActorServiceInteractionContext = {},
 ): ActorInteractionOption[] {
   const options: ActorInteractionOption[] = [];
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
+  const hostile = actorIsHostileToPlayer(actor);
   const sleepInterrupted = actor.flags.sleepInterrupted === true;
   if (actor.role === 'bartender' && context.tavernRest) {
     options.push({
@@ -222,7 +234,7 @@ function buildSocialInteractionOptions(
   actor: Actor,
   context: ActorSocialInteractionContext = {},
 ): ActorInteractionOption[] {
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
+  const hostile = actorIsHostileToPlayer(actor);
   const humanoid =
     actor.species === 'human' ||
     actor.species === 'goblin' ||
@@ -247,7 +259,7 @@ function buildSocialInteractionOptions(
     });
   }
 
-  if (humanoid && (actor.mood.anger >= 35 || actor.opinions.player?.resentment >= 20)) {
+  if (humanoid && (actor.opinions.player?.resentment ?? 0) >= 20) {
     options.push({
       id: 'apologize',
       label: tActor('apologize'),
@@ -262,7 +274,7 @@ function buildCrimeInteractionOptions(
   actor: Actor,
   context: ActorCrimeInteractionContext = {},
 ): ActorInteractionOption[] {
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
+  const hostile = actorIsHostileToPlayer(actor);
   const humanoid =
     actor.species === 'human' ||
     actor.species === 'goblin' ||
@@ -282,49 +294,12 @@ function buildCrimeInteractionOptions(
   return options;
 }
 
-function buildCombatInteractionOptions(actor: Actor): ActorInteractionOption[] {
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
-  const humanoid =
-    actor.species === 'human' ||
-    actor.species === 'goblin' ||
-    actor.species === 'angel' ||
-    actor.species === 'goblinAngel';
-  const options: ActorInteractionOption[] = [];
-  if (humanoid) {
-    options.push({
-      id: 'parley',
-      label: tActor('parley'),
-      enabled: hostile,
-      reason: hostile ? undefined : tActor('notHostile'),
-      priority: hostile ? 82 : 8,
-    });
-  }
-
-  if (hostile && actor.combat?.canBeEatenWhenHostile) {
-    options.push({ id: 'eat', label: tActor('eat'), enabled: true, priority: 95 });
-  } else if (humanoid) {
-    options.push({
-      id: 'eat',
-      label: tActor('eat'),
-      enabled: false,
-      reason: tActor('targetNotHostile'),
-      priority: 5,
-    });
-  }
-
-  if (actor.hostility === 'surrendering') {
-    options.push({ id: 'spare', label: tActor('spare'), enabled: true, priority: 85 });
-  }
-
-  return options;
-}
-
 function buildCivicInteractionOptions(
   actor: Actor,
   context: CivicInteractionContext = {},
 ): ActorInteractionOption[] {
   const options: ActorInteractionOption[] = [];
-  const hostile = actor.hostility === 'hostile' || actor.hostility === 'surrendering';
+  const hostile = actorIsHostileToPlayer(actor);
   if (context.isCivicOfficial) {
     options.push({
       id: 'run-for-mayor',

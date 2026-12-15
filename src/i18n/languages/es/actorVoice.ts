@@ -6005,6 +6005,33 @@ export const ACTOR_VOICE_ES: ActorVoiceTranslations = {
   'talk-wanted-shop': {
     line: 'Aqui cada rumor tiene dientes. {{name}} lo sabe, y aun asi te concede otra palabra.',
   },
+  'living-road-walking-1': {
+    line: 'Estaba estirando las piernas. Viéndote a ti, la expresión parece un poco injusta.',
+  },
+  'living-road-walking-2': { line: 'Tengo un minuto. El camino no se va a ir a ninguna parte.' },
+  'living-cook-1': {
+    line: 'Dale otro minuto. El olor no es de fiar para saber si la cena es segura.',
+  },
+  'living-cook-2': { line: 'Podemos hablar, pero por favor no te comas los ingredientes.' },
+  'living-repair-1': { line: 'Una pieza suelta y todo traquetea. Ya lo arreglo.' },
+  'living-map-1': {
+    line: 'Espera, intento recordar si había que girar antes o después de la roca grande.',
+  },
+  'living-fishing-1': { line: 'Silencio. Llevo una eternidad esperando que pique algo.' },
+  'living-fishing-2': {
+    line: 'Pescar consiste sobre todo en quedarse quieto y fingir que uno hace algo.',
+  },
+  'living-shelter-1': {
+    line: 'Me quedo aquí hasta que sea más seguro salir. No hay vergüenza en esperar.',
+  },
+  'living-sky-1': {
+    line: 'Miraba el cielo. Es fácil olvidar que tenemos todo un mundo sobre la cabeza.',
+  },
+  'living-training-1': {
+    line: 'El entrenamiento va bien. Hoy solo he hecho el ridículo dos veces.',
+  },
+  'living-alchemy-1': { line: 'No toques esa mezcla. Todavía no ha decidido qué quiere ser.' },
+  'living-drinking-1': { line: 'Estoy descansando un poco. Si quieres, siéntate conmigo un rato.' },
   'living-village-normal-1': { line: 'Alguien tiene que mantener encendidos los faroles.' },
   'living-village-normal-2': { line: 'Un buen banco y un poco de compañía. Con eso me basta.' },
   'living-village-normal-3': { line: 'El mercado huele mejor que mi comida.' },
@@ -6154,4 +6181,238 @@ export const ACTOR_VOICE_ES: ActorVoiceTranslations = {
   'mannerism-nervous-6': { line: 'Despacio, serpientita.' },
   'mannerism-nervous-7': { line: 'Si te parece bien.' },
   'mannerism-nervous-8': { line: 'No quiero alarmarte...' },
+  'depth-intro-farmer': {
+    line: '¿Eres de las que hablan, no? Bien. La semana pasada perdí seis gallinas por culpa de las otras. Soy {{name}}.',
+  },
+  'depth-intro-guard': {
+    line: 'Sin collar. Bien. Ya no tengo paciencia para asuntos de la realeza. Me llamo {{name}}.',
+  },
+  'depth-intro-guard-startled': {
+    line: '¡AAAAH! Ah. Sin collar. Perdona. La costumbre. {{name}}.',
+  },
+  'depth-intro-ordinary': {
+    line: '¡Oh! Hola. Soy {{name}}. Perdona, creía que eras la mascota de alguien.',
+  },
+  'depth-intro-casual': { line: 'Hola. {{name}}. ¿Necesitas algo?' },
+  'depth-intro-kind': { line: 'Soy {{name}}. Puedes parar a descansar si quieres.' },
+  'depth-intro-anxious': {
+    line: 'Soy {{name}}. Solo estamos hablando, ¿verdad? ¿Nadie va a acabar en tu estómago?',
+  },
+  'depth-intro-goblin-shop': {
+    line: '{{name}}. ¿Tienes firma o volvemos a las huellas dactilares?',
+  },
+  'depth-intro-goblin-casual': {
+    line: '¡Oh, hola! {{name}}. No, no es una factura. Es mi nombre.',
+  },
+  'depth-intro-goblin-priest': {
+    line: '{{name}}. Que tus deudas tengan sentido y tus acreedores sean misericordiosos.',
+  },
+  'depth-intro-mole-dig': { line: '{{name}}. ¿Excavas? Tienes pinta de excavar.' },
+  'depth-intro-mole-light': {
+    line: 'Soy {{name}}. Perdona que entrecierre los ojos. No estoy hecho para tanta luz.',
+  },
+  'depth-intro-hunter': {
+    line: 'Quédate quieto. ...Ah, no eres lo que estaba rastreando. Me llamo {{name}}.',
+  },
+  'depth-intro-wizard': {
+    line: '{{name}}. Si algo empieza a brillar, no lo toques. De momento, eso es todo lo que necesitas saber de mí.',
+  },
+  'depth-intro-merchant': { line: '{{name}}. ¿Descuento real? ¿No? Excelente. Precio completo.' },
+  'depth-intro-snake': {
+    line: '¡Otra serpiente! Por fin. Soy {{name}}. Perdona, ha pasado mucho tiempo.',
+  },
+  'depth-intro-wanderer': {
+    line: '{{name}}. ¿Vas a algún sitio en particular o simplemente vas apareciendo por ahí?',
+  },
+  'depth-awkward': { line: 'Bonitas escamas. ¿Es raro decir eso? Perdona.' },
+  'depth-plain': { line: '¡Hola! ¿Qué tal el día?' },
+  'depth-plain-b': { line: 'No me pasa gran cosa. ¿Y a ti?' },
+  'depth-rest': { line: 'Me vendría genial una siesta.' },
+  'depth-tired': {
+    line: 'Tenía una lista de cosas que hacer hoy. Perdí la lista. Ahora todo va estupendamente.',
+  },
+  'depth-kind': { line: 'Cuídate, ¿vale? Nadie más decide cuánto vale eso.' },
+  'depth-lonely': { line: 'Ah, no te vayas todavía. Da gusto tener a alguien con quien hablar.' },
+  'depth-curious': { line: '¿De verdad te gustan las manzanas? Siempre me lo he preguntado.' },
+  'depth-skeptic': {
+    line: 'Alguien me dijo que las serpientes construyeron la realidad. ¿Has visto a una aparcar en paralelo?',
+  },
+  'depth-goblin-grief': {
+    line: 'Mi marido murió debiéndome tres monedas de cobre. He dejado la cuenta abierta.',
+  },
+  'depth-goblin-kind': {
+    line: 'No tienes que ganarte cada gesto de cariño. A algunos nos caes bien, sin más.',
+  },
+  'depth-goblin-skeptic': {
+    line: 'Mi padre creía en la Auditoría Final. Personalmente, creo que nos sorprenderá gratamente la falta de papeleo.',
+  },
+  'depth-mole-plain': { line: 'Perdona, ¿qué? Todavía tengo tierra en un oído.' },
+  'depth-mole-home': {
+    line: 'Nada como sentarse después de una larga excavación. Sobre todo si el asiento no forma parte del trabajo.',
+  },
+  'depth-local-farm-fiber': {
+    line: 'Por fin trajeron fibra óptica hasta aquí. Ahora a ver si alguien hace algo con los lobos.',
+  },
+  'depth-local-farm-shovel': {
+    line: 'Te escucho. Solo intento recordar dónde dejé la maldita pala.',
+  },
+  'depth-local-farm-first-apple': {
+    line: 'Mi abuela siempre dejaba intacta la primera manzana de la cosecha. Nunca entendí bien por qué.',
+  },
+  'depth-local-crossroads': { line: 'Si te pierdes, pregunta a tres personas y haz la media.' },
+  'depth-local-normal': { line: '¡Buenos días! Hace buen tiempo. Es toda la noticia que tengo.' },
+  'depth-role-guard-normal': { line: 'Turno tranquilo, de momento. No lo tomes como un desafío.' },
+  'depth-role-guard-charter': { line: 'No redacto la Carta. Solo me gritan por culpa de ella.' },
+  'depth-role-merchant-plain': { line: '¿Necesitas algo o solo estás mirando?' },
+  'depth-role-merchant-dennis': {
+    line: 'Hay un tipo llamado Dennis que pasa por aquí de vez en cuando. Un encanto. Creo.',
+  },
+  'depth-role-merchant-bags': {
+    line: '¿Necesitas una bolsa? Ahora que lo pienso, ¿cómo funcionaría?',
+  },
+  'depth-role-hunter-quiet': {
+    line: 'Hoy no hay nada ahí fuera. Bueno, nada que quisiera que lo encontrara.',
+  },
+  'depth-role-fisher': {
+    line: '¿Un consejo? No mires el sedal cada dos por tres. Los peces huelen la desesperación.',
+  },
+  'depth-role-wizard-online': {
+    line: 'Antes enseñaba en la universidad. Luego pusieron todo en línea.',
+  },
+  'depth-role-wizard-practical': {
+    line: 'No lances un hechizo que no puedas permitirte terminar. Es mi primera y última lección.',
+  },
+  'depth-role-potion': {
+    line: 'Si huele a wasabi, no es necesariamente mala señal. No necesariamente.',
+  },
+  'depth-role-bartender': {
+    line: '¿Quieres una copa o conversación? Puedo darte cualquiera de las dos. No muy bien al mismo tiempo.',
+  },
+  'depth-role-cook': { line: 'Puedo prepararte algo sin manzanas, si te apetece variar.' },
+  'depth-role-mapper': {
+    line: '¿Cómo recuerdas de qué sala vienes? Yo tengo que dibujar las malditas.',
+  },
+  'depth-role-scribe': {
+    line: 'El antiguo sello sigue apareciendo en documentos. Los archivo en «no es mi problema».',
+  },
+  'depth-role-goblin-shop': { line: 'Mira cuanto quieras. Mirar es gratis. Lo he comprobado.' },
+  'depth-role-goblin-priest': {
+    line: 'El Libro Mayor de Abajo no debería ser una amenaza. Es un registro de lo que significamos unos para otros.',
+  },
+  'depth-role-goblin-clerk': {
+    line: 'Morir no invalida tu saldo. Por favor, no pongas a prueba esa norma.',
+  },
+  'depth-role-bandit': { line: '¿Qué? ¿Creías que el apodo figuraba en mi partida de nacimiento?' },
+  'depth-lore-royal-rumor': {
+    line: 'Mi padre decía que nunca te pusieras entre una serpiente real y una puerta. Nunca le pregunté por qué.',
+  },
+  'depth-lore-royal-discount': {
+    line: '¿Las serpientes reales tienen descuento? Eso dice mi primo. Yo no lo intentaría.',
+  },
+  'depth-lore-royal-widows': {
+    line: 'Si quieres oír hablar del Rey, habla con quienes esperaron a que alguien volviera a casa.',
+  },
+  'depth-lore-bells': {
+    line: 'Mi abuela recordaba la noche en que dejaron de sonar las campanas del camino oeste. Pero no hablaba de ello.',
+  },
+  'depth-lore-small-ink': {
+    line: 'El abuelo murmuraba sobre el Tratado de la Tinta Pequeña. Nadie se ponía de acuerdo sobre lo que decía.',
+  },
+  'depth-lore-goblin-faith': {
+    line: 'Mi madre decía que no deber nada significaba que nadie te había necesitado jamás. A veces pienso en eso.',
+  },
+  'depth-lore-wise-bread': {
+    line: 'Supuestamente, la Vieja Serpiente Sabia inventó el pan. Una receta malísima, eso sí.',
+  },
+  'depth-lore-wise-tunnels': {
+    line: 'Algunos túneles antiguos no tienen marcas de herramientas. Mi abuelo decía que los hizo la Vieja Serpiente Sabia. Mi abuelo decía muchas cosas.',
+  },
+  'depth-lore-wise-everywhere': {
+    line: 'Dicen que la Vieja Serpiente Sabia está en todas partes. Qué explicación tan cómoda para que nadie la encuentre.',
+  },
+  'depth-lore-wise-wasabi': {
+    line: '¿Manzanas de wasabi? Mi tío jura que la Vieja Serpiente Sabia las desayunaba.',
+  },
+  'depth-lore-wise-walls': {
+    line: 'Dicen que las paredes escuchan cuando habla la Vieja Serpiente Sabia. Me pregunto qué habrán oído.',
+  },
+  'depth-lore-wise-darts': {
+    line: 'Una vez conocí a la Vieja Serpiente Sabia. Muy agradable. Fatal jugando a los dardos.',
+  },
+  'depth-lore-first-dream': {
+    line: 'Antes de que hubiera salas, había serpientes. Eso cuenta la historia, al menos.',
+  },
+  'depth-lore-first-dream-wake': {
+    line: 'Los cuentos antiguos dicen que las primeras serpientes soñaron las paredes hasta hacerlas reales. A veces me pregunto qué pasa cuando despiertan.',
+  },
+  'depth-lore-old-homes': {
+    line: 'Mi abuela decía que las serpientes vivían en casas como las nuestras. No sé por qué sorprende tanto.',
+  },
+  'depth-lore-mole-houses': {
+    line: 'A veces los túneles antiguos parecen más casas que túneles. Te hace pensar quién estuvo aquí primero.',
+  },
+  'depth-lore-mole-doorways': {
+    line: 'Algunas puertas antiguas son demasiado anchas y no lo bastante altas. ¿Tu gente sabe algo de eso?',
+  },
+  'depth-lore-dennis-which': { line: '¿Dennis? ¿Cuál?' },
+  'depth-lore-dennis-memory': {
+    line: 'Conocí a un hombre que insistía en que ya habíamos tenido esta conversación. Le dije que me confundía con alguien. Parecía muy triste.',
+  },
+  'depth-lore-dennis-mundane': { line: '¿Dennis? Ah, sí. ¿Quién no conoce a un Dennis?' },
+  'depth-lore-liberty-highway': {
+    line: 'Hay quien dice que las vallas publicitarias predicen el futuro. Ojalá me dijeran dónde hay gasolina barata.',
+  },
+  'depth-lore-liberty-monument': {
+    line: 'Dicen que la Gran Piedra Serpiente concede bendiciones. Me conformo con indicaciones y un baño limpio.',
+  },
+  'depth-state-long': { line: '¿Todo eso eres tú? No veo dónde terminas.' },
+  'depth-state-long-myth': { line: 'Mi abuelo hablaba de serpientes de tu tamaño.' },
+  'depth-state-long-shop': { line: 'Si tiras algo con la cola, le cobro a la cabeza.' },
+  'depth-state-health-kind': { line: 'Uf, tienes un aspecto horrible. Ven, siéntate un momento.' },
+  'depth-state-health-goblin': {
+    line: 'Puedo arreglar el cuerpo. La propiedad del alma tendrás que discutirla con alguien de arriba.',
+  },
+  'depth-state-health-panic': {
+    line: '¡Oh! Ay, no. No te mueras aquí, por favor. No sé qué hacer con tanta serpiente.',
+  },
+  'depth-state-revival-kind': { line: '¡Estás vivo! ¿Cómo? No, da igual. ¡Estás vivo!' },
+  'depth-state-revival-goblin': { line: 'Tu muerte no invalida el saldo pendiente.' },
+  'depth-state-revival-mole': { line: 'Normalmente, morirse no funciona así.' },
+  'depth-state-raid-thanks': { line: 'Gracias. De verdad. No sé cómo vamos a pagártelo.' },
+  'depth-state-raid-eaten': { line: 'Nos salvaste. Necesito un momento para asimilarlo.' },
+  'depth-state-raid-eaten-b': { line: '¿Se han ido, verdad? ¿Todos? No, no me digas dónde.' },
+  'depth-state-raid-proud': { line: 'Lo teníamos bajo control. Pero agradecemos tu ayuda.' },
+  'depth-state-crop': { line: '¡Esos cultivos eran nuestros! Trabajamos para cultivarlos.' },
+  'depth-activity-fish': {
+    line: 'No te acerques demasiado al sedal. Lo último que quiero pescar eres tú.',
+  },
+  'depth-activity-guard': {
+    line: 'Si me necesitas, estoy aquí. Si no, estoy muy ocupado pareciendo oficial.',
+  },
+  'depth-activity-alchemy': {
+    line: 'Un momento. Si se pone azul, bien. Si en vez de cambiar de color hace ruido, corre.',
+  },
+  'depth-activity-cook': { line: '¡Un segundo! Se me va a quemar algo.' },
+  'depth-activity-repair': { line: 'Dijeron que tardaría cinco minutos. No fue hoy.' },
+  'depth-activity-map': {
+    line: 'Espera un momento. He vuelto a poner el norte en la esquina equivocada.',
+  },
+  'depth-activity-drink': {
+    line: 'Salud. Ah, claro. No puedo brindar contigo chocando vasos, ¿verdad?',
+  },
+  'depth-activity-cards': {
+    line: 'No preguntes por qué está pegajosa la baraja. Ha sido un turno largo.',
+  },
+  'depth-event-crash': { line: 'Ese choque tenía mala pinta. ¿Están todos bien?' },
+  'depth-event-crash-heard': {
+    line: 'Oí un estruendo horrible antes. Espero que solo fueran los muebles de alguien.',
+  },
+  'depth-event-carjacking': { line: 'Alguien se va a ir andando a casa.' },
+  'depth-event-explosion': { line: '¡DIOS MÍO! ¿¡Qué ha sido eso!?' },
+  'depth-event-thunder': { line: 'Ese trueno casi me saca de la piel.' },
+  'depth-event-tame': { line: 'Vaya, mira eso. No creía que ese animal se fuera a tranquilizar.' },
+  'depth-event-harvest': { line: 'Buena pinta tiene esa cosecha. Espero que sirva para algo.' },
+  'actor-reaction-hostile': { line: 'Atrás. Se acabó la conversación.' },
+  'actor-reaction-surrendering': { line: 'Por favor. Basta.' },
+  'actor-reaction-fleeing': { line: '¡Aléjate de mí!' },
 } as const;

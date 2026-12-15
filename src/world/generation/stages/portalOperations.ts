@@ -27,7 +27,8 @@ export function placePortals(
     const ladderY = config.obstacles.margin + randomInt(rng, ladderHeight);
     if (
       !context.canvas.isEmpty(ladderX, ladderY) ||
-      (context.townRoad && context.protectedCells?.has(vectorKey({ x: ladderX, y: ladderY })))
+      ((context.townRoad || context.ruins?.length) &&
+        context.protectedCells?.has(vectorKey({ x: ladderX, y: ladderY })))
     ) {
       continue;
     }
