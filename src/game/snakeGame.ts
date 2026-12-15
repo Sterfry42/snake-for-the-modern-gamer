@@ -592,7 +592,7 @@ import {
   isBanditAggressor,
 } from '../actors/actorSpeech.js';
 import { actorViolenceReaction, isPlayerViolenceEvent } from '../actors/actorViolenceReaction.js';
-import { actorPrimaryFaction } from '../factions/factionRelations.js';
+import { actorPrimaryFaction, relationBetweenFactions } from '../factions/factionRelations.js';
 import {
   createRoadDriver,
   roadDriverConversation,
@@ -5952,15 +5952,11 @@ export class SnakeGame implements QuestRuntime {
       loadedRoomId: room.id,
       roomNumber: this.getRoomsVisitedCount(),
       atmosphere: this.getAtmosphereForRoom(room),
+      canAcquireFactionTarget: (source, target) =>
+        this.canLawSee(room, source.presence!.position, target.presence!.position, 10),
       materializeLoadedActors: () => this.materializeDirtyActorsForRoom(room),
       processLoadedActors: () => {
-        const loadedActors = this.actors.getActorsInRoom(room.id);
-        const loadedWork = this.tickNpcBodies(room);
-        return {
-          brainsProcessed: loadedActors.filter((actor) => actor.brainId && actor.brainId !== 'none')
-            .length,
-          ...loadedWork,
-        };
+        return this.tickNpcBodies(room);
       },
       advanceOffscreenActors: () =>
         this.advanceActorsOffscreenTowardGoals(
@@ -16100,10 +16096,25 @@ export class SnakeGame implements QuestRuntime {
         (threat) =>
           threat.actorId !== actor?.id &&
           (!threat.targetActorId || threat.targetActorId === actor?.id) &&
+          (!actor ||
+            threat.targetActorId === actor.id ||
+            !threat.actorId ||
+            this.isActorThreatTo(actor, threat.actorId)) &&
           manhattanDistance(threat.position, position) <= 8 &&
           this.canLawSee(room, position, threat.position, 8),
       )
       .map((threat) => threat.position);
+  }
+
+  private isActorThreatTo(actor: Actor, threatActorId: string): boolean {
+    const threat = this.actors.getActor(threatActorId);
+    if (!threat || threat.flags.bloodMoonFrenzy) return true;
+    if (threat.goal?.targetActorId === actor.id) return true;
+    const relation = relationBetweenFactions(
+      actorPrimaryFaction(actor),
+      actorPrimaryFaction(threat),
+    );
+    return relation !== 'allied' && relation !== 'friendly';
   }
 
   private emergencyLineForActor(actor: Actor, room: RoomSnapshot): string | undefined {
@@ -16255,7 +16266,7 @@ export class SnakeGame implements QuestRuntime {
 
   private tickNpcBodies(room: RoomSnapshot): ActorTickWorkMetrics {
     this.advanceActorConversations(room.id);
-    const work: ActorTickWorkMetrics = { conversationsProcessed: 1 };
+    const work: ActorTickWorkMetrics = { conversationsProcessed: 1, brainsProcessed: 0 };
     this.syncFactionShellPresence(room.id);
     const bodies = this.getNpcBodiesInRoom(room.id);
     if (bodies.length === 0) {
@@ -16541,6 +16552,7 @@ export class SnakeGame implements QuestRuntime {
       if (actor?.flags.raidShelter === true) {
         body.wanderRadius = Math.max(body.wanderRadius, 4);
       }
+      work.brainsProcessed = (work.brainsProcessed ?? 0) + 1;
       const decision = decideActorBrain({
         actor,
         body,
@@ -17202,6 +17214,8 @@ export class SnakeGame implements QuestRuntime {
       return {
         loadedRoomId: id,
         atmosphere: this.getAtmosphereForRoom(room),
+        canAcquireFactionTarget: (source: Actor, target: Actor) =>
+          this.canLawSee(room, source.presence!.position, target.presence!.position, 10),
         materializeLoadedActors: () => this.materializeDirtyActorsForRoom(room),
         processLoadedActors: () => this.tickNpcBodies(room),
       };
@@ -19058,6 +19072,11 @@ export class SnakeGame implements QuestRuntime {
           ],
           summary: `${source?.displayName ?? 'A world hazard'} defeated ${target.displayName}.`,
           createdAtRoomNumber: nowRoom,
+          witnessActorIds: this.violenceWitnesses(
+            roomId,
+            target.presence?.position ?? { x: 0, y: 0 },
+            [target.id, ...(source ? [source.id] : [])],
+          ),
         });
     }
     return true;
@@ -19071,18 +19090,14 @@ export class SnakeGame implements QuestRuntime {
     if (this.getActorConversationRuntime(a) || this.getActorConversationRuntime(b)) {
       return false;
     }
-    if (Number(a.flags.socialCooldownUntilMs ?? 0) > nowMs) {
-      return false;
-    }
-    if (Number(b.flags.socialCooldownUntilMs ?? 0) > nowMs) {
-      return false;
-    }
-    if (this.isConversationTooClose(roomId, a.presence?.position)) {
-      return false;
-    }
+    const coolingDown = (actor: Actor) =>
+      typeof actor.flags.socialCooldownUntilMs === 'number'
+        ? actor.flags.socialCooldownUntilMs > nowMs
+        : Number(actor.flags.socialCooldownUntilRoom ?? 0) > this.getRoomsVisitedCount();
     return (
-      Number(a.flags.socialCooldownUntilRoom ?? 0) <= this.getRoomsVisitedCount() &&
-      Number(b.flags.socialCooldownUntilRoom ?? 0) <= this.getRoomsVisitedCount()
+      !coolingDown(a) &&
+      !coolingDown(b) &&
+      !this.isConversationTooClose(roomId, a.presence?.position)
     );
   }
 
@@ -19603,12 +19618,15 @@ export class SnakeGame implements QuestRuntime {
           ? {
               ...entry,
               source: 'heard' as const,
+              eventId: memory.eventId ?? event.id,
               summary: memory.summary,
               tags: [...new Set([...entry.tags, 'rumor', 'gossip'])],
             }
           : entry,
       ),
     }));
+    if (memory.eventId && this.rumors.rememberForActor(`rumor:${memory.eventId}`, target.id))
+      this.syncRumorFlags();
     this.actors.recordActorTelemetry('actor.rumor_shared', sourceActor.id, 'conversation-rumor', {
       targetActorId: target.id,
       sourceMemoryId: memory.id,

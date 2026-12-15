@@ -174,6 +174,10 @@ export function inferActorActivity(args: {
     return activity(workActivityForRole(args.actor.role), 'schedule', args.roomNumber);
   }
   if (args.actor.goal?.kind === 'work' && args.actor.role === 'fisher') {
+    const target = args.actor.goal.targetPosition;
+    const position = args.actor.presence?.position;
+    if (target && position && (target.x !== position.x || target.y !== position.y))
+      return activity('walking', 'brain', args.roomNumber);
     return activity('fishing', 'schedule', args.roomNumber);
   }
   if (args.actor.role === 'hunter' && args.actor.goal?.reason === 'schedule:hunt') {
@@ -365,7 +369,10 @@ function resolveSchedulePlace(
   }
 }
 
-export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
+export function findFactionConflictGoals(
+  actors: readonly Actor[],
+  canAcquireTarget?: (source: Actor, target: Actor) => boolean,
+): Array<{
   actorId: string;
   goal: ActorGoal;
   activity: ActorActivity;
@@ -433,6 +440,13 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
         actor.role === 'bandit' &&
         manhattanDistance(actor.presence!.position, candidate.presence!.position) >
           (actor.goal?.targetActorId === candidate.id ? 16 : 10)
+      )
+        return false;
+      if (
+        actor.role === 'bandit' &&
+        actor.goal?.targetActorId !== candidate.id &&
+        canAcquireTarget &&
+        !canAcquireTarget(actor, candidate)
       )
         return false;
       if (actor.role === 'guard' || actor.role === 'gateGuard') {

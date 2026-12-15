@@ -90,6 +90,7 @@ interface ActorTickRoomContext {
   atmosphere?: ResolvedAtmosphereView;
   materializeLoadedActors?: () => number;
   processLoadedActors?: () => ActorTickWorkMetrics;
+  canAcquireFactionTarget?: (source: Actor, target: Actor) => boolean;
 }
 
 export interface ActorTickContext extends ActorTickRoomContext {
@@ -687,7 +688,8 @@ export class ActorSystem {
       loadedWork.materializations += work.materializations ?? 0;
       // Commit new combat intent after movement; execute it on the next tick.
       loadedWork.combatInteractions +=
-        (work.combatInteractions ?? 0) + this.resolveFactionConflicts(room.loadedRoomId);
+        (work.combatInteractions ?? 0) +
+        this.resolveFactionConflicts(room.loadedRoomId, room.canAcquireFactionTarget);
     }
     const offscreenStarted = performance.now();
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
@@ -864,11 +866,14 @@ export class ActorSystem {
     }
   }
 
-  resolveFactionConflicts(roomId: string): number {
+  resolveFactionConflicts(
+    roomId: string,
+    canAcquireTarget?: (source: Actor, target: Actor) => boolean,
+  ): number {
     const actors = this.getActorsInRoom(roomId).filter(
       (actor) => actor.flags.roadDriverState !== 'driving',
     );
-    const updates = findFactionConflictGoals(actors);
+    const updates = findFactionConflictGoals(actors, canAcquireTarget);
     let interactions = 0;
     for (const update of updates) {
       const actor = this.registry.get(update.actorId);
@@ -1206,6 +1211,11 @@ function applyEventConsequences(
 ): Actor {
   const isTarget = event.targetActorIds.includes(actor.id);
   const isWitness = source === 'witnessed';
+  if (event.tags.includes('actor-vs-actor')) {
+    return isWitness && event.type === 'enemy-defeated'
+      ? { ...actor, mood: shiftMood(actor.mood, { fear: 12, stress: 8 }) }
+      : actor;
+  }
   const playerOpinion = actor.opinions.player;
   const defensive = event.tags.includes('defensive-violence');
   const faction = actorPrimaryFaction(actor);

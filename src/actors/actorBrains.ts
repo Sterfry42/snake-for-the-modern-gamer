@@ -173,7 +173,10 @@ export function chooseShareableMemory(
         memory.tags.includes('rumor') ||
         memory.tags.includes('raid') ||
         memory.tags.includes('crime') ||
-        memory.tags.includes('humanoid'))
+        memory.tags.includes('humanoid') ||
+        (memory.type === 'enemy-defeated' &&
+          memory.tags.includes('actor-vs-actor') &&
+          memory.source === 'witnessed'))
     ) {
       if (accept(memory)) return memory;
     }

@@ -202,6 +202,38 @@ describe('Actor simulation lifecycle', () => {
     expect(registry.get(target.id)?.playerHostility).toEqual(target.playerHostility);
   });
 
+  it('publishes autonomous defeat events without changing player karma', () => {
+    const game = createGame();
+    const registry = game.getActorSystem().registry;
+    const roomId = game.getCurrentRoom().id;
+    const witness = registry.ensureTownResidentActor({
+      residentId: 'autonomous-witness',
+      name: 'Witness',
+      role: 'resident',
+      townId: 'eastmere',
+      currentRoomId: roomId,
+    });
+    const karma = game.getKarmaView();
+    const event = game.emitWorldEvent({
+      type: 'enemy-defeated',
+      roomId,
+      sourceActorId: 'actor:bandit',
+      targetActorIds: ['actor:guard'],
+      witnessActorIds: [witness.id],
+      severity: 42,
+      loudness: 20,
+      tags: ['combat', 'actor-vs-actor', 'faction'],
+      summary: 'A bandit defeated a guard.',
+    });
+    expect(game.getRecentWorldRumors().some((rumor) => rumor.eventId === event.id)).toBe(true);
+    expect(
+      registry
+        .get(witness.id)
+        ?.memory.some((memory) => memory.eventId === event.id && memory.source === 'witnessed'),
+    ).toBe(true);
+    expect(game.getKarmaView()).toEqual(karma);
+  });
+
   it('previews Longshot aim without firing or spending a combat cooldown', () => {
     const game = createGame();
     game.addItem('weapon-sniper');
