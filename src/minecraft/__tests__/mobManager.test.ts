@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { MobManager, getMobColorHex } from '../mobManager.js';
+import { MobManager, getMobColorHex, MOB_DEFINITIONS } from '../mobManager.js';
+import { getMinecraftItem } from '../itemRegistry.js';
 
 describe('Mob Manager', () => {
   it('restores mobs in every room with their identities and allocates distinct new ids', () => {
@@ -298,6 +299,20 @@ describe('Mob Manager', () => {
     it('reads mob colors from the shared MOB_DEFINITIONS table', () => {
       expect(getMobColorHex('zombie')).toBe(0x2d5a1e);
       expect(getMobColorHex('cow')).toBe(0x8b5a2b);
+    });
+  });
+
+  describe('drop tables', () => {
+    it('pins every mob drop id to a real item in the registry', () => {
+      // The zombie's 'armors' scrap drop is deliberate junk loot, not a typo
+      // — but a future typo would evaporate silently at drop time, so pin
+      // the whole table against the registry. The wise old snake has
+      // cataloged every drop and finds no ghosts among them.
+      for (const def of Object.values(MOB_DEFINITIONS)) {
+        for (const drop of def.drops ?? []) {
+          expect(getMinecraftItem(drop.itemId), `${def.id} drop '${drop.itemId}'`).toBeDefined();
+        }
+      }
     });
   });
 });

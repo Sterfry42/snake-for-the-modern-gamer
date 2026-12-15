@@ -202,28 +202,28 @@ describe('authoritative presentation and multiplayer combat', () => {
 
   it('publishes repeated feedback once, preserves order, and keeps snapshots free of consumed effects', async () => {
     const { game, session, alice, bob, events } = setup();
-    game.setFlag('ui.wallChomp', { x: 5, y: 10, roomId: game.getCurrentRoom().id });
-    game.setFlag('ui.wallChomp', { x: 6, y: 10, roomId: game.getCurrentRoom().id });
+    game.setFlag('ui.bombExplosion', { x: 5, y: 10, roomId: game.getCurrentRoom().id });
+    game.setFlag('ui.bombExplosion', { x: 6, y: 10, roomId: game.getCurrentRoom().id });
     await session.executeCommand({ type: 'playerInteraction', playerId: alice, mode: 'paused' });
     const outcomes = events.filter((event) => event.type === 'gameplay.outcome');
-    const walls = outcomes.flatMap((event) =>
-      event.outcome.feedback.filter((feedback) => feedback.key === 'ui.wallChomp'),
+    const booms = outcomes.flatMap((event) =>
+      event.outcome.feedback.filter((feedback) => feedback.key === 'ui.bombExplosion'),
     );
-    expect(walls.map((effect) => effect.value)).toEqual([
+    expect(booms.map((effect) => effect.value)).toEqual([
       { x: 5, y: 10, roomId: game.getCurrentRoom().id },
       { x: 6, y: 10, roomId: game.getCurrentRoom().id },
     ]);
     expect(outcomes.every((event) => event.playerId === alice)).toBe(true);
-    expect(session.getSnapshot(alice).clientState?.flags['ui.wallChomp']).toBeUndefined();
-    expect(session.getSnapshot(bob).clientState?.flags['ui.wallChomp']).toBeUndefined();
+    expect(session.getSnapshot(alice).clientState?.flags['ui.bombExplosion']).toBeUndefined();
+    expect(session.getSnapshot(bob).clientState?.flags['ui.bombExplosion']).toBeUndefined();
     events.length = 0;
     await session.executeCommand({ type: 'playerInteraction', playerId: alice, mode: 'paused' });
     expect(events.filter((event) => event.type === 'gameplay.outcome')).toEqual([]);
-    game.setFlag('ui.wallChomp', { x: 7, y: 10 });
+    game.setFlag('ui.bombExplosion', { x: 7, y: 10 });
     game.reset();
-    expect(game.drainGameplayFeedback().filter((effect) => effect.key === 'ui.wallChomp')).toEqual(
-      [],
-    );
+    expect(
+      game.drainGameplayFeedback().filter((effect) => effect.key === 'ui.bombExplosion'),
+    ).toEqual([]);
   });
 
   it('holds only the approached player and rejects stale encounter decisions', async () => {

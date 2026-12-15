@@ -5,6 +5,7 @@ import {
   LocalStorageQuotaExceededError,
 } from '../storage/LocalStorageSaveStore.js';
 import { safeLocalStorage } from '../storage/localStorage.js';
+import { LEGACY_SAVE_KEY } from './saveManager.js';
 import { isVersionLessThan, migrateV1toV2, migrateV2toV3, type GameSaveData } from './saveTypes.js';
 
 const STORAGE_PREFIX = 'snake-save';
@@ -251,8 +252,27 @@ export class SaveManagerV2 {
   }
 
   /**
+   * The latest checkpoint of the current run, falling back to the most
+   * recent session when the run has no adopted session or no saves yet.
+   * This is what the pause menu's "load checkpoint" means in the V2
+   * pipeline: the newest save of *this* run, never another run's.
+   */
+  async loadLatestSaveForRun(
+    sessionId: string | null,
+  ): Promise<{ sessionId: string; data: GameSaveData } | null> {
+    const sessions = await this.listSessions();
+    const target =
+      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
+      sessions[0];
+    if (!target) return null;
+    const data = await this.loadLatestSave(target.sessionId);
+    return data ? { sessionId: target.sessionId, data } : null;
+  }
+
+  /**
    * All sessions, most recently saved first.
-   * Legacy flat slots (pre-session saves) are folded into one-off sessions.
+   * Legacy flat slots and the old single-slot writer are folded into
+   * one-off sessions on first read (bounty #33).
    */
   async listSessions(): Promise<SessionInfo[]> {
     await this.migrateLegacySlots();
@@ -428,6 +448,31 @@ export class SaveManagerV2 {
         } catch (err) {
           console.warn('[SaveManagerV2] Failed to migrate legacy save slot:', slotId, err);
         }
+      }
+      // Bounty #33: the old single-slot writer (snakeGameSave) is now
+      // migration-only. Fold any leftover slot into its own session so
+      // those runs stay loadable from the Load menu, then remove the key
+      // for good — one pipeline, one source of truth.
+      try {
+        const legacyRaw = storage.getItem(LEGACY_SAVE_KEY);
+        if (legacyRaw !== null) {
+          const parsed = JSON.parse(legacyRaw) as Partial<GameSaveData> & { data?: GameSaveData };
+          const legacyData = (parsed.data ?? parsed) as GameSaveData;
+          if (legacyData && typeof legacyData === 'object') {
+            this.migrate(legacyData);
+            const legacySessionId = `legacy-${LEGACY_SAVE_KEY}`;
+            const timestamp = legacyData.timestamp ?? Date.now();
+            this.knownSessions.add(legacySessionId);
+            await this.store.save(this.sessionKey(legacySessionId), {
+              sessionId: legacySessionId,
+              createdAt: timestamp,
+              saves: [{ timestamp, data: legacyData }],
+            });
+          }
+          storage.removeItem(LEGACY_SAVE_KEY);
+        }
+      } catch (err) {
+        console.warn('[SaveManagerV2] Failed to fold the legacy single-slot save:', err);
       }
     } catch (err) {
       console.warn('[SaveManagerV2] Failed to scan for legacy saves:', err);

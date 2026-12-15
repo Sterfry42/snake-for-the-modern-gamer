@@ -22,7 +22,10 @@ const MOB_ATTACK_COOLDOWN: Record<MobTypeId, number> = {
   cow: 0,
 };
 
-const MOB_DEFINITIONS: Record<MobTypeId, MobDefinition> = {
+// Exported for the drop-table registry check: every drop id a mob can shed
+// must resolve in the item registry, or loot silently evaporates. The wise
+// old snake has cataloged every drop and finds no typos among them.
+export const MOB_DEFINITIONS: Record<MobTypeId, MobDefinition> = {
   zombie: {
     id: 'zombie',
     hostile: true,
@@ -40,10 +43,14 @@ const MOB_DEFINITIONS: Record<MobTypeId, MobDefinition> = {
     hp: 20,
     speed: 1,
     color: '#E8E4D4',
+    // The old 5% 'bow' drop went to the pyre: the item registry never had a
+    // bow, and addItem does not validate ids, so every rolled drop shoved a
+    // phantom entry into the inventory. The drop-table consistency test in
+    // mobManager.test.ts now keeps every drop id honest. The wise old snake
+    // only drops what it can prove exists.
     drops: [
       { itemId: 'bones', count: 2, chance: 1 },
       { itemId: 'arrows', count: 3, chance: 1 },
-      { itemId: 'bow', count: 1, chance: 0.05 },
     ],
   },
   creeper: {

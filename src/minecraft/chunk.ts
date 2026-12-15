@@ -117,6 +117,18 @@ export class ChunkManager {
   private accessCounter = 0;
   private contentRevision = 0;
 
+  /** Fired for every freshly generated chunk — exploration load, re-generation
+   *  for a stray placement, or deserialize regeneration — so owners can seed
+   *  derived world state (lighting is the current consumer) without chunk.ts
+   *  knowing anything about it. The wise old snake lights every lava lake the
+   *  moment it is born. */
+  onChunkGenerated?: (
+    roomId: string,
+    chunkX: number,
+    chunkY: number,
+    blocks: Map<string, string>,
+  ) => void;
+
   /** Generated chunks are deterministic; only content changes invalidate a rendered room. */
   getContentRevision(): number {
     return this.contentRevision;
@@ -145,6 +157,7 @@ export class ChunkManager {
         loaded: true,
         lastAccessed: this.nextAccessStamp(),
       });
+      this.onChunkGenerated?.(roomId, chunkX, chunkY, blocks);
     }
 
     const state = this.chunks.get(mapKey)!;
@@ -183,6 +196,8 @@ export class ChunkManager {
     if (state.blocks.get(cellKey) === blockType) return;
     state.blocks.set(cellKey, blockType);
     state.edits.set(cellKey, blockType);
+    // Re-placing a mined cell lifts its tombstone, or the save/load round
+    // trip would mine it again on the next load.
     state.removed.delete(cellKey);
     state.dirty = true;
     this.contentRevision++;
@@ -420,6 +435,9 @@ export class ChunkManager {
           loaded: true,
           lastAccessed: this.nextAccessStamp(),
         });
+        // Regenerated terrain gets the same generation hook a fresh exploration
+        // load would, so saved worlds light their lava exactly like new ones.
+        this.onChunkGenerated?.(entry.roomId, chunkX, chunkY, generated);
       }
     }
   }

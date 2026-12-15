@@ -8,8 +8,10 @@
  * Minecraft its keys before those handlers get a chance to swallow them.
  *
  * Block editing is facing-tile-only and mouse-free: Q places on the tile
- * directly in front of the snake and R breaks it. The wise old snake never
- * mines behind itself, and it never trusts a mouse.
+ * directly in front of the snake and R breaks it. E eats, falling through to
+ * the special block in front (furnace, chest, bed, crafting table) when
+ * nothing is edible. The wise old snake never mines behind itself, and it
+ * never trusts a mouse.
  */
 
 export type MinecraftArmorSlot = 'helmet' | 'chestplate' | 'leggings' | 'boots';
@@ -55,10 +57,13 @@ export function getMinecraftKeyAction(key: string, shiftKey: boolean): Minecraft
 }
 
 /**
- * Controller mapping for Minecraft mode: mirrors the keyboard — West
+ * Controller mapping for Minecraft mode: mirrors the keyboard core — West
  * (ability.primary, the Q binding) places and North (ability.context, the R
- * binding) breaks. Block editing is facing-tile-only, so the controller and
- * keyboard carry the full action set.
+ * binding) breaks. The same two bindings ride the touch deck in Minecraft
+ * mode (X breaks, Y places; see getMobileActionButtons in ui/mobileControls),
+ * so controller and touch carry the core block-editing set. Craft, palette,
+ * and armor stay keyboard-only; eating is reachable on touch through the A
+ * button's Interact chain, which uses the facing special block or eats.
  */
 export function getMinecraftControllerAction(actionId: string): 'break' | 'place' | null {
   if (actionId === 'ability.primary') return 'place';

@@ -222,9 +222,9 @@ import { createRng, type RandomGenerator } from '../core/rng.js';
 import { MAYORAL_PLATFORMS } from '../civic/mayoralPlatforms.js';
 import type { MayoralPlatformId } from '../civic/civicTypes.js';
 import {
+  buildRelationshipPopupOptions,
   getSnakeSceneSpecialShop,
   hasSnakeSceneButcherSegmentSale,
-  isSnakeSceneSupportedActorInteraction,
 } from './snakeSceneActorInteractionSupport.js';
 import {
   CAR_HEIGHT_TILES,
@@ -1364,6 +1364,9 @@ export default class SnakeScene extends Phaser.Scene {
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
   private mobileControls: MobileControls | null = null;
+  /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
+   *  rebuilds the deck so the action diamond tracks the current mode. */
+  private mobileControlsMode: boolean | null = null;
   private runtimeTouchUnsubscribe: (() => void) | null = null;
   private titleTouchControlsButton: Phaser.GameObjects.Container | null = null;
   private readonly inputModeManager = new InputModeManager();
@@ -3957,6 +3960,29 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
 
+    // Minecraft mode on touch: X breaks and Y places — the same facing-tile
+    // actions the controller carries, so the deck needs no mode-specific
+    // wiring beyond this intercept (the deck itself swaps M for Y; see
+    // getMobileActionButtons). The wise old snake mines what it looks at.
+    if (
+      this.minecraftMode &&
+      !this.deathCutscene &&
+      !this.skillTree?.isOverlayVisible() &&
+      this.minecraftFeature
+    ) {
+      const minecraftAction = getMinecraftControllerAction(actionId);
+      if (minecraftAction === 'break') {
+        this.minecraftFeature.handleKeyboardBreak(this);
+        this.presentMinecraftFeedback();
+        return;
+      }
+      if (minecraftAction === 'place') {
+        this.minecraftFeature.handleKeyboardPlace(this);
+        this.presentMinecraftFeedback();
+        return;
+      }
+    }
+
     if (actionId === 'interact.confirm') {
       this.performInteractAction();
       return;
@@ -4003,11 +4029,19 @@ export default class SnakeScene extends Phaser.Scene {
     const shouldShow =
       !this.titleVisible &&
       shouldShowTouchControls(loadTouchControlsPreference(), createBrowserTouchEnvironment());
-    if (shouldShow && !this.mobileControls) {
-      this.mobileControls = createMobileControls(this.buildMobileControlsCallbacks());
+    if (shouldShow && (!this.mobileControls || this.mobileControlsMode !== this.minecraftMode)) {
+      // Toggling Minecraft mode rebuilds the deck: the action diamond swaps
+      // M (maneuver) for Y (place) so every MC action has a touch binding.
+      this.mobileControls?.destroy();
+      this.mobileControls = createMobileControls(
+        this.buildMobileControlsCallbacks(),
+        this.minecraftMode,
+      );
+      this.mobileControlsMode = this.minecraftMode;
     } else if (!shouldShow && this.mobileControls) {
       this.mobileControls.destroy();
       this.mobileControls = null;
+      this.mobileControlsMode = null;
     }
   }
 
@@ -4166,8 +4200,31 @@ export default class SnakeScene extends Phaser.Scene {
     this.juice.maneuverRejected(world.x, world.y);
   }
 
+  /**
+   * Minecraft-mode "use" action for the Interact binding (South button, touch
+   * A button): use the special block in front of the snake first, then fall
+   * back to eating. Returns false when the facing tile is ordinary and there
+   * is nothing edible, so the generic interaction chain (NPCs, quest boards,
+   * shops) still runs in Minecraft mode. The wise old snake uses what it
+   * looks at, one tile ahead.
+   */
+  private tryMinecraftUseAction(): boolean {
+    const feature = this.minecraftFeature;
+    if (!this.minecraftMode || !feature) return false;
+    if (this.skillTree?.isOverlayVisible()) return false;
+    if (feature.interactFacingSpecialBlock(this)) {
+      this.presentMinecraftFeedback();
+      return true;
+    }
+    if (!feature.hasEdibleFood()) return false;
+    feature.tryEatFood(this);
+    this.presentMinecraftFeedback();
+    return true;
+  }
+
   private async performInteractAction(): Promise<void> {
     if (this.closeComputerTerminal) return;
+    if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
     if (await this.interactFarmTarget()) return;
     if (this.snakeGame.getStructurePlacement()) {
@@ -4568,6 +4625,9 @@ export default class SnakeScene extends Phaser.Scene {
   private toggleMinecraftMode(): void {
     this.minecraftMode = !this.minecraftMode;
     this.minecraftFeature?.toggleMode(this);
+    // Rebuild the touch deck for the new mode (the M ↔ Y swap on the action
+    // diamond lives in getMobileActionButtons).
+    this.syncMobileControls();
 
     if (this.minecraftMode) {
       // Switch to Minecraft mode - enter manual movement mode
@@ -4598,9 +4658,18 @@ export default class SnakeScene extends Phaser.Scene {
         case 'place':
           this.minecraftFeature?.handleKeyboardPlace(this);
           return true;
-        case 'eat':
-          this.minecraftFeature?.tryEatFood(this);
+        case 'eat': {
+          // E is the eat key first; when nothing is edible it falls through
+          // to the special block in front of the snake, so the keyboard
+          // reaches furnace/chest/bed/crafting without resorting to Q.
+          const feature = this.minecraftFeature;
+          if (feature?.hasEdibleFood()) {
+            feature.tryEatFood(this);
+          } else if (!feature?.interactFacingSpecialBlock(this)) {
+            feature?.tryEatFood(this);
+          }
           return true;
+        }
         case 'craft':
           this.minecraftFeature?.toggleHandCraftingUI(this);
           return true;
@@ -4673,6 +4742,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.connectGameSession();
     this.minecraftMode = false;
     this.minecraftFeature?.restoreFromScene(this);
+    this.syncMobileControls();
     if (resetAchievements) this.achievementManager.resetForNewRun(Boolean(this.archipelagoRunSave));
     this.lastAchievementTownId = null;
     this.lastAchievementWaterTile = '';
@@ -4755,7 +4825,6 @@ export default class SnakeScene extends Phaser.Scene {
       'roomTransition',
       'wandererApproach',
       'archaeologySwap',
-      'wallChomp',
       'bombExplosion',
       'questOffered',
       'questAccepted',
@@ -8915,6 +8984,7 @@ export default class SnakeScene extends Phaser.Scene {
   restoreCharacterSaveState(): void {
     this.minecraftMode = false;
     this.minecraftFeature?.restoreFromScene(this);
+    this.syncMobileControls();
     this.skillTree.reset(this.paused);
     this.chosenReligionId = this.getFlag<string>('religion.id') ?? null;
     this.religionMods = this.getFlag<CharacterCreationMods>('religion.mods') ?? {};
@@ -9077,24 +9147,44 @@ export default class SnakeScene extends Phaser.Scene {
     getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
   ): Promise<boolean> {
     const startedAt = performance.now();
+    // Bounty #33: local runs read back through the pipeline that wrote them —
+    // SaveManagerV2 session records — so the pause menu's "load checkpoint"
+    // and the save button can never disagree. Multiplayer keeps the command
+    // path against the authoritative session.
+    const remote = this.sceneClient !== null;
+    const saveSlot = remote ? 'session' : (this.currentSessionId ?? 'latest');
     getDebugBus()?.emit({
       type: 'load.started',
       category: 'save',
       verbosity: 'normal',
       scene: this.scene.key,
       roomId: this.snakeGame.getCurrentRoom().id,
-      data: { saveSlot: 'session', saveType: 'manual' },
+      data: { saveSlot, saveType: 'manual' },
     });
-    const result = await this.gameConnection.send({
-      type: 'loadGame',
-      playerId: this.snakeGame.getLocalPlayerId(),
-      religionChoice: getReligionChoice?.(),
-      classChoice: getClassChoice?.(),
-      backgroundChoice: getBackgroundChoice?.(),
-    });
-    const loaded = Boolean(result.loaded);
-    if (loaded) {
-      this.currentSnapshot = this.gameSession.getSnapshot();
+    let loaded: boolean;
+    if (remote) {
+      const result = await this.gameConnection.send({
+        type: 'loadGame',
+        playerId: this.snakeGame.getLocalPlayerId(),
+        religionChoice: getReligionChoice?.(),
+        classChoice: getClassChoice?.(),
+        backgroundChoice: getBackgroundChoice?.(),
+      });
+      loaded = Boolean(result.loaded);
+      if (loaded) {
+        this.currentSnapshot = this.gameSession.getSnapshot();
+      }
+    } else {
+      const savedRun = await saveManagerV2.loadLatestSaveForRun(this.currentSessionId);
+      loaded = savedRun
+        ? this.applyLoadedGame(
+            savedRun.sessionId,
+            savedRun.data,
+            getReligionChoice,
+            getClassChoice,
+            getBackgroundChoice,
+          )
+        : false;
     }
     getDebugBus()?.emit({
       type: loaded ? 'load.completed' : 'load.failed',
@@ -9103,7 +9193,7 @@ export default class SnakeScene extends Phaser.Scene {
       scene: this.scene.key,
       roomId: this.snakeGame.getCurrentRoom().id,
       data: {
-        saveSlot: 'session',
+        saveSlot,
         saveType: 'manual',
         durationMs: performance.now() - startedAt,
         success: loaded,
@@ -9622,13 +9712,24 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   /** Apply a loaded save to the live game; returns false when the load fails. */
-  private applyLoadedGame(sessionId: string, data: GameSaveData): boolean {
+  private applyLoadedGame(
+    sessionId: string,
+    data: GameSaveData,
+    getReligionChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+    getClassChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+    getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
+  ): boolean {
     this.closeComputerTerminal?.();
     this.phone?.destroy();
     this.phone = null;
     // Loading reuses the unique session this save belongs to.
     this.currentSessionId = sessionId;
-    const success = this.snakeGame.loadFromSaveData(data);
+    const success = this.snakeGame.loadFromSaveData(
+      data,
+      getReligionChoice,
+      getClassChoice,
+      getBackgroundChoice,
+    );
     if (!success) {
       return false;
     }
@@ -13374,13 +13475,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('ui.seismicPulse', undefined);
     }
 
-    const collapse = this.getFlag<{ x: number; y: number; roomId: string }>('ui.collapseControl');
-    if (collapse) {
-      const world = this.tileToWorldInRoom({ x: collapse.x, y: collapse.y }, collapse.roomId);
-      this.juice.collapseControl(world.x, world.y);
-      this.setFlag('ui.collapseControl', undefined);
-    }
-
     // Track newly created masonry blocks for crumbling animation
     const masonryCreated = this.getFlag<{ x: number; y: number; roomId: string }>(
       'ui.masonryBlockCreated',
@@ -13409,13 +13503,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.setFlag('ui.caveTransition', undefined);
     }
 
-    const chomp = this.getFlag<{ x: number; y: number; roomId: string }>('ui.wallChomp');
-    if (chomp) {
-      const world = this.tileToWorldInRoom({ x: chomp.x, y: chomp.y }, chomp.roomId);
-      this.juice.wallChomp(world.x, world.y);
-      this.setFlag('ui.wallChomp', undefined);
-    }
-
     const bombExplosion = this.getFlag<{
       x: number;
       y: number;
@@ -13436,16 +13523,6 @@ export default class SnakeScene extends Phaser.Scene {
       const drowning = this.getFlag<{ ratio?: number }>('ui.drowning');
       if (drowning) this.juice.drowningWarning(Number(drowning.ratio ?? 0));
       this.setFlag('ui.swimSplash', undefined);
-    }
-
-    const fault = this.getFlag<{ roomId: string; y: number }>('ui.faultLine');
-    if (fault) {
-      const cell = this.grid.cell;
-      const y = fault.y * cell + cell / 2;
-      const x1 = cell / 2;
-      const x2 = this.grid.cols * cell - cell / 2;
-      this.juice.faultLineSweep(x1, y, x2);
-      this.setFlag('ui.faultLine', undefined);
     }
 
     // Turn skid dust
@@ -14207,9 +14284,10 @@ export default class SnakeScene extends Phaser.Scene {
       if (visibleAppleSnapshots !== undefined) visibleAppleSnapshots = visible;
     }
     const placedAlchemyStation = this.snakeGame.getAlchemyState().placedStation;
-    const baseSense = this.getFlag<number>('geometry.wallSenseRadius') ?? 0;
-    const equipSense = this.getFlag<number>('equipment.wallSenseRadiusBonus') ?? 0;
-    const wallSenseRadius = Math.max(0, baseSense + equipSense);
+    const wallSenseRadius = Math.max(
+      0,
+      this.getFlag<number>('equipment.wallSenseRadiusBonus') ?? 0,
+    );
     const pActive = this.getFlag<{ kind: string; remaining: number; total?: number }>(
       'powerup.active',
     );
@@ -24101,91 +24179,33 @@ export default class SnakeScene extends Phaser.Scene {
     profile: RelationshipCandidateProfile,
     canPickpocket: boolean,
   ): Array<{ id: string; title: string; description: string }> {
-    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
-    if (fine?.pursuing) {
-      return [
-        {
-          id: `pay-fine:${fine.cost}`,
-          title: `Pay Fine - ${fine.cost} score`,
-          description: 'Lower the issuing town’s wanted level by one.',
-        },
-        {
-          id: 'refuse-fine',
-          title: 'Refuse',
-          description: fine.refusalEscalates
-            ? 'Refusal will raise your wanted level and trigger the alarm.'
-            : 'The fine remains outstanding.',
-        },
-      ];
-    }
+    // The scene gathers inputs; the canonical assembler owns the shape, the
+    // order, and every fallback.
+    const fineOffer = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
     const actorMenu = profile.actorId
       ? this.snakeGame.getActorInteractionMenu(profile.actorId)
       : null;
-    const weddingOptions = this.snakeGame.canCompleteWeddingWithProfile(profile)
-      ? [
-          {
-            id: 'complete-wedding',
-            title: 'Complete Wedding',
-            description: 'Give them the Deep-Lying Bouquet and make the proposal official.',
-          },
-        ]
-      : [];
-    if (!actorMenu) {
-      return [
-        ...weddingOptions,
-        {
-          id: 'talk',
-          title: 'Talk',
-          description: 'Get a line from them. This does not start romance.',
-        },
-        {
-          id: 'romance',
-          title: 'Romance',
-          description: 'Open the dating scene and opt into dating-game nonsense.',
-        },
-        ...(canPickpocket
-          ? [
-              {
-                id: 'pickpocket',
-                title: 'Pick Pocket',
-                description:
-                  'Lift score or contraband. Trust is also in the pocket, unfortunately.',
-              },
-            ]
-          : []),
-        { id: 'leave', title: 'Leave', description: 'Keep things safely ordinary.' },
-      ];
-    }
-    const phoneOptions =
-      !this.sceneClient &&
-      profile.actorId &&
-      this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
-      !this.snakeGame
-        .getPhoneState()
-        .contacts.some((contact) => contact.actorId === profile.actorId)
-        ? [
-            {
-              id: 'exchange-numbers',
-              title: 'Exchange Numbers',
-              description: 'Ask to stay in touch by phone.',
-            },
-          ]
-        : [];
-    const options = actorMenu.options
-      .filter((option) => isSnakeSceneSupportedActorInteraction(option.id))
-      .filter((option) => option.enabled || option.id === 'shop')
-      .filter((option) => option.id !== 'pickpocket' || canPickpocket)
-      .map((option) => ({
-        id: option.enabled ? option.id : `${option.id}-closed`,
-        title: option.enabled ? option.label : `${option.label} [CLOSED]`,
-        description: option.reason ?? actorInteractionDescription(option.id),
-      }));
-    return [
-      ...weddingOptions,
-      ...this.townSpecialistInteractionOptions(profile),
-      ...phoneOptions,
-      ...options.filter((option) => !this.shouldSuppressGenericTownOption(profile, option.id)),
-    ];
+    return buildRelationshipPopupOptions({
+      menuOptions: actorMenu?.options ?? null,
+      fineOffer: fineOffer
+        ? {
+            pursuing: fineOffer.pursuing,
+            cost: fineOffer.cost,
+            refusalEscalates: fineOffer.refusalEscalates,
+          }
+        : null,
+      weddingAvailable: this.snakeGame.canCompleteWeddingWithProfile(profile),
+      phoneExchangeAvailable:
+        !this.sceneClient &&
+        Boolean(profile.actorId) &&
+        this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0 &&
+        !this.snakeGame
+          .getPhoneState()
+          .contacts.some((contact) => contact.actorId === profile.actorId),
+      canPickpocket,
+      specialistOptions: this.townSpecialistInteractionOptions(profile),
+      describeOption: (id) => actorInteractionDescription(id),
+    });
   }
 
   private townSpecialistInteractionOptions(
@@ -24229,14 +24249,6 @@ export default class SnakeScene extends Phaser.Scene {
           description: nearbyGate.prompt,
         });
       }
-    }
-    const fine = profile.actorId ? this.snakeGame.getActorFineOffer(profile.actorId) : null;
-    if (fine) {
-      options.push({
-        id: `pay-fine:${fine.cost}`,
-        title: `Pay Fine - ${fine.cost} score`,
-        description: 'Lower wanted by one and give paperwork a brief victory.',
-      });
     }
     if (town && district === 'guildHideout' && guildActor) {
       options.push({
@@ -24289,16 +24301,6 @@ export default class SnakeScene extends Phaser.Scene {
           });
       },
     );
-  }
-
-  private shouldSuppressGenericTownOption(
-    _profile: RelationshipCandidateProfile,
-    optionId: string,
-  ): boolean {
-    if (optionId !== 'shop') {
-      return false;
-    }
-    return false;
   }
 
   private actorInteractionTitle(profile: RelationshipCandidateProfile): string {
