@@ -74,7 +74,13 @@ test('browser renders the shared authority and routes keyboard input over WebSoc
     expect(latest!.players['player-1'].body).toEqual(heldBody);
     await page.keyboard.press('Space');
     await expect.poll(() => latest?.ui.playerInteraction).toBe('playing');
-    await session.advance(100);
+    // The hold re-armed the turn-commit grace, so the first committed step
+    // needs grace plus one movement interval of simulated time. Drive the
+    // clock in small frames until authority applies the queued ArrowUp turn.
+    for (let frame = 0; frame < 16; frame++) {
+      if (session.getSnapshot().players['player-1'].direction.y === -1) break;
+      await session.advance(20);
+    }
     await expect.poll(() => latest?.players['player-1'].direction.y).toBe(-1);
     expect(latest?.players['player-1'].body).toEqual(
       session.getSnapshot().players['player-1'].body,

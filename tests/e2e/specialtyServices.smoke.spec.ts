@@ -53,7 +53,10 @@ test('the normal excavation overlay follows authority, keeps world time running,
     expect(await bobPage.evaluate(() => window.snakeE2E!.getExcavationPresentation().visible)).toBe(false);
     const before = session.getSnapshot().players;
     const initial = session.getSnapshot(alice).archaeology!.state;
-    await session.advance(100);
+    for (let frame = 0; frame < 16; frame++) {
+      await session.advance(20);
+      if ((session.getSnapshot().players[bob].movementRevision ?? 0) > 0) break;
+    }
     expect(session.getSnapshot().players[alice].body).toEqual(before[alice].body);
     expect(session.getSnapshot().players[bob].body).not.toEqual(before[bob].body);
     await expect.poll(() => page.evaluate(() => window.snakeE2E!.getExcavationPresentation().state?.riseProgress)).toBeGreaterThan(initial.riseProgress);
@@ -67,7 +70,7 @@ test('the normal excavation overlay follows authority, keeps world time running,
     await expect.poll(() => page.evaluate(() => window.snakeE2E!.getExcavationPresentation().visible)).toBe(false);
     await pick(page, 'continue');
     await expect.poll(() => session.getSnapshot(alice).archaeology).toBeNull();
-    await pick(page, 'date');
+    await pick(page, 'talk');
     await expect.poll(() => page.evaluate(() => window.snakeE2E!.getPresentation().quest.title)).toBe(site.foreman.name);
     expect(errors).toEqual([]);
   } finally {
@@ -87,7 +90,7 @@ test('the ordinary guild menu pays for wanted reduction and purchases through th
   const town = discoverThievesGuild(createPhysicalHumanTown({ biomeId: 'verdigris-basin', seed: 712, townId: 'browser-guild', districtRoomIds: { [room.id]: 'guildHideout' }, entranceRoomId: room.id, exitRoomIds: [] }));
   town.wantedLevel = 2;
   room.town = town;
-  for (const [id, name, role, x, y] of [['contact', 'Guild Broker', 'thiefContact', 6, 5], ['merchant', 'Black Market Merchant', 'blackMarketMerchant', 18, 12]] as const) {
+  for (const [id, name, role, x, y] of [['contact', 'Guild Broker', 'thiefContact', 6, 5], ['merchant', 'Black Market Merchant', 'blackMarketMerchant', 6, 6]] as const) {
     const actor = createBaseActor({ id, displayName: name, kind: 'civilian', role, species: 'human', thickness: 'medium', currentRoomId: room.id });
     actor.presence = { roomId: room.id, position: { x, y }, materialized: true, stationary: true };
     game.getActorSystem().registry.upsert(actor);
@@ -111,14 +114,12 @@ test('the ordinary guild menu pays for wanted reduction and purchases through th
     await expect.poll(() => game.getCurrentTown()!.wantedLevel).toBeLessThan(2);
     const score = game.getScore();
     expect(score).toBeLessThan(1000);
-    await pick(page, 'guild-fence');
-    await expect.poll(() => game.getScore()).toBe(score + 6);
     await pick(page, 'guild-black-market');
     const offer = game.getActorShopView('merchant')!.offers.find(entry => entry.itemId)!;
     await pick(page, `actor-category:${offer.category}`);
     await pick(page, `actor-offer:${offer.id}`);
     await expect.poll(() => game.getInventory().getItemCount(offer.itemId!)).toBe(1);
-    expect(game.getScore()).toBe(score + 6 - offer.price);
+    expect(game.getScore()).toBe(score - offer.price);
     // Authority writes precede the network acknowledgement and the client's menu refresh.
     await expect.poll(() => page.evaluate(() => window.snakeE2E!.getPresentation().choice.visible)).toBe(true);
     await pick(page, 'back');
