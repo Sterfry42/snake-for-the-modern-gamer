@@ -7,6 +7,11 @@ const DEFAULT_EVENT_CAP = 200;
 export class WorldEventLog {
   private readonly events: WorldEvent[] = [];
   private counter = 0;
+  private eventSink?: (event: WorldEvent) => void;
+
+  setEventSink(sink?: (event: WorldEvent) => void): void {
+    this.eventSink = sink;
+  }
 
   constructor(private readonly cap = DEFAULT_EVENT_CAP) {}
 
@@ -30,6 +35,7 @@ export class WorldEventLog {
     while (this.events.length > this.cap) {
       this.events.shift();
     }
+    this.eventSink?.(event);
     return event;
   }
 

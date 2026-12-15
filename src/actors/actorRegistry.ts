@@ -45,6 +45,12 @@ export class ActorRegistry {
   private readonly deadActorIds = new Set<string>();
   private readonly disposableDeadActorIds = new Set<string>();
   private mutationCount = 0;
+  private mutationSink?: (before: Actor | undefined, after: Actor | undefined) => void;
+
+  /** Optional synchronous observer; does not participate in gameplay decisions. */
+  setMutationSink(sink?: (before: Actor | undefined, after: Actor | undefined) => void): void {
+    this.mutationSink = sink;
+  }
 
   get(actorId: string): Actor | undefined {
     return this.actors.get(actorId);
@@ -66,6 +72,7 @@ export class ActorRegistry {
     if (next.health?.state === 'dead' || next.hostility === 'dead') {
       this.deadActorIds.add(next.id);
     }
+    this.mutationSink?.(existing, next);
     return next;
   }
 
@@ -84,6 +91,7 @@ export class ActorRegistry {
     if (next.health?.state === 'dead' || next.hostility === 'dead') {
       this.deadActorIds.add(next.id);
     }
+    this.mutationSink?.(current, next);
     return next;
   }
 
@@ -130,6 +138,7 @@ export class ActorRegistry {
     this.deadActorIds.delete(actorId);
     this.reindexActor(actor, next);
     this.mutationCount += 1;
+    this.mutationSink?.(actor, next);
     return next;
   }
 
@@ -138,6 +147,7 @@ export class ActorRegistry {
     if (this.actors.delete(actorId)) {
       this.reindexActor(existing, undefined);
       this.mutationCount += 1;
+      this.mutationSink?.(existing, undefined);
     }
   }
 

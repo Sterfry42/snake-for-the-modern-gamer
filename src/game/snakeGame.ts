@@ -2141,6 +2141,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getPlayers(): readonly PlayerRuntime[] {
+    if (this.livingWorld) return [];
     this.syncPlayerMap();
     return Array.from(this.players.values());
   }
@@ -10260,6 +10261,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isLocalPlayerInWorld(): boolean {
+    if (this.livingWorld) return false;
     const player = this.getPlayer(this.localPlayerId);
     return !player || isPlayerInWorld(player);
   }
@@ -13042,7 +13044,14 @@ export class SnakeGame implements QuestRuntime {
     severity = 48,
     raiders: readonly Actor[] = [],
   ): FactionCurrentEvent {
-    const room = this.getCurrentRoom();
+    return this.startBanditRaidForRoom(this.getCurrentRoom(), severity, raiders);
+  }
+
+  private startBanditRaidForRoom(
+    room: RoomSnapshot,
+    severity: number,
+    raiders: readonly Actor[],
+  ): FactionCurrentEvent {
     const ongoing = this.factionEvents
       .getEventsForRoom(room.id, 128)
       .find((event) => event.type === 'raid-active' && event.phase === 'active');
@@ -14010,10 +14019,13 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private tickFactionRaidGameplay(): void {
-    const room = this.world.getRoom(this.snake.currentRoomId);
     const currentRoomNumber = this.getRoomsVisitedCount();
     this.rumors.tick(currentRoomNumber);
     this.factionEvents.tick(currentRoomNumber);
+    this.tickFactionRaidRoom(this.world.getRoom(this.snake.currentRoomId), currentRoomNumber);
+  }
+
+  private tickFactionRaidRoom(room: RoomSnapshot, currentRoomNumber: number): void {
     this.maybeStartAmbientSettlementRaid(room, currentRoomNumber);
     for (const event of this.factionEvents.getEventsForRoom(room.id, 8)) {
       if (
@@ -14074,7 +14086,7 @@ export class SnakeGame implements QuestRuntime {
           actor.presence?.materialized &&
           actor.goal?.kind !== 'sleep',
       );
-    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4), raiders);
+    this.startBanditRaidForRoom(room, Math.min(70, 36 + danger * 4), raiders);
   }
 
   private spawnBanditRaidForEvent(
@@ -16261,7 +16273,7 @@ export class SnakeGame implements QuestRuntime {
     );
     const roomThreats = this.roomActorThreats(room.id);
     const socialTargetsByActorId = this.buildNpcBodySocialTargets(bodies);
-    const head = this.snake.bodySegments[0];
+    const head = this.livingWorld ? undefined : this.snake.bodySegments[0];
     const playerHeadLocal = head ? this.worldToLocalInRoom(room.id, head) : undefined;
     const atmosphere = this.getAtmosphereState();
     const occupancy = new ActorOccupancyResolver([
@@ -16280,7 +16292,7 @@ export class SnakeGame implements QuestRuntime {
         position: body.position,
         blocksMovement: true,
       })),
-      ...this.snake.bodySegments.map((segment, index) => ({
+      ...this.getPhysicalSnakeBody().map((segment, index) => ({
         id: `player:${index}`,
         position: this.worldToLocalInRoom(room.id, segment),
         blocksMovement: true,
@@ -16319,6 +16331,12 @@ export class SnakeGame implements QuestRuntime {
     }
     for (const body of bodies) {
       if (body.actorId && enemyActorIds.has(body.actorId)) continue;
+      if (
+        this.livingWorld &&
+        body.actorId &&
+        this.actorsTransitionedFromLoadedRoomThisTick.has(body.actorId)
+      )
+        continue;
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
       const isHostile = Boolean(actor && actorIsHostileToPlayer(actor, this.localPlayerId));
       if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') {
@@ -16834,6 +16852,9 @@ export class SnakeGame implements QuestRuntime {
           this.actors.registry.completeGoal(actor.id, 'farm-escape');
         }
         this.actorsTransitionedFromLoadedRoomThisTick.add(actor.id);
+        if (this.livingWorld?.focus.has(nextRoomId)) {
+          this.actorMaterializationDirtyRooms.add(nextRoomId);
+        }
         const transitioned = this.actors.getActor(actor.id) ?? actor;
         this.actors.setActivity(
           actor.id,
@@ -16922,6 +16943,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private serverSimulationFidelity = false;
+  private livingWorld?: { scope: Set<string>; focus: Set<string>; nextFocusAtMs: number };
   private nextNearbyActorWorkAtMs = 0;
   private nextFarActorWorkAtMs = 0;
   private farActorWork: string[] = [];
@@ -16983,6 +17005,127 @@ export class SnakeGame implements QuestRuntime {
 
   enableServerSimulationFidelity(): void {
     this.serverSimulationFidelity = true;
+  }
+
+  /**
+   * Standalone observer policy. Never add synthetic players or award exploration.
+   * A fresh authority game owns this policy for the lifetime of a laboratory run.
+   */
+  initializeLivingWorld(roomIds: readonly string[]): void {
+    if (this.runtimeMode !== 'authority' || this.livingWorld || !roomIds.length) {
+      throw new Error('Living world requires a fresh authority game and a nonempty region');
+    }
+    const scope = new Set(roomIds);
+    const rooms = roomIds.map((id) => this.world.getRoom(id));
+    const focus = new Set(
+      rooms
+        .filter((room) => room.town || room.village || room.goblinCamp || room.wildernessCamp)
+        .map((room) => room.id),
+    );
+    if (!rooms.some((room) => room.town) || !focus.size) {
+      throw new Error('Living world region must contain a town');
+    }
+    this.livingWorld = { scope, focus, nextFocusAtMs: 0 };
+    this.setFlag('timeMs', 0);
+    this.enableServerSimulationFidelity();
+    for (const room of rooms) {
+      this.applyTownRuntimeToRoom(room);
+      this.ensureActorsFromRoomContent(room, true);
+      this.seedFrontierSettlement(room);
+    }
+    this.refreshLivingWorldFocus(0);
+  }
+
+  private refreshLivingWorldFocus(nowMs: number): void {
+    const lab = this.livingWorld;
+    if (!lab || nowMs < lab.nextFocusAtMs) return;
+    lab.nextFocusAtMs = nowMs + 1_000;
+    // Promotions are sticky for the run: retain physical combat and its aftermath.
+    // Only surface rooms in the region and their authored town interiors are promoted.
+    for (const actor of this.actors.registry.getAll()) {
+      if (actor.health?.state === 'dead' || actor.hostility === 'dead') continue;
+      for (const id of [actor.currentRoomId, actor.goal?.roomId]) {
+        if (!id || lab.focus.has(id)) continue;
+        const interior = id.startsWith('layer:townInterior:');
+        const anchor = this.actorTravelAnchor(actor, id);
+        if (!lab.scope.has(anchor)) continue;
+        const interesting =
+          interior ||
+          actor.goal?.kind === 'attackActor' ||
+          Boolean(actor.flags.frontierParty) ||
+          Boolean(actor.flags.activeRaidId);
+        if (!interesting) continue;
+        const room = this.tryGetActorTravelRoom(id, actor);
+        if (!room) continue;
+        lab.focus.add(id);
+        this.applyTownRuntimeToRoom(room);
+        this.ensureActorsFromRoomContent(room, true);
+        this.actorMaterializationDirtyRooms.add(id);
+      }
+    }
+    for (const id of lab.focus) {
+      if (nowMs === 0) this.actorMaterializationDirtyRooms.add(id);
+    }
+  }
+
+  getLivingWorldObservation() {
+    if (!this.livingWorld) throw new Error('Living world is not initialized');
+    return {
+      scope: [...this.livingWorld.scope],
+      focus: [...this.livingWorld.focus],
+      roomsVisited: this.getRoomsVisitedCount(),
+      atmosphere: this.getAtmosphereState(),
+      factions: this.factionEvents.save(),
+      rumors: this.rumors.save(),
+      generatedRooms: this.getGeneratedRoomCount(),
+    };
+  }
+
+  /** One ordinary 100 ms Actor/bullet quantum, with no player action clock. */
+  advanceLivingWorld(nowMs: number): void {
+    const lab = this.livingWorld;
+    if (!lab || nowMs !== Number(this.getFlag<number>('timeMs') ?? 0) + 100) {
+      throw new Error('Living world must advance in consecutive 100 ms quanta');
+    }
+    this.setFlag('timeMs', nowMs);
+    this.updateAtmosphere(100);
+    this.bulletClockStep();
+    this.refreshLivingWorldFocus(nowMs);
+    const roomNumber = this.getRoomsVisitedCount();
+    this.rumors.tick(roomNumber);
+    this.factionEvents.tick(roomNumber);
+    this.actorsTransitionedFromLoadedRoomThisTick.clear();
+    this.expireInterruptedActorSleep(nowMs);
+    const contexts = [...lab.focus].map((id) => {
+      const room = this.world.getRoom(id);
+      this.applyTownRuntimeToRoom(room);
+      this.ensureActorsFromRoomContent(room);
+      this.tickFactionRaidRoom(room, roomNumber);
+      this.tickFrontierRemains(id);
+      this.tickFrontierParties(room);
+      this.tickFactionEnemyShells(room);
+      return {
+        loadedRoomId: id,
+        atmosphere: this.getAtmosphereForRoom(room),
+        materializeLoadedActors: () => this.materializeDirtyActorsForRoom(room),
+        processLoadedActors: () => this.tickNpcBodies(room),
+      };
+    });
+    const [primary, ...additionalRooms] = contexts;
+    if (!primary) throw new Error('Living world has no detailed rooms');
+    this.actors.tick({
+      ...primary,
+      additionalRooms,
+      nowMs,
+      deltaMs: 100,
+      roomNumber,
+      advanceOffscreenActors: () =>
+        this.advanceActorsOffscreenTowardGoals(primary.loadedRoomId, roomNumber, nowMs),
+    });
+    if (nowMs >= this.nextBusinessRecoveryAtMs) {
+      this.nextBusinessRecoveryAtMs = nowMs + 5_000;
+      this.recoverOverdueTownBusinessActors(roomNumber);
+    }
   }
 
   private actorTownLayerBuilding(actor: Actor, layerId: string) {
@@ -17119,11 +17262,13 @@ export class SnakeGame implements QuestRuntime {
     nowMs: number,
   ): number {
     let actorsMoved = 0;
-    const occupiedRooms = new Set(
-      this.getPlayers()
-        .filter((player) => isPlayerInWorld(player))
-        .map((player) => player.snake.currentRoomId),
-    );
+    const occupiedRooms =
+      this.livingWorld?.focus ??
+      new Set(
+        this.getPlayers()
+          .filter((player) => isPlayerInWorld(player))
+          .map((player) => player.snake.currentRoomId),
+      );
     const relevantRooms = new Set(occupiedRooms);
     for (const id of occupiedRooms) {
       if (this.isCoordinateRoomId(id)) {
@@ -17568,11 +17713,13 @@ export class SnakeGame implements QuestRuntime {
     const elapsedPhaseMs =
       (DAY_PHASE_DURATIONS_MS[atmosphere.dayPhase] ?? 0) * atmosphere.phaseProgress;
     let recovered = 0;
-    const occupiedRooms = new Set(
-      this.getPlayers()
-        .filter((player) => isPlayerInWorld(player))
-        .map((player) => player.snake.currentRoomId),
-    );
+    const occupiedRooms =
+      this.livingWorld?.focus ??
+      new Set(
+        this.getPlayers()
+          .filter((player) => isPlayerInWorld(player))
+          .map((player) => player.snake.currentRoomId),
+      );
     for (const actor of this.actors.registry.getForWork('business')) {
       const policy = townBusinessPolicyForRole(actor.role);
       const deadlineMs = policy?.recoveryDeadlineMs[atmosphere.dayPhase];
@@ -18296,6 +18443,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isPlayerBodyAtLocal(roomId: string, position: Vector2Like): boolean {
+    if (this.livingWorld) return false;
     if (!roomsShareTileSpace(roomId, this.snake.currentRoomId)) return false;
     return this.snake.bodySegments.some((segment) => {
       const local = this.worldToLocalInRoom(roomId, segment);

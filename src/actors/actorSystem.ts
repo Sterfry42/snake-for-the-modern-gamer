@@ -85,14 +85,18 @@ export interface ActorTickWorkMetrics {
   materializations?: number;
 }
 
-export interface ActorTickContext {
-  nowMs: number;
-  deltaMs: number;
+interface ActorTickRoomContext {
   loadedRoomId: string;
-  roomNumber: number;
   atmosphere?: ResolvedAtmosphereView;
   materializeLoadedActors?: () => number;
   processLoadedActors?: () => ActorTickWorkMetrics;
+}
+
+export interface ActorTickContext extends ActorTickRoomContext {
+  nowMs: number;
+  deltaMs: number;
+  roomNumber: number;
+  additionalRooms?: readonly ActorTickRoomContext[];
   advanceOffscreenActors?: () => number;
 }
 
@@ -640,53 +644,71 @@ export class ActorSystem {
       this.lastScheduleDayPhase = dayPhase;
       this.markSchedulesDirty();
     }
+    const loadedRooms = [context, ...(context.additionalRooms ?? [])];
     const scheduleStarted = performance.now();
     const schedulesEvaluated = this.processDirtySchedules(
       {
         roomNumber: context.roomNumber,
         atmosphere: context.atmosphere,
       },
-      this.registry.getByRoom(context.loadedRoomId).map((actor) => actor.id),
+      loadedRooms.flatMap((room) =>
+        this.registry.getByRoom(room.loadedRoomId).map((actor) => actor.id),
+      ),
       32,
     );
     const scheduleDurationMs = performance.now() - scheduleStarted;
-    if (context.atmosphere) {
-      this.applyEnvironmentReactions(
-        {
-          roomNumber: context.roomNumber,
-          atmosphere: context.atmosphere.state,
-          sheltered: context.atmosphere.sheltered,
-          effects: context.atmosphere.effects,
-        },
-        context.loadedRoomId,
-      );
+    const loadedWork: Required<ActorTickWorkMetrics> = {
+      brainsProcessed: 0,
+      pathsRequested: 0,
+      actorsMoved: 0,
+      conversationsProcessed: 0,
+      combatInteractions: 0,
+      materializations: 0,
+    };
+    for (const room of loadedRooms) {
+      if (room.atmosphere) {
+        this.applyEnvironmentReactions(
+          {
+            roomNumber: context.roomNumber,
+            atmosphere: room.atmosphere.state,
+            sheltered: room.atmosphere.sheltered,
+            effects: room.atmosphere.effects,
+          },
+          room.loadedRoomId,
+        );
+      }
+      loadedWork.materializations += room.materializeLoadedActors?.() ?? 0;
+      const work = room.processLoadedActors?.() ?? {};
+      loadedWork.brainsProcessed +=
+        work.brainsProcessed ?? this.registry.getRoomActorCount(room.loadedRoomId);
+      loadedWork.pathsRequested += work.pathsRequested ?? 0;
+      loadedWork.actorsMoved += work.actorsMoved ?? 0;
+      loadedWork.conversationsProcessed += work.conversationsProcessed ?? 0;
+      loadedWork.materializations += work.materializations ?? 0;
+      // Commit new combat intent after movement; execute it on the next tick.
+      loadedWork.combatInteractions +=
+        (work.combatInteractions ?? 0) + this.resolveFactionConflicts(room.loadedRoomId);
     }
-    const materializations = context.materializeLoadedActors?.() ?? 0;
-    // Commit new combat intent after movement; execute it on the next tick.
-    const loadedWork = context.processLoadedActors?.() ?? {};
-    const factionInteractions = this.resolveFactionConflicts(context.loadedRoomId);
-    const combatInteractions = (loadedWork.combatInteractions ?? 0) + factionInteractions;
     const offscreenStarted = performance.now();
     const offscreenMoves = context.advanceOffscreenActors?.() ?? 0;
     const offscreenDurationMs = performance.now() - offscreenStarted;
     this.expireSpeech(context.nowMs, context.roomNumber);
     this.registry.pruneDisposableDeadActors();
-    const loadedRoomActors = this.registry.getRoomActorCount(context.loadedRoomId);
+    const loadedRoomActors = loadedRooms.reduce(
+      (count, room) => count + this.registry.getRoomActorCount(room.loadedRoomId),
+      0,
+    );
     const metrics: ActorTickMetrics = {
       durationMs: Math.max(0, performance.now() - startedAt),
       totalActors: this.registry.getSize(),
       activeActors: this.registry.getActiveCount(),
       loadedRoomActors,
-      brainsProcessed: loadedWork.brainsProcessed ?? loadedRoomActors,
+      ...loadedWork,
       schedulesEvaluated,
       schedulesPending: this.scheduleDirtyActors.size,
       scheduleDurationMs,
       offscreenDurationMs,
-      pathsRequested: loadedWork.pathsRequested ?? 0,
-      actorsMoved: (loadedWork.actorsMoved ?? 0) + offscreenMoves,
-      conversationsProcessed: loadedWork.conversationsProcessed ?? 0,
-      combatInteractions,
-      materializations: materializations + (loadedWork.materializations ?? 0),
+      actorsMoved: loadedWork.actorsMoved + offscreenMoves,
       registryMutations: this.registry.getMutationCount() - mutationsBefore,
       tickCount: this.tickCount,
     };
