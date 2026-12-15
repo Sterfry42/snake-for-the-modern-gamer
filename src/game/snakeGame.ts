@@ -16292,7 +16292,7 @@ export class SnakeGame implements QuestRuntime {
         position: body.position,
         blocksMovement: true,
       })),
-      ...this.getPhysicalSnakeBody().map((segment, index) => ({
+      ...(this.livingWorld ? [] : this.snake.bodySegments).map((segment, index) => ({
         id: `player:${index}`,
         position: this.worldToLocalInRoom(room.id, segment),
         blocksMovement: true,
@@ -17034,6 +17034,19 @@ export class SnakeGame implements QuestRuntime {
       this.seedFrontierSettlement(room);
     }
     this.refreshLivingWorldFocus(0);
+    // The bootstrap character may have materialized actors before the lab was enabled.
+    for (const actor of this.actors.registry.getAll()) {
+      if (!actor.presence?.materialized || focus.has(actor.presence.roomId)) continue;
+      this.actors.setPresence(
+        actor.id,
+        { ...actor.presence, materialized: false },
+        'living-world-initial-fidelity',
+      );
+    }
+    for (const id of this.npcBodyRooms.keys()) {
+      const roomId = this.npcBodyRooms.get(id);
+      if (roomId && !focus.has(roomId)) this.removeNpcBody(id);
+    }
   }
 
   private refreshLivingWorldFocus(nowMs: number): void {
@@ -17077,7 +17090,19 @@ export class SnakeGame implements QuestRuntime {
       atmosphere: this.getAtmosphereState(),
       factions: this.factionEvents.save(),
       rumors: this.rumors.save(),
-      generatedRooms: this.getGeneratedRoomCount(),
+      hotRooms: this.world.getCachedRoomCount(),
+      knownRooms: this.world.getKnownRoomCount(),
+    };
+  }
+
+  getLivingWorldCheckpoint() {
+    if (!this.livingWorld) throw new Error('Living world is not initialized');
+    return {
+      farming: this.farming.save(),
+      construction: this.construction.save(),
+      townRuntime: this.createTownRuntimeStore().list(),
+      roadTraffic: this.world.getRoadTrafficSaveData(),
+      layers: this.world.getLayerInstances(),
     };
   }
 
