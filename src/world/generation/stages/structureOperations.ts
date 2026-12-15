@@ -1,5 +1,6 @@
 import type { GridConfig, WorldConfig } from '../../../config/gameConfig.js';
-import { vectorKey } from '../../../core/math.js';
+import { vectorKey, type Vector2Like } from '../../../core/math.js';
+import { findActorGridPath } from '../../../actors/actorNavigation.js';
 import type { RandomGenerator } from '../../../core/rng.js';
 import { tryPlaceQuestHouse } from '../../questHouse.js';
 import type { RoomSnapshot } from '../../types.js';
@@ -19,6 +20,7 @@ import {
   TOWN_GATE_WIDTH,
   type TownDistrictKind,
   type TownResidentPresence,
+  isBlockingTownTile,
 } from '../../town.js';
 import { tryPlaceShrine } from '../../shrine.js';
 import { tryPlaceRamenStand } from '../../ramenStand.js';
@@ -704,6 +706,36 @@ export class StructureOperations {
           return false;
         }
         context.garage = garage;
+        const { left, top, width, height } = garage.bounds;
+        const access = new Set<string>();
+        for (let y = top + height - 1; y < Math.min(context.grid.rows, top + height + 5); y++) {
+          for (let x = left + width - 5; x <= left + width - 2; x++) {
+            if (context.layout[y]?.[x] === '.') access.add(vectorKey({ x, y }));
+          }
+        }
+        // Reserve a route that existed before obstacle/vegetation stamping.
+        // Do not carve through water or authored barriers to make one.
+        const goals: Vector2Like[] = [];
+        const canStandAt = ({ x, y }: Vector2Like) => {
+          const tile = context.layout[y]?.[x];
+          return Boolean(
+            tile && tile !== '~' && tile !== 'S' && !isSolidTile(tile) && !isBlockingTownTile(tile),
+          );
+        };
+        for (let x = 0; x < context.grid.cols; x++) {
+          goals.push({ x, y: 0 }, { x, y: context.grid.rows - 1 });
+        }
+        for (let y = 1; y < context.grid.rows - 1; y++) {
+          goals.push({ x: 0, y }, { x: context.grid.cols - 1, y });
+        }
+        const path = findActorGridPath({
+          start: { x: left + width - 3, y: top + height - 1 },
+          goals: goals.filter(canStandAt),
+          canStandAt,
+          maxNodes: context.grid.cols * context.grid.rows + 1,
+        });
+        for (const point of path?.path ?? []) access.add(vectorKey(point));
+        context.protectedCells = mergeProtectedCells(context.protectedCells, access);
         return true;
       }
     }

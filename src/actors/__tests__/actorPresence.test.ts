@@ -366,6 +366,22 @@ describe('actor presence simulation', () => {
     expect(checked.has('1,1')).toBe(true);
   });
 
+  it('finds a distant room goal within the ordinary search budget', () => {
+    const route = findActorGridPath({
+      start: { x: 1, y: 1 },
+      goals: [{ x: 30, y: 20 }],
+      canStandAt: ({ x, y }) => x >= 0 && y >= 0 && x < 32 && y < 24,
+    });
+    expect(route?.directions).toHaveLength(48);
+  });
+
+  it('does not show ranged combat solely because a bandit is hostile to the player', () => {
+    const bandit = actor('actor:bandit-idle', 'bandits');
+    bandit.hostility = 'hostile';
+    bandit.goal = { kind: 'wander', priority: 10, roomId: '0,0,0' };
+    expect(inferActorActivity({ actor: bandit }).kind).toBe('idle');
+  });
+
   it('finds a reusable grid path around blocking tiles', () => {
     const blocked = new Set(['1,0', '1,1']);
     const path = findActorGridPath({

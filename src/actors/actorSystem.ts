@@ -914,6 +914,9 @@ export class ActorSystem {
       if (actor.goal?.reason !== 'faction-conflict' || active.has(actor.id)) continue;
       this.setTargetThreat(actor.id, undefined, 'faction-target-unavailable');
       this.registry.completeGoal(actor.id, 'faction-conflict');
+      this.emitActorTelemetry('actor.combat_ended', actor, 'faction-target-unavailable', {
+        targetActorId: actor.goal.targetActorId,
+      });
     }
     return interactions;
   }

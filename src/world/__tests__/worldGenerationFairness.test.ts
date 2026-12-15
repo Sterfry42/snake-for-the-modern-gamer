@@ -91,6 +91,20 @@ function generateArea(
   return rooms;
 }
 
+describe('garage entrances', () => {
+  it('keeps the audit seed garage doorway open after obstacle generation', () => {
+    const rooms = generateArea('audit-4', -2, 2, -2, 2);
+    const room = rooms.get('-1,-2,0')!;
+    const garage = room.garage;
+    expect(garage).toBeDefined();
+    if (!garage) throw new Error('Missing audit garage');
+    const { left, top, width, height } = garage.bounds;
+    for (let x = left + width - 5; x <= left + width - 2; x++) {
+      expect(room.layout[top + height - 1]?.[x]).toBe('.');
+    }
+  });
+});
+
 function isImmediatelySafe(tile: string | undefined): boolean {
   return tile !== undefined && tile !== '#' && tile !== '~';
 }
