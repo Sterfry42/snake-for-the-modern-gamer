@@ -7,6 +7,7 @@ import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { performance } from 'node:perf_hooks';
+import { execFileSync } from 'node:child_process';
 import { SnakeGame } from '../src/game/snakeGame.js';
 import { defaultGameConfig } from '../src/config/gameConfig.js';
 import { QuestRegistry } from '../src/quests/questRegistry.js';
@@ -21,6 +22,14 @@ const RADIUS = 7;
 const STEP_MS = 100;
 const DAY_MS = Object.values(DAY_PHASE_DURATIONS_MS).reduce((sum, ms) => sum + ms, 0);
 const BUFFER_LIMIT = 256 * 1024;
+
+function gitRevision(): string | undefined {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim();
+  } catch { return undefined; }
+}
 
 function json(value: unknown): string {
   return JSON.stringify(value, (_key, entry) =>
@@ -160,6 +169,7 @@ export async function runLivingWorld(options: RunOptions): Promise<void> {
   try {
     write('run.start', {
       schema: 1, requestedSeed: options.seed, durationMs: options.durationMs,
+      nodeVersion: process.version, gitRevision: gitRevision(),
       dayMs: DAY_MS, stepMs: STEP_MS, fidelity: 'adaptive-sticky',
       checkpointMs: options.checkpointMs, searchRadius: options.searchRadius,
       boundary: 'unrestricted coarse travel; detailed surface focus limited to selected region and town interiors',
@@ -184,7 +194,8 @@ export async function runLivingWorld(options: RunOptions): Promise<void> {
     if (!actualTowns.size) throw new Error('Authoritative generation did not produce a complete town in the selected region');
     write('region.selected', {
       seed: game.worldSeed, worldIdentity: game.getWorldGenerationIdentity(), center: region.center,
-      roomIds: region.ids, towns: [...actualTowns.values()], selectedTownId: region.townId,
+      roomIds: region.ids, towns: [...actualTowns.values()],
+      selectedTownId: actualTowns.has(region.townId) ? region.townId : actualTowns.keys().next().value,
     });
     say(`✓ Region selected: 225 rooms; ${actualTowns.size} complete town(s); center ${region.center.x},${region.center.y}`);
     for (const actor of actors.registry.getAll()) write('actor.initial', actor);
@@ -197,7 +208,8 @@ export async function runLivingWorld(options: RunOptions): Promise<void> {
         if (Object.keys(changes).length) write('actor.delta', { actorId: id, changes });
         const oldRoom = before.currentRoomId;
         const newRoom = after.currentRoomId;
-        if (oldRoom !== newRoom && newRoom && parseCoordinateRoomId(newRoom)) {
+        if (oldRoom !== newRoom && oldRoom && newRoom &&
+            parseCoordinateRoomId(oldRoom)?.z === 0 && parseCoordinateRoomId(newRoom)?.z === 0) {
           if (scope.has(oldRoom ?? '') && !scope.has(newRoom)) {
             write('scope.exit', { actorId: id, from: oldRoom, to: newRoom });
           } else if (!scope.has(oldRoom ?? '') && scope.has(newRoom)) {

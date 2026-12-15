@@ -17,7 +17,7 @@ The virtual clock advances by 100 ms without sleeps; it runs atmosphere, Actor s
 
 ## Output contract
 
-Every line is a JSON object with schema-independent envelope `seq`, `simMs`, `type`, `data`. The first run.start record declares schema 1 and the actual clock and fidelity policies. No human prose is mixed into the file. The writer batches up to 256 KiB (or one larger record), does not overwrite an existing file, flushes at checkpoints, and closes on completion or failure. Ctrl+C is handled at the next cooperative yield. Wall timings and production event wall timestamps are retained; compare virtual times for simulation chronology.
+Every line is a JSON object with schema-independent envelope `seq`, `simMs`, `type`, `data`. The first run.start record declares schema 1, the actual clock and fidelity policies, Node version and Git HEAD when available. No human prose is mixed into the file. The writer batches up to 256 KiB (or one larger record), does not overwrite an existing file, flushes at checkpoints, and closes on completion or failure. Ctrl+C is handled at the next cooperative yield. Wall timings and production event wall timestamps are retained; compare virtual times for simulation chronology.
 
 - `region.selected`: actual seed, region coordinates, full natural town descriptors.
 - `actor.initial/created/delta/removed`: raw canonical Actor fields, including position, health, combat, memories, opinions, relationships, goals, flags, dialogue and inventory. A delta contains changed fields with previous and next values (an absent JSON key represents undefined). These capture committed registry mutations, not arbitrary in-place mutations; periodic checkpoints provide complete Actor state.

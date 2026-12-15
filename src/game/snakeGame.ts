@@ -15897,7 +15897,9 @@ export class SnakeGame implements QuestRuntime {
         const fleeing = actor.playerHostility?.state === 'fleeing' || actor.hostility === 'fleeing';
         if (fleeing) {
           const head =
-            this.snake.currentRoomId === room.id ? this.snake.bodySegments[0] : undefined;
+            !this.livingWorld && this.snake.currentRoomId === room.id
+              ? this.snake.bodySegments[0]
+              : undefined;
           const threat = head ? this.worldToLocalInRoom(room.id, head) : undefined;
           if (!threat || !this.canLawSee(room, enemy.position, threat, 8)) {
             this.actors.setPlayerHostility(
@@ -16338,7 +16340,9 @@ export class SnakeGame implements QuestRuntime {
       )
         continue;
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
-      const isHostile = Boolean(actor && actorIsHostileToPlayer(actor, this.localPlayerId));
+      const isHostile = Boolean(
+        !this.livingWorld && actor && actorIsHostileToPlayer(actor, this.localPlayerId),
+      );
       if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') {
         this.removeNpcBody(body.relationshipId);
         continue;
@@ -17122,7 +17126,7 @@ export class SnakeGame implements QuestRuntime {
     this.actorsTransitionedFromLoadedRoomThisTick.clear();
     this.expireInterruptedActorSleep(nowMs);
     const contexts = [...lab.focus].map((id) => {
-      const room = this.world.getRoom(id);
+      const room = this.world.peekCachedRoom(id) ?? this.world.getRoom(id);
       this.applyTownRuntimeToRoom(room);
       this.ensureActorsFromRoomContent(room);
       this.tickFactionRaidRoom(room, roomNumber);
