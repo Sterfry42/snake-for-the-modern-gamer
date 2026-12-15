@@ -201,15 +201,24 @@ test('server NPC menus buy shared stock, accept private quests, and block world 
     expect(await bobPage.evaluate(() => window.snakeE2E!.getPresentation().quest.title)).not.toBe('Road Sage');
     await finishDialogue(page);
     await expect.poll(() => session.getSnapshot(aliceId).forcedEncounter).toBeNull();
-    game.setFlag('ui.wallChomp', { x: 9, y: 10, roomId: room.id });
+    game.setFlag('ui.bombExplosion', { x: 9, y: 10, roomId: room.id, radius: 2, damage: 1 });
     await session.executeCommand({ type: 'playerInteraction', playerId: aliceId, mode: 'playing' });
-    await expect.poll(() => page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter(effect => effect.name === 'wallChomp').length)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter(effect => effect.name === 'bombExplosion').length)).toBe(1);
     for (let step = 0; step < 3; step++) session.refreshSnapshot();
     await page.waitForTimeout(100);
-    expect(await page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter(effect => effect.name === 'wallChomp').length)).toBe(1);
-    game.placeSnakeBodyAtLocal(room.id, { x: game.config.grid.cols - 1, y: 8 }, { x: 1, y: 0 });
-    session.actionStep(false);
-    await expect.poll(() => page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter(effect => effect.name === 'roomTransition').length)).toBe(1);
+    expect(await page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter(effect => effect.name === 'bombExplosion').length)).toBe(1);
+    game.runForPlayer(aliceId, () =>
+      game.placeSnakeBodyAtLocal(room.id, { x: game.config.grid.cols - 1, y: 8 }, { x: 1, y: 0 }),
+    );
+    await page.keyboard.press('ArrowRight');
+    for (let frame = 0; frame < 16; frame++) {
+      await session.advance(20);
+    }
+    await expect
+      .poll(() =>
+        page.evaluate(() => window.snakeE2E!.getJuiceTrace().filter((effect) => effect.name === 'roomTransition').length),
+      )
+      .toBe(1);
     expect(await page.evaluate(() => window.snakeE2E!.getJuiceTrace().some(effect => effect.name === 'movementTick'))).toBe(true);
     expect(errors).toEqual([]);
   } finally {

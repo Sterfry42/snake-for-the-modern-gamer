@@ -394,4 +394,56 @@ describe('SaveManagerV2', () => {
     expect(manager.getSessionLabel(info)).toContain('test-seed');
     expect(manager.getSaveLabel(info.lastSavedAt, 77)).toContain('Score 77');
   });
+
+  it('loadLatestSaveForRun prefers the current run over the globally newest session', async () => {
+    await manager.appendSave('old-run', makeSaveData({ score: 1, timestamp: 1000 }));
+    await manager.appendSave('new-run', makeSaveData({ score: 2, timestamp: 2000 }));
+    await manager.appendSave('old-run', makeSaveData({ score: 3, timestamp: 3000 }));
+
+    const current = await manager.loadLatestSaveForRun('old-run');
+    expect(current).toMatchObject({ sessionId: 'old-run', data: { score: 3 } });
+
+    // No adopted session yet: fall back to the most recent run overall.
+    const fallback = await manager.loadLatestSaveForRun(null);
+    expect(fallback?.sessionId).toBe('old-run');
+
+    // A session id that no longer exists falls back the same way.
+    const unknown = await manager.loadLatestSaveForRun('nope');
+    expect(unknown?.sessionId).toBe('old-run');
+  });
+
+  it('returns null from loadLatestSaveForRun when nothing is saved', async () => {
+    expect(await manager.loadLatestSaveForRun(null)).toBeNull();
+    expect(await manager.loadLatestSaveForRun('nope')).toBeNull();
+  });
+
+  it('folds the legacy single-slot save into a session and removes the key', async () => {
+    const browser = new Map<string, string>();
+    browser.set('snakeGameSave', JSON.stringify(makeSaveData({ score: 42, timestamp: 1234 })));
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return browser.size;
+      },
+      key: (index: number) => [...browser.keys()][index] ?? null,
+      getItem: (key: string) => browser.get(key) ?? null,
+      setItem: (key: string, value: string) => browser.set(key, value),
+      removeItem: (key: string) => browser.delete(key),
+      clear: () => browser.clear(),
+    });
+    try {
+      const foldStorage = new Map<string, SessionRecord>();
+      const folding = new SaveManagerV2(() => createMockStore(foldStorage));
+      const sessions = await folding.listSessions();
+
+      expect(sessions.map((info) => info.sessionId)).toContain('legacy-snakeGameSave');
+      expect(browser.has('snakeGameSave')).toBe(false);
+      const loaded = await folding.loadLatestSave('legacy-snakeGameSave');
+      expect(loaded?.score).toBe(42);
+      expect(await folding.loadLatestSaveForRun(null)).toMatchObject({
+        sessionId: 'legacy-snakeGameSave',
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

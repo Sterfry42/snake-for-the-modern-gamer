@@ -1,32 +1,41 @@
-import { describe, expect, it } from 'vitest';
-import { resolveSwipeDirection } from '../mobileControls.js';
+import { describe, it, expect } from 'vitest';
+import { getMobileActionButtons } from '../mobileControls.js';
 
-describe('resolveSwipeDirection', () => {
-  it('returns null when movement is below the threshold', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 0 }, { x: 12, y: 8 }, 32)).toBeNull();
+/**
+ * The touch deck's action diamond swaps M (maneuver — meaningless underground)
+ * for Y (place) in Minecraft mode, so every core MC action the controller
+ * carries has a touch binding. Pure routing, no DOM: the wise old snake taps
+ * what it looks at, one button ahead.
+ */
+describe('mobile action buttons', () => {
+  it('default diamond carries the maneuver button', () => {
+    expect(getMobileActionButtons(false).map((button) => button.actionId)).toEqual([
+      'ability.context',
+      'maneuver.activate',
+      'back.cancel',
+      'interact.confirm',
+    ]);
   });
 
-  it('resolves a right swipe', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 0 }, { x: 40, y: 4 })).toEqual({ x: 1, y: 0 });
+  it('minecraft diamond swaps maneuver for place', () => {
+    const buttons = getMobileActionButtons(true);
+    expect(buttons.map((button) => button.actionId)).toEqual([
+      'ability.context',
+      'ability.primary',
+      'back.cancel',
+      'interact.confirm',
+    ]);
+    const yButton = buttons.find((button) => button.css === 'y');
+    expect(yButton?.label).toBe('Y');
+    expect(yButton?.ariaLabel).toBe('Place block');
   });
 
-  it('resolves a left swipe', () => {
-    expect(resolveSwipeDirection({ x: 50, y: 0 }, { x: 5, y: 2 })).toEqual({ x: -1, y: 0 });
-  });
-
-  it('resolves an up swipe', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 60 }, { x: 2, y: 12 })).toEqual({ x: 0, y: -1 });
-  });
-
-  it('resolves a down swipe', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 0 }, { x: 4, y: 44 })).toEqual({ x: 0, y: 1 });
-  });
-
-  it('chooses the dominant horizontal axis for diagonal swipes', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 0 }, { x: 60, y: 38 })).toEqual({ x: 1, y: 0 });
-  });
-
-  it('chooses the dominant vertical axis for diagonal swipes', () => {
-    expect(resolveSwipeDirection({ x: 0, y: 0 }, { x: -34, y: -70 })).toEqual({ x: 0, y: -1 });
+  it('keeps break, back, and interact on both diamonds', () => {
+    for (const minecraftMode of [false, true]) {
+      const actionIds = getMobileActionButtons(minecraftMode).map((button) => button.actionId);
+      expect(actionIds).toContain('ability.context');
+      expect(actionIds).toContain('back.cancel');
+      expect(actionIds).toContain('interact.confirm');
+    }
   });
 });

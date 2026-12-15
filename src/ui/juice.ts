@@ -4249,16 +4249,6 @@ export class JuiceManager {
     this.spawnBurst(worldX, worldY, { colors: [0x9ad1ff, 0xcfe5ff], count: 10, radius: 16 });
   }
 
-  // Geometry: collapse control (building walls) feedback
-  collapseControl(worldX: number, worldY: number) {
-    this.playTone({ frequency: 220, duration: 0.08, type: 'square', volume: 0.08 });
-    this.spawnBurst(worldX, worldY, {
-      colors: [0xb8865e, 0x8a6b4c, 0xd8c3a5],
-      count: 8,
-      radius: 14,
-    });
-  }
-
   caveEjection(
     worldX: number,
     worldY: number,
@@ -4311,40 +4301,6 @@ export class JuiceManager {
       urgent ? 120 : 255,
       true,
     );
-  }
-
-  // Geometry: wall chomp debris burst
-  wallChomp(worldX: number, worldY: number) {
-    this.playTone({ frequency: 140, duration: 0.1, type: 'sawtooth', volume: 0.08 });
-    this.kickCamera(0.014, 80);
-    this.spawnBurst(worldX, worldY, {
-      colors: [0x7b8fa1, 0x9aa6b2, 0xcad2e2],
-      count: 12,
-      radius: 18,
-    });
-  }
-
-  // Geometry: fault line horizontal sweep
-  faultLineSweep(x1: number, y: number, x2: number) {
-    const g = this.scene.add.graphics().setDepth(28);
-    this.overlayLayer.add(g);
-    const state: TweenState = { a: 0.9, w: 1 };
-    this.scene.tweens.add({
-      targets: state,
-      a: 0,
-      w: 6,
-      duration: 260,
-      ease: 'Cubic.easeOut',
-      onUpdate: () => {
-        g.clear();
-        g.lineStyle(state.w, 0x4da3ff, state.a);
-        g.beginPath();
-        g.moveTo(x1, y);
-        g.lineTo(x2, y);
-        g.strokePath();
-      },
-      onComplete: () => g.destroy(),
-    });
   }
 
   // Direction turn skid: tiny dust puffs

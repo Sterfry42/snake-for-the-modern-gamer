@@ -17,7 +17,6 @@ export const GAMEPLAY_FEEDBACK_KEYS = [
   'ui.bombExplosion',
   'ui.bossSmite',
   'ui.caveTransition',
-  'ui.collapseControl',
   'ui.digestiveApplied',
   'ui.endlessRoadExtended',
   'ui.enemyEaten',
@@ -25,7 +24,6 @@ export const GAMEPLAY_FEEDBACK_KEYS = [
   'ui.enemySnakeNear',
   'ui.expeditionBoard',
   'ui.fastProgress',
-  'ui.faultLine',
   'ui.fellowshipRecharge',
   'ui.firstBlood',
   'ui.footballCatch',
@@ -59,7 +57,6 @@ export const GAMEPLAY_FEEDBACK_KEYS = [
   'ui.treasurePickup',
   'ui.turnSkid',
   'ui.villageReveal',
-  'ui.wallChomp',
   'ui.wallGraze',
   'ui.wandererReveal',
 ] as const;

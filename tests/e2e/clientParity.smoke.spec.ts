@@ -43,7 +43,14 @@ test('the normal multiplayer pause shell renders every available tab and sends i
     await expect.poll(() => session.getSnapshot(alice).ui.playerInteraction).toBe('paused');
     const held = session.getSnapshot(alice).players[alice].body;
     const moving = session.getSnapshot(bob).players[bob].body;
-    await session.advance(100);
+    // Browser clients attach with turn authority, so authority waits out the
+    // turn-commit grace plus one movement interval before bob's first step.
+    // Drive the clock in small frames until that step commits; the paused
+    // alice stays held the whole way.
+    for (let frame = 0; frame < 16; frame++) {
+      await session.advance(20);
+      if ((session.getSnapshot().players[bob].movementRevision ?? 0) > 0) break;
+    }
     expect(session.getSnapshot().players[alice].body).toEqual(held);
     expect(session.getSnapshot().players[bob].body).not.toEqual(moving);
     expect(session.getSnapshot().ui.paused).toBe(false);

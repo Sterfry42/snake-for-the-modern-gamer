@@ -95,7 +95,41 @@ function fireAction(options: MobileControlsOptions, actionId: ControlActionId): 
   options.onAction?.(actionId);
 }
 
-export function createMobileControls(options: MobileControlsOptions): MobileControls {
+export interface MobileActionButtonSpec {
+  actionId: ControlActionId;
+  label: string;
+  ariaLabel: string;
+  css: string;
+}
+
+/**
+ * The action-button diamond for the deck. Minecraft mode swaps M (maneuver —
+ * meaningless underground) for Y (place), so every core MC action the
+ * controller carries has a touch binding: X breaks, Y places, A uses the
+ * facing block or eats, B backs out. Pure and DOM-free so the routing stays
+ * unit-testable. The wise old snake taps what it looks at, one button ahead.
+ */
+export function getMobileActionButtons(minecraftMode: boolean): readonly MobileActionButtonSpec[] {
+  if (minecraftMode) {
+    return [
+      { actionId: 'ability.context', label: 'X', ariaLabel: 'Break block', css: 'x' },
+      { actionId: 'ability.primary', label: 'Y', ariaLabel: 'Place block', css: 'y' },
+      { actionId: 'back.cancel', label: 'B', ariaLabel: 'Back or cancel', css: 'b' },
+      { actionId: 'interact.confirm', label: 'A', ariaLabel: 'Use block or eat', css: 'a' },
+    ];
+  }
+  return [
+    { actionId: 'ability.context', label: 'X', ariaLabel: 'Use context ability', css: 'x' },
+    { actionId: 'maneuver.activate', label: 'M', ariaLabel: 'Use maneuver', css: 'maneuver' },
+    { actionId: 'back.cancel', label: 'B', ariaLabel: 'Back or cancel', css: 'b' },
+    { actionId: 'interact.confirm', label: 'A', ariaLabel: 'Interact or confirm', css: 'a' },
+  ];
+}
+
+export function createMobileControls(
+  options: MobileControlsOptions,
+  minecraftMode = false,
+): MobileControls {
   const cleanupCallbacks: Array<() => void> = [];
   const container = document.createElement('div');
   container.className = 'mobile-controls mobile-controls--handheld';
@@ -199,17 +233,7 @@ export function createMobileControls(options: MobileControlsOptions): MobileCont
   actionPanel.className = 'mobile-controls__action-panel';
   actionPanel.setAttribute('aria-label', 'Action controls');
 
-  const actionButtons: Array<{
-    actionId: ControlActionId;
-    label: string;
-    ariaLabel: string;
-    css: string;
-  }> = [
-    { actionId: 'ability.context', label: 'X', ariaLabel: 'Use context ability', css: 'x' },
-    { actionId: 'maneuver.activate', label: 'M', ariaLabel: 'Use maneuver', css: 'maneuver' },
-    { actionId: 'back.cancel', label: 'B', ariaLabel: 'Back or cancel', css: 'b' },
-    { actionId: 'interact.confirm', label: 'A', ariaLabel: 'Interact or confirm', css: 'a' },
-  ];
+  const actionButtons = getMobileActionButtons(minecraftMode);
 
   for (const actionButton of actionButtons) {
     actionPanel.appendChild(
