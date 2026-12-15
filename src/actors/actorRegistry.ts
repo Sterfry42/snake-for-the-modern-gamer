@@ -595,11 +595,12 @@ export class ActorRegistry {
   toSaveData(): ActorSaveData {
     // Historical actors ship in their compressed shape: the save never
     // carries a corpse's old schedules, memories, or opinions (see
-    // compressHistoricalActor).
+    // compressHistoricalActor). A nemesis awaiting resurrection is not
+    // yet historical and ships whole.
     const actors = Object.fromEntries(
       [...this.actors].map(([id, actor]) => [
         id,
-        isDeadActor(actor) ? compressHistoricalActor(actor) : actor,
+        isCompressibleDeadActor(actor) ? compressHistoricalActor(actor) : actor,
       ]),
     );
     return {
@@ -647,8 +648,11 @@ export class ActorRegistry {
       }
       // Legacy saves can carry full-shape corpses; fold them into the
       // compressed historical tier on the way in, the same way load-time
-      // normalization retires stale geometry flags.
-      const final = isDeadActor(restored) ? compressHistoricalActor(restored) : restored;
+      // normalization retires stale geometry flags. A nemesis awaiting
+      // resurrection stays whole for its return.
+      const final = isCompressibleDeadActor(restored)
+        ? compressHistoricalActor(restored)
+        : restored;
       this.actors.set(id, final);
       this.reindexActor(undefined, final);
     }
@@ -775,10 +779,12 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
   ) {
     return next;
   }
-  // The moment of history: a fresh corpse enters the compressed tier. The
-  // loot snapshot is copied before compression strips the living state, and
-  // remains.inventory carries the possessions forward.
-  return compressHistoricalActor({
+  // The moment of history: the corpse keeps its full shape until the save
+  // boundary decides its fate — a nemesis owed a resurrection is exempt
+  // from compression (see isCompressibleDeadActor), and the strip cannot
+  // happen here because the pending flag does not exist yet. The loot
+  // snapshot is copied into remains.inventory before the inventory clears.
+  return {
     ...next,
     presence: { ...presence, materialized: true, stationary: true },
     hostility: 'dead',
@@ -794,7 +800,7 @@ function preserveActorRemains(previous: Actor | undefined, next: Actor): Actor {
       inventory: { ...next.inventory },
     },
     inventory: {},
-  });
+  };
 }
 
 function isDisposableDeadActor(actor: Actor): boolean {
@@ -814,12 +820,25 @@ function isDeadActor(actor: Actor): boolean {
 }
 
 /**
+ * Whether a dead actor is old news. A nemesis whose resurrection is pending
+ * is not yet history — it is owed a future, and resurrectConsumedActor
+ * rebuilds from exactly the fields compression strips: memory, opinions,
+ * personality, brain, soul, and lore. The wise old snake never eats a
+ * resurrection ticket.
+ */
+function isCompressibleDeadActor(actor: Actor): boolean {
+  return isDeadActor(actor) && actor.flags.nemesisResurrectionPending !== true;
+}
+
+/**
  * The compressed historical tier. A dead actor keeps its identity, its
  * remains, its presence, its social links (ally burials read them), and its
  * death markers — everything a living actor carries for schedules, memories,
- * opinions, goals, and combat goes to the pyre. One canonical shape for the
- * registry, the save snapshot, and restored legacy saves alike. The wise old
- * snake remembers the dead, not their grocery lists.
+ * opinions, goals, and combat goes to the pyre. The save snapshot and
+ * restored legacy saves carry this shape; the registry keeps a fresh corpse
+ * whole until the save boundary, because a nemesis owed a resurrection may
+ * still need its memories (isCompressibleDeadActor). The wise old snake
+ * remembers the dead, not their grocery lists.
  */
 function compressHistoricalActor(actor: Actor): Actor {
   return {

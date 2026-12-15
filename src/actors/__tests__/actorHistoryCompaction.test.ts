@@ -6,9 +6,10 @@ import type { Actor } from '../actorTypes.js';
 /**
  * The historical tier: a corpse keeps its identity, its remains, its
  * presence, and its social links, but its schedules, memories, opinions,
- * goals, and combat state go to the pyre — and the registry, the save
- * snapshot, and restored legacy saves all converge on that one compressed
- * shape. The wise old snake remembers the dead, not their grocery lists.
+ * goals, and combat state go to the pyre at the save boundary — where a
+ * nemesis owed a resurrection is exempt and ships whole. The registry
+ * keeps a fresh corpse whole until then. The wise old snake remembers the
+ * dead, not their grocery lists.
  */
 
 function makeFatLivingBandit(overrides: Partial<Actor> = {}): Actor {
@@ -114,51 +115,65 @@ function makeLegacyFatCorpse(): Actor {
 }
 
 describe('actor history compaction', () => {
-  it('compresses a fresh corpse at the moment of death', () => {
+  it('keeps a fresh corpse whole at death and compresses it at the save boundary', () => {
     const registry = new ActorRegistry();
     registry.upsert(makeFatLivingBandit());
     const corpse = killActor(registry, 'frontier-party:bandit-1');
 
     expect(corpse).toBeDefined();
-    // The historical baggage is ash.
-    expect(corpse?.memory).toEqual([]);
-    expect(corpse?.opinions).toEqual({});
-    expect(corpse?.personality).toEqual([]);
-    expect(corpse?.schedule).toBeUndefined();
+    // The death markers and the loot snapshot land immediately...
+    expect(corpse?.health).toEqual({ current: 0, max: 10, state: 'dead' });
+    expect(corpse?.hostility).toBe('dead');
+    expect(corpse?.remains).toEqual({ kind: 'body', score: 6, inventory: { gold: 7, bread: 2 } });
+    expect(corpse?.inventory).toEqual({});
     expect(corpse?.goal).toBeUndefined();
     expect(corpse?.goalStack).toBeUndefined();
     expect(corpse?.scheduleGoal).toBeUndefined();
-    expect(corpse?.activity).toBeUndefined();
     expect(corpse?.speech).toBeUndefined();
-    expect(corpse?.combat).toBeUndefined();
-    expect(corpse?.brainId).toBeUndefined();
-    expect(corpse?.soul).toBeUndefined();
-    expect(corpse?.lore).toBeUndefined();
-    expect(corpse?.focus).toBeUndefined();
-    expect(corpse?.playerHostility).toBeUndefined();
-    expect(corpse?.targetedThreat).toBeUndefined();
-    // Identity, remains, presence, links, and markers survive.
-    expect(corpse?.displayName).toBe('Bandit Brute');
-    expect(corpse?.species).toBe('human');
-    expect(corpse?.role).toBe('bandit');
-    expect(corpse?.kind).toBe('enemy');
-    expect(corpse?.factionId).toBe('bandits');
-    expect(corpse?.townId).toBe('frontier-camp');
-    expect(corpse?.knownToPlayer).toBe(true);
-    expect(corpse?.flags.source).toBe('enemy');
     expect(corpse?.presence).toEqual({
       roomId: '0,0,0',
       position: { x: 3, y: 4 },
       materialized: true,
       stationary: true,
     });
-    expect(corpse?.health).toEqual({ current: 0, max: 10, state: 'dead' });
-    expect(corpse?.hostility).toBe('dead');
-    // The loot snapshot was copied before compression stripped the inventory.
-    expect(corpse?.remains).toEqual({ kind: 'body', score: 6, inventory: { gold: 7, bread: 2 } });
-    expect(corpse?.inventory).toEqual({});
-    // Ally burials read social links off the corpse — they must survive.
+    // ...but the living state stays whole until the save boundary decides:
+    // a nemesis owed a resurrection may still need its memories, and the
+    // pending flag does not exist yet at the moment of death.
+    expect(corpse?.memory).toHaveLength(50);
+    expect(corpse?.opinions.player?.resentment).toBe(30);
+    expect(corpse?.personality).toEqual(['petty', 'cynical']);
+    expect(corpse?.schedule).toEqual({ policyId: 'bandit-patrol' });
+    expect(corpse?.combat).toBeDefined();
+    expect(corpse?.brainId).toBe('thief');
+    expect(corpse?.soul).toEqual({ secret: 'the bandit was once a baker', revealed: {} });
+    expect(corpse?.lore).toBeDefined();
+    // Ally burials read social links off the corpse — they survive.
     expect(corpse?.relationships).toEqual([
+      { actorId: 'frontier-party:sister-1', relationship: 'family', strength: 80 },
+    ]);
+
+    // The save boundary is where the historical baggage goes to the pyre.
+    const saved = registry.toSaveData().actors['frontier-party:bandit-1'];
+    expect(saved?.memory).toEqual([]);
+    expect(saved?.opinions).toEqual({});
+    expect(saved?.personality).toEqual([]);
+    expect(saved?.schedule).toBeUndefined();
+    expect(saved?.combat).toBeUndefined();
+    expect(saved?.brainId).toBeUndefined();
+    expect(saved?.soul).toBeUndefined();
+    expect(saved?.lore).toBeUndefined();
+    expect(saved?.focus).toBeUndefined();
+    // Identity, remains, presence, links, and markers survive compression.
+    expect(saved?.displayName).toBe('Bandit Brute');
+    expect(saved?.species).toBe('human');
+    expect(saved?.role).toBe('bandit');
+    expect(saved?.kind).toBe('enemy');
+    expect(saved?.factionId).toBe('bandits');
+    expect(saved?.townId).toBe('frontier-camp');
+    expect(saved?.knownToPlayer).toBe(true);
+    expect(saved?.flags.source).toBe('enemy');
+    expect(saved?.remains).toEqual({ kind: 'body', score: 6, inventory: { gold: 7, bread: 2 } });
+    expect(saved?.relationships).toEqual([
       { actorId: 'frontier-party:sister-1', relationship: 'family', strength: 80 },
     ]);
   });
@@ -181,8 +196,8 @@ describe('actor history compaction', () => {
     killActor(registry, 'snake-1');
 
     const saved = registry.toSaveData();
-    // The corpse compressed at death; the dead snake tombstone compresses
-    // here, at the save boundary.
+    // Both corpses — bandit and snake tombstone — compress here, at the
+    // save boundary; neither is exempt.
     expect(saved.actors['frontier-party:bandit-1']?.memory).toEqual([]);
     expect(saved.actors['snake-1']?.memory).toEqual([]);
     expect(saved.actors['snake-1']?.combat).toBeUndefined();
@@ -244,16 +259,51 @@ describe('actor history compaction', () => {
   it('makes the saved corpse measurably smaller than its full shape', () => {
     const registry = new ActorRegistry();
     registry.upsert(makeFatLivingBandit());
-    const corpse = killActor(registry, 'frontier-party:bandit-1')!;
-    const uncompressed = {
-      ...makeFatLivingBandit(),
-      health: { current: 0, max: 10, state: 'dead' },
-      hostility: 'dead',
-      remains: corpse.remains,
-      inventory: {},
-      presence: corpse.presence,
-    };
-    expect(JSON.stringify(corpse).length).toBeLessThan(JSON.stringify(uncompressed).length);
+    killActor(registry, 'frontier-party:bandit-1');
+    const whole = registry.get('frontier-party:bandit-1')!;
+    const saved = registry.toSaveData().actors['frontier-party:bandit-1']!;
+    expect(JSON.stringify(saved).length).toBeLessThan(JSON.stringify(whole).length);
+  });
+
+  it('exempts a nemesis awaiting resurrection so it returns whole', () => {
+    const registry = new ActorRegistry();
+    registry.upsert(makeFatLivingBandit());
+    killActor(registry, 'frontier-party:bandit-1');
+    // Eaten: the remains branch clears remains, presence, goals, and loot.
+    const eaten = registry.update('frontier-party:bandit-1', (actor) => ({
+      ...actor,
+      flags: { ...actor.flags, eaten: true, dead: true },
+    }));
+    expect(eaten?.remains).toBeUndefined();
+    expect(eaten?.presence).toBeUndefined();
+    // The nemesis pipeline marks the consumed bandit pending resurrection.
+    const pending = registry.update('frontier-party:bandit-1', (actor) => ({
+      ...actor,
+      thickness: 'medium',
+      flags: { ...actor.flags, nemesisResurrectionPending: true },
+    }));
+    expect(pending?.flags.nemesisResurrectionPending).toBe(true);
+
+    // The save boundary must not strip what resurrection rebuilds from.
+    const loaded = new ActorRegistry();
+    loaded.loadSaveData(registry.toSaveData());
+    const restored = loaded.get('frontier-party:bandit-1');
+    expect(restored?.memory).toHaveLength(50);
+    expect(restored?.personality).toEqual(['petty', 'cynical']);
+    expect(restored?.brainId).toBe('thief');
+    expect(restored?.soul).toEqual({ secret: 'the bandit was once a baker', revealed: {} });
+
+    const revived = loaded.resurrectConsumedActor('frontier-party:bandit-1');
+    expect(revived?.displayName).toBe('Bandit Brute');
+    expect(revived?.health).toEqual({ current: 10, max: 10, state: 'healthy' });
+    expect(revived?.hostility).toBe('neutral');
+    // The nemesis returns with its history intact — it remembers the snake.
+    expect(revived?.memory).toHaveLength(50);
+    expect(revived?.opinions.player?.resentment).toBe(30);
+    expect(revived?.brainId).toBe('thief');
+    expect(revived?.flags.nemesisResurrected).toBe(true);
+    // One resurrection per nemesis — fuhgeddaboudit, no seconds.
+    expect(loaded.resurrectConsumedActor('frontier-party:bandit-1')).toBeUndefined();
   });
 
   it('still prunes disposable dead actors after compaction', () => {
