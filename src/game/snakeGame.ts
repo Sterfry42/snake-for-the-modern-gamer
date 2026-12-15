@@ -829,6 +829,7 @@ interface NpcBodyState {
   wanderRadius: number;
   moveCooldown: number;
   stationary: boolean;
+  recentDanger?: { roomId: string; positions: Vector2Like[]; expiresAtMs: number };
 }
 
 interface RoomNpcBodyCandidate {
@@ -16100,8 +16101,8 @@ export class SnakeGame implements QuestRuntime {
             threat.targetActorId === actor.id ||
             !threat.actorId ||
             this.isActorThreatTo(actor, threat.actorId)) &&
-          manhattanDistance(threat.position, position) <= 8 &&
-          this.canLawSee(room, position, threat.position, 8),
+          manhattanDistance(threat.position, position) <= 10 &&
+          this.canLawSee(room, position, threat.position, 10),
       )
       .map((threat) => threat.position);
   }
@@ -16512,6 +16513,23 @@ export class SnakeGame implements QuestRuntime {
           actor = this.actors.getActor(actor.id) ?? actor;
         }
       }
+      // Do not instantly walk back toward a pursuer as soon as it leaves sight.
+      // This is body-local perception, not omniscient tracking of a hidden actor.
+      const dangerNow = Number(this.getFlag<number>('timeMs') ?? 0);
+      if (threats.length) {
+        body.recentDanger = {
+          roomId: room.id,
+          positions: threats.map((p) => ({ ...p })),
+          expiresAtMs: dangerNow + 2_500,
+        };
+      } else if (
+        body.recentDanger?.roomId === room.id &&
+        body.recentDanger.expiresAtMs > dangerNow
+      ) {
+        threats.push(...body.recentDanger.positions);
+      } else {
+        body.recentDanger = undefined;
+      }
       const roomDangerActive =
         threats.length > 0 ||
         actor?.flags.raidShelter === true ||
@@ -16757,6 +16775,11 @@ export class SnakeGame implements QuestRuntime {
               : ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS;
       if (travelTarget && body.moveCooldown > travelCooldown) {
         body.moveCooldown = 0;
+      }
+      // Stationary workers start with a long idle cooldown (999 ticks).
+      // Emergency flight must interrupt that cooldown, not wait for it.
+      if (decision.kind === 'fleeThreat') {
+        body.moveCooldown = Math.min(body.moveCooldown, decision.moveCooldown);
       }
       body.moveCooldown -= 1;
       const speedKit = actor?.combat?.specialization;

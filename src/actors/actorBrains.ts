@@ -243,24 +243,22 @@ function directionsAwayFromNearest(
   position: Vector2Like,
   threats: readonly Vector2Like[],
 ): Vector2Like[] {
-  let nearest: Vector2Like | undefined;
-  let nearestDistance = Infinity;
-  for (const threat of threats) {
-    const distance = manhattanDistance(position, threat);
-    if (distance < nearestDistance) {
-      nearest = threat;
-      nearestDistance = distance;
-    }
-  }
-  if (!nearest) {
-    return [HOLD];
-  }
-  const target = nearest;
+  if (!threats.length) return [HOLD];
+  const score = (direction: Vector2Like) => {
+    const next = { x: position.x + direction.x, y: position.y + direction.y };
+    const distances = threats.map((threat) => manhattanDistance(next, threat));
+    return {
+      nearest: Math.min(...distances),
+      total: distances.reduce((sum, distance) => sum + distance, 0),
+    };
+  };
+  // Maximize distance from the closest danger, then from the group as a whole.
+  // Keep less favorable moves as fallbacks so a body can still leave a corner.
   return [...CARDINAL_DIRECTIONS]
     .sort((a, b) => {
-      const aDistance = manhattanDistance({ x: position.x + a.x, y: position.y + a.y }, target);
-      const bDistance = manhattanDistance({ x: position.x + b.x, y: position.y + b.y }, target);
-      return bDistance - aDistance;
+      const first = score(a);
+      const second = score(b);
+      return second.nearest - first.nearest || second.total - first.total;
     })
     .concat(HOLD);
 }
