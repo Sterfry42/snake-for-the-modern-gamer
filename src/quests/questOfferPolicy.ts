@@ -75,6 +75,21 @@ export const CONTEXT_ONLY_QUEST_IDS = new Set([
   'deep-lying-bouquet',
   'starforged-heliopause',
 ]);
+/** Generic-adventure NPCs do not advertise repeatable board work or specialist questlines. */
+export function isGenericQuestOffer(id: string): boolean {
+  return (
+    isQuestInCirculation(id) &&
+    !BOUNTY_QUEST_IDS.has(id) &&
+    !PROFESSION_QUEST_IDS.has(id) &&
+    !CONTEXT_ONLY_QUEST_IDS.has(id)
+  );
+}
+
+/** Stable availability, independent of UI visits, plus a relationship-based route to local work. */
+export function hasAmbientVillageQuest(hash: number, trust: number): boolean {
+  return hash % 100 < 35 || trust >= 25;
+}
+
 export function questCategory(id: string): string {
   if (BOUNTY_QUEST_IDS.has(id)) return 'Bounty';
   if (PROFESSION_QUEST_IDS.has(id)) return 'Profession';

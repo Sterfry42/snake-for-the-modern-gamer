@@ -36,6 +36,22 @@ function fixture(maxActiveQuests = 2) {
 }
 
 describe('quest controller acceptance and restore', () => {
+  it('previews available work without reserving a quest, then revalidates the assignment', () => {
+    const { controller, runtime, first, second } = fixture();
+    const roomId = '1,1,0';
+    expect(controller.hasQuestForGiver(roomId, runtime, (quest) => quest.id === first.id)).toBe(true);
+    expect(controller.getOffered()).toBeNull();
+    expect(controller.getQuestForGiver(roomId, runtime, (quest) => quest.id === first.id)).toEqual({
+      quest: first,
+      state: 'available',
+    });
+    expect(controller.getQuestForGiver(roomId, runtime, (quest) => quest.id === second.id)).toEqual({
+      quest: second,
+      state: 'available',
+    });
+    expect(controller.getOffered()).toBe(second);
+  });
+
   it('offers an already satisfied objective and rewards it exactly once on acceptance', () => {
     const { controller, runtime, first } = fixture();
     const completed = vi.spyOn(first, 'isCompleted').mockReturnValue(true);

@@ -254,6 +254,25 @@ export class QuestController {
     return null;
   }
 
+  /** Read-only preview: opening an interaction menu cannot reserve an offer or consume RNG. */
+  hasQuestForGiver(
+    roomId: string,
+    runtime: QuestRuntime,
+    eligible: (quest: Quest) => boolean = () => true,
+  ): boolean {
+    const assignedId = this.giverAssignments.get(roomId);
+    const assigned = assignedId ? this.registry.getById(assignedId) : undefined;
+    if (
+      assigned &&
+      eligible(assigned) &&
+      isQuestInCirculation(assigned.id) &&
+      this.canOfferFromGiver(assigned, runtime, roomId)
+    ) {
+      return !this.completed.includes(assigned.id);
+    }
+    return this.collectEligibleQuests(runtime, roomId).some(eligible);
+  }
+
   getQuestForGiver(
     roomId: string,
     runtime: QuestRuntime,
@@ -268,6 +287,9 @@ export class QuestController {
         !this.canOfferFromGiver(quest, runtime, roomId))
     ) {
       this.giverAssignments.delete(roomId);
+      if (this.offeredByRoomId === roomId && this.offered?.id === quest.id) {
+        this.rejectOffered();
+      }
       assignedId = undefined;
       quest = null;
     }

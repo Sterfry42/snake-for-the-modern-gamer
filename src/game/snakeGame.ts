@@ -245,9 +245,9 @@ import {
 } from '../quests/definitions/worldWorkQuests.js';
 import {
   BOUNTY_QUEST_IDS,
+  hasAmbientVillageQuest,
+  isGenericQuestOffer,
   PROFESSION_QUESTS,
-  PROFESSION_QUEST_IDS,
-  CONTEXT_ONLY_QUEST_IDS,
   isQuestInCirculation,
 } from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
@@ -10428,12 +10428,11 @@ export class SnakeGame implements QuestRuntime {
       return menu;
     }
     menu.options.push(...this.getStoryQuestActorOptions(actor));
-    if (
-      actor.role === 'questGiver' &&
-      this.isCurrentTownLargeQuestGiverActor(actor.id) &&
-      !this.getTownLargeQuestForActor(actor.id)
-    ) {
-      menu.options = menu.options.filter((option) => option.id !== 'take-quest');
+    if (actor.role === 'questGiver') {
+      const hasQuest = this.isCurrentTownLargeQuestGiverActor(actor.id)
+        ? Boolean(this.getTownLargeQuestForActor(actor.id))
+        : this.hasGenericQuestForGiver(room.id, actor.id);
+      if (!hasQuest) menu.options = menu.options.filter((option) => option.id !== 'take-quest');
     }
     if (actor.role !== 'questGiver' && this.getProfessionQuestForActor(actor.id)) {
       menu.options.push({ id: 'take-quest', label: 'Take Quest', enabled: true, priority: 86 });
@@ -24735,7 +24734,13 @@ export class SnakeGame implements QuestRuntime {
 
   requestQuestFromActor(actorId: string): QuestGiverRequest {
     const actor = this.actors.getActor(actorId);
-    if (!actor || !this.canInteractWithActor(actorId)) return { quest: null, state: 'none' };
+    if (
+      !actor ||
+      !this.canInteractWithActor(actorId) ||
+      actor.hostility === 'hostile' ||
+      actor.hostility === 'fleeing' ||
+      !actorCanSpeakNow(actor)
+    ) return { quest: null, state: 'none' };
     if (actor.role === 'questGiver')
       return this.requestQuestFromGiver(this.snake.currentRoomId, actorId);
     const candidate = this.getProfessionQuestForActor(actorId);
@@ -24746,6 +24751,45 @@ export class SnakeGame implements QuestRuntime {
       this.snake.currentRoomId,
     );
     return { quest, state: quest ? 'available' : 'none' };
+  }
+
+  private isGenericQuestCandidate(quest: Quest): boolean {
+    return isGenericQuestOffer(quest.id) && !getStoryQuestDefinition(quest.id);
+  }
+
+  private allowsAmbientQuestForGiver(roomId: string, actorId?: string): boolean {
+    const room = this.world.getRoom(roomId);
+    if (!room.village) return true;
+    const giver = room.questGiver;
+    const actor = actorId
+      ? this.actors.getActor(actorId)
+      : giver
+        ? this.actors.getActor(actorIdForTownResident(`quest:${roomId}`, giver.id, 'questGiver'))
+        : undefined;
+    const trust = actor
+      ? actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust
+      : 0;
+    return hasAmbientVillageQuest(
+      this.stableQuestSortValue(`${this.worldSeed}:${roomId}:ambient-quest`),
+      trust,
+    );
+  }
+
+  private hasGenericQuestForGiver(roomId: string, actorId?: string): boolean {
+    if (
+      this.getStagedQuestInstances().some(
+        (instance) =>
+          instance.giverRoomId === roomId &&
+          instance.stage !== 'completed' &&
+          instance.stage !== 'failed',
+      )
+    ) return true;
+    return (
+      this.allowsAmbientQuestForGiver(roomId, actorId) &&
+      this.questController.hasQuestForGiver(roomId, this, (quest) =>
+        this.isGenericQuestCandidate(quest),
+      )
+    );
   }
 
   requestQuestFromGiver(roomId: string, actorId?: string): QuestGiverRequest {
@@ -24765,14 +24809,9 @@ export class SnakeGame implements QuestRuntime {
         state: 'active',
       };
     }
-    return this.questController.getQuestForGiver(
-      roomId,
-      this,
-      (quest) =>
-        !BOUNTY_QUEST_IDS.has(quest.id) &&
-        !PROFESSION_QUEST_IDS.has(quest.id) &&
-        !CONTEXT_ONLY_QUEST_IDS.has(quest.id) &&
-        !getStoryQuestDefinition(quest.id),
+    if (!this.allowsAmbientQuestForGiver(roomId, actorId)) return { quest: null, state: 'none' };
+    return this.questController.getQuestForGiver(roomId, this, (quest) =>
+      this.isGenericQuestCandidate(quest),
     );
   }
 
@@ -24807,9 +24846,7 @@ export class SnakeGame implements QuestRuntime {
       .filter(
         (candidate) =>
           !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) &&
-          !CONTEXT_ONLY_QUEST_IDS.has(candidate.id) &&
-          !PROFESSION_QUEST_IDS.has(candidate.id) &&
-          !BOUNTY_QUEST_IDS.has(candidate.id),
+          this.isGenericQuestCandidate(candidate),
       )
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
