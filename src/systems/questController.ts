@@ -3,7 +3,11 @@
  */
 import type { Quest, QuestRuntime } from '../quests/quest.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
-import { BOUNTY_QUEST_IDS, isQuestInCirculation } from '../quests/questOfferPolicy.js';
+import {
+  BOUNTY_QUEST_IDS,
+  isGenericQuestOffer,
+  isQuestInCirculation,
+} from '../quests/questOfferPolicy.js';
 
 export interface QuestGiverRequest {
   quest: Quest | null;
@@ -130,7 +134,12 @@ export class QuestController {
       this.rejectOffered();
       return null;
     }
-    const giverRoomId = this.offeredByRoomId;
+    this.initializeQuest(quest, runtime, this.offeredByRoomId);
+    this.rejectOffered();
+    return this.trackQuest(quest, runtime);
+  }
+
+  private initializeQuest(quest: Quest, runtime: QuestRuntime, giverRoomId?: string): void {
     const baselineKey = `quest.baseline.${quest.id}`;
     const previousBaseline = runtime.getFlag(baselineKey);
     // Initialize before consuming the offer. If an initializer throws, the
@@ -142,8 +151,9 @@ export class QuestController {
       runtime.setFlag(baselineKey, previousBaseline);
       throw error;
     }
-    this.offered = null;
-    this.offeredByRoomId = undefined;
+  }
+
+  private trackQuest(quest: Quest, runtime: QuestRuntime): Quest {
     if (!this.accepted.includes(quest.id)) {
       this.accepted.push(quest.id);
     }
@@ -154,9 +164,7 @@ export class QuestController {
       }
       return quest;
     }
-    if (requiredProgression || this.active.length < this.maxActiveQuests) {
-      this.active.push(quest);
-    }
+    this.active.push(quest);
     return quest;
   }
 
@@ -197,6 +205,7 @@ export class QuestController {
   getBoardBounties(runtime: QuestRuntime, worldDay: number): Quest[] {
     return this.registry.getAll().filter((quest) => {
       if (!BOUNTY_QUEST_IDS.has(quest.id) || !isQuestInCirculation(quest.id)) return false;
+      if (!this.canOfferFromGiver(quest, runtime)) return false;
       if (this.active.some((entry) => entry.id === quest.id) || this.offered?.id === quest.id)
         return false;
       if (!this.accepted.includes(quest.id)) return true;
@@ -210,17 +219,16 @@ export class QuestController {
     if (this.active.length >= this.maxActiveQuests) return null;
     const quest = this.getBoardBounties(runtime, worldDay).find((entry) => entry.id === id);
     if (!quest) return null;
-    // Do not erase completion history until a new cycle can actually be accepted.
+    // A board action must not consume a pending conversation or a failed renewal's history.
+    this.initializeQuest(quest, runtime);
     if (this.completed.includes(id)) {
       const key = 'quest.bounty.count.' + id;
       if (runtime.getFlag<number>(key) === undefined) runtime.setFlag(key, 1);
       this.completed = this.completed.filter((entry) => entry !== id);
       this.accepted = this.accepted.filter((entry) => entry !== id);
     }
-    this.offered = quest;
-    this.offeredByRoomId = undefined;
     runtime.setFlag('quest.bounty.lastDay.' + id, worldDay);
-    return this.acceptOffered(runtime);
+    return this.trackQuest(quest, runtime);
   }
 
   private rewardQuest(quest: Quest, runtime: QuestRuntime): void {
@@ -345,6 +353,7 @@ export class QuestController {
     if (!quest || this.completed.includes(id)) {
       return null;
     }
+    if (this.offered?.id === id) this.rejectOffered();
     if (!this.accepted.includes(id)) {
       this.accepted.push(id);
     }
@@ -355,6 +364,7 @@ export class QuestController {
   }
 
   failQuestById(id: string): void {
+    if (this.offered?.id === id) this.rejectOffered();
     if (!this.accepted.includes(id)) {
       this.accepted.push(id);
     }
@@ -366,53 +376,25 @@ export class QuestController {
     }
   }
 
-  private assignNewQuests(runtime: QuestRuntime, requestedCount: number): void {
-    const available = this.collectEligibleQuests();
-    const maxAssignable = Math.min(requestedCount, this.maxActiveQuests - this.active.length);
-
-    for (let i = 0; i < maxAssignable && available.length > 0; i++) {
-      const questIndex = Math.floor(this.rng() * available.length);
-      const quest = available.splice(questIndex, 1)[0];
-      quest.onAccept(runtime);
-      if (!this.accepted.includes(quest.id)) {
-        this.accepted.push(quest.id);
-      }
-      this.active.push(quest);
-      if (quest.isCompleted(runtime)) {
-        this.completed.push(quest.id);
-        this.rewardQuest(quest, runtime);
-      }
-    }
-  }
-
   private assignInitialQuests(runtime: QuestRuntime): void {
     let remaining = this.initialQuestCount;
-    if (this.initialQuestIds.length > 0 && remaining > 0) {
-      for (const id of this.initialQuestIds) {
-        if (remaining <= 0 || this.active.length >= this.maxActiveQuests) {
-          break;
-        }
-        const quest = this.registry.getById(id);
-        if (!quest || !isQuestInCirculation(id)) {
-          continue;
-        }
-        if (this.active.some((q) => q.id === quest.id) || this.completed.includes(quest.id)) {
-          continue;
-        }
-        this.active.push(quest);
-        quest.onAccept(runtime);
-        if (!this.accepted.includes(quest.id)) {
-          this.accepted.push(quest.id);
-        }
-        remaining -= 1;
-        if (quest.isCompleted(runtime)) {
-          this.completed.push(quest.id);
-          this.rewardQuest(quest, runtime);
-        }
-      }
+    const start = (quest: Quest): void => {
+      quest.onAccept(runtime);
+      this.trackQuest(quest, runtime);
+      remaining -= 1;
+    };
+    for (const id of this.initialQuestIds) {
+      if (remaining <= 0 || this.active.length >= this.maxActiveQuests) return;
+      const quest = this.registry.getById(id);
+      if (quest && isQuestInCirculation(id) && !this.accepted.includes(id)) start(quest);
     }
-    if (remaining > 0) {
-      this.assignNewQuests(runtime, remaining);
+    // Explicit starters can be bespoke. Random fill must respect acquisition routes.
+    while (remaining > 0 && this.active.length < this.maxActiveQuests) {
+      const quest = this.pickEligibleQuest(runtime, undefined, (candidate) =>
+        isGenericQuestOffer(candidate.id),
+      );
+      if (!quest) break;
+      start(quest);
     }
   }
 
