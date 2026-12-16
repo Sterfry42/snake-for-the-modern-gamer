@@ -502,21 +502,24 @@ export class ActorRegistry {
       return existing;
     }
     if (existing && incoming.species === 'snake') {
-      return this.upsert({
-        ...existing,
-        species: incoming.species,
-        role: incoming.role,
-        factionId: incoming.factionId,
-        health: incoming.health,
-        hostility: incoming.hostility,
-        combat: incoming.combat,
-        brainId: incoming.brainId,
-        currentRoomId: incoming.currentRoomId,
-        schedule: undefined,
-        scheduleGoal: undefined,
-        goal: undefined,
-        presence: undefined,
-      });
+      return (
+        this.update(existing.id, (actor) => ({
+          ...actor,
+          species: incoming.species,
+          role: incoming.role,
+          factionId: incoming.factionId,
+          health: incoming.health,
+          hostility: incoming.hostility,
+          combat: incoming.combat,
+          brainId: incoming.brainId,
+          currentRoomId: incoming.currentRoomId,
+          schedule: undefined,
+          scheduleGoal: undefined,
+          goal: undefined,
+          presence: undefined,
+          flags: { ...actor.flags, ...incoming.flags },
+        })) ?? existing
+      );
     }
     return this.upsert(incoming);
   }

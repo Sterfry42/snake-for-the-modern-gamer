@@ -619,9 +619,17 @@ export function resolveShopProfileTabs(
       tabs.push({ id: tabId, offers });
     }
   }
-  if (!context.profiles && profileId === 'general-merchant') {
+  if (
+    !context.profiles &&
+    (profileId === 'general-merchant' || profileId === 'black-market')
+  ) {
     const stockSeed = `${context.worldSeed}:${context.roomId ?? context.townId ?? 'village'}:${context.stockPeriod}:snakephone`;
-    if (context.isTown === true || (context.isTown === false && stableFraction(stockSeed) < 0.25)) {
+    if (
+      profileId === 'black-market'
+        ? stableFraction(stockSeed) < 0.3
+        : context.isTown === true ||
+          (context.isTown === false && stableFraction(stockSeed) < 0.25)
+    ) {
       const phone: ShopOfferView = {
         id: SNAKEPHONE_SHOP_OFFER.id,
         category: 'equipment',

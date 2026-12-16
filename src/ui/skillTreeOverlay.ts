@@ -10,7 +10,7 @@ import { getItem } from '../inventory/itemRegistry.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
 import { isLocatorItemId } from '../world/biomeLocators.js';
 import { positiveMod } from '../world/generation/worldHash.js';
-import type { EquipableItem, EquipmentSlot, Item } from '../inventory/item.js';
+import { EQUIPMENT_SLOTS, type EquipableItem, type EquipmentSlot, type Item } from '../inventory/item.js';
 import type { Quest } from '../quests/quest.js';
 import { questJournalCategory, questRewardPreview } from '../quests/questPresentation.js';
 import { i18n } from '../i18n/i18nManager.js';
@@ -3170,16 +3170,7 @@ export class SkillTreeOverlay {
   }
 
   private getEquipmentSlots(): EquipmentSlot[] {
-    return [
-      'weapon',
-      'boots',
-      'helm',
-      'ring',
-      'gloves',
-      'cloak',
-      'belt',
-      'amulet',
-    ] as unknown as EquipmentSlot[];
+    return [...EQUIPMENT_SLOTS];
   }
 
   private formatSlotLabel(slot: EquipmentSlot | string): string {
@@ -3197,6 +3188,7 @@ export class SkillTreeOverlay {
       cloak: uiColors.accentSocial,
       belt: uiColors.accentCommand,
       amulet: uiColors.accentCore,
+      accessory: uiColors.accentWorld,
     };
     return accents[slot] ?? uiColors.accentGear;
   }
@@ -3215,6 +3207,11 @@ export class SkillTreeOverlay {
         g.lineBetween(cx - 7, cy + 7, cx + 7, cy - 7);
         g.fillRect(cx - 8, cy + 5, 8, 3);
         g.fillTriangle(cx + 4, cy - 9, cx + 9, cy - 9, cx + 8, cy - 4);
+        break;
+      case 'accessory':
+        g.strokeRoundedRect(cx - 5, cy - 9, 10, 18, 2);
+        g.fillRect(cx - 3, cy - 6, 6, 10);
+        g.fillCircle(cx, cy + 6, 1);
         break;
       case 'boots':
         g.fillRoundedRect(cx - 7, cy + 1, 15, 6, 2);
@@ -3321,13 +3318,16 @@ export class SkillTreeOverlay {
     if (modifiers.gunEnabled) {
       push('Sidearm', 'ON', 'Enables the weapon action for ranged shots.', uiColors.danger);
     }
-    if (modifiers.activeTool === 'gopro') {
+    if (modifiers.accessoryAction === 'gopro') {
       push(
         'Active tool',
         'GoPro',
         'Records a timed gameplay clip for optional posting.',
         uiColors.accentWorld,
       );
+    }
+    if (modifiers.accessoryAction === 'snakephone' || modifiers.accessoryAction === 'binoculars') {
+      push('Accessory', 'USE', 'Activate using the dedicated accessory binding.', uiColors.accentWorld);
     }
     if (modifiers.activeTool === 'bomb-slingshot') {
       push(
@@ -3570,7 +3570,7 @@ export class SkillTreeOverlay {
       });
     });
 
-    const filterY = slotTop + 20 + 2 * (slotCardH + 7) + 10;
+    const filterY = slotTop + 20 + Math.ceil(slots.length / 4) * (slotCardH + 7) + 10;
     addUiText(this.scene, this.structuredContainer, content.x + 2, filterY, 'OWNED GEAR', {
       color: '#4da3ff',
       fontSize: '11px',
@@ -7574,16 +7574,7 @@ export class SkillTreeOverlay {
       } else {
         const lines: string[] = [];
         const index: string[] = [];
-        const slots: EquipmentSlot[] = [
-          'weapon',
-          'boots',
-          'helm',
-          'ring',
-          'gloves',
-          'cloak',
-          'belt',
-          'amulet',
-        ] as unknown as EquipmentSlot[];
+        const slots = EQUIPMENT_SLOTS;
         for (const slot of slots) {
           const current = this.scene.inventory.getEquipped(slot as EquipmentSlot);
           if (current) {

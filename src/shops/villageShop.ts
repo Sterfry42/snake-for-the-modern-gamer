@@ -97,7 +97,7 @@ export const SNAKEPHONE_SHOP_OFFER: VillageShopEquipmentOffer = {
   id: 'snakephone',
   itemId: 'weapon-snakephone',
   price: 1200,
-  slot: 'weapon',
+  slot: 'accessory',
   note: 'A pocket-sized connection to civilization.',
 };
 
@@ -138,7 +138,7 @@ export const VILLAGE_SHOP_EQUIPMENT: readonly VillageShopEquipmentOffer[] = [
     id: 'binoculars',
     itemId: 'weapon-binoculars',
     price: 32,
-    slot: 'weapon',
+    slot: 'accessory',
     note: 'Surveys the neighboring rooms before trouble walks over and introduces itself.',
   },
   {

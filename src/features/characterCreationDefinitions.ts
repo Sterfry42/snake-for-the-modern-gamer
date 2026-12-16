@@ -14,6 +14,7 @@ export interface CharacterCreationMods {
   yokaiInsight?: boolean;
   spiritualLength?: boolean;
   startingPerkId?: string;
+  startingEquipment?: string;
   specialModifiers?: Readonly<Partial<Record<SpecialStatId, number>>>;
   derivedModifiers?: readonly DerivedStatModifier[];
   mechanicFlags?: Readonly<Record<string, boolean | number | string>>;
@@ -96,6 +97,15 @@ export const FAITHS: readonly CharacterCreationOption[] = [
 // player actions. Keep them small, save-safe, and derived-stat-backed in the meantime.
 
 export const BACKGROUNDS: readonly CharacterCreationOption[] = [
+  {
+    id: 'digital-nomad',
+    name: 'Digital Nomad',
+    description: '+2 INT, +1 CHA, -2 STR, -1 END.\nStart with an equipped SnakePhone.',
+    mods: {
+      specialModifiers: { intelligence: 2, charisma: 1, strength: -2, endurance: -1 },
+      startingEquipment: 'weapon-snakephone',
+    },
+  },
   {
     id: 'noble',
     name: 'Noble',

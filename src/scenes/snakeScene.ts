@@ -2682,9 +2682,10 @@ export default class SnakeScene extends Phaser.Scene {
           'interact.confirm',
           'back.cancel',
           'menu.pause',
+          'accessory.activate',
         ];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
-        if (action && !(event.repeat && action === 'interact.confirm')) {
+        if (action && !(event.repeat && ['interact.confirm', 'accessory.activate'].includes(action))) {
           this.routePhoneAction(action);
         }
         event.preventDefault();
@@ -2707,7 +2708,7 @@ export default class SnakeScene extends Phaser.Scene {
         });
         return;
       }
-      if (isKeyboardEventForAction(event, 'aim.fire') && !event.repeat && this.openPhone()) {
+      if (isKeyboardEventForAction(event, 'accessory.activate') && !event.repeat && this.activateAccessory()) {
         event.preventDefault();
         return;
       }
@@ -3220,10 +3221,6 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleActiveToolClick(direction: Vector2Like, aim: Vector2Like): void {
-    if (this.snakeGame.getEquippedActiveTool() === 'snakephone') {
-      this.openPhone();
-      return;
-    }
     const aimLength = Math.hypot(aim.x, aim.y);
     const shotAim =
       Number.isFinite(aimLength) && aimLength > 0
@@ -3231,15 +3228,6 @@ export default class SnakeScene extends Phaser.Scene {
         : direction;
     if (this.sceneClient) {
       const tool = this.snakeGame.getEquippedActiveTool();
-      if (tool === 'gopro') {
-        this.showQuestHintPopup('GoPro recording is unavailable on this server.', '#ffd166');
-        return;
-      }
-      if (tool === 'binoculars') {
-        this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
-        this.isDirty = true;
-        return;
-      }
       const head = this.snakeGame.getSnakeBody()[0];
       const powerup = this.snakeGame.getFlag<{ kind: string; remaining: number }>('powerup.active');
       const gun =
@@ -3281,11 +3269,6 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const activeTool = this.snakeGame.getEquippedActiveTool();
-    if (activeTool === 'gopro') {
-      this.toggleGoProRecording();
-      this.isDirty = true;
-      return;
-    }
     if (activeTool === 'bomb-slingshot') {
       const result = this.snakeGame.throwBombToward(aim);
       if (!result.ok) {
@@ -3297,15 +3280,6 @@ export default class SnakeScene extends Phaser.Scene {
         }
         this.isDirty = true;
       }
-      return;
-    }
-    if (activeTool === 'binoculars') {
-      this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
-      this.showQuestHintPopup(
-        this.surveyViewportActive ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
-        '#9ad1ff',
-      );
-      this.isDirty = true;
       return;
     }
     if (this.snakeGame.firePlayerShot(direction, undefined, shotAim, aimLength / this.grid.cell)) {
@@ -3370,7 +3344,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.minecraftMode ||
           !parseCoordinateRoomId(this.snakeGame.getCurrentRoom().id))) ||
       (this.surveyViewportTool === 'binoculars' &&
-        this.snakeGame.getEquippedActiveTool() !== 'binoculars')
+        this.snakeGame.getEquippedAccessoryAction() !== 'binoculars')
     ) {
       this.surveyViewportTool = null;
       this.isDirty = true;
@@ -3470,6 +3444,42 @@ export default class SnakeScene extends Phaser.Scene {
     graphics.lineBetween(end.x, end.y - radius * 1.4, end.x, end.y + radius * 1.4);
   }
 
+  private activateAccessory(): boolean {
+    if (
+      !this.runtimeReady ||
+      this.isControllerUiContext() ||
+      this.isModalPopupVisible() ||
+      this.deathCutscene ||
+      this.remoteDeath ||
+      this.drivingCar ||
+      this.minecraftMode ||
+      this.snakeGame.getFarmTool() ||
+      this.snakeGame.getStructurePlacement()
+    ) return false;
+    switch (this.snakeGame.getEquippedAccessoryAction()) {
+      case 'snakephone':
+        return this.openPhone();
+      case 'gopro':
+        if (this.sceneClient) {
+          this.showQuestHintPopup('GoPro recording is unavailable on this server.', '#ffd166');
+        } else {
+          this.toggleGoProRecording();
+        }
+        this.isDirty = true;
+        return true;
+      case 'binoculars':
+        this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
+        this.showQuestHintPopup(
+          this.surveyViewportTool ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
+          '#9ad1ff',
+        );
+        this.isDirty = true;
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private openPhone(): boolean {
     if (
       this.paused ||
@@ -3479,7 +3489,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.isModalPopupVisible()
     )
       return false;
-    if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
+    if (this.snakeGame.getEquippedAccessoryAction() !== 'snakephone') return false;
     this.ensurePhoneOverlay().show();
     return true;
   }
@@ -3532,6 +3542,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private routePhoneAction(action: ControlActionId): boolean {
+    if (action === 'accessory.activate') {
+      this.phone?.close();
+      return true;
+    }
     const commands: Partial<Record<ControlActionId, ControllerNavCommand>> = {
       'move.up': 'up',
       'move.down': 'down',
@@ -3944,7 +3958,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.routePhoneAction(actionId);
       return;
     }
-    if (actionId === 'aim.fire' && this.openPhone()) return;
+    if (actionId === 'accessory.activate') {
+      this.activateAccessory();
+      return;
+    }
 
     if (this.snakeGame.getFarmTool()) {
       if (actionId === 'interact.confirm') void this.performInteractAction();
@@ -12000,10 +12017,10 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.setFlag('equipment.gunEnabled', totals.gunEnabled ? true : undefined);
     this.setFlag('equipment.activeTool', totals.activeTool);
-    if (totals.activeTool !== 'binoculars' && this.surveyViewportTool === 'binoculars') {
+    if (this.snakeGame.getEquippedAccessoryAction() !== 'binoculars' && this.surveyViewportTool === 'binoculars') {
       this.surveyViewportTool = null;
     }
-    if (totals.activeTool !== 'gopro') {
+    if (this.snakeGame.getEquippedAccessoryAction() !== 'gopro') {
       if (this.highlightMode === 'countdown') {
         this.cancelGoProCountdown();
       } else if (this.highlightMode === 'recording') {
@@ -12302,6 +12319,8 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.updateSimulation(delta);
     this.updateSurveyToolState();
+    const accessory = this.snakeGame.getEquippedAccessoryAction();
+    this.mobileControls?.setAccessory(accessory);
     this.updateAutomaticFire();
     this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
@@ -12310,7 +12329,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.deathCutscene ||
         this.remoteDeath ||
         this.paused ||
-        this.snakeGame.getEquippedActiveTool() !== 'snakephone'
+        this.snakeGame.getEquippedAccessoryAction() !== 'snakephone'
       ) {
         phone.close();
       }
@@ -12642,8 +12661,17 @@ export default class SnakeScene extends Phaser.Scene {
       case 'save.quick':
         this.saveUI.save();
         return true;
-      case 'aim.fire':
-        return this.openPhone();
+      case 'accessory.activate':
+        return this.activateAccessory();
+      case 'aim.fire': {
+        if (this.isModalPopupVisible() || this.drivingCar || this.minecraftMode) return false;
+        const direction = this.snakeGame.getDirection();
+        this.handleActiveToolClick(direction, {
+          x: direction.x * this.grid.cell * 8,
+          y: direction.y * this.grid.cell * 8,
+        });
+        return true;
+      }
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
@@ -15401,6 +15429,11 @@ export default class SnakeScene extends Phaser.Scene {
     this.backgroundMods = { ...mods };
     this.setFlag('background.id', id);
     this.setFlag('background.mods', this.backgroundMods);
+    if (mods.startingEquipment && !this.getFlag('background.startingEquipmentGranted')) {
+      this.snakeGame.addItem(mods.startingEquipment, 1);
+      this.snakeGame.getInventory().equip(mods.startingEquipment);
+      this.setFlag('background.startingEquipmentGranted', true);
+    }
     this.applyEquipmentEffects();
     this.applyStartingMechanicFlags(mods.mechanicFlags);
     this.skillTree.getOverlay().announce(`Background: ${id}`, '#9ad1ff', 1800);

@@ -10,6 +10,7 @@ interface ActorFacePalette extends QuestGiverSpritePalette {
   hatColor: string;
   shroud?: boolean;
   corporate?: boolean;
+  royalArmor?: boolean;
   threatColor?: string;
 }
 
@@ -177,6 +178,26 @@ export function buildActorFacePixels(
   for (const x of [2, 5]) {
     pixels.set(`${x},3`, variant === 'blink' ? palette.outlineColor : palette.eyeColor);
   }
+  if (palette.royalArmor) {
+    // Steel helmet, raised gold crest, shoulder plates, and a red royal sash.
+    for (let x = 1; x <= 6; x += 1) {
+      pixels.set(`${x},1`, palette.outlineColor);
+      pixels.set(`${x},2`, '#b7c4cf');
+      pixels.set(`${x},6`, palette.outlineColor);
+    }
+    pixels.set('3,0', palette.trimColor);
+    pixels.set('4,0', palette.trimColor);
+    pixels.set('1,3', '#8c9eae');
+    pixels.set('6,3', '#8c9eae');
+    pixels.set('1,4', '#657688');
+    pixels.set('6,4', '#657688');
+    for (let y = 7; y <= 8; y += 1) {
+      for (let x = 1; x <= 6; x += 1) pixels.set(`${x},${y}`, '#8596a5');
+      pixels.set(`${y - 4},${y}`, '#a84243');
+    }
+    pixels.set('3,8', palette.trimColor);
+    pixels.set('4,8', palette.trimColor);
+  }
   if (palette.corporate) {
     // White shirt, bright tie, lanyard badge and a headset microphone.
     for (const [x, y] of [
@@ -222,6 +243,7 @@ export const actorFaceSpriteRecipe: RuntimeSpriteRecipe<QuestGiverSpriteVariant,
         palette.hatColor,
         palette.shroud ? 'shroud' : 'face',
         palette.corporate ? 'corporate' : '',
+        palette.royalArmor ? 'royal-armor' : '',
         palette.threatColor ?? '',
       ].join('-');
     },
