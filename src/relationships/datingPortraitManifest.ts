@@ -9,10 +9,40 @@ export interface DatingPortraitAsset {
   species: RelationshipSpecies;
   tags: readonly string[];
   family?: string;
-  mood?: DatingPortraitMood;
+  onDemand?: boolean;
+  mood?: DatingPortraitMood | 'flustered';
 }
 
 const PORTRAIT_ROOT = `${import.meta.env.BASE_URL}assets/dating/portraits`;
+
+// Art direction only. These names never replace a resident's name or profession.
+const DATE_CAST = {
+  vex: ['goblin', 'My ears do that when I bluff. Forget I said that.'],
+  rokk: ['goblin', 'I polished both earrings. You looked at both, right?'],
+  maribel: ['human', 'The bow took three tries. You get to know that now.'],
+  hugo: ['human', 'I made you a little iron rose. It weighs eleven pounds.'],
+  raven: ['human', 'The flower? Stole it. The blush is mine.'],
+  silas: ['human', 'Stop looking at me like that. I had a whole speech.'],
+  ember: ['human', 'The candle was already on fire. The menu is on me.'],
+  lucien: ['human', 'I practiced looking cool. You ruined it in seconds.'],
+  aurelia: ['angel', 'Oh, great. The halo has a dimmer and I just broke it.'],
+  cassiel: ['angel', 'I asked the choir for privacy. They’re humming.'],
+  pip: ['goblin-angel', 'The halo is real. The warranty is forged.'],
+  montgomery: ['moleman', 'I wore my best red tie. I own seven identical red ties.'],
+} as const;
+
+const castMoods = ['neutral', 'happy', 'sad', 'angry', 'flustered'] as const;
+const castAssets: DatingPortraitAsset[] = Object.entries(DATE_CAST).flatMap(([name, [species]]) =>
+  castMoods.map((mood) => ({
+    key: `dating-portrait-${name}-${mood}`,
+    url: `${PORTRAIT_ROOT}/${name}-${mood}.svg`,
+    species,
+    family: name,
+    onDemand: true,
+    mood,
+    tags: [species, name, mood],
+  })),
+);
 
 export const DATING_PORTRAIT_ASSETS: readonly DatingPortraitAsset[] = [
   {
@@ -213,7 +243,24 @@ export const DATING_PORTRAIT_ASSETS: readonly DatingPortraitAsset[] = [
     ['goblin-angel', 'goblin-angel', 'goblin-angel', ['happy', 'sad', 'angry']],
     ['moleman', 'moleman', 'moleman', ['happy', 'sad', 'angry']],
   ]),
+  ...castAssets,
 ];
+
+const assetsByKey = new Map(DATING_PORTRAIT_ASSETS.map((asset) => [asset.key, asset]));
+const castByName = new Map(Object.entries(DATE_CAST));
+
+export function portraitAside(asset: DatingPortraitAsset, mood: DatingPortraitMood): string {
+  if (mood === 'angry') return 'I need a little space.';
+  if (mood === 'sad') return 'Can we just sit together for a minute?';
+  return castByName.get(asset.family ?? '')?.[1] ?? 'You caught me looking first.';
+}
+
+export function portraitReaction(asset: DatingPortraitAsset): DatingPortraitAsset {
+  if (asset.mood === 'angry' || asset.mood === 'sad') return asset;
+  return (
+    getAsset(`dating-portrait-${asset.family}-flustered`) ?? getMoodVariant(asset, 'happy') ?? asset
+  );
+}
 
 function createMoodVariantAssets(
   definitions: ReadonlyArray<
@@ -250,6 +297,19 @@ function getBaseDatingPortraitAsset(
   profile: RelationshipCandidateProfile,
 ): DatingPortraitAsset | null {
   const identityId = profile.actorId ?? profile.id;
+  const requested = profile.portraitId ?? '';
+  if (castByName.get(requested)?.[0] === profile.species) {
+    return getAsset(`dating-portrait-${requested}-neutral`);
+  }
+  // Separate lottery keeps the existing selection stable for legacy winners.
+  const pinned = ['moleman-date', 'goblin-sexy-goblin', 'goblin_sexy_goblin'].includes(requested);
+  if (!pinned && stableStringHashUnsigned('cast:' + identityId) % 5 < 2) {
+    const names = castChoices(profile);
+    return pick(
+      'style:' + identityId,
+      names.map((name) => `dating-portrait-${name}-neutral`),
+    );
+  }
   if (profile.species === 'goblin') {
     return pick(identityId, portraitKeysForGoblin(profile.portraitId));
   }
@@ -265,6 +325,24 @@ function getBaseDatingPortraitAsset(
   return pick(identityId, portraitKeysForHuman(profile.portraitId));
 }
 
+function castChoices(profile: RelationshipCandidateProfile): readonly string[] {
+  switch (profile.species) {
+    case 'angel':
+      return ['aurelia', 'cassiel'];
+    case 'goblin':
+      return ['vex', 'rokk'];
+    case 'goblin-angel':
+      return ['pip'];
+    case 'moleman':
+      return ['montgomery'];
+    case 'human':
+      if (profile.portraitId === 'sage-1') return ['maribel', 'raven', 'ember'];
+      if (profile.portraitId === 'sage-2') return ['hugo', 'silas', 'lucien'];
+      if (profile.portraitId === 'sage-3') return ['raven', 'silas'];
+      return ['maribel', 'hugo', 'raven', 'silas', 'ember', 'lucien'];
+  }
+}
+
 function getMoodVariant(
   base: DatingPortraitAsset,
   mood: DatingPortraitMood,
@@ -272,6 +350,7 @@ function getMoodVariant(
   if (mood === 'neutral') return base;
   if (!base.family) return null;
   return (
+    getAsset(`dating-portrait-${base.family}-${mood}`) ??
     DATING_PORTRAIT_ASSETS.find((asset) => asset.family === base.family && asset.mood === mood) ??
     DATING_PORTRAIT_ASSETS.find(
       (asset) => asset.family === base.family && asset.mood === 'happy',
@@ -339,5 +418,5 @@ function pick(id: string, keys: readonly string[]): DatingPortraitAsset | null {
 }
 
 function getAsset(key: string): DatingPortraitAsset | null {
-  return DATING_PORTRAIT_ASSETS.find((asset) => asset.key === key) ?? null;
+  return assetsByKey.get(key) ?? null;
 }

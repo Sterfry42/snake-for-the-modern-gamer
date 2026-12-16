@@ -1738,7 +1738,9 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private loadDatingPortraitAssets(): Promise<void> {
-    const assets = DATING_PORTRAIT_ASSETS.filter((asset) => !this.textures.exists(asset.key));
+    const assets = DATING_PORTRAIT_ASSETS.filter(
+      (asset) => !asset.onDemand && !this.textures.exists(asset.key),
+    );
     if (assets.length === 0) return Promise.resolve();
 
     return new Promise((resolve) => {
