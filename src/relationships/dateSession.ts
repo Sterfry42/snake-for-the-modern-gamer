@@ -25,6 +25,8 @@ import {
   type Beat,
 } from './dateCatalog.js';
 
+import { MAX_DATE_DECISIONS, nextEveningScene, pickDateEvent } from './datePacing.js';
+
 export { DATE_VENUES } from './dateCatalog.js';
 export type { DateBackdrop } from './dateCatalog.js';
 
@@ -36,6 +38,12 @@ export interface DateSession {
   personality: RelationshipPersonality;
   stage: RelationshipStage;
   chemistry: number;
+  rawChemistry: number;
+  scoredTurns: number;
+  completedEvents: Node[];
+  extended: boolean;
+  lastDecision?: string;
+  memorableChoice?: { label: string; impact: number };
   backdrop: DateBackdrop;
   tags: RelationshipTag[];
   history: string[];
@@ -70,6 +78,10 @@ export function startDateSession(
     node: 'start',
     turn: 0,
     chemistry: 0,
+    rawChemistry: 0,
+    scoredTurns: 0,
+    completedEvents: [],
+    extended: false,
     backdrop: venue,
     tags: [],
     history: [],
@@ -78,7 +90,7 @@ export function startDateSession(
   };
 }
 
-function currentBeat(session: DateSession): Beat {
+export function currentDateBeat(session: DateSession): Beat {
   if (session.node === 'start') return DATE_VENUES[session.venue];
   if (session.node === 'final') {
     const established = session.stage === 'lover' || session.stage === 'married';
@@ -99,7 +111,26 @@ function currentBeat(session: DateSession): Beat {
       line:
         (session.backdrop === 'road'
           ? 'The romantic chase has ended. You sit together on the curb, contemplating the evening’s choices.'
-          : farewells[session.venue]) + (established ? ' "Ready to head home, love?"' : ''),
+          : session.extended
+            ? 'The night has finally grown quiet. Your date pauses before saying goodbye.'
+            : farewells[session.venue]) + (established ? ' "Ready to head home, love?"' : ''),
+    };
+  }
+  if (session.node === 'afterhours') {
+    const invitations: Record<RelationshipPersonality, string> = {
+      poetic:
+        '“I am not ready for tonight to become a memory yet. Shall we stay out a little longer?”',
+      deadpan: '“I have no particular desire to go home yet. Want to continue?”',
+      hungry: '“We could go home. OR we could get one more thing to eat.”',
+      regal: '“I find myself rather enjoying your company. The evening may continue, if you wish.”',
+      sharp: '“That was fun. How about we make an unplanned second stop?”',
+    };
+    return { ...beats.afterhours, line: invitations[session.personality] };
+  }
+  if (session.node === 'callback' && session.lastDecision) {
+    return {
+      ...beats.callback,
+      line: `Your date laughs about your earlier decision: “${session.lastDecision}.” They are still smiling.`,
     };
   }
   return beats[session.node];
@@ -110,7 +141,7 @@ function choiceId(session: DateSession, index: number | 'leave'): `branch-${stri
 }
 
 export function datePage(session: DateSession): DatingSequencePage {
-  const beat = currentBeat(session);
+  const beat = currentDateBeat(session);
   return {
     line: beat.line,
     lineIsNarration: session.node !== 'start' && session.node !== 'refusal',
@@ -140,8 +171,8 @@ export function dateEvent(
 export type DateAdvance = { reaction: DatingSequencePage; result?: DatingBranchChoice };
 
 export function advanceDateSession(session: DateSession, id: string): DateAdvance | undefined {
-  if (session.ended) return undefined;
-  const beat = currentBeat(session);
+  if (session.ended || session.turn >= MAX_DATE_DECISIONS) return undefined;
+  const beat = currentDateBeat(session);
   const leaving = id === choiceId(session, 'leave');
   const index = beat.options.findIndex((_, i) => choiceId(session, i) === id);
   const choice = beat.options[index];
@@ -153,8 +184,25 @@ export function advanceDateSession(session: DateSession, id: string): DateAdvanc
   const node = session.node;
   const label = leaving ? 'Leave' : choice!.label;
   const previousChemistry = session.chemistry;
-  session.chemistry += delta;
-  session.history.push(label);
+  // Preserve the old three-decision score scale across longer dates rather than handing
+  // out automatic loved outcomes simply because there were more opportunities to score.
+  if (node !== 'afterhours' && !(node === 'final' && delta === 0)) {
+    session.rawChemistry += delta;
+    session.scoredTurns += 1;
+    session.chemistry = Math.round((session.rawChemistry * 3) / Math.max(3, session.scoredTurns));
+  }
+  session.completedEvents = [...session.completedEvents, node];
+  session.history = [...session.history, label];
+  session.lastDecision = label;
+  if (
+    node !== 'start' &&
+    node !== 'final' &&
+    node !== 'afterhours' &&
+    !leaving &&
+    Math.abs(delta) > (session.memorableChoice?.impact ?? -1)
+  ) {
+    session.memorableChoice = { label, impact: Math.abs(delta) };
+  }
   session.tags = [
     ...new Set([...session.tags, ...(leaving ? ['avoidance' as const] : choice!.tags)]),
   ];
@@ -169,14 +217,9 @@ export function advanceDateSession(session: DateSession, id: string): DateAdvanc
     next = 'refusal';
     line = 'You want to do WHAT? Absolutely not.';
   } else if (choice?.backdrop) session.backdrop = choice.backdrop;
-  if (node === 'start' && !leaving && !choice?.crime && session.chooseComplication) {
-    next = session.chooseComplication(eligibleComplications(session.venue, label));
-  } else if (
-    (next === 'photograph' || next === 'tide' || next === 'domestic') &&
-    session.chooseComplication
-  ) {
-    // Record this authored continuation when shown, not when the date was opened.
-    session.chooseComplication([next]);
+  if (node === 'afterhours' && !leaving && next !== 'final') session.extended = true;
+  if (node === 'start' && !leaving && !choice?.crime) {
+    next = pickDateEvent(session, eligibleComplications(session.venue, label));
   }
   if (node === 'refusal' && next === 'final') session.backdrop = session.venue;
   if ((session.chemistry <= -5 || delta <= -5) && next !== 'refusal' && !leaving) {
@@ -204,6 +247,23 @@ export function advanceDateSession(session: DateSession, id: string): DateAdvanc
             ? 'Goodnight. I think we both need some space.'
             : 'Goodnight, snake. Get home safely.';
   }
+  if (next === 'final' && node !== 'final') {
+    next = nextEveningScene(session);
+  } else if (
+    next !== 'end' &&
+    next !== 'start' &&
+    next !== 'final' &&
+    next !== 'afterhours' &&
+    next !== 'refusal' &&
+    next !== 'cops' &&
+    node !== 'start'
+  ) {
+    // Explicit authored edges take precedence over automatic pacing. Record their appearance
+    // in the same player-wide rotation, but never re-offer a completed scene.
+    if (session.completedEvents.includes(next)) next = nextEveningScene(session);
+    else next = pickDateEvent(session, [next]);
+  }
+  if (next !== 'end' && session.turn >= MAX_DATE_DECISIONS - 1) next = 'final';
   const reaction: DatingSequencePage = {
     line,
     lineIsNarration: node === 'final' && index === 0 && previousChemistry >= threshold,
@@ -214,11 +274,37 @@ export function advanceDateSession(session: DateSession, id: string): DateAdvanc
   };
   if (next !== 'end') {
     session.node = next;
+    if (
+      session.extended &&
+      (next === 'lasttrain' || next === 'moonlight' || next === 'nightmarket')
+    ) {
+      session.backdrop = 'nightwalk';
+    }
+    if (
+      session.venue === 'fair' &&
+      next !== 'heights' &&
+      (session.backdrop === 'wheel' || session.backdrop === 'cake')
+    ) {
+      session.backdrop = 'fair';
+    }
     return { reaction };
   }
   session.ended = true;
-  const tier = dateTier(leaving ? Math.min(0, session.chemistry) : session.chemistry);
-  const summary = `${DATE_VENUES[session.venue].title} — ${session.history.join(' → ')}. ${line}`;
+  const score =
+    delta <= -5
+      ? Math.min(-5, session.chemistry)
+      : !leaving && node !== 'final' && choice?.next === 'end'
+        ? Math.min(-2, session.chemistry)
+        : leaving
+          ? Math.min(0, session.chemistry)
+          : session.chemistry;
+  const tier = dateTier(score);
+  // The relationship popup and persistent memory need a readable recap, not ten
+  // arrows of button labels. Preserve the activity and most consequential decision.
+  const highlights = [session.history[0], session.memorableChoice?.label].filter(
+    (value): value is string => Boolean(value),
+  );
+  const summary = `${DATE_VENUES[session.venue].title} — ${[...new Set(highlights)].join(' / ')}. ${line}`;
   return {
     reaction,
     result: {

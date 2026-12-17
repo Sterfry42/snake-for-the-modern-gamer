@@ -1,3 +1,4 @@
+import { createEveningBeats } from './dateEveningContent.js';
 import type { RelationshipPersonality, RelationshipTag } from './relationshipTypes.js';
 
 export type DateBackdrop =
@@ -13,7 +14,8 @@ export type DateBackdrop =
   | 'casino'
   | 'furniture'
   | 'aquarium'
-  | 'karaoke';
+  | 'karaoke'
+  | 'nightwalk';
 export type Venue =
   | 'fair'
   | 'restaurant'
@@ -59,8 +61,56 @@ export type Node =
   | 'solo'
   | 'dedication'
   | 'tide'
-  | 'domestic';
-export type Complication = Exclude<Node, 'start' | 'final' | 'cops' | 'refusal'>;
+  | 'domestic'
+  | 'fireworks'
+  | 'fairgames'
+  | 'fairvendor'
+  | 'restaurantmusic'
+  | 'restaurantorder'
+  | 'restaurantmanners'
+  | 'picnicclouds'
+  | 'picnicwind'
+  | 'picnicdog'
+  | 'cinemaposter'
+  | 'cinemareview'
+  | 'cinemaqueue'
+  | 'museumstatue'
+  | 'museumguide'
+  | 'museumgift'
+  | 'beachshells'
+  | 'beachvolleyball'
+  | 'beachsunset'
+  | 'casinodice'
+  | 'casinowinner'
+  | 'casinobar'
+  | 'furnituremaze'
+  | 'furniturelamp'
+  | 'furnituresofa'
+  | 'aquariumray'
+  | 'aquariumgift'
+  | 'aquariumtank'
+  | 'karaokecrowd'
+  | 'karaokefinale'
+  | 'karaokewater'
+  | 'handhold'
+  | 'sharedstory'
+  | 'silence'
+  | 'strangerhelp'
+  | 'mistaken'
+  | 'challenge'
+  | 'lostitem'
+  | 'apology'
+  | 'resetplan'
+  | 'awkwardpause'
+  | 'callback'
+  | 'future'
+  | 'afterhours'
+  | 'nightwalk'
+  | 'latecafe'
+  | 'lasttrain'
+  | 'moonlight'
+  | 'nightmarket';
+export type Complication = Exclude<Node, 'start' | 'final' | 'cops' | 'refusal' | 'afterhours'>;
 export type ChooseComplication = (candidates: readonly Complication[]) => Complication;
 type Scores = readonly [number, number, number, number, number];
 export const personalities: readonly RelationshipPersonality[] = [
@@ -72,7 +122,7 @@ export const personalities: readonly RelationshipPersonality[] = [
 ];
 const pleasant: Scores = [1, 1, 1, 1, 1];
 
-interface Option {
+export interface Option {
   label: string;
   scores: Scores;
   tags: RelationshipTag[];
@@ -344,6 +394,7 @@ export const DATE_VENUES: Record<Venue, VenueDefinition> = {
 };
 
 export const beats: Record<Exclude<Node, 'start'>, Beat> = {
+  ...createEveningBeats(option),
   penguin: {
     line: 'The keeper explains that penguins give special pebbles to their partners. Your date looks at you expectantly.',
     options: [
@@ -1400,7 +1451,7 @@ export const beats: Record<Exclude<Node, 'start'>, Beat> = {
 // has its own scenes, so a second trip to the fair does not reenact the first one.
 const complications: Record<Venue, readonly Complication[]> = {
   fair: ['enemy', 'prize'],
-  restaurant: ['bill', 'dessert', 'toast'],
+  restaurant: ['restaurantorder', 'toast', 'restaurantmusic'],
   picnic: ['bear', 'ants', 'blanket'],
   cinema: ['private', 'credits', 'armrest'],
   museum: ['enemy', 'portrait', 'prophecy'],

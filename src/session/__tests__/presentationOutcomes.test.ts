@@ -248,7 +248,7 @@ describe('authoritative presentation and multiplayer combat', () => {
     let response = await session.executeCommand({ ...context, action: 'start', kind: 'date' });
     expect(response.ok).toBe(true);
     let count = 0;
-    while (!response.actorOutcome?.relationship && count < 5) {
+    while (!response.actorOutcome?.relationship && count < 12) {
       const action = response.actorOutcome?.sequence?.pages.find((page) => page.actions)
         ?.actions?.[0];
       expect(action).toBeDefined();

@@ -73,6 +73,32 @@ export function drawDateBackdrop(
     circle(0.89, 0.74, 0.12, 0x587dff, 0.28);
     rect(0.04, 0.73, 0.15, 0.025, 0xff4d6e);
     rect(0.81, 0.73, 0.15, 0.025, 0x7ba8ff);
+  } else if (scene === 'nightwalk') {
+    g.fillGradientStyle(0x111b35, 0x201d39, 0x4b4261, 0x52435e, 1).fillRect(0, 0, w, top);
+    circle(0.79, 0.19, 0.085, 0xf5e3bc);
+    for (let i = 0; i < 27; i++) {
+      circle(
+        ((i * 37) % 97) / 100,
+        0.05 + ((i * 13) % 28) / 100,
+        0.003 + (i % 3) * 0.002,
+        0xf2d8ba,
+        0.65,
+      );
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = i * 0.125;
+      const rise = 0.23 + ((i * 7) % 5) * 0.027;
+      rect(x, 0.66 - rise, 0.113, rise, i % 2 ? 0x322d49 : 0x242a43);
+      for (let j = 0; j < 3; j++)
+        rect(x + 0.016 + j * 0.031, 0.72 - rise, 0.018, 0.035, 0xdab680, 0.75);
+    }
+    rect(0, 0.67, 1, 0.33, 0x30293f);
+    rect(0, 0.76, 1, 0.24, 0x3f3951);
+    for (const x of [0.14, 0.85]) {
+      line(x, 0.78, x, 0.32, 0x1c2238, 5);
+      circle(x, 0.31, 0.13, 0xffcc88, 0.15);
+      circle(x, 0.31, 0.038, 0xffe0a5);
+    }
   } else if (scene === 'aquarium') {
     g.fillGradientStyle(0x12364c, 0x12647d, 0x071b35, 0x133b59, 1).fillRect(0, 0, w, top);
     for (let i = 0; i < 7; i++) {
