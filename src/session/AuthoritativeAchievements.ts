@@ -1,3 +1,5 @@
+import { LIVING_EVENTS } from '../achievements/livingWorld.js';
+import type { LivingWorldEvent } from '../achievements/achievementTypes.js';
 import { HELL_ESCAPE_HEAT_RESISTANCE_FLAG } from '../world/hellDepth.js';
 import {
   ACHIEVEMENT_DEFINITIONS,
@@ -82,6 +84,7 @@ export function drainAchievementEvents(game: SnakeGame): AchievementEvent[] {
     if (value) game.setFlag(flag, undefined);
     return value;
   };
+  events.push(...(take<LivingWorldEvent[]>(LIVING_EVENTS) ?? []));
   const enemy = take<{ enemyId: string; method: 'eaten' | 'gun' | 'car' | 'other' }>(
     'achievement.enemyDefeated',
   );

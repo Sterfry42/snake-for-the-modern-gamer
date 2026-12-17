@@ -509,6 +509,7 @@ export class FarmingState {
             instanceId: plant.instanceId,
             cropId: plant.cropId,
             plantedBy: plant.plantedBy,
+            ...(typeof plant.seedSellerId === 'string' ? { seedSellerId: plant.seedSellerId } : {}),
             progress: finite(plant.progress, 0, 1),
             stage: 'seeded',
             health: finite(plant.health, 0, 100),

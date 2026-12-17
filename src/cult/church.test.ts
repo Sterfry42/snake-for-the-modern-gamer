@@ -1,3 +1,4 @@
+import { drainAchievementEvents } from '../session/AuthoritativeAchievements.js';
 import { describe, expect, it } from 'vitest';
 import { SnakeGame } from '../game/snakeGame.js';
 import { defaultGameConfig } from '../config/gameConfig.js';
@@ -97,6 +98,7 @@ describe('church', () => {
     expect(next.churchAction('say:2:0').ok).toBe(false);
     for (let i = 0; i < 10; i++) expect(next.churchAction('say:' + i + ':0').ok).toBe(true);
     expect(next.getNearbyChurch()?.home?.popularity).toBeCloseTo(4.2);
+    expect(drainAchievementEvents(next)).not.toContainEqual({ type: 'cult:flock' });
     const after = makeGame();
     expect(after.loadFromSaveData(next.getSaveData())).toBe(true);
     after.placeSnakeBodyAtLocal(id, p, { x: 0, y: -1 });
@@ -122,6 +124,12 @@ describe('church', () => {
     expect(after.churchAction('invite:visitor').ok).toBe(true);
     expect(after.churchAction('invite:visitor').ok).toBe(false);
     expect(after.getNearbyChurch()?.home?.popularity).toBeCloseTo(5.2);
+    const home = after.getNearbyChurch()!.home!;
+    home.popularity = 16;
+    delete home.sermonDay;
+    expect(after.churchAction('preach').sermon?.attendance).toBeGreaterThanOrEqual(10);
+    for (let i = 0; i < 10; i++) expect(after.churchAction('say:' + i + ':0').ok).toBe(true);
+    expect(drainAchievementEvents(after)).toContainEqual({ type: 'cult:flock' });
   }, 15000);
   it('publishes the repaired church to a read replica and restricts invitations to its founder', async () => {
     const game = makeGame();

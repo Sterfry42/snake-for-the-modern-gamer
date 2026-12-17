@@ -6,6 +6,7 @@ export interface FarmCrop {
   instanceId: string;
   cropId: string;
   plantedBy: string;
+  seedSellerId?: string;
   progress: number;
   stage: CropStage;
   health: number;

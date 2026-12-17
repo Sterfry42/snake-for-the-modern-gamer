@@ -1,3 +1,4 @@
+import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { createBaseActor } from '../actors/actorFactory.js';
 import {
   copy,
@@ -883,6 +884,7 @@ export interface FootballInstance {
 }
 
 export interface BombInstance {
+  ignitedBySpell?: boolean;
   id: string;
   roomId: string;
   position: Vector2Like;
@@ -2316,6 +2318,7 @@ export class SnakeGame implements QuestRuntime {
         directionQueue: this.snake.directionQueue,
         score: this.snake.score,
         flags: { ...this.snake.flags },
+        farmLots: this.inventory.saveFarmLots(),
         inventory: Object.fromEntries(this.inventory.getAllItems()),
         equipment: Object.fromEntries(this.inventory.getAllEquipped()),
         activeQuests: this.questController.getActive().map((quest) => quest.id),
@@ -2345,6 +2348,7 @@ export class SnakeGame implements QuestRuntime {
       this.snake.score = saved.score;
       this.inventory.clear();
       for (const [id, count] of Object.entries(saved.inventory)) this.inventory.addItem(id, count);
+      this.inventory.restoreFarmLots(saved.farmLots);
       for (const id of Object.values(saved.equipment)) {
         const item = getItem(id);
         if (item) this.inventory.equip(item);
@@ -7340,6 +7344,13 @@ export class SnakeGame implements QuestRuntime {
       source: 'bomb',
       extra: { radius: bomb.radius },
     });
+    if (
+      result.previous > 0 &&
+      result.killed &&
+      bomb.ignitedBySpell &&
+      bomb.ownerPlayerId === this.localPlayerId
+    )
+      recordLivingEvent(this, 'combat:ownMagic');
     return result.killed;
   }
 
@@ -9507,6 +9518,7 @@ export class SnakeGame implements QuestRuntime {
       !villageTheft &&
       crop?.plantedBy === this.localPlayerId
     ) {
+      recordLivingEvent(this, 'farm:harvest');
       this.setFlag(
         'farm.quest.ownHarvests',
         Number(this.getFlag<number>('farm.quest.ownHarvests') ?? 0) + 1,
@@ -9857,6 +9869,12 @@ export class SnakeGame implements QuestRuntime {
     return true;
   }
 
+  private notePlayerNpcKill(actorId: string): void {
+    const actor = this.actors.getActor(actorId);
+    if (!actor) return;
+    if (actor.flags.nemesisResurrected && actor.flags.consumedByPlayer === this.localPlayerId)
+      recordLivingEvent(this, 'combat:repeatKill');
+  }
   private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false, awardLoot = true): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
     if (
@@ -9876,6 +9894,7 @@ export class SnakeGame implements QuestRuntime {
         createdAtRoomNumber: this.getRoomsVisitedCount(),
       });
     }
+    if (awardLoot || eaten) this.notePlayerNpcKill(actorId);
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
       health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
@@ -9884,7 +9903,12 @@ export class SnakeGame implements QuestRuntime {
       presence: eaten
         ? undefined
         : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
-      flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
+      flags: {
+        ...actor.flags,
+        dead: true,
+        eaten: eaten || actor.flags.eaten,
+        ...(eaten ? { consumedByPlayer: this.localPlayerId } : {}),
+      },
     }));
     if (eaten && awardLoot) this.considerNemesisAfterDeath(actorId);
     if (enemy.id.startsWith('ruin-wizard:')) this.completeWizardTower(enemy.roomId);
@@ -10068,6 +10092,8 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'Invalid quantity or unavailable items.' };
     const quote = this.getMerchantSellOffers(actorId).find((offer) => offer.itemId === itemId);
     if (!quote) return { ok: false, message: 'This item cannot be sold.' };
+    if (resolveProduce(itemId) && this.inventory.sellingToSeedSeller(itemId, count, actorId))
+      recordLivingEvent(this, 'farm:localSale');
     this.inventory.removeItem(itemId, count);
     this.addScore(quote.price * count);
     if (resolveProduce(itemId)?.crop.contraband) {
@@ -11480,6 +11506,8 @@ export class SnakeGame implements QuestRuntime {
       }
     } else if (offer.itemId) {
       this.addItem(offer.itemId, count);
+      if (CROPS.some((c) => c.seedItemId === offer.itemId))
+        this.inventory.tagFarmUnits(offer.itemId, count, actorId);
     }
     if (offer.cardId) {
       this.addCardToCollection(offer.cardId, 1);
@@ -19073,6 +19101,7 @@ export class SnakeGame implements QuestRuntime {
         this.actors.resumeGoal(source.id);
       }
       if (playerAttack) {
+        this.notePlayerNpcKill(target.id);
         this.setFlag('achievement.enemyDefeated', {
           enemyId: target.id,
           method: playerAttack,
@@ -20531,6 +20560,7 @@ export class SnakeGame implements QuestRuntime {
         { id: state.nextId + 1, actorId, text: reply, outgoing: false, read: true, hour: now },
       ].slice(-600),
     });
+    if (intent === 'Flirt') recordLivingEvent(this, 'phone:flirt');
     return '';
   }
 
@@ -22051,6 +22081,19 @@ export class SnakeGame implements QuestRuntime {
     const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
       ? this.actors.getActor(roadDriverId(car.id))
       : undefined;
+    if (
+      car.kind === 'police' &&
+      car.owner?.kind !== 'player' &&
+      (driver ||
+        stoppedOfficer?.flags.roadDriverState === 'deployed' ||
+        car.fleet ||
+        car.owner?.kind === 'town') &&
+      Math.max(
+        this.getCurrentTown()?.wantedLevel ?? 0,
+        this.getRegionalPursuit()?.wantedLevel ?? 0,
+      ) === 5
+    )
+      recordLivingEvent(this, 'vehicle:fiveStarTheft');
     const fleetOfficer = driver ?? stoppedOfficer;
     if (car.roadTraffic || stoppedOfficer?.flags.roadDriverState === 'deployed') {
       this.queuePoliceReplacement(car, fleetOfficer);
@@ -22601,6 +22644,7 @@ export class SnakeGame implements QuestRuntime {
     amount: number,
     deferExplosion = false,
     attribution: 'player' | 'world' = 'player',
+    ignitedBySpell = false,
   ): void {
     if (car.raceRival) {
       const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
@@ -22629,7 +22673,14 @@ export class SnakeGame implements QuestRuntime {
     }
     this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
-    this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion, attribution);
+    this.explodeCar(
+      roomId,
+      VehicleSimulation.center(vehicle),
+      2,
+      deferExplosion,
+      attribution,
+      ignitedBySpell,
+    );
     // Resolve the immediate blast before placing the driver with their crash injury.
     if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
   }
@@ -23325,8 +23376,10 @@ export class SnakeGame implements QuestRuntime {
     radius = 2,
     defer = false,
     attribution: 'player' | 'world' = 'world',
+    ignitedBySpell = false,
   ): void {
     const bomb: BombInstance = {
+      ...(ignitedBySpell ? { ignitedBySpell } : {}),
       id: `bomb-${this.bombIdCounter++}`,
       roomId,
       position: { x: Math.round(position.x), y: Math.round(position.y) },
@@ -27319,7 +27372,7 @@ export class SnakeGame implements QuestRuntime {
       return true;
     }
     if (bullet.magic === 'firebolt' && attribution === 'player')
-      return this.hitFireboltActor(roomId, position);
+      return this.hitFireboltTarget(roomId, position);
     if (!bullet.flight) {
       return (
         attribution === 'player' &&
@@ -28770,7 +28823,14 @@ export class SnakeGame implements QuestRuntime {
       );
       if (!vehicle) return { hit: false, defeated: false };
       const defeated = vehicle.car.health <= hearts;
-      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion, attribution);
+      this.damageVehicle(
+        vehicle.roomId,
+        vehicle.car,
+        hearts,
+        request.deferExplosion,
+        attribution,
+        source === 'spell',
+      );
       return { hit: true, defeated };
     }
     if (target.kind === 'boss') {
@@ -28930,7 +28990,7 @@ export class SnakeGame implements QuestRuntime {
     return { defeated, affected };
   }
 
-  private hitFireboltActor(roomId: string, position: Vector2Like): boolean {
+  private hitFireboltTarget(roomId: string, position: Vector2Like): boolean {
     const actor = this.actors
       .getActorsInRoom(roomId)
       .find(
@@ -28941,7 +29001,27 @@ export class SnakeGame implements QuestRuntime {
           entry.presence.position.y === position.y &&
           actorIsHostileToPlayer(entry, this.localPlayerId),
       );
-    if (!actor || this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id))
+    // Firebolt can ignite a parked car. Resolve the blast on the bomb clock
+    // so normal death handling and attribution apply even on an adjacent hit.
+    if (!actor) {
+      const vehicle = this.getCollisionVehicles(roomId).find(
+        ({ car, cells }) =>
+          !car.roadTraffic &&
+          !car.raceRival &&
+          car.kind !== 'helicopter' &&
+          !car.driver &&
+          car.health > 0 &&
+          cells.some((cell) => cell.x === position.x && cell.y === position.y),
+      );
+      if (!vehicle) return false;
+      return this.applyCombatDamage({
+        target: { kind: 'vehicle', id: vehicle.car.id, roomId, position },
+        hearts: 1,
+        source: 'spell',
+        deferExplosion: true,
+      }).hit;
+    }
+    if (this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id))
       return false;
     return this.applyCombatDamage({
       target: { kind: 'enemy', id: actor.id, actorId: actor.id, roomId, position },
@@ -28971,7 +29051,7 @@ export class SnakeGame implements QuestRuntime {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: hit.hit };
     }
-    if (tile && tile !== '#' && tile !== '%' && this.hitFireboltActor(roomId, adjacent)) {
+    if (tile && tile !== '#' && tile !== '%' && this.hitFireboltTarget(roomId, adjacent)) {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: true };
     }
@@ -29271,6 +29351,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
+      recordLivingEvent(this, 'alchemy:brew');
       this.setFlag(
         'potionsCrafted',
         Number(this.getFlag<number>('potionsCrafted') ?? 0) + result.quantity,
@@ -29446,6 +29527,7 @@ export class SnakeGame implements QuestRuntime {
       }
       this.sermon = undefined;
       const factor = growth(state);
+      if (factor > 1 && state.attendance >= 10) recordLivingEvent(this, 'cult:flock');
       home.popularity *= factor;
       return {
         ok: true,
@@ -30403,6 +30485,7 @@ export class SnakeGame implements QuestRuntime {
         .find(([id, count]) => count > 0 && resolveProduce(id)?.crop.id === farmRecipe.input);
       if (!ingredient)
         return { ok: false, message: `Requires ${farmRecipe.input} produce (any grade).` };
+      if (this.inventory.farmOrigin(ingredient[0])) recordLivingEvent(this, 'farm:meal');
       this.inventory.removeItem(ingredient[0]);
       this.inventory.addItem(`food-${farmRecipe.id}`);
       return { ok: true, message: `Cooked ${farmRecipe.name}.`, consume: true };
@@ -31934,6 +32017,7 @@ export class SnakeGame implements QuestRuntime {
       score: this.getScore(),
       inventory: Object.fromEntries(this.inventory.getAllItems()),
       equipment: Object.fromEntries(this.inventory.getAllEquipped()),
+      farmLots: this.inventory.saveFarmLots(),
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
       roadTraffic: this.world.getRoadTrafficSaveData(),
@@ -32274,6 +32358,7 @@ export class SnakeGame implements QuestRuntime {
         this.inventory.addItem(key, value);
       }
 
+      this.inventory.restoreFarmLots(data.farmLots);
       for (const [, itemId] of Object.entries(data.equipment)) {
         const item = getItem(itemId);
         if (item) {

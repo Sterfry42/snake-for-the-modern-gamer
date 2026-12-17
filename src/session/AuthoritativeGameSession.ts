@@ -2739,7 +2739,13 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     if (!this.manageBasicFeatures) return;
     const player = this.game.getPlayer(playerId);
     const previous = player?.lifecycle;
-    this.game.runForPlayer(playerId, () => this.deaths.resolve(result));
+    this.game.runForPlayer(playerId, () => {
+      if (this.hosted && result.status === 'dead') {
+        const events = drainAchievementEvents(this.game);
+        if (events.length) this.awardHostedAchievements(playerId, events);
+      }
+      this.deaths.resolve(result);
+    });
     if (player?.lifecycle?.kind === 'death' && previous !== player.lifecycle) {
       this.emit({ type: 'party.activity', name: player.name, status: 'died' });
       this.archaeology.reset(playerId);

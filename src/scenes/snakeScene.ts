@@ -5622,6 +5622,11 @@ export default class SnakeScene extends Phaser.Scene {
     if (result.status !== 'dead') {
       return false;
     }
+    // A lethal action can earn a final achievement before a revive or game over.
+    if (!this.sceneClient) {
+      for (const event of drainAchievementEvents(this.snakeGame))
+        this.recordAchievementEvent(event);
+    }
     try {
       this.reportDeathDebug(result.deathReason);
     } catch (error) {

@@ -132,7 +132,19 @@ export interface AchievementDefinition {
   secret?: boolean;
 }
 
+export type LivingWorldEvent =
+  | { type: 'farm:harvest' }
+  | { type: 'farm:meal' }
+  | { type: 'farm:localSale' }
+  | { type: 'alchemy:brew' }
+  | { type: 'phone:flirt' }
+  | { type: 'cult:flock' }
+  | { type: 'combat:repeatKill' }
+  | { type: 'vehicle:drunkWreck' }
+  | { type: 'combat:ownMagic' }
+  | { type: 'vehicle:fiveStarTheft' };
 export type AchievementEvent =
+  | LivingWorldEvent
   | { type: 'apple:eaten'; appleTypeId: string }
   | { type: 'mutation:discovered'; mutationId: string; mutationName: string }
   | { type: 'mutation:traitGained'; traitId: string; traitName: string; stacks: number }

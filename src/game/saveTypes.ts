@@ -37,6 +37,7 @@ export interface GameSaveData {
   questsActive?: string[];
   questsCompleted?: string[];
   questsAccepted?: string[];
+  farmLots?: Record<string, { count: number; seller?: string }[]>;
   inventory: Record<string, number>;
   equipment: Record<string, string>;
   flags: Record<string, unknown>;

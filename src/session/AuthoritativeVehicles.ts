@@ -1,3 +1,4 @@
+import { recordLivingEvent } from '../achievements/livingWorld.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import type { Vector2Like } from '../core/math.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
@@ -182,6 +183,8 @@ export class AuthoritativeVehicles {
   }
 
   private destroy(car: DrivingCarState): void {
+    if (car.kind !== 'helicopter' && Number(this.game.getFlag('status.disorientedTicks') ?? 0) > 0)
+      recordLivingEvent(this.game, 'vehicle:drunkWreck');
     this.game.rememberDestroyedOwnedCar(car);
     this.game.setFlag('vehicle.active', undefined);
     this.game.setFlag('vehicle.driving', undefined);
