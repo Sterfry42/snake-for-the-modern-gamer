@@ -8,6 +8,7 @@ import type {
   RelationshipOutcomeTier,
   RelationshipPersonality,
 } from './relationshipTypes.js';
+import { DatingVariety } from './datingVariety.js';
 import { FLIRT_QUESTIONS, quickFlirtEvent } from './quickFlirt.js';
 import { DATE_VENUES, startDateSession, dateEvent, type DateSession } from './dateSession.js';
 
@@ -37,17 +38,11 @@ export interface DatingSequenceEvent {
 }
 
 export class DatingScenarioDirector {
-  private readonly recent = new Map<string, string[]>();
+  private readonly variety: DatingVariety;
   private nextDateId = 0;
-  constructor(private readonly snakeGame: SnakeGame) {}
-
-  private pick<T extends { id: string }>(key: string, candidates: readonly T[]): T {
-    const recent = this.recent.get(key) ?? [];
-    const unseen = candidates.filter((candidate) => !recent.includes(candidate.id));
-    const pool = unseen.length ? unseen : candidates;
-    const picked = pool[Math.floor(this.snakeGame.rng() * pool.length)] ?? pool[0]!;
-    this.recent.set(key, [picked.id, ...recent].slice(0, 4));
-    return picked;
+  private nextFlirtId = 0;
+  constructor(private readonly snakeGame: SnakeGame) {
+    this.variety = new DatingVariety(() => snakeGame.rng());
   }
 
   private personality(profile: RelationshipCandidateProfile): RelationshipPersonality {
@@ -62,29 +57,32 @@ export class DatingScenarioDirector {
     return personalities[hash % personalities.length]!;
   }
 
-  startDate(profile: RelationshipCandidateProfile): DateSession {
-    const key = `${this.snakeGame.getLocalPlayerId()}:${profile.id}:date`;
+  startDate(
+    profile: RelationshipCandidateProfile,
+    player = this.snakeGame.getLocalPlayerId(),
+  ): DateSession {
     const venues = Object.keys(DATE_VENUES) as Array<keyof typeof DATE_VENUES>;
-    const venue = this.pick(
-      key,
-      venues.map((id) => ({ id })),
-    ).id;
+    const venue = this.variety.pick(player, 'venue', venues, (id) => id);
     return startDateSession(
       ++this.nextDateId,
       venue,
       this.personality(profile),
       this.snakeGame.getRelationshipState(profile)?.stage ?? 'stranger',
+      (nodes) => this.variety.pick(player, 'beat', nodes, (id) => id),
     );
   }
 
   createDatingSequenceEvent(
     profile: RelationshipCandidateProfile,
     kind: Extract<RelationshipChoice, 'talk' | 'flirt' | 'date'>,
+    player = this.snakeGame.getLocalPlayerId(),
   ): DatingSequenceEvent {
-    if (kind === 'date') return dateEvent(this.startDate(profile));
-    const key = `${this.snakeGame.getLocalPlayerId()}:${profile.id}:flirt`;
-    return quickFlirtEvent(this.pick(key, FLIRT_QUESTIONS), this.personality(profile), () =>
-      this.snakeGame.rng(),
+    if (kind === 'date') return dateEvent(this.startDate(profile, player));
+    return quickFlirtEvent(
+      this.variety.pick(player, 'flirt', FLIRT_QUESTIONS, (question) => question.id),
+      this.personality(profile),
+      () => this.snakeGame.rng(),
+      ++this.nextFlirtId,
     );
   }
 

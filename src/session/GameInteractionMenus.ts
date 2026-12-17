@@ -100,10 +100,10 @@ export class GameInteractionMenus {
       if (!this.game.getRelationshipActions(profile).includes(command.kind))
         return { ok: false, reason: 'That relationship action is unavailable.' };
       const dateSession =
-        command.kind === 'date' ? this.datingDirector.startDate(profile) : undefined;
+        command.kind === 'date' ? this.datingDirector.startDate(profile, playerId) : undefined;
       const event = dateSession
         ? dateEvent(dateSession)
-        : this.datingDirector.createDatingSequenceEvent(profile, command.kind);
+        : this.datingDirector.createDatingSequenceEvent(profile, command.kind, playerId);
       this.datingSequences.set(playerId, {
         actorId: command.actorId,
         kind: command.kind,

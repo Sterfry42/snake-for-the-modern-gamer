@@ -73,6 +73,53 @@ export function drawDateBackdrop(
     circle(0.89, 0.74, 0.12, 0x587dff, 0.28);
     rect(0.04, 0.73, 0.15, 0.025, 0xff4d6e);
     rect(0.81, 0.73, 0.15, 0.025, 0x7ba8ff);
+  } else if (scene === 'aquarium') {
+    g.fillGradientStyle(0x12364c, 0x12647d, 0x071b35, 0x133b59, 1).fillRect(0, 0, w, top);
+    for (let i = 0; i < 7; i++) {
+      const x = 0.05 + i * 0.15;
+      for (let j = 0; j < 4; j++)
+        circle(x + 0.02 * (j % 2), 0.73 - j * 0.17, 0.008 + j * 0.005, 0x9de5ef, 0.35);
+      line(x, 0.9, x + 0.035, 0.64, 0x438b70, 5);
+      const y = 0.24 + (i % 3) * 0.15;
+      const color = i % 2 ? 0xf8b775 : 0x78d9df;
+      g.fillStyle(color, 0.85).fillEllipse(x * w, y * top, top * 0.12, top * 0.052);
+      g.fillTriangle(
+        (x - 0.023) * w,
+        y * top,
+        (x - 0.065) * w,
+        (y - 0.035) * top,
+        (x - 0.065) * w,
+        (y + 0.035) * top,
+      );
+    }
+    rect(0, 0.84, 1, 0.16, 0x172b43);
+    for (let i = 0; i < 4; i++) {
+      g.lineStyle(5, 0x5c95a9, 0.56).strokeEllipse(
+        w * 0.5,
+        top * 0.58,
+        w * (0.5 + i * 0.2),
+        top * (0.8 + i * 0.17),
+      );
+    }
+  } else if (scene === 'karaoke') {
+    g.fillGradientStyle(0x3b1649, 0x1b234c, 0x974e79, 0x52285c, 1).fillRect(0, 0, w, top);
+    for (let i = 0; i < 6; i++) {
+      g.fillStyle(i % 2 ? 0xee79b5 : 0x85d8ff, 0.17).fillTriangle(
+        w * (0.1 + 0.16 * i),
+        0,
+        w * (0.02 + 0.13 * i),
+        top * 0.84,
+        w * (0.34 + 0.13 * i),
+        top * 0.84,
+      );
+    }
+    rect(0.18, 0.13, 0.64, 0.42, 0x1e2140);
+    for (let i = 0; i < 3; i++) rect(0.28, 0.25 + 0.085 * i, 0.44, 0.025, 0xe3b6ee, 0.8);
+    rect(0, 0.83, 1, 0.17, 0x49273d);
+    for (const x of [0.13, 0.87]) {
+      line(x, 0.83, x, 0.54, 0xaba4ce, 4);
+      circle(x, 0.51, 0.035, 0x2c2a43);
+    }
   } else if (scene === 'picnic' || scene === 'beach') {
     g.fillGradientStyle(0x547f9b, 0x659bad, 0xe8cb9d, 0xf5d3b0, 1).fillRect(0, 0, w, top);
     circle(0.86, 0.22, 0.1, 0xffedca);
