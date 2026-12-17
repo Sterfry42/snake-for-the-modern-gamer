@@ -54,7 +54,8 @@ describe('skill tree redesign catalog', () => {
   });
 
   it('uses the complete lightweight character-creation option sets', () => {
-    expect(BACKGROUNDS).toHaveLength(8);
+    expect(BACKGROUNDS).toHaveLength(9);
+    expect(BACKGROUNDS.map((option) => option.id)).toContain('garden-snake');
     expect(CLASSES).toHaveLength(8);
     expect(FAITHS).toHaveLength(7);
     const byId = new Map(SKILL_DEFINITIONS.map((perk) => [perk.id, perk]));

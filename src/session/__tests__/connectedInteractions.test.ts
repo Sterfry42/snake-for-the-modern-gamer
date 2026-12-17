@@ -188,7 +188,7 @@ describe('connected authoritative interactions', () => {
     const { game, session, actor, alice, bob } = setup('shopkeeper');
     game.getActorSystem().registry.update(actor.id, (current) => ({
       ...current,
-      mood: { ...current.mood, trust: 10 },
+      mood: { ...current.mood, trust: 25 },
     }));
     await session.executeCommand({ type: 'openActor', playerId: bob, actorId: actor.id });
     await pick(session, bob, 'take-quest');
