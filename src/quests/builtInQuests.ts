@@ -1,5 +1,6 @@
 // Explicit production content entry points for browser and Node runtimes.
 export const builtInQuestLoaders = [
+  () => import('./definitions/leftBehind.js'),
   () => import('./definitions/alchemyApprentice.js'),
   () => import('./definitions/crystalClause.js'),
   () => import('./definitions/crystalAftermath.js'),

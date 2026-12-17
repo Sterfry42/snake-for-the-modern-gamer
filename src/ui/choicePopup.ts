@@ -54,6 +54,7 @@ export class ChoicePopup {
   }
 
   show(title: string, options: NormalizedChoiceOption[], onPick: (id: string) => void): void {
+    clearInterval(this.countdown);
     this.onPick = onPick;
     this.scene.setChoicePopupVisible?.(true);
     this.titleText?.setText(title.trim() || 'Choose');
@@ -152,7 +153,21 @@ export class ChoicePopup {
     this.emitContentDebug('shown');
   }
 
+  private countdown?: ReturnType<typeof setInterval>;
+
+  countDown(title: string, seconds: number, timeoutId: string): void {
+    clearInterval(this.countdown);
+    const until = Date.now() + seconds * 1000;
+    const refresh = () => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left <= 0) this.pick(timeoutId);
+      else this.titleText?.setText(title + '  ' + left + 's');
+    };
+    this.countdown = setInterval(refresh, 100);
+    refresh();
+  }
   hide(): void {
+    clearInterval(this.countdown);
     this.container?.setVisible(false);
     this.scene.setChoicePopupVisible?.(false);
     this.onPick = undefined;
@@ -249,9 +264,9 @@ export class ChoicePopup {
       return false;
     }
     if (command === 'cancel') {
-      const fallback = this.options.find((option) =>
-        /back|cancel|leave|close|no/i.test(option.title),
-      );
+      const fallback =
+        this.options.find((option) => option.id === 'leave' && !option.disabled) ??
+        this.options.find((option) => /back|cancel|leave|close|no/i.test(option.title));
       if (fallback) {
         this.pick(fallback.id);
         return true;

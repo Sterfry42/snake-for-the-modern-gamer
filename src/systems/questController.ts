@@ -243,6 +243,19 @@ export class QuestController {
     return this.collectEligibleQuests(runtime, giverRoomId);
   }
 
+  /** Scripted encounters do not displace pending offers or reserve a random giver. */
+  acceptEncounter(quest: Quest, runtime: QuestRuntime) {
+    if (
+      !quest.encounterOnly ||
+      !isQuestInCirculation(quest.id) ||
+      this.active.length >= this.maxActiveQuests ||
+      this.accepted.includes(quest.id)
+    )
+      return false;
+    this.initializeQuest(quest, runtime);
+    this.trackQuest(quest, runtime);
+    return true;
+  }
   acceptSpecificQuestById(id: string, runtime: QuestRuntime, giverRoomId?: string): Quest | null {
     const quest = this.offerSpecificQuestById(id, runtime, giverRoomId);
     if (!quest || this.active.some((activeQuest) => activeQuest.id === quest.id)) {

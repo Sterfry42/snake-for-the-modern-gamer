@@ -1,3 +1,5 @@
+import { copy, symbols, founding } from '../cult/church.js';
+import { seconds, statement, faces } from '../cult/sermon.js';
 import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
 import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
@@ -4267,6 +4269,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMcDonaldsCashier()) return;
     if (this.tryInteractMcDonaldsToilet()) return;
     if (this.tryInteractSnakeCanesCashier()) return;
+    if (this.tryChurch()) return;
     if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
     if (this.tryInteractTownQuestBoard()) return;
@@ -17527,6 +17530,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (digSite && this.distanceFromHeadToLocal(digSite.foreman) <= 2) {
       return { text: `Start excavation with ${digSite.foreman.name} (${interact})` };
     }
+    if (this.snakeGame.getNearbyChurch()) return { text: copy('pedestal') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
     if (alchemyStation) {
@@ -17887,6 +17891,118 @@ export default class SnakeScene extends Phaser.Scene {
       },
     );
     return true;
+  }
+
+  private tryChurch() {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
+    const view = this.snakeGame.getNearbyChurch();
+    if (!view) return false;
+    const { home } = view;
+    const leave = { id: 'leave', title: copy('leave'), description: '' };
+    const options: NormalizedChoiceOption[] = [];
+    if (home) {
+      options.push({
+        id: 'preach',
+        title: copy('preach'),
+        disabled: !view.canPreach,
+        description:
+          copy('status', { count: home.members.length, pop: home.popularity.toFixed(2) }) +
+          ' · ' +
+          (!home.members.length
+            ? copy('find', { room: home.destination })
+            : view.canPreach
+              ? copy('preachHint')
+              : copy('tomorrow')),
+      });
+    }
+    if (view.canFound)
+      options.push({ id: 'found', title: copy('found'), description: copy('foundHint') });
+    options.push({
+      id: 'pray',
+      title: copy('pray'),
+      description: view.canPray ? copy('prayer') : copy('tomorrow'),
+      disabled: !view.canPray,
+    });
+    if (view.canLoot)
+      options.push({ id: 'loot', title: copy('loot'), description: copy('lootHint') });
+    this.paused = true;
+    this.villageShopPopup.show(home?.name ?? copy('pedestal'), [...options, leave], (id) => {
+      if (id !== 'found') {
+        void this.submitChurch(id);
+        return;
+      }
+      const name = window.prompt(copy('name'));
+      if (name === null) {
+        this.resumeGameplayAfterModal();
+        return;
+      }
+      const choice = founding('found:sun:' + name);
+      if (!choice) {
+        this.showQuestHintPopup(copy('invalid'), '#ffcf70');
+        this.resumeGameplayAfterModal();
+        return;
+      }
+      this.villageShopPopup.show(
+        copy('symbol'),
+        [
+          ...symbols.map((s, i) => ({
+            id: 'found:' + s + ':' + choice.name,
+            title: ['☀', '◉', '◎', '☾', '♨', '★'][i] + '  ' + copy(s),
+            description: copy('confirm', { name: choice.name }),
+          })),
+          leave,
+        ],
+        (key) => void this.submitChurch(key),
+      );
+    });
+    return true;
+  }
+
+  private async submitChurch(optionId: string) {
+    let continuing = false;
+    try {
+      if (optionId === 'leave') return;
+      this.paused = true;
+      const result = await this.gameConnection.send({
+        type: 'worldInteraction',
+        action: 'church',
+        optionId,
+        playerId: this.snakeGame.getLocalPlayerId(),
+      });
+      this.isDirty = true;
+      const s = result.sermon;
+      if (s) {
+        const { opening, choices } = statement(s);
+        const status = copy('crowd', { count: s.attendance, vibe: s.vibe, chain: s.chain });
+        const title = s.turn + 1 + '/10  ' + faces(s.vibe);
+        this.villageShopPopup.show(
+          title,
+          [
+            {
+              id: 'crowd',
+              title: status,
+              description: copy(s.reaction) + '\n' + opening,
+              disabled: true,
+            },
+            ...choices.map((c) => ({
+              id: 'say:' + s.turn + ':' + c.id,
+              title: c.text,
+              description: '',
+            })),
+            { id: 'leave', title: copy('pause'), description: copy('forfeit') },
+          ],
+          (key) => void this.submitChurch(key),
+        );
+        this.villageShopPopup.countDown(title, seconds(s), 'say:' + s.turn + ':4');
+        continuing = true;
+      } else
+        this.showQuestHintPopup(
+          result.message ?? result.reason ?? copy('unavailable'),
+          result.ok ? '#ffd166' : '#ff6b6b',
+        );
+    } finally {
+      if (!continuing) this.resumeGameplayAfterModal();
+    }
   }
 
   private tryInteractArcaneShrine(): boolean {
@@ -23931,6 +24047,31 @@ export default class SnakeScene extends Phaser.Scene {
       this.actorInteractionTitle(profile),
       this.actorInteractionOptions(profile, canPickpocket),
       async (id) => {
+        if (id === 'cult-invite' && profile.actorId) {
+          const action = 'invite:' + profile.actorId;
+          if (this.snakeGame.getChurchInvite(profile.actorId) === 'disciple') {
+            this.showQuestDialogue(
+              profile.displayName,
+              [copy('story1'), copy('story2'), copy('story3')],
+              {
+                onClose: () => {
+                  this.questPopup.hide();
+                  this.villageShopPopup.show(
+                    copy('quest'),
+                    [
+                      { id: action, title: copy('welcome'), description: copy('invite') },
+                      { id: 'leave', title: copy('leave'), description: '' },
+                    ],
+                    (key) => void this.submitChurch(key),
+                  );
+                },
+              },
+              { closeLabel: copy('quest'), nextLabel: '…' },
+              this.speakerForRelationshipProfile(profile, profile.portraitId),
+            );
+          } else await this.submitChurch(action);
+          return;
+        }
         this.setChoicePopupVisible(false);
         const actorRole = profile.actorId
           ? this.snakeGame.getActorRole(profile.actorId)
@@ -24268,6 +24409,16 @@ export default class SnakeScene extends Phaser.Scene {
       actorRole === 'thief' ||
       /Guild\b/.test(profile.displayName);
     const options: Array<{ id: string; title: string; description: string }> = [];
+    const invitation = profile.actorId && this.snakeGame.getChurchInvite(profile.actorId);
+    if (invitation)
+      options.push({
+        id: 'cult-invite',
+        title: copy(invitation),
+        description:
+          invitation === 'disciple'
+            ? copy('description')
+            : copy('inviteHint', { name: this.snakeGame.getChurchName() }),
+      });
     if (actorRole === 'bartender') {
       options.push({
         id: 'buy-rumor',

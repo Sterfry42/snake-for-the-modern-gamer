@@ -69,6 +69,7 @@ export interface CommandResult {
   agricultureNonce?: number;
   ok: boolean;
   shop?: NonNullable<ReturnType<import('../game/snakeGame.js').SnakeGame['getActorShopView']>>;
+  sermon?: import('../cult/sermon.js').Sermon;
   actorOutcome?: import('./ActorIntent.js').ActorOutcome;
   relationshipResult?: import('../relationships/relationshipTypes.js').RelationshipEventResult;
   npcDisposition?: ReturnType<import('../game/snakeGame.js').SnakeGame['insultNpc']>;

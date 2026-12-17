@@ -1,3 +1,17 @@
+import { createBaseActor } from '../actors/actorFactory.js';
+import {
+  copy,
+  questId,
+  founders,
+  emptyChurches,
+  destination,
+  founding,
+  validChurchAction,
+  restoreChurch,
+  altar,
+  type Churches,
+} from '../cult/church.js';
+import { beginSermon, seconds, speak, growth, type Sermon } from '../cult/sermon.js';
 import {
   frontierFollowerOrders,
   frontierTravelGroups,
@@ -1821,6 +1835,7 @@ export class SnakeGame implements QuestRuntime {
     this.construction.clear();
     this.farming.clear();
     this.constructionPlacement = null;
+    this.sermon = undefined;
     this.questController.reset(this);
     this.actors.reset();
     this.rumors.load(undefined);
@@ -2820,16 +2835,17 @@ export class SnakeGame implements QuestRuntime {
       farming: measure('farming', () =>
         this.farming.projection(roomIds ?? [this.snake.currentRoomId], this.localPlayerId),
       ),
-      flags: measure('flags', () =>
-        roomIds
+      flags: measure('flags', () => ({
+        'church.view': structuredClone(this.world.churches),
+        ...(roomIds
           ? Object.fromEntries(
               Object.entries(this.snake.flags).filter(
                 ([key]) =>
                   !['actors.save', 'events.save', 'rumors.save', 'factions.v2.save'].includes(key),
               ),
             )
-          : { ...this.snake.flags },
-      ),
+          : this.snake.flags),
+      })),
       inventory: Object.fromEntries(this.inventory.getAllItems()),
       equipment: Object.fromEntries(this.inventory.getAllEquipped()),
       quests: measure('quests', () => ({
@@ -10178,6 +10194,8 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'That ruin is not available here.' };
     if (!this.construction.can(room.id, ownerId, 'demolish'))
       return { ok: false, message: 'Claim this room or obtain demolition permission first.' };
+    if (site.kind === 'church' && site.condition === 'intact')
+      return { ok: false, message: copy('permanent') };
     if (site.kind === 'wizardTower' && room.wizardTower?.floor === 1) {
       const floors = [wizardTowerLayerId(room.id, 2), wizardTowerLayerId(room.id, 3)];
       if (
@@ -24906,6 +24924,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === 'left-behind') return false;
     if (questId === 'goblin-ledger-debt')
       return Boolean(this.world.getRoom(giverRoomId).goblinCamp);
     if (questId === MAPPED_TREASURE_ID)
@@ -25075,6 +25094,15 @@ export class SnakeGame implements QuestRuntime {
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const cult = this.churchState().cult;
+    if (cult && cult.owner === this.localPlayerId)
+      markers.push({
+        questId,
+        roomId: cult.members.length ? cult.roomId : cult.destination,
+        kind: cult.members.length ? 'turn-in' : 'target',
+        label: cult.members.length ? cult.name : copy('marker'),
+        color: 0xf4cb68,
+      });
     const mapped = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
     if (
       mapped &&
@@ -25486,6 +25514,15 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getQuestSubtasks(questId: string): string[] {
+    if (questId === 'left-behind') {
+      const cult = this.churchState().cult;
+      if (!cult || cult.owner !== this.localPlayerId) return [];
+      return [
+        cult.members.length
+          ? '[x] ' + copy('welcome')
+          : '[ ] ' + copy('find', { room: cult.destination }),
+      ];
+    }
     if (questId === MAPPED_TREASURE_ID) {
       const target = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
       return target
@@ -29243,6 +29280,186 @@ export class SnakeGame implements QuestRuntime {
     return result;
   }
 
+  private sermon?: { state: Sermon; deadline: number };
+
+  private churchState() {
+    return this.runtimeMode === 'client-replica'
+      ? (this.getFlag<Churches>('church.view') ?? emptyChurches())
+      : this.world.churches;
+  }
+  getNearbyChurch() {
+    const room = this.getCurrentRoom();
+    const head = this.worldToLocal(room.id, this.snake.head);
+    const site = room.ruins?.find(
+      (s) =>
+        s.kind === 'church' && s.condition !== 'cleared' && manhattanDistance(head, altar(s)) <= 1,
+    );
+    if (!site) return null;
+    const { cult, looted, prayed } = this.churchState();
+    const day = this.getAtmosphereState().worldDay;
+    const home = cult?.siteId === site.id ? cult : undefined;
+    return {
+      site,
+      home,
+      canFound: !cult,
+      canLoot: !home && !looted.includes(site.id),
+      canPray: prayed[site.id] !== day,
+      canPreach:
+        !!home &&
+        home.owner === this.localPlayerId &&
+        home.members.length > 0 &&
+        home.sermonDay !== day,
+    };
+  }
+  getChurchName() {
+    return this.churchState().cult?.name ?? '';
+  }
+  getChurchInvite(actorId: string) {
+    const cult = this.churchState().cult;
+    if (!cult || cult.owner !== this.localPlayerId || cult.members.includes(actorId)) return null;
+    if (!cult.members.length) return actorId === founders[0] ? 'disciple' : null;
+    const actor = this.actors.getActor(actorId);
+    return actor && ['human', 'goblin', 'moleman'].includes(actor.species) ? 'invite' : null;
+  }
+  private seatChurchActor(index: number, room: RoomSnapshot, desired: Vector2Like) {
+    const id = founders[index];
+    const existing = this.actors.getActor(id);
+    if (!existing)
+      this.actors.registry.upsert(
+        createBaseActor({
+          id,
+          kind: 'civilian',
+          role: 'resident',
+          species: 'human',
+          thickness: 'medium',
+          displayName: ['Elias', 'Mara', 'Pip'][index],
+          personality: ['kind'],
+          health: { current: 3, max: 3, state: 'healthy' },
+          hostility: 'neutral',
+          currentRoomId: room.id,
+          homeRoomId: room.id,
+          flags: { source: 'church' },
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+        }),
+      );
+    else this.actors.registry.update(id, (a) => ({ ...a, homeRoomId: room.id }));
+    const position = this.resolveActorMaterializationPosition(room, desired);
+    this.actors.setPresence(
+      id,
+      createActorPresence({ roomId: room.id, position, stationary: true, wanderRadius: 0 }),
+      'church',
+    );
+    this.actorMaterializationDirtyRooms.add(room.id);
+  }
+  churchAction(input: string): { ok: boolean; message?: string; sermon?: Sermon } {
+    const fail = (key = 'unavailable') => ({ ok: false, message: copy(key) });
+    if (
+      this.runtimeMode !== 'authority' ||
+      !validChurchAction(input) ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      this.getPlayerHealth().current <= 0
+    )
+      return fail();
+    const churches = this.world.churches;
+    const cult = churches.cult;
+    const day = this.getAtmosphereState().worldDay;
+    if (input.startsWith('invite:')) {
+      const id = input.slice(7);
+      const kind = this.getChurchInvite(id);
+      if (!cult || !kind || !this.canInteractWithActor(id)) return fail();
+      if (kind === 'disciple') {
+        const room = this.world.getRoom(cult.roomId);
+        const site = room.ruins?.find((s) => s.id === cult.siteId);
+        if (!site) return fail();
+        const p = altar(site);
+        founders.forEach((_, i) =>
+          this.seatChurchActor(i, room, { x: p.x + [-1, 1, -1][i], y: p.y + (i === 2 ? 4 : 2) }),
+        );
+        cult.members = [...founders];
+        cult.popularity = 3;
+        this.setFlag('cult.disciple', true);
+        this.questController.completeQuestById(questId, this);
+        return { ok: true, message: copy('joined', { room: cult.roomId }) };
+      }
+      cult.members.push(id);
+      cult.popularity += 1;
+      return {
+        ok: true,
+        message: copy('recruited', {
+          name: this.actors.getActor(id)!.displayName,
+          pop: cult.popularity.toFixed(2),
+        }),
+      };
+    }
+    const view = this.getNearbyChurch();
+    if (!view) return fail();
+    const { site, home } = view;
+    if (input === 'pray' && view.canPray) {
+      if (!this.healPlayer(1)) return fail('healthy');
+      churches.prayed[site.id] = day;
+      return { ok: true, message: copy('healed') };
+    }
+    if (input === 'loot' && view.canLoot) {
+      churches.looted.push(site.id);
+      this.addItem('healing-potion', 1);
+      return { ok: true, message: copy('looted') };
+    }
+    const choice = founding(input);
+    if (choice && view.canFound) {
+      const room = this.getCurrentRoom();
+      if (this.getRoomClaim() && !this.construction.can(room.id, this.localPlayerId, 'demolish'))
+        return fail();
+      const quest = this.registry.getById(questId);
+      if (!quest || !this.questController.acceptEncounter(quest, this)) return fail('full');
+      const target = destination(this.worldSeed, room.id);
+      churches.cult = {
+        ...choice,
+        roomId: room.id,
+        siteId: site.id,
+        destination: target,
+        members: [],
+        popularity: 0,
+        owner: this.localPlayerId,
+      };
+      restoreChurch(room, churches.cult);
+      this.seatChurchActor(0, this.world.getRoom(target), {
+        x: Math.floor(this.config.grid.cols / 2),
+        y: Math.floor(this.config.grid.rows / 2),
+      });
+      return { ok: true, message: copy('started', { room: target }) };
+    }
+    if (!home || home.owner !== this.localPlayerId) return fail();
+    const now = Date.now();
+    if (input === 'preach' && view.canPreach) {
+      home.sermonDay = day;
+      const state = beginSermon(site.id, day, home.popularity);
+      this.sermon = { state, deadline: now + seconds(state) * 1000 };
+      return { ok: true, sermon: state };
+    }
+    const session = this.sermon;
+    if (session && home.sermonDay === day && input.startsWith('say:' + session.state.turn + ':')) {
+      const state = speak(session.state, now >= session.deadline ? 4 : Number(input.slice(-1)));
+      if (state.turn < 10) {
+        this.sermon = { state, deadline: now + seconds(state) * 1000 };
+        return { ok: true, sermon: state };
+      }
+      this.sermon = undefined;
+      const factor = growth(state);
+      home.popularity *= factor;
+      return {
+        ok: true,
+        message: copy('result', {
+          crowd: state.attendance,
+          vibe: state.vibe,
+          percent: Math.round((factor - 1) * 100),
+          pop: home.popularity.toFixed(2),
+        }),
+      };
+    }
+    return fail();
+  }
+
   getNearbyArcaneShrine() {
     const room = this.getCurrentRoom();
     const shrine = room.arcaneShrine;
@@ -31720,6 +31937,7 @@ export class SnakeGame implements QuestRuntime {
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
       roadTraffic: this.world.getRoadTrafficSaveData(),
+      churches: structuredClone(this.world.churches),
       arcaneShrines: this.world.getArcaneShrineSaveData(),
       atmosphere: this.atmosphere.getState(),
       special: this.specialStats.exportState(),
@@ -32021,6 +32239,7 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.world.churches = structuredClone(data.churches ?? emptyChurches());
       this.world.restoreArcaneShrines(data.arcaneShrines);
       this.roadVehicleMotion.clear();
       this.policeAirFireAt.clear();

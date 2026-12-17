@@ -82,6 +82,8 @@ export function executeSceneGameplayAction(
         }
         case 'garden':
           return game.interactHouseGarden();
+        case 'church':
+          return game.churchAction(command.optionId ?? '');
         case 'arcane-shrine':
           return game.chooseArcaneShrineInteraction(command.optionId ?? '');
         case 'town-bounty': {
