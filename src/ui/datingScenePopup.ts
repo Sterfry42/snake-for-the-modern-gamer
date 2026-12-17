@@ -9,6 +9,7 @@ import type {
 } from '../relationships/relationshipTypes.js';
 import {
   getDatingPortraitAsset,
+  heartscaleUrl,
   portraitAside,
   portraitReaction,
   type DatingPortraitAsset,
@@ -68,6 +69,12 @@ export class DatingScenePopup {
   private currentMood: DatingPortraitMood = 'neutral';
   private reactionTimer?: number;
   private portraitRevision = 0;
+  private currentStage?: RelationshipState['stage'];
+  private asideCount = 0;
+  private blinkTimer?: Phaser.Time.TimerEvent;
+  private breathing?: Phaser.Tweens.Tween;
+  private readonly portraits = new Set<string>();
+  private closed = false;
   private readonly loadingArt = new Map<string, Promise<boolean>>();
   private title?: Phaser.GameObjects.Text;
   private statText?: Phaser.GameObjects.Text;
@@ -103,6 +110,8 @@ export class DatingScenePopup {
     const mood = this.getPortraitMood(state, options.result);
     this.resetReaction();
     this.currentMood = mood;
+    this.currentStage = state?.stage;
+    this.asideCount = 0;
     this.currentAsset = getDatingPortraitAsset(profile, mood) ?? undefined;
     this.setPortrait(profile, portraitSize, topHeight, mood);
     const touchSize = portraitSize * 0.8;
@@ -111,10 +120,15 @@ export class DatingScenePopup {
     this.aside?.setPosition(width / 2, height * 0.625).setWordWrapWidth(Math.max(120, width - 64));
 
     this.title?.setText(profile.displayName);
+
     this.statText?.setText(
-      state
-        ? `Stage ${state.stage}   Affection ${state.affection}   Trust ${state.trust}   Jealousy ${state.jealousy}   Resentment ${state.resentment}`
-        : 'Stage stranger   Affection 0   Trust 0   Jealousy 0   Resentment 0',
+      [
+        'Stage ' + (state?.stage ?? 'stranger'),
+        'Affection ' + (state?.affection ?? 0),
+        'Trust ' + (state?.trust ?? 0),
+        'Jealousy ' + (state?.jealousy ?? 0),
+        'Resentment ' + (state?.resentment ?? 0),
+      ].join(width >= 1650 ? '   ' : '\n'),
     );
     this.lineText?.setText(options.lineIsNarration ? options.line : `"${options.line}"`);
     const resultMessage = this.formatResultMessage(
@@ -149,6 +163,10 @@ export class DatingScenePopup {
 
   handleControllerCommand(command: ControllerNavCommand): boolean {
     if (!this.isVisible()) return false;
+    if (command === 'primary') {
+      this.reactToPortrait();
+      return true;
+    }
     if (command === 'left' || command === 'up') {
       this.moveControllerSelection(-1);
       return true;
@@ -215,6 +233,7 @@ export class DatingScenePopup {
   }
 
   private resetReaction(): void {
+    this.stopMotion();
     this.portraitRevision++;
     this.activeDlss5PortraitRequestKey = null;
     if (this.reactionTimer !== undefined) window.clearTimeout(this.reactionTimer);
@@ -223,22 +242,90 @@ export class DatingScenePopup {
     this.portrait?.setAngle(0);
   }
 
-  private loadArt(asset: DatingPortraitAsset): Promise<boolean> {
-    if (this.scene.textures.exists(asset.key)) return Promise.resolve(true);
-    const pending = this.loadingArt.get(asset.key);
+  private stopMotion(): void {
+    this.breathing?.stop();
+    this.breathing = undefined;
+    this.blinkTimer?.remove();
+    this.blinkTimer = undefined;
+  }
+
+  private startMotion(asset: DatingPortraitAsset): void {
+    const image = this.portrait;
+    const look = asset.look;
+    if (!image || !look || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const revision = this.portraitRevision;
+    this.breathing = this.scene.tweens.add({
+      targets: image,
+      y: image.y - 3,
+      scaleY: image.scaleY * 1.009,
+      duration: 2000,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    const closedKey = asset.key + '-blink';
+    const schedule = () => {
+      this.blinkTimer = this.scene.time.delayedCall(4200, () => {
+        if (image.texture.key !== asset.key || this.reactionTimer !== undefined) {
+          schedule();
+          return;
+        }
+        void this.loadArt(asset, true).then((loaded) => {
+          if (this.portraitRevision !== revision || this.closed || !loaded) return;
+          if (image.texture.key !== asset.key || this.reactionTimer !== undefined) {
+            schedule();
+            return;
+          }
+          image.setTexture(closedKey);
+          this.blinkTimer = this.scene.time.delayedCall(120, () => {
+            if (image.texture.key === closedKey) image.setTexture(asset.key);
+            schedule();
+          });
+        });
+      });
+    };
+    schedule();
+  }
+
+  // Limit resident textures across a long run, including alternate expressions.
+  private rememberArt(key: string): void {
+    this.portraits.delete(key);
+    this.portraits.add(key);
+    if (this.portraits.size <= 18) return;
+    for (const old of this.portraits) {
+      if (old === this.currentAsset?.key || old === this.portrait?.texture.key || old === key)
+        continue;
+      this.portraits.delete(old);
+      if (this.scene.textures.exists(old)) this.scene.textures.remove(old);
+      break;
+    }
+  }
+
+  private loadArt(asset: DatingPortraitAsset, blink = false): Promise<boolean> {
+    const key = blink ? asset.key + '-blink' : asset.key;
+    if (this.scene.textures.exists(key)) {
+      if (asset.onDemand) this.rememberArt(key);
+      return Promise.resolve(true);
+    }
+    const pending = this.loadingArt.get(key);
     if (pending) return pending;
     const request = new Promise<boolean>((resolve) => {
       const image = new Image();
       image.onload = () => {
+        if (this.closed) {
+          resolve(false);
+          return;
+        }
         const textures = this.scene.textures;
-        resolve(
-          Boolean(textures && (textures.exists(asset.key) || textures.addImage(asset.key, image))),
-        );
+        const ready = Boolean(textures && (textures.exists(key) || textures.addImage(key, image)));
+        if (ready && asset.onDemand) this.rememberArt(key);
+        resolve(ready);
       };
       image.onerror = () => resolve(false);
-      image.src = asset.url;
-    }).finally(() => this.loadingArt.delete(asset.key));
-    this.loadingArt.set(asset.key, request);
+      image.src =
+        blink && asset.look ? heartscaleUrl(asset.look, asset.mood ?? 'neutral', true) : asset.url;
+    }).finally(() => this.loadingArt.delete(key));
+    this.loadingArt.set(key, request);
     return request;
   }
 
@@ -248,11 +335,21 @@ export class DatingScenePopup {
     if (!asset || !image || !this.isVisible() || this.reactionTimer !== undefined) return;
     if (asset.onDemand && this.loadingArt.has(asset.key)) return;
     const revision = this.portraitRevision;
-    const guarded = this.currentMood === 'angry' || this.currentMood === 'sad';
-    this.aside?.setText(portraitAside(asset, this.currentMood)).setVisible(true);
+    if (image.texture.key === asset.key + '-blink') image.setTexture(asset.key);
+    const guarded =
+      this.currentMood === 'angry' ||
+      this.currentMood === 'sad' ||
+      ['hostile', 'vengeful', 'murderous', 'heartbroken', 'estranged'].includes(
+        this.currentStage ?? '',
+      );
+    this.aside
+      ?.setText(
+        portraitAside(asset, this.currentMood, this.currentStage, this.asideCount++ % 2 === 1),
+      )
+      .setVisible(true);
     const reaction = portraitReaction(asset);
     if (!guarded && image.texture.key === asset.key) {
-      image.setAngle(-3);
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) image.setAngle(-3);
       void this.loadArt(reaction).then((loaded) => {
         if (
           loaded &&
@@ -299,10 +396,17 @@ export class DatingScenePopup {
         ?.setTexture(asset.key)
         .clearTint()
         .setAlpha(1)
-        .setDisplaySize(portraitSize, portraitSize)
-        .setPosition(width / 2, Math.max(18 + portraitSize / 2, topHeight / 2))
+        .setDisplaySize(
+          asset.look ? portraitSize * 0.72 : portraitSize,
+          asset.look ? portraitSize * 0.864 : portraitSize,
+        )
+        .setPosition(
+          width / 2,
+          asset.look ? topHeight * 0.5 : Math.max(18 + portraitSize / 2, topHeight / 2),
+        )
         .setVisible(true);
       this.applyPortraitMoodTreatment(mood, asset.mood === mood);
+      this.startMotion(asset);
       this.startDlss5PortraitLoad(profile, portraitSize, topHeight, mood);
       return;
     }
@@ -377,6 +481,7 @@ export class DatingScenePopup {
     mood: DatingPortraitMood,
   ): void {
     const width = this.scene.scale.width;
+    this.stopMotion();
     this.portrait
       ?.setTexture(textureKey)
       .clearTint()
@@ -460,6 +565,8 @@ export class DatingScenePopup {
       .setOrigin(0.5, 1)
       .setVisible(false);
     this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.closed = true;
+      this.stopMotion();
       this.portraitRevision++;
       this.activeDlss5PortraitRequestKey = null;
       if (this.reactionTimer !== undefined) window.clearTimeout(this.reactionTimer);

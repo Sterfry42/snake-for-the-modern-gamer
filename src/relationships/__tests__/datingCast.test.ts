@@ -12,7 +12,7 @@ const speciesList: RelationshipSpecies[] = ['human', 'angel', 'goblin', 'moleman
 
 describe('dating cast', () => {
   it('resolves every art direction with four relationship moods and a temporary reaction', () => {
-    expect(portraits).toHaveLength(60);
+    expect(portraits).toHaveLength(210);
     expect(new Set(DATING_PORTRAIT_ASSETS.map((asset) => asset.key)).size).toBe(
       DATING_PORTRAIT_ASSETS.length,
     );
@@ -66,4 +66,36 @@ describe('dating cast', () => {
       })?.family,
     ).toBe('moleman-date');
   });
+});
+
+describe('Heartscale artwork', () => {
+  const art = portraits.filter((asset) => asset.look);
+  it('builds five vector expressions for every look with real dialogue', () => {
+    expect(art).toHaveLength(150);
+    expect(new Set(art.map((asset) => asset.url)).size).toBe(150);
+    for (const asset of art) {
+      const svg = decodeURIComponent(asset.url);
+      expect(svg).toContain('<path');
+      expect(svg).not.toMatch(/<image|NaN|undefined|base64/);
+      expect(portraitAside(asset, 'neutral').length).toBeGreaterThan(20);
+    }
+  });
+  it('keeps boundaries and recognizes familiar partners', () => {
+    const look = art[0];
+    expect(portraitAside(look, 'neutral', 'married', true)).toContain('wedding');
+    expect(portraitAside(look, 'happy', 'hostile')).toContain('Back off');
+    expect(portraitAside(look, 'angry', 'lover', true)).toContain('space');
+  });
+  it.each(speciesList)(
+    'allocates about four in five unpinned %s actors to the combined new pool',
+    (species) => {
+      let count = 0;
+      for (let i = 0; i < 1000; i++) {
+        const a = getDatingPortraitAsset({ id: 'resident-' + i, displayName: 'Visitor', species });
+        if (a?.onDemand) count++;
+      }
+      expect(count).toBeGreaterThan(770);
+      expect(count).toBeLessThan(830);
+    },
+  );
 });
