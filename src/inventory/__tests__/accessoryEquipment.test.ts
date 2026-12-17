@@ -6,7 +6,12 @@ import { getItem } from '../itemRegistry.js';
 describe('accessory equipment', () => {
   it('keeps legacy gadget IDs and equips them separately from combat weapons', () => {
     const inventory = new InventorySystem();
-    for (const id of ['weapon-revolver', 'weapon-snakephone', 'weapon-gopro', 'weapon-binoculars']) {
+    for (const id of [
+      'weapon-revolver',
+      'weapon-snakephone',
+      'weapon-gopro',
+      'weapon-binoculars',
+    ]) {
       inventory.addItem(id);
     }
     expect(EQUIPMENT_SLOTS).toContain('accessory');
@@ -16,7 +21,10 @@ describe('accessory equipment', () => {
       ['weapon-gopro', 'gopro'],
       ['weapon-binoculars', 'binoculars'],
     ]) {
-      expect(getItem(id)).toMatchObject({ slot: 'accessory', modifiers: { accessoryAction: action } });
+      expect(getItem(id)).toMatchObject({
+        slot: 'accessory',
+        modifiers: { accessoryAction: action },
+      });
       expect(inventory.equip(id)).toBe(true);
       expect(inventory.getEquipped('accessory')).toBe(id);
       expect(inventory.getEquipped('weapon')).toBe('weapon-revolver');

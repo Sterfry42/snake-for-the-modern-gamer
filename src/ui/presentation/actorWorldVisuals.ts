@@ -39,7 +39,10 @@ export function actorWorldPalette(identity: ActorVisualIdentity) {
     ? GOBLIN
     : HUMAN_PALETTES[stableStringHashPositive(identity.id) % HUMAN_PALETTES.length]!;
   const palette = actorFacePalette(identity.id, base, goblin, shroud);
-  if (identity.species === 'human' && (identity.role === 'guard' || identity.role === 'gateGuard')) {
+  if (
+    identity.species === 'human' &&
+    (identity.role === 'guard' || identity.role === 'gateGuard')
+  ) {
     return {
       ...palette,
       robeColor: '#788a9b',

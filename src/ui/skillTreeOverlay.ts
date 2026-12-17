@@ -10,7 +10,12 @@ import { getItem } from '../inventory/itemRegistry.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
 import { isLocatorItemId } from '../world/biomeLocators.js';
 import { positiveMod } from '../world/generation/worldHash.js';
-import { EQUIPMENT_SLOTS, type EquipableItem, type EquipmentSlot, type Item } from '../inventory/item.js';
+import {
+  EQUIPMENT_SLOTS,
+  type EquipableItem,
+  type EquipmentSlot,
+  type Item,
+} from '../inventory/item.js';
 import type { Quest } from '../quests/quest.js';
 import { questJournalCategory, questRewardPreview } from '../quests/questPresentation.js';
 import { i18n } from '../i18n/i18nManager.js';
@@ -3327,7 +3332,12 @@ export class SkillTreeOverlay {
       );
     }
     if (modifiers.accessoryAction === 'snakephone' || modifiers.accessoryAction === 'binoculars') {
-      push('Accessory', 'USE', 'Activate using the dedicated accessory binding.', uiColors.accentWorld);
+      push(
+        'Accessory',
+        'USE',
+        'Activate using the dedicated accessory binding.',
+        uiColors.accentWorld,
+      );
     }
     if (modifiers.activeTool === 'bomb-slingshot') {
       push(

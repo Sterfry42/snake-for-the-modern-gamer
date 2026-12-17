@@ -198,8 +198,12 @@ export function createBaseActor(args: {
     stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
   const phoneChance =
     args.role === 'bandit'
-      ? /leader|captain|chief/i.test(args.displayName) ? 20 : 5
-      : args.role === 'equipmentMerchant' || args.role === 'scribe' || args.role === 'blackMarketMerchant'
+      ? /leader|captain|chief/i.test(args.displayName)
+        ? 20
+        : 5
+      : args.role === 'equipmentMerchant' ||
+          args.role === 'scribe' ||
+          args.role === 'blackMarketMerchant'
         ? 20
         : 0;
   const carryPhone =
@@ -228,7 +232,12 @@ export function createBaseActor(args: {
     relationships: [],
     memory: [],
     ...(carryPotion || carryPhone
-      ? { inventory: { ...(carryPotion ? { 'healing-potion': 1 } : {}), ...(carryPhone ? { 'weapon-snakephone': 1 } : {}) } }
+      ? {
+          inventory: {
+            ...(carryPotion ? { 'healing-potion': 1 } : {}),
+            ...(carryPhone ? { 'weapon-snakephone': 1 } : {}),
+          },
+        }
       : {}),
     health: args.health,
     combat: args.combat,

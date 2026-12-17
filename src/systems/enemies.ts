@@ -767,7 +767,8 @@ export class EnemyManager {
       config.minBodyLength + Math.floor(rng() * (config.maxBodyLength - config.minBodyLength + 1));
     const open = new Set(candidates.map((candidate) => `${candidate.x},${candidate.y}`));
     for (const enemy of this.enemies.get(roomId) ?? []) {
-      for (const segment of enemy.body ?? [enemy.position]) open.delete(`${segment.x},${segment.y}`);
+      for (const segment of enemy.body ?? [enemy.position])
+        open.delete(`${segment.x},${segment.y}`);
     }
     const validHeads = candidates.filter((candidate) =>
       Array.from({ length: bodyLength }, (_, index) =>

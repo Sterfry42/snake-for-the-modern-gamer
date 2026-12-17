@@ -637,6 +637,7 @@ type DatingSequence = {
   branchText?: string;
   branchId?: string;
   branchResults: Record<string, DatingBranchResult>;
+  terminalResult?: RelationshipEventResult;
 };
 
 const SNAKE_THEME_DEFINITIONS: readonly SnakeThemeDefinition[] = [
@@ -2687,7 +2688,10 @@ export default class SnakeScene extends Phaser.Scene {
           'accessory.activate',
         ];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
-        if (action && !(event.repeat && ['interact.confirm', 'accessory.activate'].includes(action))) {
+        if (
+          action &&
+          !(event.repeat && ['interact.confirm', 'accessory.activate'].includes(action))
+        ) {
           this.routePhoneAction(action);
         }
         event.preventDefault();
@@ -2710,7 +2714,11 @@ export default class SnakeScene extends Phaser.Scene {
         });
         return;
       }
-      if (isKeyboardEventForAction(event, 'accessory.activate') && !event.repeat && this.activateAccessory()) {
+      if (
+        isKeyboardEventForAction(event, 'accessory.activate') &&
+        !event.repeat &&
+        this.activateAccessory()
+      ) {
         event.preventDefault();
         return;
       }
@@ -3457,7 +3465,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.minecraftMode ||
       this.snakeGame.getFarmTool() ||
       this.snakeGame.getStructurePlacement()
-    ) return false;
+    )
+      return false;
     switch (this.snakeGame.getEquippedAccessoryAction()) {
       case 'snakephone':
         return this.openPhone();
@@ -12019,7 +12028,10 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.setFlag('equipment.gunEnabled', totals.gunEnabled ? true : undefined);
     this.setFlag('equipment.activeTool', totals.activeTool);
-    if (this.snakeGame.getEquippedAccessoryAction() !== 'binoculars' && this.surveyViewportTool === 'binoculars') {
+    if (
+      this.snakeGame.getEquippedAccessoryAction() !== 'binoculars' &&
+      this.surveyViewportTool === 'binoculars'
+    ) {
       this.surveyViewportTool = null;
     }
     if (this.snakeGame.getEquippedAccessoryAction() !== 'gopro') {
@@ -24965,13 +24977,19 @@ export default class SnakeScene extends Phaser.Scene {
       run: 'Run',
     };
     const danger = new Set(['divorce', 'break-up', 'fight', 'run']);
-    const actions = this.snakeGame.getRelationshipActions(profile).map((id) => ({
-      id: id as DatingSceneAction,
-      label: labels[id] ?? id,
-      tone: danger.has(id) ? ('danger' as const) : undefined,
-      disabled: id === 'apologize' && !needsApology,
-      reason: id === 'apologize' && !needsApology ? 'no hurt' : undefined,
-    }));
+    const available = this.snakeGame.getRelationshipActions(profile);
+    const actions = available
+      .filter((id) => id !== 'talk' || !available.includes('flirt'))
+      .map((id) => ({
+        id: id as DatingSceneAction,
+        label:
+          id === 'talk' && (stage === 'dating' || stage === 'lover' || stage === 'married')
+            ? 'Flirt'
+            : (labels[id] ?? id),
+        tone: danger.has(id) ? ('danger' as const) : undefined,
+        disabled: id === 'apologize' && !needsApology,
+        reason: id === 'apologize' && !needsApology ? 'no hurt' : undefined,
+      }));
     return [...actions, { id: 'leave', label: 'Leave' }];
   }
 
@@ -25051,6 +25069,20 @@ export default class SnakeScene extends Phaser.Scene {
       this.showDatingScene(sequence.profile);
       return;
     }
+    if (sequence.kind === 'date' && String(action).startsWith('branch-')) {
+      if (this.actorIntentPending) return;
+      void this.datingIntent({ action: 'choose', branchId: action }).then((response) => {
+        if (this.activeDatingSequence !== sequence) return;
+        const event = response.actorOutcome?.sequence;
+        if (!event) return;
+        sequence.pages = event.pages;
+        sequence.branchResults = event.branchResults;
+        sequence.index = 0;
+        sequence.terminalResult = response.actorOutcome?.relationship;
+        this.renderDatingSequence();
+      });
+      return;
+    }
     if (String(action).startsWith('branch-')) {
       const result = sequence.branchResults[action];
       sequence.branchOutcome = result?.outcome;
@@ -25074,6 +25106,11 @@ export default class SnakeScene extends Phaser.Scene {
     if (!sequence) return;
     if (sequence.index >= sequence.pages.length) {
       this.activeDatingSequence = null;
+      if (sequence.kind === 'date') {
+        void this.showDatingScene(sequence.profile, sequence.terminalResult);
+        this.skillTree.getOverlay().refresh();
+        return;
+      }
       void this.datingIntent({ action: 'choose', branchId: sequence.branchId }).then((response) => {
         const result = response.actorOutcome?.relationship;
         if (result) void this.showDatingScene(sequence.profile, result);
@@ -25088,16 +25125,34 @@ export default class SnakeScene extends Phaser.Scene {
       state,
       line: page.line,
       lineIsNarration: page.lineIsNarration,
+      backdrop: page.backdrop,
+      dateTitle: page.dateTitle,
+      chemistry: page.chemistry,
       result: {
         ok: true,
         title: sequence.profile.displayName,
         message: page.result ?? '',
         color: '#ffbdfd',
         state,
+        outcome: page.juiceTier
+          ? {
+              tier: page.juiceTier,
+              mood:
+                page.juiceTier === 'loved' || page.juiceTier === 'liked'
+                  ? 'happy'
+                  : page.juiceTier === 'hated'
+                    ? 'angry'
+                    : page.juiceTier === 'disliked'
+                      ? 'sad'
+                      : 'neutral',
+            }
+          : undefined,
       },
       actions: page.actions ?? [
         { id: 'continue', label: 'Continue' },
-        { id: 'leave', label: 'Back', tone: 'quiet' },
+        ...(sequence.kind === 'date'
+          ? []
+          : [{ id: 'leave' as const, label: 'Back', tone: 'quiet' as const }]),
       ],
       onAction: (action) => this.handleDatingSceneAction(sequence.profile, action),
     });

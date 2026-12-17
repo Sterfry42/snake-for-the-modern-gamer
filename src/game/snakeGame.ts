@@ -6433,11 +6433,7 @@ export class SnakeGame implements QuestRuntime {
       const nextBody =
         move.roomId === rival.roomId
           ? [move.position, ...rival.body.slice(0, -1).map((segment) => ({ ...segment }))]
-          : this.buildRivalSnakeBodyAfterRoomChange(
-              move.position,
-              direction,
-              rival.body.length,
-            );
+          : this.buildRivalSnakeBodyAfterRoomChange(move.position, direction, rival.body.length);
       if (this.canRivalSnakeOccupy(move.roomId, nextBody, rival.id)) {
         return { roomId: move.roomId, body: nextBody, direction };
       }
@@ -6609,8 +6605,8 @@ export class SnakeGame implements QuestRuntime {
       .getEnemiesInRoom(roomId)
       .filter((enemy) => enemy.id !== enemyId);
     return !body.some((segment) =>
-      otherEnemies.some(
-        (enemy) => (enemy.body ?? [enemy.position]).some(
+      otherEnemies.some((enemy) =>
+        (enemy.body ?? [enemy.position]).some(
           (other) => other.x === segment.x && other.y === segment.y,
         ),
       ),
@@ -9826,7 +9822,8 @@ export class SnakeGame implements QuestRuntime {
       existing.health?.state !== 'dead' &&
       existing.currentRoomId === enemy.roomId &&
       existing.health?.current === enemy.currentHearts
-    ) return true;
+    )
+      return true;
     const actor = this.actors.registry.ensureEnemyActor({
       actorId,
       enemyId: enemy.id,
@@ -24740,7 +24737,8 @@ export class SnakeGame implements QuestRuntime {
       actor.hostility === 'hostile' ||
       actor.hostility === 'fleeing' ||
       !actorCanSpeakNow(actor)
-    ) return { quest: null, state: 'none' };
+    )
+      return { quest: null, state: 'none' };
     if (actor.role === 'questGiver')
       return this.requestQuestFromGiver(this.snake.currentRoomId, actorId);
     const candidate = this.getProfessionQuestForActor(actorId);
@@ -24767,7 +24765,9 @@ export class SnakeGame implements QuestRuntime {
         ? this.actors.getActor(actorIdForTownResident(`quest:${roomId}`, giver.id, 'questGiver'))
         : undefined;
     const trust = actor
-      ? actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust
+      ? (actor.opinions[this.localPlayerId]?.trust ??
+        actor.opinions.player?.trust ??
+        actor.mood.trust)
       : 0;
     return hasAmbientVillageQuest(
       this.stableQuestSortValue(`${this.worldSeed}:${roomId}:ambient-quest`),
@@ -24783,7 +24783,8 @@ export class SnakeGame implements QuestRuntime {
           instance.stage !== 'completed' &&
           instance.stage !== 'failed',
       )
-    ) return true;
+    )
+      return true;
     return (
       this.allowsAmbientQuestForGiver(roomId, actorId) &&
       this.questController.hasQuestForGiver(roomId, this, (quest) =>
@@ -24845,8 +24846,7 @@ export class SnakeGame implements QuestRuntime {
       .getOfferableQuests(this, this.snake.currentRoomId)
       .filter(
         (candidate) =>
-          !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) &&
-          this.isGenericQuestCandidate(candidate),
+          !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) && this.isGenericQuestCandidate(candidate),
       )
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
@@ -31298,10 +31298,12 @@ export class SnakeGame implements QuestRuntime {
       ? Math.max(1, 3 + Math.floor(this._rng() * 5))
       : 8 + Math.floor(this._rng() * 15);
     const targetActor = this.actors.getActor(targetActorId);
-    const afterPhoneTheft = !caught && targetActor ? takeActorItem(targetActor, 'weapon-snakephone') : undefined;
+    const afterPhoneTheft =
+      !caught && targetActor ? takeActorItem(targetActor, 'weapon-snakephone') : undefined;
     if (afterPhoneTheft) this.actors.registry.update(targetActorId, () => afterPhoneTheft);
-    const itemId = afterPhoneTheft ? 'weapon-snakephone' :
-      !caught && this._rng() < 0.35
+    const itemId = afterPhoneTheft
+      ? 'weapon-snakephone'
+      : !caught && this._rng() < 0.35
         ? this._rng() < 0.5
           ? 'stolen-signet'
           : 'forged-town-permit'

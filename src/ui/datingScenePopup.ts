@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import type { DateBackdrop } from '../relationships/dateSession.js';
+import { drawDateBackdrop } from './datingBackdrop.js';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { RuntimeSpriteFactory } from './runtimeSpriteFactory.js';
 import type {
@@ -55,6 +57,9 @@ interface DatingSceneOptions {
   result?: RelationshipEventResult;
   actions?: readonly DatingSceneButton[];
   lineIsNarration?: boolean;
+  backdrop?: DateBackdrop;
+  dateTitle?: string;
+  chemistry?: number;
   onAction(action: DatingSceneAction): void;
 }
 
@@ -62,6 +67,8 @@ export class DatingScenePopup {
   private readonly spriteFactory: RuntimeSpriteFactory;
   private readonly dlss5PortraitService: Dlss5PortraitService;
   private container?: Phaser.GameObjects.Container;
+  private backdropArt?: Phaser.GameObjects.Graphics;
+  private backdropKey = '';
   private portrait?: Phaser.GameObjects.Image;
   private portraitTouch?: Phaser.GameObjects.Zone;
   private aside?: Phaser.GameObjects.Text;
@@ -103,6 +110,12 @@ export class DatingScenePopup {
     this.hoveredActionIndex = -1;
     const width = this.scene.scale.width;
     const height = this.scene.scale.height;
+    const key = options.backdrop ? `${options.backdrop}:${width}:${height}` : '';
+    if (this.backdropArt && key !== this.backdropKey) {
+      this.backdropKey = key;
+      this.backdropArt.clear();
+      if (options.backdrop) drawDateBackdrop(this.backdropArt, options.backdrop, width, height);
+    }
     const profile = options.profile;
     const state = options.state;
     const portraitSize = Math.min(512, Math.floor(Math.min(width * 0.62, height * 0.68)));
@@ -119,7 +132,12 @@ export class DatingScenePopup {
     if (this.portraitTouch?.input) this.portraitTouch.input.hitArea.setSize(touchSize, touchSize);
     this.aside?.setPosition(width / 2, height * 0.625).setWordWrapWidth(Math.max(120, width - 64));
 
-    this.title?.setText(profile.displayName);
+    const title = options.dateTitle
+      ? `${profile.displayName} · ${options.dateTitle}`
+      : profile.displayName;
+    this.title
+      ?.setText(title)
+      .setFontSize(Math.max(16, Math.min(30, Math.floor((width - 48) / (title.length * 0.57)))));
 
     this.statText?.setText(
       [
@@ -128,6 +146,19 @@ export class DatingScenePopup {
         'Trust ' + (state?.trust ?? 0),
         'Jealousy ' + (state?.jealousy ?? 0),
         'Resentment ' + (state?.resentment ?? 0),
+        ...(options.chemistry === undefined
+          ? []
+          : [
+              options.chemistry >= 5
+                ? 'Date: Smitten'
+                : options.chemistry >= 2
+                  ? 'Date: Enjoying it'
+                  : options.chemistry <= -4
+                    ? 'Date: Furious'
+                    : options.chemistry < 0
+                      ? 'Date: Uncomfortable'
+                      : 'Date: Getting acquainted',
+            ]),
       ].join(width >= 1650 ? '   ' : '\n'),
     );
     this.lineText?.setText(options.lineIsNarration ? options.line : `"${options.line}"`);
@@ -181,7 +212,12 @@ export class DatingScenePopup {
       return true;
     }
     if (command === 'cancel') {
-      const leave = this.currentActions.find((action) => action.id === 'leave' && !action.disabled);
+      const leave = this.currentActions.find(
+        (action) =>
+          (action.id === 'leave' ||
+            (action.id.startsWith('branch-date-') && action.id.endsWith('-leave'))) &&
+          !action.disabled,
+      );
       if (leave) this.pickAction(leave, 'controller');
       return true;
     }
@@ -536,6 +572,7 @@ export class DatingScenePopup {
     const background = this.scene.add
       .rectangle(0, 0, width, height, 0x130d1f, 0.96)
       .setOrigin(0, 0);
+    this.backdropArt = this.scene.add.graphics();
     const vignette = this.scene.add
       .rectangle(width / 2, height / 2, width - 28, height - 28, 0x000000, 0)
       .setStrokeStyle(3, 0xffbdfd, 0.62);
@@ -621,6 +658,7 @@ export class DatingScenePopup {
     this.container = this.scene.add
       .container(0, 0, [
         background,
+        this.backdropArt,
         vignette,
         this.portrait,
         touch,
@@ -669,7 +707,11 @@ export class DatingScenePopup {
     this.actionButtons.forEach((button) => button.destroy());
     this.actionTexts = [];
     this.actionButtons = [];
-    const columns = Math.min(5, Math.max(1, actions.length));
+    const columns = Math.min(
+      5,
+      Math.max(1, actions.length),
+      Math.max(1, Math.floor((width - 40) / 116)),
+    );
     const rows = Math.ceil(actions.length / columns);
     const gap = 8;
     const buttonHeight = 42;
@@ -700,6 +742,7 @@ export class DatingScenePopup {
             fontSize: disabled || actions.length > 8 ? '11px' : '14px',
             color: disabled ? '#7b7b86' : quiet ? '#9ad1ff' : danger ? '#ffc0b8' : '#ffe6f4',
             fixedWidth: buttonWidth - 12,
+            wordWrap: { width: buttonWidth - 12 },
             align: 'center',
           },
         )

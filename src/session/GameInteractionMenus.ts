@@ -5,6 +5,7 @@ import type { CommandResult } from './ClientCommand.js';
 import { relationshipVoiceRole, type ActorOutcome } from './ActorIntent.js';
 import type { SceneActionCommand } from './SceneActionCommand.js';
 import { DatingScenarioDirector } from '../relationships/datingScenarioDirector.js';
+import { advanceDateSession, dateEvent, type DateSession } from '../relationships/dateSession.js';
 import type { GameInteractionOption, GameInteractionView } from './GameInteraction.js';
 
 type MenuState = {
@@ -72,6 +73,7 @@ export class GameInteractionMenus {
       actorId: string;
       kind: 'talk' | 'flirt' | 'date';
       event: ReturnType<DatingScenarioDirector['createDatingSequenceEvent']>;
+      dateSession?: DateSession;
     }
   >();
 
@@ -97,13 +99,41 @@ export class GameInteractionMenus {
     if (command.action === 'start') {
       if (!this.game.getRelationshipActions(profile).includes(command.kind))
         return { ok: false, reason: 'That relationship action is unavailable.' };
-      const event = this.datingDirector.createDatingSequenceEvent(profile, command.kind);
-      this.datingSequences.set(playerId, { actorId: command.actorId, kind: command.kind, event });
+      const dateSession =
+        command.kind === 'date' ? this.datingDirector.startDate(profile) : undefined;
+      const event = dateSession
+        ? dateEvent(dateSession)
+        : this.datingDirector.createDatingSequenceEvent(profile, command.kind);
+      this.datingSequences.set(playerId, {
+        actorId: command.actorId,
+        kind: command.kind,
+        event,
+        dateSession,
+      });
       outcome.sequence = event;
     } else if (command.action === 'choose') {
       const sequence = this.datingSequences.get(playerId);
       if (!sequence || sequence.actorId !== command.actorId)
         return { ok: false, reason: 'That date is no longer current.' };
+      if (sequence.dateSession) {
+        const step = command.branchId
+          ? advanceDateSession(sequence.dateSession, command.branchId)
+          : undefined;
+        if (!step) return { ok: false, reason: 'That response was not offered.' };
+        if (step.result) {
+          this.datingSequences.delete(playerId);
+          outcome.relationship = this.game.applyRelationshipBranchChoice(
+            profile,
+            step.result,
+            'date',
+          );
+          outcome.sequence = { pages: [step.reaction], branchResults: {} };
+        } else {
+          outcome.sequence = dateEvent(sequence.dateSession, step.reaction);
+          sequence.event = outcome.sequence;
+        }
+        return { ok: outcome.relationship?.ok ?? true, actorOutcome: outcome };
+      }
       const branch = command.branchId ? sequence.event.branchResults[command.branchId] : undefined;
       if (
         (!command.branchId && Object.keys(sequence.event.branchResults).length > 0) ||
