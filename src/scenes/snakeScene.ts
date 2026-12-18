@@ -1,3 +1,4 @@
+import { loadDynamicLighting, saveDynamicLighting } from '../ui/lightingSettings.js';
 import { copy, symbols, founding } from '../cult/church.js';
 import { seconds, statement, faces } from '../cult/sermon.js';
 import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
@@ -1371,6 +1372,7 @@ export default class SnakeScene extends Phaser.Scene {
    *  rebuilds the deck so the action diamond tracks the current mode. */
   private mobileControlsMode: boolean | null = null;
   private runtimeTouchUnsubscribe: (() => void) | null = null;
+  private dynamicLighting = loadDynamicLighting();
   private titleTouchControlsButton: Phaser.GameObjects.Container | null = null;
   private readonly inputModeManager = new InputModeManager();
   private readonly controllerInput = new ControllerInput();
@@ -9837,9 +9839,21 @@ export default class SnakeScene extends Phaser.Scene {
     main.add(buttons);
 
     const settings = this.add.container(0, 0).setVisible(false);
+    const lightingLabel = () => (this.dynamicLighting ? 'Lighting: On' : 'Lighting: Off');
+    const lightingButton = this.createTitleButton(
+      width / 2 - 105,
+      height / 2 + 118,
+      lightingLabel(),
+      () => {
+        this.dynamicLighting = !this.dynamicLighting;
+        saveDynamicLighting(this.dynamicLighting);
+        lightingButton.setData('titleBaseLabel', lightingLabel());
+        this.setTitleButtonSelected(lightingButton, false);
+      },
+    );
     const touchControlsButton = this.createTitleButton(
       width / 2 - 105,
-      height / 2 + 96,
+      height / 2 + 72,
       'Touch Controls',
       () =>
         this.setTouchControlsPreference(nextTouchControlsPreference(loadTouchControlsPreference())),
@@ -9849,7 +9863,7 @@ export default class SnakeScene extends Phaser.Scene {
       .setStrokeStyle(2, 0x8fb7ff)
       .setOrigin(0.5);
     const settingsTitle = this.add
-      .text(width / 2, height / 2 - 48, 'Settings', {
+      .text(width / 2, height / 2 - 54, 'Settings', {
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: '26px',
         color: '#fff4cf',
@@ -9858,21 +9872,22 @@ export default class SnakeScene extends Phaser.Scene {
     settings.add([
       settingsPanel,
       settingsTitle,
-      this.createTitleButton(width / 2 - 105, height / 2 - 8, 'Resolution', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 - 20, 'Resolution', () =>
         this.showTitleScreen('settings-resolution'),
       ),
-      this.createTitleButton(width / 2 - 105, height / 2 + 44, 'Difficulty', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 + 26, 'Difficulty', () =>
         this.showTitleScreen('settings-difficulty'),
       ),
       touchControlsButton,
+      lightingButton,
       isDlss5Supported()
-        ? this.createTitleButton(width / 2 - 105, height / 2 + 148, 'DLSS 5', () =>
+        ? this.createTitleButton(width / 2 - 105, height / 2 + 164, 'DLSS 5', () =>
             this.showTitleScreen('settings-dlss5'),
           )
-        : this.createTitleButton(width / 2 - 105, height / 2 + 148, 'DLSS 5', () => undefined, {
+        : this.createTitleButton(width / 2 - 105, height / 2 + 164, 'DLSS 5', () => undefined, {
             disabled: true,
           }),
-      this.createTitleButton(width / 2 - 105, height / 2 + 200, 'Back', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 + 210, 'Back', () =>
         this.showTitleScreen('main'),
       ),
     ]);
@@ -14364,12 +14379,10 @@ export default class SnakeScene extends Phaser.Scene {
       binocularsView?.rooms.flatMap((entry) => [...(entry.bombs ?? [])]) ??
       roomSnapshot?.bombs ??
       this.snakeGame.getBombs(room.id);
-    const atmosphere = this.withRoomLightSources(
-      this.snakeGame.getAtmosphereForRoom(this.snakeGame.getCurrentRoom()),
-      snakeBody,
-      this.currentRoomId,
-      room,
-    );
+    const baseAtmosphere = this.snakeGame.getAtmosphereForRoom(this.snakeGame.getCurrentRoom());
+    const atmosphere = this.dynamicLighting
+      ? this.withRoomLightSources(baseAtmosphere, snakeBody, this.currentRoomId, room)
+      : baseAtmosphere;
     this.atmosphereAudioManager.updateAudio(atmosphere);
     const moon = atmosphere.state.skyEvent;
     const announcement = moonAnnouncement(atmosphere.state);
@@ -14444,6 +14457,7 @@ export default class SnakeScene extends Phaser.Scene {
         direction,
       );
       this.firstPersonRenderer.render({
+        dynamicLighting: this.dynamicLighting,
         roomSnapshot: {
           ...roomSnapshot!,
           enemies,
@@ -14467,6 +14481,7 @@ export default class SnakeScene extends Phaser.Scene {
         : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
       this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
+        dynamicLighting: this.dynamicLighting,
         townDoorBanner,
         arcaneAction: this.getFlag<{
           sequence: number;

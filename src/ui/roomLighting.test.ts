@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultAtmosphereState } from '../world/atmosphereSystem.js';
 import { resolveAtmosphereForBiomeId } from '../world/atmosphereResolver.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { RoomLighting, SAMPLES, sunlight } from './roomLighting.js';
+import { RoomLighting, SAMPLES, sunlight, snakeShadow } from './roomLighting.js';
 
 function field(row = '...#...') {
   const room: RoomSnapshot = {
@@ -27,6 +27,23 @@ function pixel(f: RoomLighting, x: number, y = 1) {
   return f.rgba.slice(i, i + 4);
 }
 describe('room light transport', () => {
+  it('moves the snake shadow with the sun and keeps a contact shadow indoors and at night', () => {
+    const v = view();
+    v.state.dayPhase = 'dawn';
+    v.state.phaseProgress = 0.28;
+    expect(snakeShadow({}, v).dx).toBeLessThan(0);
+    v.state.dayPhase = 'dusk';
+    v.state.phaseProgress = 0.72;
+    expect(snakeShadow({}, v).dx).toBeGreaterThan(0);
+    v.shelterMode = 'interior';
+    const contact = snakeShadow({}, v);
+    expect(contact.dx).toBe(0);
+    expect(contact.alpha).toBeGreaterThan(0);
+    v.shelterMode = 'exposed';
+    v.state.dayPhase = 'night';
+    expect(snakeShadow({}, v)).toEqual(contact);
+  });
+
   it('casts west at sunrise and east at sunset, with shorter shadows at midday', () => {
     const f = field(),
       v = view();

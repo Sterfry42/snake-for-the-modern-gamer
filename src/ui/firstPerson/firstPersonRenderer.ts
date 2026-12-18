@@ -36,6 +36,7 @@ export interface FirstPersonRenderOptions {
   direction: Vector2Like;
   apple?: AppleSnapshot | null;
   atmosphere?: ResolvedAtmosphereView;
+  dynamicLighting?: boolean;
   renderTimeMs?: number;
   manualStepActive?: boolean;
   presentationScene: WorldRenderScene;
@@ -145,16 +146,20 @@ export class FirstPersonRenderer {
     const placement = options.presentationScene.rooms.find((r) => r.id === room.id);
     this.originX = placement?.offsetX ?? 0;
     this.originY = placement?.offsetY ?? 0;
-    const key =
-      room.id +
-      '|' +
-      room.layout.join('|') +
-      JSON.stringify([room.vegetation, room.ruinDecorations, room.goblinCamp?.fires]);
-    if (!this.field || this.fieldKey !== key) {
-      this.field = new RoomLighting(room);
-      this.fieldKey = key;
+    if (options.dynamicLighting === false) {
+      this.field = undefined;
+    } else {
+      const key =
+        room.id +
+        '|' +
+        room.layout.join('|') +
+        JSON.stringify([room.vegetation, room.ruinDecorations, room.goblinCamp?.fires]);
+      if (!this.field || this.fieldKey !== key) {
+        this.field = new RoomLighting(room);
+        this.fieldKey = key;
+      }
+      if (options.atmosphere) this.field.update(options.atmosphere, renderTimeMs);
     }
-    if (options.atmosphere) this.field.update(options.atmosphere, renderTimeMs);
     const world = createFirstPersonSpatialView(options.presentationScene, options.roomSnapshot.id);
 
     this.context.clearRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);

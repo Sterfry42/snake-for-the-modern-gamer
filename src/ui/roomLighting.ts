@@ -37,6 +37,18 @@ export function sunlight(
   };
 }
 
+/** Offsets in tile units, with a short contact shadow under diffuse light. */
+export function snakeShadow(
+  room: Pick<RoomSnapshot, 'layer' | 'cave'>,
+  view: ResolvedAtmosphereView,
+) {
+  const sun = sunlight(view.state);
+  if (room.layer || room.cave || view.shelterMode !== 'exposed' || !sun.opacity)
+    return { dx: 0, dy: 0.15, alpha: 0.22 };
+  const scale = Math.min(0.32, 0.85 / Math.hypot(sun.dx, sun.dy));
+  return { dx: sun.dx * scale, dy: Math.min(-0.21, sun.dy * scale), alpha: 0.14 + sun.opacity };
+}
+
 type Lamp = Pick<LightSource, 'x' | 'y' | 'radiusTiles' | 'intensity' | 'color' | 'flicker'>;
 interface Beam {
   key: string;

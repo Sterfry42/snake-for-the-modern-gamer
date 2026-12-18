@@ -353,15 +353,18 @@ export function tryPlaceWorldRuin(
   >,
   seed: string,
   forcedKind?: StandaloneRuinKind,
+  terrainVersion = 5,
 ): boolean {
   const id = `${seed}:ruin:${context.roomId}`;
   const roll = hashString(id) % 1000;
-  if (!forcedKind && roll >= 95) return false;
+  // Add 30 previously unused rolls without reshuffling v4 sites or consuming RNG.
+  const extraChurch = terrainVersion >= 5 && roll >= 95 && roll < 125;
+  if (!forcedKind && roll >= 95 && !extraChurch) return false;
   const kind: StandaloneRuinKind =
     forcedKind ??
     (roll < 8
       ? 'wizardTower'
-      : roll < 23
+      : roll < 23 || extraChurch
         ? 'church'
         : roll < 40
           ? 'fort'
