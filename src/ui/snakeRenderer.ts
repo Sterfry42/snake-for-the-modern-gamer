@@ -1,3 +1,5 @@
+import { altar } from '../cult/church.js';
+import { RoomLighting, SAMPLES, objectShadows } from './roomLighting.js';
 import {
   roomDecorationAt,
   roomDecorationSignature,
@@ -194,6 +196,7 @@ interface SnakeRenderOptions {
   alchemyStation?: { roomId: string; x: number; y: number } | null;
   computer?: ComputerLocation;
   atmosphere?: ResolvedAtmosphereView;
+  dynamicLighting?: boolean;
   thermalBody?: {
     current: number;
     max: number;
@@ -255,6 +258,12 @@ interface RoomScenerySprite {
 }
 
 interface StaticRoomLayer {
+  lighting?: {
+    field: RoomLighting;
+    texture: Phaser.Textures.CanvasTexture;
+    image: Phaser.GameObjects.Image;
+    buffer: ImageData;
+  };
   signature: string;
   floors: Phaser.GameObjects.RenderTexture;
   walls: Phaser.GameObjects.RenderTexture;
@@ -290,8 +299,6 @@ export class SnakeRenderer {
   private readonly playerNameplates = new Map<string, Phaser.GameObjects.Text>();
   private readonly spriteFactory: RuntimeSpriteFactory;
   private readonly overlayGraphics: Phaser.GameObjects.Graphics;
-  private readonly darknessTexture: Phaser.GameObjects.RenderTexture;
-  private readonly darknessRevealGraphics: Phaser.GameObjects.Graphics;
   private readonly lightGlowGraphics: Phaser.GameObjects.Graphics;
   private dlss5LightGlowFx: Phaser.FX.Glow | null = null;
   private readonly otherSnakeSprites = new Map<
@@ -303,11 +310,16 @@ export class SnakeRenderer {
     }
   >();
   private readonly snakeSprites: Phaser.GameObjects.Image[] = [];
+  private shadows?: ReturnType<typeof objectShadows>;
+  private readonly shadowSprites: Phaser.GameObjects.Image[] = [];
+  private shadowCount = 0;
+  private residentShadowStart = 0;
   private readonly snakeLayer: Phaser.GameObjects.Container;
   private readonly hatSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponTextureKeys: Record<HeldWeaponVariant, string>;
   private wallGraphics: Phaser.GameObjects.Graphics;
+  private readonly shadowGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
   private readonly defaultSnakeTextureKeys: Record<SnakeSpriteVariant, string>;
@@ -371,14 +383,9 @@ export class SnakeRenderer {
     private readonly grid: GridConfig,
   ) {
     this.wallGraphics = wallGraphics;
+    this.shadowGraphics = this.scene.add.graphics();
     this.baseTintGraphics = this.scene.add.graphics();
     this.overlayGraphics = this.scene.add.graphics().setDepth(BULLET_LAYER_DEPTH + 0.75);
-    this.darknessTexture = this.scene.add
-      .renderTexture(0, 0, this.grid.cols * this.grid.cell, this.grid.rows * this.grid.cell)
-      .setOrigin(0, 0)
-      .setDepth(BULLET_LAYER_DEPTH + 0.7)
-      .setVisible(false);
-    this.darknessRevealGraphics = this.scene.add.graphics().setVisible(false);
     this.lightGlowGraphics = this.scene.add
       .graphics()
       .setDepth(BULLET_LAYER_DEPTH + 0.72)
@@ -482,8 +489,11 @@ export class SnakeRenderer {
   ): void {
     this.snakeLayer.setVisible(true);
     this.graphics.clear();
+    this.shadowGraphics.clear();
     this.baseTintGraphics.clear();
     if (this.baseTintGraphics.depth !== this.graphics.depth - 0.02) {
+      // Above cached floors (-0.01), below the retro body drawn on graphics.
+      this.shadowGraphics.setDepth(this.graphics.depth - 0.005);
       this.baseTintGraphics.setDepth(this.graphics.depth - 0.02);
     }
     this.graphics.clearMask();
@@ -491,7 +501,7 @@ export class SnakeRenderer {
     this.overlayGraphics.clearMask();
     this.lightGlowGraphics.clear();
     this.lightGlowGraphics.clearMask();
-    this.darknessTexture.clear().setVisible(false);
+
     this.wallGraphics.clear();
 
     const opts = options ?? {};
@@ -502,11 +512,11 @@ export class SnakeRenderer {
     if (this.lastRenderScale !== this.renderScale) {
       this.lastRenderScale = this.renderScale;
       this.graphics.setScale(this.renderScale);
+      this.shadowGraphics.setScale(this.renderScale);
       this.baseTintGraphics.setScale(this.renderScale);
       this.wallGraphics.setScale(this.renderScale);
       this.overlayGraphics.setScale(this.renderScale);
       this.lightGlowGraphics.setScale(this.renderScale);
-      this.darknessTexture.setScale(this.renderScale);
     }
     // Rebuild the presentation lookup in place: a fresh Map per frame churned
     // the GC on the DLSS5/first-person path for no gain.
@@ -544,6 +554,7 @@ export class SnakeRenderer {
       if (!roomPlacements.has(roomId)) {
         if (layer.floors.visible) layer.floors.setVisible(false);
         if (layer.walls.visible) layer.walls.setVisible(false);
+        layer.lighting?.image.setVisible(false);
         layer.sceneryContainers?.forEach((container) => {
           if (container.visible) container.setVisible(false);
         });
@@ -552,6 +563,9 @@ export class SnakeRenderer {
     this.beginRenderDiagnostics(room, snakeBody, appleInfo ?? null, opts);
 
     this.drawTownDoorBanner(opts.townDoorBanner);
+    const lighting = opts.dynamicLighting === false ? undefined : opts.atmosphere;
+    this.shadows = lighting ? objectShadows(room, lighting) : undefined;
+    this.shadowCount = 0;
     this.drawAtmosphereBaseTint(opts.atmosphere);
     let furnitureIndex = 0;
     let vegetationIndex = 0;
@@ -568,7 +582,9 @@ export class SnakeRenderer {
     let bombIndex = 0;
     for (const entry of renderRooms) {
       const layer = this.drawCachedRoom(entry.room, entry.offset);
+      this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
       this.withRoomOffset(entry.offset, () => {
+        this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
           this.getMasonryBlockAge(roomId, lx, ly),
@@ -720,7 +736,7 @@ export class SnakeRenderer {
       [{ id: 'local', name: opts.localPlayerName, body: snakeBody }, ...(opts.otherPlayers ?? [])],
       roomPlacements,
     );
-    this.drawDarknessOverlay(opts.atmosphere, opts.renderTimeMs ?? 0);
+
     this.drawLightningStrikeMarker(opts.lightningStrike ?? null, opts.renderTimeMs ?? 0);
     this.drawSkyEventFlash(opts.atmosphere, opts.renderTimeMs ?? 0);
     this.drawLightningFlash(opts.atmosphere, opts.renderTimeMs ?? 0);
@@ -733,6 +749,8 @@ export class SnakeRenderer {
       currentRoomId,
       roomPlacements,
     );
+    this.residentShadowStart = this.shadowCount;
+    this.hideUnusedSprites(this.shadowSprites, this.shadowCount);
   }
 
   private hideUnusedSprites(sprites: readonly Phaser.GameObjects.Image[], used: number): void {
@@ -743,12 +761,16 @@ export class SnakeRenderer {
   }
 
   hide(): void {
+    this.shadows = undefined;
+    this.hideUnusedSprites(this.shadowSprites, 0);
     this.townDoorBannerText?.setVisible(false);
     for (const label of this.playerNameplates.values()) label.setVisible(false);
+    this.shadowGraphics.clear();
     this.baseTintGraphics.clear();
     for (const layer of this.staticRoomLayers.values()) {
       layer.floors.setVisible(false);
       layer.walls.setVisible(false);
+      layer.lighting?.image.setVisible(false);
       layer.sceneryContainers?.forEach((container) => container.setVisible(false));
     }
     this.graphics.clear();
@@ -758,7 +780,7 @@ export class SnakeRenderer {
     this.lightGlowGraphics.clear();
     this.lightGlowGraphics.clearMask();
     this.wallGraphics.clear();
-    this.darknessTexture.clear().setVisible(false);
+
     this.otherSnakeSprites.forEach((retained) => {
       retained.sprites.forEach((sprite) => sprite.setVisible(false));
       retained.hat.setVisible(false);
@@ -840,49 +862,58 @@ export class SnakeRenderer {
     this.baseTintGraphics.fillStyle(view.tint.color, view.tint.alpha).fillRect(0, 0, width, height);
   }
 
-  private drawDarknessOverlay(
+  private drawRoomLighting(
+    layer: StaticRoomLayer,
+    room: RoomSnapshot,
     view: ResolvedAtmosphereView | undefined,
-    renderTimeMs: number,
+    ms: number,
   ): void {
-    if (!view || view.darkness.darknessAlpha <= 0) {
+    if (!view) {
+      layer.lighting?.image.setVisible(false);
       return;
     }
-    const width = this.getRenderSurfaceWidthPx();
-    const height = this.getRenderSurfaceHeightPx();
-    this.darknessTexture.clear();
-    this.darknessTexture.setSize(width, height);
-    this.darknessTexture.fill(0x020713, view.darkness.darknessAlpha, 0, 0, width, height);
-    this.darknessTexture.setVisible(true);
-
+    if (!layer.lighting) {
+      const field = new RoomLighting(room);
+      const key = 'sun-' + Phaser.Utils.String.UUID();
+      const manager = this.scene.textures;
+      const texture = manager.createCanvas(key, field.width, field.height);
+      if (!texture) return;
+      texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const image = this.scene.add
+        .image(0, 0, key)
+        .setOrigin(0)
+        .setDepth(BULLET_LAYER_DEPTH + 0.7);
+      image.once('destroy', () => {
+        if (manager.exists(key)) manager.remove(key);
+      });
+      layer.lighting = {
+        field,
+        texture,
+        image,
+        buffer: texture.getContext().createImageData(field.width, field.height),
+      };
+    }
+    const { field, texture, image, buffer } = layer.lighting;
+    if (field.update(view, ms)) {
+      buffer.data.set(field.rgba);
+      texture.getContext().putImageData(buffer, 0, 0);
+      texture.refresh();
+    }
+    image
+      .setPosition(layer.floors.x, layer.floors.y)
+      .setScale((this.grid.cell * this.renderScale) / SAMPLES)
+      .setVisible(true);
     for (const light of view.darkness.lightSources) {
-      this.eraseDarknessForLight(light, renderTimeMs);
-      this.drawWarmLightCore(light, renderTimeMs);
+      if (light.roomId === room.id && view.darkness.darknessAlpha > 0)
+        this.drawWarmLightCore(
+          {
+            ...light,
+            x: light.x + layer.floors.x / (this.grid.cell * this.renderScale),
+            y: light.y + layer.floors.y / (this.grid.cell * this.renderScale),
+          },
+          ms,
+        );
     }
-  }
-
-  private eraseDarknessForLight(
-    light: ResolvedAtmosphereView['darkness']['lightSources'][number],
-    renderTimeMs: number,
-  ): void {
-    const radiusPx = light.radiusTiles * this.grid.cell;
-    if (radiusPx <= 0 || light.intensity <= 0) {
-      return;
-    }
-    const cx = light.x * this.grid.cell + this.grid.cell / 2;
-    const cy = light.y * this.grid.cell + this.grid.cell / 2;
-    const flicker = light.flicker ? 0.94 + Math.sin(renderTimeMs / 180 + light.x * 1.7) * 0.06 : 1;
-    const intensity = Phaser.Math.Clamp(light.intensity * flicker, 0, 1.2);
-    const reveal = this.darknessRevealGraphics.clear();
-
-    reveal.fillStyle(0xffffff, Math.min(0.16, intensity * 0.13));
-    reveal.fillCircle(cx, cy, radiusPx * 1.08);
-    reveal.fillStyle(0xffffff, Math.min(0.48, 0.22 + intensity * 0.24));
-    reveal.fillCircle(cx, cy, radiusPx * 0.86);
-    reveal.fillStyle(0xffffff, Math.min(0.78, 0.42 + intensity * 0.3));
-    reveal.fillCircle(cx, cy, radiusPx * 0.48);
-
-    this.darknessTexture.erase([reveal]);
-    reveal.clear();
   }
 
   private drawWarmLightCore(
@@ -897,10 +928,12 @@ export class SnakeRenderer {
     const cy = light.y * this.grid.cell + this.grid.cell / 2;
     const flicker = light.flicker ? 0.92 + Math.sin(renderTimeMs / 150 + light.y * 1.3) * 0.08 : 1;
     const warmAlpha = Math.min(0.14, light.intensity * flicker * 0.12);
-    this.lightGlowGraphics.fillStyle(light.color, warmAlpha).fillCircle(cx, cy, radiusPx * 0.26);
+    this.lightGlowGraphics
+      .fillStyle(light.color, warmAlpha)
+      .fillCircle(cx, cy, Math.min(this.grid.cell * 0.27, radiusPx * 0.26));
     this.lightGlowGraphics
       .fillStyle(light.color, warmAlpha * 0.35)
-      .fillCircle(cx, cy, radiusPx * 0.42);
+      .fillCircle(cx, cy, Math.min(this.grid.cell * 0.43, radiusPx * 0.42));
   }
 
   private drawAtmosphereGroundJuice(
@@ -1319,6 +1352,7 @@ export class SnakeRenderer {
   }
 
   private destroyStaticRoomLayer(layer: StaticRoomLayer): void {
+    layer.lighting?.image.destroy();
     layer.floors.destroy();
     layer.walls.destroy();
     layer.sceneryContainers?.forEach((container) => container.destroy());
@@ -1800,6 +1834,71 @@ export class SnakeRenderer {
       this.wallGraphics
         .fillStyle(0x302820, 0.95)
         .fillRect((banner.x + 0.18) * cell, (banner.y + 0.46) * cell, cell * 0.64, cell * 0.17);
+    }
+  }
+
+  private drawChurch(room: RoomSnapshot, ms: number) {
+    const site = room.ruins?.find((s) => s.kind === 'church' && s.condition !== 'cleared');
+    if (!site) return;
+    const { x, y } = altar(site);
+    const c = this.grid.cell,
+      px = c / 12;
+    const gold = 0xffcf70,
+      stone = 0x33273e;
+    const g = this.graphics;
+    // A runner leads to the one usable pedestal. Never paint over a wall.
+    for (let row = y + 1; row < site.bounds.top + site.bounds.height - 1; row++) {
+      if (room.layout[row]?.[x] !== '.') continue;
+      g.fillStyle(site.condition === 'intact' ? 0x853654 : 0x633f57, 0.78).fillRect(
+        x * c,
+        row * c,
+        c,
+        c,
+      );
+      for (const side of [1, 10])
+        g.fillStyle(gold, 0.8).fillRect(x * c + side * px, row * c, px, c);
+    }
+    // Tall gold spire and two leaded windows on the sanctuary's north wall.
+    const wall = this.wallGraphics;
+    const cx = (x + 0.5) * c,
+      top = y * c;
+    for (const dx of [-2, 2]) {
+      if (room.layout[y - 1]?.[x + dx] !== '#') continue;
+      const left = cx + dx * c;
+      wall.fillStyle(stone).fillRect(left - 5 * px, top - 12 * px, 10 * px, 12 * px);
+      wall
+        .fillStyle(gold)
+        .fillRect(left - 4 * px, top - 9 * px, 8 * px, 8 * px)
+        .fillRect(left - 2 * px, top - 11 * px, 4 * px, 2 * px);
+      wall.fillStyle(0x873d96).fillRect(left - 3 * px, top - 8 * px, 6 * px, 6 * px);
+      wall
+        .fillStyle(0x7be6e0)
+        .fillRect(left - px, top - 9 * px, 2 * px, 7 * px)
+        .fillRect(left - 3 * px, top - 6 * px, 6 * px, px);
+    }
+    wall.fillStyle(stone).fillRect(cx - 6 * px, top - 12 * px, c, c);
+    wall
+      .fillStyle(0x623a75)
+      .fillTriangle(cx - 8 * px, top - 10 * px, cx, top - 20 * px, cx + 8 * px, top - 10 * px);
+    wall
+      .fillStyle(gold)
+      .fillRect(cx - px, top - 24 * px, 2 * px, 9 * px)
+      .fillRect(cx - 4 * px, top - 21 * px, 8 * px, 2 * px);
+    wall
+      .fillStyle(0xffedac)
+      .fillRect(cx - 2 * px, top - 8 * px, 4 * px, 4 * px)
+      .fillRect(cx - 3 * px, top - 4 * px, 6 * px, px);
+    if (room.layout[y]?.[x] !== '.') return;
+    g.lineStyle(px, gold, 0.85 + Math.sin(ms / 280) * 0.15).strokeRect(x * c, top, c, c);
+    for (const side of [-1, 1]) {
+      const wick = cx + side * 8 * px;
+      g.fillStyle(0xfff4cc).fillRect(wick - px, top + 5 * px, 2 * px, 5 * px);
+      g.fillStyle(gold).fillRect(
+        wick - px,
+        top + (2 + Math.round(Math.sin(ms / 110 + side))) * px,
+        2 * px,
+        2 * px,
+      );
     }
   }
 
@@ -3010,6 +3109,7 @@ export class SnakeRenderer {
         .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
         .setTint(appleColor)
         .setVisible(true);
+      this.castSpriteShadow(sprite, 'apple', snapshot ? applePresentationId(snapshot) : undefined);
       if (snapshot) {
         this.registerRetainedPresentationTarget(applePresentationId(snapshot), sprite);
       }
@@ -3484,6 +3584,62 @@ export class SnakeRenderer {
     });
   }
 
+  // Reuse the opaque pixels of the actual frame. No texture generation,
+  // pixel readback or per-segment ellipse tessellation on the render path.
+  private castSpriteShadow(
+    source: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite,
+    kind: 'snake' | 'apple' | 'actor',
+    presentationId?: string,
+  ): void {
+    if (!this.shadows || !source.visible) return;
+    const projection = this.shadows[kind];
+    const index = this.shadowCount++;
+    let shadow = this.shadowSprites[index];
+    if (!shadow) {
+      shadow = this.scene.add.image(0, 0, source.texture.key).setTintFill(0x0b1020);
+      this.shadowSprites.push(shadow);
+    }
+    const dx = projection.dx * this.grid.cell;
+    const dy = projection.dy * this.grid.cell;
+    if (shadow.frame !== source.frame) shadow.setTexture(source.texture.key, source.frame.name);
+    if (shadow.depth !== this.shadowGraphics.depth) shadow.setDepth(this.shadowGraphics.depth);
+    shadow
+      .setPosition(source.x + this.scaledPx(dx), source.y + this.scaledPx(dy))
+      .setScale(source.scaleX, source.scaleY)
+      .setRotation(source.rotation)
+      .setFlip(source.flipX, source.flipY)
+      .setAlpha(projection.alpha * source.alpha)
+      .setVisible(true);
+    if (presentationId)
+      this.registerRetainedPresentationTarget(presentationId, shadow, { x: dx, y: dy });
+  }
+
+  // Residents animate independently of static room redraws. Follow their
+  // final screen positions after camera and movement interpolation.
+  syncResidentShadows(
+    residents: Iterable<{ sprite: Phaser.GameObjects.Image }>,
+    giver?: Phaser.GameObjects.Sprite,
+  ): void {
+    if (!this.shadows) return;
+    this.shadowCount = this.residentShadowStart;
+    for (const resident of residents) this.castSpriteShadow(resident.sprite, 'actor');
+    if (giver) this.castSpriteShadow(giver, 'actor');
+    this.hideUnusedSprites(this.shadowSprites, this.shadowCount);
+  }
+
+  drawCarShadow(center: Vector2Like, angle: number, width: number, height: number): void {
+    if (!this.shadows) return;
+    const { dx, dy, alpha } = this.shadows.car;
+    const g = this.shadowGraphics;
+    g.save();
+    // Translate in world space before rotating the chassis around its center.
+    g.translateCanvas(center.x + dx * this.grid.cell, center.y + dy * this.grid.cell);
+    g.rotateCanvas(angle);
+    g.fillStyle(0x0b1020, alpha);
+    g.fillRoundedRect(-width / 2, -height / 2, width, height, 5 / this.renderScale);
+    g.restore();
+  }
+
   private drawSnake(
     room: RoomSnapshot,
     snakeBody: readonly Vector2Like[],
@@ -3542,6 +3698,7 @@ export class SnakeRenderer {
         .setAlpha(alpha * pulse * ghostAlpha)
         .setTint(tintColor)
         .setVisible(true);
+      if (!ghostly) this.castSpriteShadow(sprite, 'snake', `${identity}:${index}`);
       this.registerRetainedPresentationTarget(`${identity}:${index}`, sprite);
 
       if (activeHat && index === 0) {
@@ -3719,6 +3876,13 @@ export class SnakeRenderer {
       const presentationPosition = this.getPresentationTilePosition(`${identity}:${segmentIndex}`);
       const x = (presentationPosition?.x ?? renderPosition.x) * this.grid.cell;
       const y = (presentationPosition?.y ?? renderPosition.y) * this.grid.cell;
+      if (!ghostly && this.shadows) {
+        const { dx, dy, alpha } = this.shadows.snake;
+        const cell = this.grid.cell;
+        this.shadowGraphics
+          .fillStyle(0x0b1020, alpha)
+          .fillRect(x + dx * cell, y + dy * cell, cell, cell);
+      }
       this.graphics.fillStyle(shellColor, 0.96 * pulse * ghostAlpha);
       this.graphics.fillRect(x, y, this.grid.cell, this.grid.cell);
       this.graphics.fillStyle(baseColor, pulse * ghostAlpha);
@@ -4303,6 +4467,7 @@ export class SnakeRenderer {
           .setAlpha(1)
           .clearTint()
           .setVisible(true);
+        this.castSpriteShadow(sprite, 'actor', `enemy:${enemy.id}:${segmentIndex}`);
         this.registerRetainedPresentationTarget(`enemy:${enemy.id}:${segmentIndex}`, sprite);
       });
     });
@@ -4494,6 +4659,7 @@ export class SnakeRenderer {
         .setAlpha(alpha)
         .clearTint()
         .setVisible(true);
+      this.castSpriteShadow(sprite, 'snake', `enemy:${enemy.id}:${segmentIndex}`);
       this.registerRetainedPresentationTarget(`enemy:${enemy.id}:${segmentIndex}`, sprite);
     });
 

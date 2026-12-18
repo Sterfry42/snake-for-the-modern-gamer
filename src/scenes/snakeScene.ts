@@ -1,5 +1,6 @@
-import { copy, symbols, founding } from '../cult/church.js';
-import { seconds, statement, faces } from '../cult/sermon.js';
+import { loadDynamicLighting, saveDynamicLighting } from '../ui/lightingSettings.js';
+import { copy, founders } from '../cult/church.js';
+import { ChurchPanel } from '../ui/churchPanel.js';
 import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
 import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
@@ -7,7 +8,11 @@ import {
   drainAchievementEvents,
   HOSTED_ACHIEVEMENTS_FLAG,
 } from '../session/AuthoritativeAchievements.js';
-import { isManualMovementArea, isManualMovementHoldActive } from '../world/manualMovementPolicy.js';
+import {
+  inChurch,
+  isManualMovementArea,
+  isManualMovementHoldActive,
+} from '../world/manualMovementPolicy.js';
 import { getMinecraftControllerAction, getMinecraftKeyAction } from '../minecraft/keyActions.js';
 import { openComputerTerminal } from '../computers/computerTerminal.js';
 import { PERSONAL_COMPUTER_ITEM_ID, type ComputerLocation } from '../computers/computerWorld.js';
@@ -1351,6 +1356,7 @@ export default class SnakeScene extends Phaser.Scene {
     VillageResidentRetainedTarget
   >();
   private residentPresentationKey = '';
+  private residentRoomId = '';
   private residentPresentationAtMs = -Infinity;
   private dlss5ReconstructionOverlay: Phaser.GameObjects.Graphics | null = null;
   private dlss5CanvasFilterApplied = false;
@@ -1371,6 +1377,7 @@ export default class SnakeScene extends Phaser.Scene {
    *  rebuilds the deck so the action diamond tracks the current mode. */
   private mobileControlsMode: boolean | null = null;
   private runtimeTouchUnsubscribe: (() => void) | null = null;
+  private dynamicLighting = loadDynamicLighting();
   private titleTouchControlsButton: Phaser.GameObjects.Container | null = null;
   private readonly inputModeManager = new InputModeManager();
   private readonly controllerInput = new ControllerInput();
@@ -2673,6 +2680,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private setupInputHandlers(): void {
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
+      if (this.churchPanel) return;
       if (this.closeComputerTerminal || this.serverConnectionMenu?.visible) return;
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
@@ -4253,7 +4261,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private async performInteractAction(): Promise<void> {
-    if (this.closeComputerTerminal) return;
+    if (this.closeComputerTerminal || this.churchPanel) return;
     if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
     if (await this.interactFarmTarget()) return;
@@ -4264,6 +4272,12 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractComputer()) return;
     if (this.tryEnterCar()) return;
     if (await this.tryInteractHouseGarden()) return;
+    if (
+      this.snakeGame.getChurchInvite(founders[0]) === 'disciple' &&
+      this.snakeGame.canInteractWithActor(founders[0]) &&
+      this.tryInteractRelationshipNpc()
+    )
+      return;
     if (this.tryInteractQuestTarget()) return;
     if (this.tryInteractArcadeCabinet()) return;
     if (this.tryInteractMcDonaldsCashier()) return;
@@ -4749,6 +4763,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private initGame(startPaused = true, resetAchievements = false): void {
+    this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
     this.phone = null;
@@ -7529,7 +7544,11 @@ export default class SnakeScene extends Phaser.Scene {
 
   setManualResumeDir(x: number, y: number) {
     this.emitInputActionDebug('move.manual_resume', this.inputModeManager.getMode(), `${x},${y}`);
-    if (this.getFlag<boolean>('traversal.manualResumePending')) {
+    const head = this.snakeGame.getSnakeBody()[0];
+    if (
+      this.getFlag<boolean>('traversal.manualResumePending') ||
+      (head && inChurch(this.snakeGame.getCurrentRoom(), head, this.grid))
+    ) {
       this.gameConnection.send({
         type: 'forceDirection',
         playerId: this.snakeGame.getLocalPlayerId(),
@@ -7740,6 +7759,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.nextThermalWarningAtMs = 0;
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
+    this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
     this.phone = null;
@@ -9755,6 +9775,7 @@ export default class SnakeScene extends Phaser.Scene {
     getClassChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
     getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
   ): boolean {
+    this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
     this.phone = null;
@@ -9837,9 +9858,21 @@ export default class SnakeScene extends Phaser.Scene {
     main.add(buttons);
 
     const settings = this.add.container(0, 0).setVisible(false);
+    const lightingLabel = () => (this.dynamicLighting ? 'Lighting: On' : 'Lighting: Off');
+    const lightingButton = this.createTitleButton(
+      width / 2 - 105,
+      height / 2 + 118,
+      lightingLabel(),
+      () => {
+        this.dynamicLighting = !this.dynamicLighting;
+        saveDynamicLighting(this.dynamicLighting);
+        lightingButton.setData('titleBaseLabel', lightingLabel());
+        this.setTitleButtonSelected(lightingButton, false);
+      },
+    );
     const touchControlsButton = this.createTitleButton(
       width / 2 - 105,
-      height / 2 + 96,
+      height / 2 + 72,
       'Touch Controls',
       () =>
         this.setTouchControlsPreference(nextTouchControlsPreference(loadTouchControlsPreference())),
@@ -9849,7 +9882,7 @@ export default class SnakeScene extends Phaser.Scene {
       .setStrokeStyle(2, 0x8fb7ff)
       .setOrigin(0.5);
     const settingsTitle = this.add
-      .text(width / 2, height / 2 - 48, 'Settings', {
+      .text(width / 2, height / 2 - 54, 'Settings', {
         fontFamily: "Georgia, 'Times New Roman', serif",
         fontSize: '26px',
         color: '#fff4cf',
@@ -9858,21 +9891,22 @@ export default class SnakeScene extends Phaser.Scene {
     settings.add([
       settingsPanel,
       settingsTitle,
-      this.createTitleButton(width / 2 - 105, height / 2 - 8, 'Resolution', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 - 20, 'Resolution', () =>
         this.showTitleScreen('settings-resolution'),
       ),
-      this.createTitleButton(width / 2 - 105, height / 2 + 44, 'Difficulty', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 + 26, 'Difficulty', () =>
         this.showTitleScreen('settings-difficulty'),
       ),
       touchControlsButton,
+      lightingButton,
       isDlss5Supported()
-        ? this.createTitleButton(width / 2 - 105, height / 2 + 148, 'DLSS 5', () =>
+        ? this.createTitleButton(width / 2 - 105, height / 2 + 164, 'DLSS 5', () =>
             this.showTitleScreen('settings-dlss5'),
           )
-        : this.createTitleButton(width / 2 - 105, height / 2 + 148, 'DLSS 5', () => undefined, {
+        : this.createTitleButton(width / 2 - 105, height / 2 + 164, 'DLSS 5', () => undefined, {
             disabled: true,
           }),
-      this.createTitleButton(width / 2 - 105, height / 2 + 200, 'Back', () =>
+      this.createTitleButton(width / 2 - 105, height / 2 + 210, 'Back', () =>
         this.showTitleScreen('main'),
       ),
     ]);
@@ -12387,7 +12421,12 @@ export default class SnakeScene extends Phaser.Scene {
     // Survey draw() advances the camera before projecting residents. Doing
     // the ordinary pass here too projects every actor against yesterday's camera.
     if (!surveyFrame) {
-      if (!dlss5TopDownRetainedActive || this.isDirty) {
+      if (
+        !dlss5TopDownRetainedActive ||
+        this.isDirty ||
+        !this.residentPresentationKey ||
+        this.residentRoomId !== this.currentRoomId
+      ) {
         this.updateVillageResidentSprites();
       }
       this.updateResidentFramePresentation(!dlss5TopDownRetainedActive);
@@ -12424,6 +12463,10 @@ export default class SnakeScene extends Phaser.Scene {
     } else if (!dlss5PresentationActive) {
       this.dlss5PresentationProcessor.reset();
     }
+    this.snakeRenderer.syncResidentShadows(
+      this.villageResidentRetainedTargets.values(),
+      this.questGiverSprite,
+    );
     this.updateDlss5Reconstruction(dlss5TopDownRetainedActive);
     this.gameConnection?.recordAuthorityFrame?.();
   }
@@ -12478,6 +12521,13 @@ export default class SnakeScene extends Phaser.Scene {
         continue;
       }
 
+      const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
+      if (
+        !target.sprite.visible ||
+        actor?.presence?.roomId !== this.currentRoomId ||
+        actor.flags.source === 'church'
+      )
+        continue;
       const worldX = sprite.x * this.grid.cell;
       const worldY = sprite.y * this.grid.cell;
       const bobOffset = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8;
@@ -12588,6 +12638,11 @@ export default class SnakeScene extends Phaser.Scene {
 
   private pollControllerInput(): void {
     const snapshot = this.controllerInput.poll();
+    if (this.churchPanel) {
+      for (const event of snapshot.events)
+        if (event.command) this.churchPanel?.navigate(event.command);
+      return;
+    }
     if (this.closeComputerTerminal) return;
     if (this.fishingActive) {
       this.fishingMinigame?.setControllerPullDirection(snapshot.move?.x ?? 0);
@@ -14364,12 +14419,10 @@ export default class SnakeScene extends Phaser.Scene {
       binocularsView?.rooms.flatMap((entry) => [...(entry.bombs ?? [])]) ??
       roomSnapshot?.bombs ??
       this.snakeGame.getBombs(room.id);
-    const atmosphere = this.withRoomLightSources(
-      this.snakeGame.getAtmosphereForRoom(this.snakeGame.getCurrentRoom()),
-      snakeBody,
-      this.currentRoomId,
-      room,
-    );
+    const baseAtmosphere = this.snakeGame.getAtmosphereForRoom(this.snakeGame.getCurrentRoom());
+    const atmosphere = this.dynamicLighting
+      ? this.withRoomLightSources(baseAtmosphere, snakeBody, this.currentRoomId, room)
+      : baseAtmosphere;
     this.atmosphereAudioManager.updateAudio(atmosphere);
     const moon = atmosphere.state.skyEvent;
     const announcement = moonAnnouncement(atmosphere.state);
@@ -14444,6 +14497,7 @@ export default class SnakeScene extends Phaser.Scene {
         direction,
       );
       this.firstPersonRenderer.render({
+        dynamicLighting: this.dynamicLighting,
         roomSnapshot: {
           ...roomSnapshot!,
           enemies,
@@ -14467,6 +14521,7 @@ export default class SnakeScene extends Phaser.Scene {
         : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
       this.townBannerEntranceId = townDoorBanner?.entranceId;
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
+        dynamicLighting: this.dynamicLighting,
         townDoorBanner,
         arcaneAction: this.getFlag<{
           sequence: number;
@@ -14938,6 +14993,11 @@ export default class SnakeScene extends Phaser.Scene {
     const hint = this.getQuestGiverHint();
     if (hint) {
       this.questHint.setText(hint.text);
+      const churchHint = Boolean(this.snakeGame.getNearbyChurch());
+      this.questHint.setPosition(
+        churchHint ? (this.scale.width - this.questHint.width) / 2 : 8,
+        churchHint ? this.scale.height - 69 : 8,
+      );
       this.questHint.setVisible(true);
       const b = this.questHint.getBounds();
       this.questHintPanel.setPosition(b.x - 6, b.y - 6);
@@ -17335,8 +17395,12 @@ export default class SnakeScene extends Phaser.Scene {
     g.save();
     g.translateCanvas(center.x * scale, center.y * scale);
     g.rotateCanvas(car.angle);
-    g.fillStyle(0x000000, 0.25);
-    g.fillEllipse(0, height * 0.04, width * 1.18, height * 1.04);
+    this.snakeRenderer.drawCarShadow(
+      center,
+      car.angle,
+      CAR_WIDTH_TILES * cell * impactPulse,
+      CAR_HEIGHT_TILES * cell,
+    );
     g.fillStyle(bodyColor, 1);
     g.fillRoundedRect((-width / 2) * impactPulse, -height / 2, width * impactPulse, height, 5);
     g.fillStyle(hoodColor, 1);
@@ -17898,68 +17962,30 @@ export default class SnakeScene extends Phaser.Scene {
     return true;
   }
 
+  private churchPanel?: ChurchPanel;
+  private closeChurchPanel() {
+    if (!this.churchPanel) return;
+    this.churchPanel.destroy();
+    this.churchPanel = undefined;
+    this.setChoicePopupVisible(false);
+  }
+  private openChurchPanel() {
+    this.closeChurchPanel();
+    this.paused = true;
+    this.setChoicePopupVisible(true);
+    const panel = new ChurchPanel((key) => {
+      this.churchPanel = undefined;
+      this.setChoicePopupVisible(false);
+      void this.submitChurch(key);
+    });
+    this.churchPanel = panel;
+    return panel;
+  }
   private tryChurch() {
     if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
     const view = this.snakeGame.getNearbyChurch();
     if (!view) return false;
-    const { home } = view;
-    const leave = { id: 'leave', title: copy('leave'), description: '' };
-    const options: NormalizedChoiceOption[] = [];
-    if (home) {
-      options.push({
-        id: 'preach',
-        title: copy('preach'),
-        disabled: !view.canPreach,
-        description:
-          copy('status', { count: home.members.length, pop: home.popularity.toFixed(2) }) +
-          ' · ' +
-          (!home.members.length
-            ? copy('find', { room: home.destination })
-            : view.canPreach
-              ? copy('preachHint')
-              : copy('tomorrow')),
-      });
-    }
-    if (view.canFound)
-      options.push({ id: 'found', title: copy('found'), description: copy('foundHint') });
-    options.push({
-      id: 'pray',
-      title: copy('pray'),
-      description: view.canPray ? copy('prayer') : copy('tomorrow'),
-      disabled: !view.canPray,
-    });
-    if (view.canLoot)
-      options.push({ id: 'loot', title: copy('loot'), description: copy('lootHint') });
-    this.paused = true;
-    this.villageShopPopup.show(home?.name ?? copy('pedestal'), [...options, leave], (id) => {
-      if (id !== 'found') {
-        void this.submitChurch(id);
-        return;
-      }
-      const name = window.prompt(copy('name'));
-      if (name === null) {
-        this.resumeGameplayAfterModal();
-        return;
-      }
-      const choice = founding('found:sun:' + name);
-      if (!choice) {
-        this.showQuestHintPopup(copy('invalid'), '#ffcf70');
-        this.resumeGameplayAfterModal();
-        return;
-      }
-      this.villageShopPopup.show(
-        copy('symbol'),
-        [
-          ...symbols.map((s, i) => ({
-            id: 'found:' + s + ':' + choice.name,
-            title: ['☀', '◉', '◎', '☾', '♨', '★'][i] + '  ' + copy(s),
-            description: copy('confirm', { name: choice.name }),
-          })),
-          leave,
-        ],
-        (key) => void this.submitChurch(key),
-      );
-    });
+    this.openChurchPanel().pedestal(view);
     return true;
   }
 
@@ -17977,28 +18003,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.isDirty = true;
       const s = result.sermon;
       if (s) {
-        const { opening, choices } = statement(s);
-        const status = copy('crowd', { count: s.attendance, vibe: s.vibe, chain: s.chain });
-        const title = s.turn + 1 + '/10  ' + faces(s.vibe);
-        this.villageShopPopup.show(
-          title,
-          [
-            {
-              id: 'crowd',
-              title: status,
-              description: copy(s.reaction) + '\n' + opening,
-              disabled: true,
-            },
-            ...choices.map((c) => ({
-              id: 'say:' + s.turn + ':' + c.id,
-              title: c.text,
-              description: '',
-            })),
-            { id: 'leave', title: copy('pause'), description: copy('forfeit') },
-          ],
-          (key) => void this.submitChurch(key),
-        );
-        this.villageShopPopup.countDown(title, seconds(s), 'say:' + s.turn + ':4');
+        this.openChurchPanel().sermon(s, this.snakeGame.getChurchName());
+        continuing = true;
+      } else if (optionId.startsWith('say:') && result.ok && result.message) {
+        this.openChurchPanel().result(result.message);
         continuing = true;
       } else
         this.showQuestHintPopup(
@@ -23991,8 +23999,18 @@ export default class SnakeScene extends Phaser.Scene {
         candidate,
         distance: Math.abs(candidate.x - local.x) + Math.abs(candidate.y - local.y),
       }))
-      .filter((entry) => entry.distance <= 1)
-      .sort((a, b) => a.distance - b.distance)[0]?.candidate;
+      .filter(
+        (entry) =>
+          entry.distance <= 1 ||
+          (entry.distance <= 2 &&
+            entry.candidate.actorId === founders[0] &&
+            this.snakeGame.getChurchInvite(founders[0]) === 'disciple'),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.candidate.actorId === founders[0]) -
+            Number(a.candidate.actorId === founders[0]) || a.distance - b.distance,
+      )[0]?.candidate;
     if (!nearest) {
       return null;
     }
@@ -25919,12 +25937,13 @@ export default class SnakeScene extends Phaser.Scene {
     const roomIds = this.surveyRooms.length
       ? this.surveyRooms.map((entry) => entry.roomId)
       : [currentRoom.id];
-    const presentationKey = `${roomIds.join('|')}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
+    const presentationKey = `${this.snakeGame.getChurchInvite(founders[0])}:${roomIds.join('|')}:${this.snakeGame.getActorSystem().registry.getMutationCount()}:${this.questPopup.isVisible()}:${this.isFirstPersonPresentationActive()}`;
     if (
       presentationKey === this.residentPresentationKey &&
       this.time.now - this.residentPresentationAtMs < 100
     )
       return;
+    this.residentRoomId = currentRoom.id;
     this.residentPresentationKey = presentationKey;
     this.residentPresentationAtMs = this.time.now;
     this.villageResidentRetainedTargets.clear();
@@ -26003,7 +26022,15 @@ export default class SnakeScene extends Phaser.Scene {
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
       const activityProp = presentation?.activityProp ?? null;
-      const glyphs = presentation?.indicators.map((entry) => entry.glyph).join(' ');
+      const disciple =
+        actor.id === founders[0] && this.snakeGame.getChurchInvite(actor.id) === 'disciple';
+      const glyphs = disciple
+        ? '◆ Elias ◆'
+        : presentation?.indicators.map((entry) => entry.glyph).join(' ');
+      indicator
+        .setColor(disciple ? '#ffda71' : '#fff4a8')
+        .setFontSize(disciple ? 14 : 10)
+        .setBackgroundColor(disciple ? '#191628' : 'transparent');
       indicator
         .setText(glyphs ?? '')
         .setPosition(world.x, world.y - this.grid.cell * 0.58 + bobOffset)
@@ -26025,7 +26052,7 @@ export default class SnakeScene extends Phaser.Scene {
       speechText
         .setText(speechVisible ? speech!.text : '')
         .setPosition(world.x, world.y - this.grid.cell * 0.78 + bobOffset)
-        .setVisible(speechVisible);
+        .setVisible(speechVisible && !disciple);
       const badges = this.snakeGame.getCivicBadgesForActor(actor.id);
       badgeText
         .setPosition(world.x - this.grid.cell * 0.2, world.y + this.grid.cell * 0.18 + bobOffset)
@@ -26139,7 +26166,7 @@ export default class SnakeScene extends Phaser.Scene {
         x: (local.x + (entry?.offset.x ?? 0) * this.grid.cell) * scale,
         y: (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale,
       };
-      if (updatePositions) {
+      if (updatePositions || actor.flags.source === 'church') {
         const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
         target.sprite.setPosition(world.x, world.y - 2 * scale + bob);
         target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 * scale + bob);

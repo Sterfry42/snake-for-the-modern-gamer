@@ -1,3 +1,4 @@
+import { RoomLighting, SAMPLES } from '../roomLighting.js';
 import Phaser from 'phaser';
 import type { AppleSnapshot } from '../../apples/types.js';
 import type { Vector2Like } from '../../core/math.js';
@@ -35,6 +36,7 @@ export interface FirstPersonRenderOptions {
   direction: Vector2Like;
   apple?: AppleSnapshot | null;
   atmosphere?: ResolvedAtmosphereView;
+  dynamicLighting?: boolean;
   renderTimeMs?: number;
   manualStepActive?: boolean;
   presentationScene: WorldRenderScene;
@@ -101,6 +103,29 @@ export class FirstPersonRenderer {
     this.image.setVisible(false);
   }
 
+  private field?: RoomLighting;
+  private fieldKey = '';
+  private originX = 0;
+  private originY = 0;
+
+  private litColor(color: number, x: number, y: number, atmosphere?: ResolvedAtmosphereView) {
+    const field = this.field;
+    x -= this.originX;
+    y -= this.originY;
+    if (
+      !atmosphere ||
+      !field ||
+      x < 0 ||
+      y < 0 ||
+      x * SAMPLES >= field.width ||
+      y * SAMPLES >= field.height
+    )
+      return this.applyAmbient(color, atmosphere);
+    const i = 4 * ((y * SAMPLES + 1) * field.width + x * SAMPLES + 1);
+    const rgba = field.rgba;
+    return mixColor(color, (rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2], rgba[i + 3] / 255);
+  }
+
   private renderFrame(options: FirstPersonRenderOptions, renderTimeMs: number): void {
     const head = options.snakeBody[0];
     if (!head) {
@@ -117,6 +142,29 @@ export class FirstPersonRenderer {
       options.movement,
     );
     this.renderedRoomId = options.roomSnapshot.id;
+    const room = options.roomSnapshot.room;
+    const placement = options.presentationScene.rooms.find((r) => r.id === room.id);
+    this.originX = placement?.offsetX ?? 0;
+    this.originY = placement?.offsetY ?? 0;
+    if (options.dynamicLighting === false) {
+      this.field = undefined;
+    } else {
+      const key =
+        room.id +
+        '|' +
+        room.layout.join('|') +
+        JSON.stringify([
+          room.vegetation,
+          room.ruinDecorations,
+          room.goblinCamp?.fires,
+          room.ruins?.map((site) => [site.id, site.kind, site.condition]),
+        ]);
+      if (!this.field || this.fieldKey !== key) {
+        this.field = new RoomLighting(room);
+        this.fieldKey = key;
+      }
+      if (options.atmosphere) this.field.update(options.atmosphere, renderTimeMs);
+    }
     const world = createFirstPersonSpatialView(options.presentationScene, options.roomSnapshot.id);
 
     this.context.clearRect(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
@@ -188,7 +236,10 @@ export class FirstPersonRenderer {
       const top = Math.max(0, INTERNAL_HEIGHT / 2 - wallHeight / 2);
       const shade = hit.side === 'y' ? 0.84 : 1;
       const color = this.applyFog(
-        this.scaleColor(hit.material.wallColor, shade),
+        this.scaleColor(
+          this.litColor(hit.material.wallColor, hit.mapX, hit.mapY, atmosphere),
+          shade,
+        ),
         world.fogColor,
         correctedDistance,
         atmosphere,
@@ -219,7 +270,10 @@ export class FirstPersonRenderer {
         const floorY = Math.floor(camera.y + Math.sin(rayAngle) * depth);
         const cell = world.getCell(floorX, floorY);
         const baseColor = cell?.floor.color ?? world.floorColor;
-        const tinted = this.resolveFloorColor(baseColor, manualStepActive, atmosphere);
+        const tinted = this.resolveFloorColor(
+          this.litColor(baseColor, floorX, floorY, atmosphere),
+          manualStepActive,
+        );
         const color = colorToCss(this.scaleColor(tinted, shade));
         if (runColor === null) {
           runColor = color;

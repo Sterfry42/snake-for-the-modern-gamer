@@ -43,6 +43,7 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
     };
   }
   const bounds =
+    room.ruins?.find((site) => site.kind === 'church' && site.condition !== 'cleared')?.bounds ??
     room.village?.safeArea ??
     room.goblinCamp?.safeArea ??
     room.snakeMcDonalds?.bounds ??
@@ -112,6 +113,14 @@ export function isManualMovementHoldActive(state: {
 }): boolean {
   if (state.paused || state.questOffered) return false;
   return state.minecraftMode || state.manualResumePending || state.inTurnBasedFreeZone;
+}
+
+/** Only the church courtyard permits backing over a long tail. */
+export function inChurch(room: RoomSnapshot, head: Vector2Like, grid: GridConfig): boolean {
+  return Boolean(
+    room.ruins?.some((site) => site.kind === 'church' && site.condition !== 'cleared') &&
+    isManualMovementArea(room, head, grid),
+  );
 }
 
 /** Shared player movement policy. This never decides whether world clocks run. */

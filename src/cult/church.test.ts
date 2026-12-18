@@ -11,7 +11,7 @@ import { createActorPresence } from '../actors/actorPresence.js';
 import { parseRoomId } from '../world/roomAddress.js';
 import { clearRuinSite } from '../world/ruins.js';
 import { isClientCommand } from '../session/gameProtocol.js';
-import { altar, destination, founders, founding, questId, symbols } from './church.js';
+import { churchLine, altar, destination, founders, founding, questId, symbols } from './church.js';
 import { beginSermon, speak, growth, statement, seconds } from './sermon.js';
 
 function makeGame() {
@@ -131,6 +131,29 @@ describe('church', () => {
     for (let i = 0; i < 10; i++) expect(after.churchAction('say:' + i + ':0').ok).toBe(true);
     expect(drainAchievementEvents(after)).toContainEqual({ type: 'cult:flock' });
   }, 15000);
+  it('lets a long snake reverse through the restored door one step at a time', async () => {
+    const game = makeGame();
+    const session = new AuthoritativeGameSession({ game });
+    const playerId = session.registerConnection('church-trail', 'Ada');
+    const id = '419,18,0';
+    const site = game.getRoom(id).ruins!.find((r) => r.kind === 'church')!;
+    const p = altar(site);
+    game.growSnake(31);
+    game.placeSnakeBodyAtLocal(id, p, { x: 0, y: -1 });
+    expect(game.churchAction('found:sun:Choir').ok).toBe(true);
+    const length = game.getSnakeBody().length;
+    expect(length).toBeGreaterThan(30);
+    const health = game.getPlayerHealth().current;
+    const start = game.getSnakeBody()[0].y;
+    for (let dy = 1; dy <= site.bounds.top + site.bounds.height - p.y; dy++) {
+      expect(
+        await session.executeCommand({ type: 'manualStep', playerId, direction: { x: 0, y: 1 } }),
+      ).toMatchObject({ ok: true });
+      expect(game.getSnakeBody()[0].y).toBe(start + dy);
+    }
+    expect(game.getSnakeBody()).toHaveLength(length);
+    expect(game.getPlayerHealth().current).toBe(health);
+  }, 15000);
   it('publishes the repaired church to a read replica and restricts invitations to its founder', async () => {
     const game = makeGame();
     const session = new AuthoritativeGameSession({ game });
@@ -163,5 +186,33 @@ describe('church', () => {
         optionId: 'invite:' + founders[0],
       }),
     ).toMatchObject({ ok: false });
+    game.placeSnakeBodyAtLocal(
+      at.roomId,
+      { ...at.position, y: at.position.y + 1 },
+      { x: 0, y: -1 },
+    );
+    session.refreshSnapshot();
+    replica.hydrate(session.getSnapshot(alice));
+    expect(replica.game.getPresentActorRenderProfilesForRoom().map((p) => p.actorId)).toContain(
+      founders[0],
+    );
+    expect(
+      await session.executeCommand({ ...command, optionId: 'invite:' + founders[0] }),
+    ).toMatchObject({ ok: true });
+    replica.hydrate(session.getSnapshot(alice));
+    expect(replica.game.getPresentActorRenderProfilesForRoom().map((p) => p.actorId)).not.toContain(
+      founders[0],
+    );
+    game.placeSnakeBodyAtLocal(roomId, { x: 11, y: 9 }, { x: 0, y: -1 });
+    expect(game.getNpcBark('resident', founders[0]).id).toBe('church-greeting');
+    const cult = game.getNearbyChurch()!.home!;
+    for (const kind of ['talk', 'bark'] as const) {
+      expect(churchLine(cult, 'visitor', kind, 0)).toBeUndefined();
+      const lines = [3, 5, 10].map((popularity) =>
+        churchLine({ ...cult, popularity }, founders[0], kind, 0),
+      );
+      expect(new Set(lines).size).toBe(3);
+      expect(lines).not.toContain(undefined);
+    }
   }, 15000);
 });

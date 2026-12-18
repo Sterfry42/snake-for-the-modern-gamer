@@ -73,6 +73,27 @@ const placement: MultiRoomStructurePlacement = {
 };
 
 describe('world ruins', () => {
+  it('adds churches only on previously unused rolls in new worlds', () => {
+    function generate(seed: string, version: number) {
+      const canvas = new TerrainCanvas(grid);
+      const context: Parameters<typeof tryPlaceWorldRuin>[0] = {
+        roomId: '10,10,0',
+        grid,
+        canvas,
+        layout: canvas.layout,
+        spawnGuard: null,
+        protectedCells: new Set<string>(),
+      };
+      tryPlaceWorldRuin(context, seed, undefined, version);
+      return context.ruins?.[0];
+    }
+    // Rolls 100 and 17 respectively on this room.
+    expect(generate('58', 4)).toBeUndefined();
+    expect(generate('58', 5)).toMatchObject({ kind: 'church', condition: 'ruined' });
+    expect(generate('8', 4)?.kind).toBe('church');
+    expect(generate('8', 5)).toEqual(generate('8', 4));
+  });
+
   it('fits every standalone structure into the real room grid deterministically', () => {
     const kinds: StandaloneRuinKind[] = ['house', 'fort', 'ancientTemple', 'church', 'wizardTower'];
     for (const kind of kinds) {

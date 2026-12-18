@@ -1,9 +1,12 @@
+import { inChurch } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { createBaseActor } from '../actors/actorFactory.js';
 import {
   copy,
   questId,
   founders,
+  churchLine,
+  disciplePosition,
   emptyChurches,
   destination,
   founding,
@@ -4875,7 +4878,12 @@ export class SnakeGame implements QuestRuntime {
     }
     // Masonry blocks (the snake's own temporary walls) are always passable.
     // Regular walls still require wall-survival abilities.
-    if (isBlockingTownTile(tile) && tile !== '~' && !this.canSurviveWallStep()) {
+    if (
+      !inChurch(room, head, this.config.grid) &&
+      isBlockingTownTile(tile) &&
+      tile !== '~' &&
+      !this.canSurviveWallStep()
+    ) {
       return {
         key: `wall:${target.x},${target.y}:${direction.x},${direction.y}`,
         graceTicks,
@@ -4887,7 +4895,10 @@ export class SnakeGame implements QuestRuntime {
         graceTicks,
       };
     }
-    if (this.isSelfCollisionStep(target, info.roomId, info.localX, info.localY)) {
+    if (
+      !inChurch(room, head, this.config.grid) &&
+      this.isSelfCollisionStep(target, info.roomId, info.localX, info.localY)
+    ) {
       return {
         key: `self:${target.x},${target.y}:${direction.x},${direction.y}`,
         graceTicks,
@@ -11994,12 +12005,27 @@ export class SnakeGame implements QuestRuntime {
           tags: ['combat', 'reaction'],
         }
       : undefined;
+    const devotion =
+      channel === 'spoken' && bucket === 'talk' && !actorIsHostileToPlayer(currentActor, playerId)
+        ? churchLine(this.churchState().cult, actorId, 'talk', talkCount)
+        : undefined;
+    const testimony: ActorConversationResult | undefined = devotion
+      ? {
+          id: 'church-talk-' + (talkCount % 3),
+          bucket: 'talk',
+          topic: 'talk.generic',
+          source: 'memory',
+          line: devotion,
+          tags: ['church', 'devotion'],
+        }
+      : undefined;
     const result =
       emergencyResult ??
       driverConversation ??
       acknowledgment ??
       reunionResult ??
       gossipGreeting ??
+      testimony ??
       (channel === 'text'
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
@@ -15297,6 +15323,24 @@ export class SnakeGame implements QuestRuntime {
 
   private materializeActorsForRoom(room: RoomSnapshot): number {
     this.actorMaterializationDirtyRooms.delete(room.id);
+    const cult = this.world.churches.cult;
+    if (cult && !cult.members.length && cult.destination === room.id) {
+      const elias = this.actors.getActor(founders[0]);
+      const presence = elias?.presence;
+      if (
+        !presence ||
+        presence.roomId !== room.id ||
+        !presence.stationary ||
+        presence.position.y >= this.config.grid.rows - 3 ||
+        presence.position.y < 4 ||
+        this.construction.isCreatureSolid(room, presence.position.x, presence.position.y)
+      ) {
+        this.seatChurchActor(0, room, {
+          x: Math.floor(this.config.grid.cols / 2),
+          y: Math.floor(this.config.grid.rows / 2),
+        });
+      }
+    }
     const materializedBefore = this.actors
       .getActorsInRoom(room.id)
       .filter((actor) => actor.presence?.materialized).length;
@@ -16631,6 +16675,13 @@ export class SnakeGame implements QuestRuntime {
           atmosphere,
         );
       }
+      // The pre-invitation quest marker promises a specific room.
+      if (
+        actor?.id === founders[0] &&
+        this.world.churches.cult?.destination === room.id &&
+        !this.world.churches.cult.members.length
+      )
+        continue;
       if (actor?.flags.raidShelter === true) {
         body.wanderRadius = Math.max(body.wanderRadius, 4);
       }
@@ -17031,42 +17082,72 @@ export class SnakeGame implements QuestRuntime {
     const targets = new Map<string, ActorBrainSocialTarget[]>();
     const actorBodies = bodies
       .map((body) => ({
-        body,
+        position: { ...body.position },
         actor: body.actorId ? this.actors.getActor(body.actorId) : undefined,
       }))
-      .filter((entry): entry is { body: NpcBodyState; actor: Actor } => Boolean(entry.actor));
+      .filter((entry): entry is { position: Vector2Like; actor: Actor } => Boolean(entry.actor));
+    // Scatter into the nine possible listener buckets in registration order.
+    // Iterating buckets around a listener instead would change ties and seeded outcomes.
+    const buckets = new Map<number, typeof actorBodies>();
+    const stride = Math.ceil(this.config.grid.cols / 5) + 3;
+    const bucket = (p: Vector2Like) => Math.floor(p.y / 5) * stride + Math.floor(p.x / 5);
+    if (actorBodies.length >= 48) {
+      for (const candidate of actorBodies) {
+        const center = bucket(candidate.position);
+        for (let y = -1; y <= 1; y++)
+          for (let x = -1; x <= 1; x++) {
+            const key = center + y * stride + x;
+            const group = buckets.get(key);
+            if (group) group.push(candidate);
+            else buckets.set(key, [candidate]);
+          }
+      }
+    }
+    // These snapshots are read-only and identical for every unrelated listener.
+    const strangers = new Map<string, ActorBrainSocialTarget>();
     for (const entry of actorBodies) {
       // Select a story for the actual listener, but bound memory work to nearby
       // actors instead of scanning every memory for every actor in the room.
       const shareable = chooseShareableMemory(entry.actor);
-      const links = new Map<string, ActorSocialLink>();
+      const links = entry.actor.relationships.length
+        ? new Map<string, ActorSocialLink>()
+        : undefined;
       for (const link of entry.actor.relationships) {
-        if (!links.has(link.actorId)) links.set(link.actorId, link);
+        if (links && !links.has(link.actorId)) links.set(link.actorId, link);
       }
       const nearby: ActorBrainSocialTarget[] = [];
-      for (const candidate of actorBodies) {
+      for (const candidate of buckets.size
+        ? (buckets.get(bucket(entry.position)) ?? [])
+        : actorBodies) {
         // The brain cannot select anyone beyond five tiles. Avoid allocating
         // a target record for every distant resident in a busy town.
         if (
           candidate.actor.id === entry.actor.id ||
-          manhattanDistance(entry.body.position, candidate.body.position) > 5
+          manhattanDistance(entry.position, candidate.position) > 5
         )
           continue;
-        const link = links.get(candidate.actor.id);
+        const link = links?.get(candidate.actor.id);
         const memory = shareable
           ? chooseShareableMemory(entry.actor, (item) =>
               canShareMemoryWith(entry.actor, candidate.actor, item),
             )
           : undefined;
-        nearby.push({
+        const shared = !link && !memory ? strangers.get(candidate.actor.id) : undefined;
+        if (shared) {
+          nearby.push(shared);
+          continue;
+        }
+        const target: ActorBrainSocialTarget = {
           actorId: candidate.actor.id,
-          position: { ...candidate.body.position },
+          position: candidate.position,
           relationship: link?.relationship ?? 'unknown',
           strength: link?.strength ?? 0,
           hasRumorOpportunity: Boolean(memory),
           memoryToShare: memory,
           knownToPlayer: link?.knownToPlayer,
-        });
+        };
+        if (!link && !memory) strangers.set(candidate.actor.id, target);
+        nearby.push(target);
       }
       targets.set(entry.actor.id, nearby);
     }
@@ -19172,9 +19253,6 @@ export class SnakeGame implements QuestRuntime {
 
   private canStartCasualActorConversation(roomId: string, a: Actor, b: Actor): boolean {
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    if (!this.canActorCasuallySocialize(a) || !this.canActorCasuallySocialize(b)) {
-      return false;
-    }
     if (this.getActorConversationRuntime(a) || this.getActorConversationRuntime(b)) {
       return false;
     }
@@ -19185,6 +19263,8 @@ export class SnakeGame implements QuestRuntime {
     return (
       !coolingDown(a) &&
       !coolingDown(b) &&
+      this.canActorCasuallySocialize(a) &&
+      this.canActorCasuallySocialize(b) &&
       !this.isConversationTooClose(roomId, a.presence?.position)
     );
   }
@@ -19198,11 +19278,6 @@ export class SnakeGame implements QuestRuntime {
       actor.flags.ambientKind === 'camp' ||
       actor.flags.raidShelter ||
       actor.flags.raidDefender
-    )
-      return false;
-    if (
-      actor.presence?.roomId &&
-      this.emergencyLineForActor(actor, this.world.getRoom(actor.presence.roomId))
     )
       return false;
     if (
@@ -19231,6 +19306,11 @@ export class SnakeGame implements QuestRuntime {
     ) {
       return false;
     }
+    if (
+      actor.presence?.roomId &&
+      this.emergencyLineForActor(actor, this.world.getRoom(actor.presence.roomId))
+    )
+      return false;
     return actor.activity?.kind !== 'sheltering';
   }
 
@@ -19601,16 +19681,27 @@ export class SnakeGame implements QuestRuntime {
         actorPosition.y < area.top + area.height,
       );
     const recent = this.getFlag<string[]>('actors.ambientRecentLines') ?? [];
-    const bark = selectActorRadiantBark(actor, {
-      roomNumber: this.getRoomsVisitedCount(),
-      atmosphere,
-      settlement,
-      villageArchetype: villageArchetypeAt(room.village, actorPosition),
-      recentLines: recent,
-      civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
-      nowMs,
-      random: this._rng,
-    });
+    const devotion =
+      !actorIsHostileToPlayer(actor, this.localPlayerId) &&
+      churchLine(this.world.churches.cult, actor.id, 'bark', this.getRoomsVisitedCount());
+    const bark = devotion
+      ? {
+          text: devotion,
+          baseText: devotion,
+          category: 'ambient' as const,
+          createdAtMs: nowMs,
+          expiresAtMs: nowMs + 3500,
+        }
+      : selectActorRadiantBark(actor, {
+          roomNumber: this.getRoomsVisitedCount(),
+          atmosphere,
+          settlement,
+          villageArchetype: villageArchetypeAt(room.village, actorPosition),
+          recentLines: recent,
+          civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
+          nowMs,
+          random: this._rng,
+        });
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
       speech: bark ?? current.speech,
@@ -29424,12 +29515,21 @@ export class SnakeGame implements QuestRuntime {
         }),
       );
     else this.actors.registry.update(id, (a) => ({ ...a, homeRoomId: room.id }));
-    const position = this.resolveActorMaterializationPosition(room, desired);
+    // Relocate the live body as well as the registry entry, before a tick
+    // in the former room can copy stale coordinates back onto the actor.
+    this.removeNpcBody(id);
+    const waiting = index === 0 && room.id === this.world.churches.cult?.destination;
+    const position =
+      (waiting && disciplePosition(room, (p) => this.isWalkableUnoccupiedActorTile(room, p))) ||
+      this.resolveActorMaterializationPosition(room, desired);
     this.actors.setPresence(
       id,
       createActorPresence({ roomId: room.id, position, stationary: true, wanderRadius: 0 }),
       'church',
     );
+    const seated = this.actors.getActor(id);
+    if (seated)
+      this.ensureNpcBody(this.createActorBodyProfile(seated, room.id), position, true, room.id);
     this.actorMaterializationDirtyRooms.add(room.id);
   }
   churchAction(input: string): { ok: boolean; message?: string; sermon?: Sermon } {
@@ -30817,6 +30917,24 @@ export class SnakeGame implements QuestRuntime {
           text: emergency,
           priority: 200,
           tags: ['combat', 'reaction'],
+          portraitId: actor.portraitId,
+        };
+      const devotion =
+        !actorIsHostileToPlayer(actor, this.localPlayerId) &&
+        churchLine(
+          this.churchState().cult,
+          actor.id,
+          'bark',
+          this.getRoomsVisitedCount() +
+            Number(this.getFlag('actor.conversation.total.' + actor.id + '.talk') ?? 0),
+        );
+      if (devotion)
+        return {
+          id: 'church-greeting',
+          text: devotion,
+          priority: 80,
+          roles: [role],
+          tags: ['church'],
           portraitId: actor.portraitId,
         };
       const line = selectActorVoiceLine({

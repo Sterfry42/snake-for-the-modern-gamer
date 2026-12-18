@@ -33,7 +33,7 @@ import { isInteractionCommand } from './ClientCommand.js';
 import { isSceneActionCommand, type PlayerInteraction } from './SceneActionCommand.js';
 import { executeSceneGameplayAction } from './SceneGameplayActions.js';
 import { AuthoritativeProgression } from './AuthoritativeProgression.js';
-import { isManualMovementArea } from '../world/manualMovementPolicy.js';
+import { inChurch, isManualMovementArea } from '../world/manualMovementPolicy.js';
 import { AuthoritativeVehicles } from './AuthoritativeVehicles.js';
 import { AuthoritativeArchaeology } from './AuthoritativeArchaeology.js';
 import { AuthoritativeMinigames } from './AuthoritativeMinigames.js';
@@ -1212,7 +1212,10 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
             return { ok: false, reason: 'Close the current menu before moving.' };
           if (command.direction) {
             this.game.handleCommand({
-              type: resume ? 'forceDirection' : 'setDirection',
+              type:
+                resume || inChurch(this.game.getCurrentRoom(), head, this.game.config.grid)
+                  ? 'forceDirection'
+                  : 'setDirection',
               playerId: command.playerId,
               direction: command.direction,
             });

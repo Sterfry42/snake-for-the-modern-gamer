@@ -22,6 +22,8 @@ import {
   createActorFromAnimal,
   createActorFromEnemy,
   createActorFromRelationship,
+  actorIdForTownResident,
+  scheduleForTownResidentRole,
   createActorFromTownResident,
   createActorFromWanderer,
 } from './actorFactory.js';
@@ -347,12 +349,16 @@ export class ActorRegistry {
   }
 
   ensureTownResidentActor(args: EnsureTownResidentActorArgs): Actor {
-    const incoming = createActorFromTownResident(args);
-    const existing = this.actors.get(incoming.id);
-    if (!existing) {
-      return this.upsert(incoming);
-    }
-    if (existing.schedule && incoming.schedule) {
+    const id = args.actorId ?? actorIdForTownResident(args.townId, args.residentId, args.role);
+    const existing = this.actors.get(id);
+    if (!existing) return this.upsert(createActorFromTownResident(args));
+    // A visit can refresh duties but never rerolls an existing resident's identity.
+    const incoming = {
+      homeRoomId: args.homeRoomId,
+      workRoomId: args.workRoomId,
+      schedule: scheduleForTownResidentRole(args.role, args),
+    };
+    if (existing.schedule) {
       const mergedSchedule = {
         ...existing.schedule,
         homeRoomId: incoming.schedule.homeRoomId ?? existing.schedule.homeRoomId,
@@ -388,8 +394,7 @@ export class ActorRegistry {
           })) ?? existing
         );
       }
-    }
-    if (!existing.schedule && incoming.schedule) {
+    } else {
       return (
         this.update(existing.id, (actor) => ({
           ...actor,

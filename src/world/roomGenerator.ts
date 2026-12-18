@@ -615,7 +615,12 @@ export class RoomGenerator implements RoomGenerationOperations {
     }
     if (
       (this.worldGenerationIdentity.terrainVersion ?? 0) >= 4 &&
-      tryPlaceWorldRuin(context, this.worldGenerationIdentity.seed)
+      tryPlaceWorldRuin(
+        context,
+        this.worldGenerationIdentity.seed,
+        undefined,
+        this.worldGenerationIdentity.terrainVersion,
+      )
     )
       return;
     const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);

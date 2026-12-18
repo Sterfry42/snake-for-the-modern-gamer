@@ -15,6 +15,7 @@ import {
 } from './protection.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isSolidTile } from '../world/tiles.js';
+import { inChurch } from '../world/manualMovementPolicy.js';
 import { getSafeZoneRules } from '../world/safeZones.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
@@ -344,6 +345,7 @@ export class SnakeState {
     }
 
     const currentRoom = deps.getRoom(this.roomId);
+    const walkingChurch = inChurch(currentRoom, currentHeadBeforeMove, this.grid);
     const safeZoneRules = this.getSafeZoneRules(currentRoom, currentHeadBeforeMove);
 
     // If we're in a safe zone, gently steer away from walls instead of dying
@@ -513,6 +515,8 @@ export class SnakeState {
     const invulnTicks = Math.max(protection.invulnerabilityTicks, protection.phaseTicks);
     const wallInvulnerable = canPhaseThroughWalls(this.flags, safeZoneRules?.phaseThroughWalls);
     if (deps.isSolidCell?.(finalizedRoom, finalLocalHeadX, finalLocalHeadY) ?? isSolidTile(tile)) {
+      if (walkingChurch && !wallInvulnerable && !this.flags['equipment.wallSmiteEnabled'])
+        return { status: 'alive', traversal: 'blocked' };
       if (wallInvulnerable) {
         // Invulnerability lets us phase through the wall.
       } else if (this.flags['equipment.wallSmiteEnabled']) {
@@ -581,7 +585,7 @@ export class SnakeState {
     const selfCollisionIndex =
       verticalRoomChanged || portalTransition
         ? -1
-        : deps.skipSelfCollision
+        : deps.skipSelfCollision || walkingChurch
           ? -1
           : bodyForSelfCollision.findIndex(
               (segment) => segment.x === head.x && segment.y === head.y,
@@ -673,7 +677,13 @@ export class SnakeState {
       delete this.flags['internal.lastRemovedTail'];
     }
 
-    if (verticalRoomChanged || portalTransition) {
+    // Retire the incoming trail at the boundary. Otherwise the first automatic
+    // tick after backing out can collide with the tail still outside the gate.
+    if (
+      verticalRoomChanged ||
+      portalTransition ||
+      (walkingChurch && !inChurch(currentRoom, head, this.grid))
+    ) {
       this.body = this.body.map(() => ({ x: head.x, y: head.y }));
       delete this.flags['internal.lastRemovedTail'];
     }
