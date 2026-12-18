@@ -32,6 +32,73 @@ describe('Actor simulation lifecycle', () => {
     expect(game.getActorSystem().getTickCount()).toBe(0);
   });
 
+  it('interrupts a stationary civilian cooldown immediately when a hostile actor approaches', () => {
+    const game = createGame();
+    const registry = game.getActorSystem().registry;
+    const room = game.getCurrentRoom();
+    let lane: { x: number; y: number } | undefined;
+    for (let y = 2; y < room.layout.length - 2 && !lane; y++) {
+      for (let x = 2; x + 5 < room.layout[y]!.length - 2; x++) {
+        if (
+          room.layout[y]!.slice(x, x + 6) === '......' &&
+          !game.getSnakeBody().some((cell) => cell.y === y && cell.x >= x && cell.x < x + 6)
+        ) {
+          lane = { x, y };
+          break;
+        }
+      }
+    }
+    if (!lane) throw new Error('Expected a clear civilian flight lane');
+    const civilian = registry.ensureTownResidentActor({
+      residentId: 'flight-civilian',
+      name: 'Fisher',
+      role: 'fisher',
+      townId: 'flight-town',
+      currentRoomId: room.id,
+    });
+    const bandit = registry.ensureTownResidentActor({
+      residentId: 'flight-bandit',
+      name: 'Attacker',
+      role: 'guard',
+      townId: 'flight-town',
+      currentRoomId: room.id,
+    });
+    const position = { x: lane.x + 3, y: lane.y };
+    registry.update(civilian.id, (actor) => ({
+      ...actor,
+      presence: createActorPresence({ roomId: room.id, position, stationary: true }),
+    }));
+    registry.update(bandit.id, (actor) => ({
+      ...actor,
+      role: 'bandit',
+      factionId: 'bandits',
+      hostility: 'hostile',
+      presence: createActorPresence({ roomId: room.id, position: lane! }),
+      goal: {
+        kind: 'attackActor',
+        priority: 90,
+        roomId: room.id,
+        targetActorId: civilian.id,
+        reason: 'faction-conflict',
+      },
+    }));
+    game['storeNpcBody']({
+      relationshipId: 'flight-civilian',
+      actorId: civilian.id,
+      roomId: room.id,
+      position,
+      anchor: position,
+      stationary: true,
+      wanderRadius: 0,
+      moveCooldown: 999,
+    });
+    game['tickNpcBodies'](room);
+    game['tickNpcBodies'](room);
+    const escaped = registry.get(civilian.id)?.presence?.position;
+    expect(escaped).toBeDefined();
+    expect(Math.abs(escaped!.x - lane.x) + Math.abs(escaped!.y - lane.y)).toBeGreaterThan(3);
+  });
+
   it('previews a sword attack without changing the actor or save state', () => {
     const game = createGame();
     const registry = game.getActorSystem().registry;
@@ -200,6 +267,87 @@ describe('Actor simulation lifecycle', () => {
     game.bulletClockStep();
     expect(registry.get(target.id)?.health?.current).toBe(2);
     expect(registry.get(target.id)?.playerHostility).toEqual(target.playerHostility);
+  });
+
+  it('publishes autonomous defeat events without changing player karma', () => {
+    const game = createGame();
+    const registry = game.getActorSystem().registry;
+    const roomId = game.getCurrentRoom().id;
+    const witness = registry.ensureTownResidentActor({
+      residentId: 'autonomous-witness',
+      name: 'Witness',
+      role: 'resident',
+      townId: 'eastmere',
+      currentRoomId: roomId,
+    });
+    const karma = game.getKarmaView();
+    const event = game.emitWorldEvent({
+      type: 'enemy-defeated',
+      roomId,
+      sourceActorId: 'actor:bandit',
+      targetActorIds: ['actor:guard'],
+      witnessActorIds: [witness.id],
+      severity: 42,
+      loudness: 20,
+      tags: ['combat', 'actor-vs-actor', 'faction'],
+      summary: 'A bandit defeated a guard.',
+    });
+    expect(game.getRecentWorldRumors().some((rumor) => rumor.eventId === event.id)).toBe(true);
+    expect(
+      registry
+        .get(witness.id)
+        ?.memory.some((memory) => memory.eventId === event.id && memory.source === 'witnessed'),
+    ).toBe(true);
+    expect(game.getKarmaView()).toEqual(karma);
+  });
+
+  it('relays a witnessed incident to new listeners without replacing its origin event', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    const registry = game.getActorSystem().registry;
+    const create = (name: string) =>
+      registry.ensureTownResidentActor({
+        residentId: name,
+        name,
+        role: 'resident',
+        townId: 'eastmere',
+        currentRoomId: room.id,
+      });
+    const witness = create('relay-witness');
+    const listener = create('relay-listener');
+    const third = create('relay-third');
+    const event = game.emitWorldEvent({
+      type: 'enemy-defeated',
+      roomId: room.id,
+      sourceActorId: 'actor:bandit',
+      targetActorIds: ['actor:guard'],
+      witnessActorIds: [witness.id],
+      severity: 42,
+      loudness: 20,
+      tags: ['combat', 'actor-vs-actor', 'faction'],
+      summary: 'A bandit defeated a guard.',
+    });
+    const source = registry.get(witness.id)!;
+    const memory = source.memory.find((entry) => entry.eventId === event.id)!;
+    game['shareActorGossip'](room, source, listener.id, memory);
+    const heard = registry.get(listener.id)!;
+    const relay = heard.memory.find(
+      (entry) => entry.eventId === event.id && entry.source === 'heard',
+    );
+    expect(relay?.summary).toBe(memory.summary);
+    game['shareActorGossip'](room, heard, third.id, relay!);
+    expect(
+      registry
+        .get(third.id)
+        ?.memory.some((entry) => entry.eventId === event.id && entry.source === 'heard'),
+    ).toBe(true);
+    expect(
+      game['rumors'].getAll().find((rumor) => rumor.sourceEventId === event.id)?.knownByActorIds,
+    ).toEqual(expect.arrayContaining([witness.id, listener.id, third.id]));
+    game['shareActorGossip'](room, source, listener.id, memory);
+    expect(
+      registry.get(listener.id)?.memory.filter((entry) => entry.eventId === event.id),
+    ).toHaveLength(1);
   });
 
   it('previews Longshot aim without firing or spending a combat cooldown', () => {

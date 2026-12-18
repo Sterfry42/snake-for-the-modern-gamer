@@ -2,6 +2,7 @@ import type { Vector2Like } from '../core/math.js';
 import type { ControlActionId } from '../input/controlActions.js';
 
 export interface MobileControls {
+  setAccessory(action: import('../inventory/item.js').EquipmentModifiers['accessoryAction']): void;
   destroy(): void;
 }
 
@@ -229,6 +230,16 @@ export function createMobileControls(
     }),
   );
 
+  const accessoryButton = createButton({
+    className: 'mobile-controls__utility-button mobile-controls__utility-button--accessory',
+    label: 'Accessory',
+    ariaLabel: 'Activate equipped accessory',
+    onPress: createPressHandler(() => fireAction(options, 'accessory.activate')),
+    cleanupCallbacks,
+  });
+  accessoryButton.hidden = true;
+  centerPanel.appendChild(accessoryButton);
+
   const actionPanel = document.createElement('section');
   actionPanel.className = 'mobile-controls__action-panel';
   actionPanel.setAttribute('aria-label', 'Action controls');
@@ -255,6 +266,15 @@ export function createMobileControls(
   document.body.appendChild(container);
 
   return {
+    setAccessory: (action) => {
+      const hidden = !action || minecraftMode;
+      if (accessoryButton.hidden !== hidden) accessoryButton.hidden = hidden;
+      const label = action === 'snakephone' ? 'Phone' : action === 'gopro' ? 'GoPro' : 'Survey';
+      if (accessoryButton.textContent !== label) {
+        accessoryButton.textContent = label;
+        accessoryButton.setAttribute('aria-label', `Activate ${label}`);
+      }
+    },
     destroy: () => {
       for (const cleanup of cleanupCallbacks) cleanup();
       container.remove();

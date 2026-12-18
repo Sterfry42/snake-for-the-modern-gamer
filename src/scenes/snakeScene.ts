@@ -1,3 +1,5 @@
+import { copy, symbols, founding } from '../cult/church.js';
+import { seconds, statement, faces } from '../cult/sermon.js';
 import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
 import { PhoneOverlay } from '../phone/phoneOverlay.js';
 import { formatWantedStars } from '../world/regionalLaw.js';
@@ -637,6 +639,7 @@ type DatingSequence = {
   branchText?: string;
   branchId?: string;
   branchResults: Record<string, DatingBranchResult>;
+  terminalResult?: RelationshipEventResult;
 };
 
 const SNAKE_THEME_DEFINITIONS: readonly SnakeThemeDefinition[] = [
@@ -1738,7 +1741,9 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private loadDatingPortraitAssets(): Promise<void> {
-    const assets = DATING_PORTRAIT_ASSETS.filter((asset) => !this.textures.exists(asset.key));
+    const assets = DATING_PORTRAIT_ASSETS.filter(
+      (asset) => !asset.onDemand && !this.textures.exists(asset.key),
+    );
     if (assets.length === 0) return Promise.resolve();
 
     return new Promise((resolve) => {
@@ -2682,9 +2687,13 @@ export default class SnakeScene extends Phaser.Scene {
           'interact.confirm',
           'back.cancel',
           'menu.pause',
+          'accessory.activate',
         ];
         const action = actions.find((id) => isKeyboardEventForAction(event, id));
-        if (action && !(event.repeat && action === 'interact.confirm')) {
+        if (
+          action &&
+          !(event.repeat && ['interact.confirm', 'accessory.activate'].includes(action))
+        ) {
           this.routePhoneAction(action);
         }
         event.preventDefault();
@@ -2707,7 +2716,11 @@ export default class SnakeScene extends Phaser.Scene {
         });
         return;
       }
-      if (isKeyboardEventForAction(event, 'aim.fire') && !event.repeat && this.openPhone()) {
+      if (
+        isKeyboardEventForAction(event, 'accessory.activate') &&
+        !event.repeat &&
+        this.activateAccessory()
+      ) {
         event.preventDefault();
         return;
       }
@@ -3220,10 +3233,6 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleActiveToolClick(direction: Vector2Like, aim: Vector2Like): void {
-    if (this.snakeGame.getEquippedActiveTool() === 'snakephone') {
-      this.openPhone();
-      return;
-    }
     const aimLength = Math.hypot(aim.x, aim.y);
     const shotAim =
       Number.isFinite(aimLength) && aimLength > 0
@@ -3231,15 +3240,6 @@ export default class SnakeScene extends Phaser.Scene {
         : direction;
     if (this.sceneClient) {
       const tool = this.snakeGame.getEquippedActiveTool();
-      if (tool === 'gopro') {
-        this.showQuestHintPopup('GoPro recording is unavailable on this server.', '#ffd166');
-        return;
-      }
-      if (tool === 'binoculars') {
-        this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
-        this.isDirty = true;
-        return;
-      }
       const head = this.snakeGame.getSnakeBody()[0];
       const powerup = this.snakeGame.getFlag<{ kind: string; remaining: number }>('powerup.active');
       const gun =
@@ -3281,11 +3281,6 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const activeTool = this.snakeGame.getEquippedActiveTool();
-    if (activeTool === 'gopro') {
-      this.toggleGoProRecording();
-      this.isDirty = true;
-      return;
-    }
     if (activeTool === 'bomb-slingshot') {
       const result = this.snakeGame.throwBombToward(aim);
       if (!result.ok) {
@@ -3297,15 +3292,6 @@ export default class SnakeScene extends Phaser.Scene {
         }
         this.isDirty = true;
       }
-      return;
-    }
-    if (activeTool === 'binoculars') {
-      this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
-      this.showQuestHintPopup(
-        this.surveyViewportActive ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
-        '#9ad1ff',
-      );
-      this.isDirty = true;
       return;
     }
     if (this.snakeGame.firePlayerShot(direction, undefined, shotAim, aimLength / this.grid.cell)) {
@@ -3370,7 +3356,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.minecraftMode ||
           !parseCoordinateRoomId(this.snakeGame.getCurrentRoom().id))) ||
       (this.surveyViewportTool === 'binoculars' &&
-        this.snakeGame.getEquippedActiveTool() !== 'binoculars')
+        this.snakeGame.getEquippedAccessoryAction() !== 'binoculars')
     ) {
       this.surveyViewportTool = null;
       this.isDirty = true;
@@ -3470,6 +3456,43 @@ export default class SnakeScene extends Phaser.Scene {
     graphics.lineBetween(end.x, end.y - radius * 1.4, end.x, end.y + radius * 1.4);
   }
 
+  private activateAccessory(): boolean {
+    if (
+      !this.runtimeReady ||
+      this.isControllerUiContext() ||
+      this.isModalPopupVisible() ||
+      this.deathCutscene ||
+      this.remoteDeath ||
+      this.drivingCar ||
+      this.minecraftMode ||
+      this.snakeGame.getFarmTool() ||
+      this.snakeGame.getStructurePlacement()
+    )
+      return false;
+    switch (this.snakeGame.getEquippedAccessoryAction()) {
+      case 'snakephone':
+        return this.openPhone();
+      case 'gopro':
+        if (this.sceneClient) {
+          this.showQuestHintPopup('GoPro recording is unavailable on this server.', '#ffd166');
+        } else {
+          this.toggleGoProRecording();
+        }
+        this.isDirty = true;
+        return true;
+      case 'binoculars':
+        this.surveyViewportTool = this.surveyViewportTool === 'binoculars' ? null : 'binoculars';
+        this.showQuestHintPopup(
+          this.surveyViewportTool ? 'Binoculars: 3x3 survey active.' : 'Binoculars lowered.',
+          '#9ad1ff',
+        );
+        this.isDirty = true;
+        return true;
+      default:
+        return false;
+    }
+  }
+
   private openPhone(): boolean {
     if (
       this.paused ||
@@ -3479,7 +3502,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.isModalPopupVisible()
     )
       return false;
-    if (this.snakeGame.getEquippedActiveTool() !== 'snakephone') return false;
+    if (this.snakeGame.getEquippedAccessoryAction() !== 'snakephone') return false;
     this.ensurePhoneOverlay().show();
     return true;
   }
@@ -3532,6 +3555,10 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private routePhoneAction(action: ControlActionId): boolean {
+    if (action === 'accessory.activate') {
+      this.phone?.close();
+      return true;
+    }
     const commands: Partial<Record<ControlActionId, ControllerNavCommand>> = {
       'move.up': 'up',
       'move.down': 'down',
@@ -3944,7 +3971,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.routePhoneAction(actionId);
       return;
     }
-    if (actionId === 'aim.fire' && this.openPhone()) return;
+    if (actionId === 'accessory.activate') {
+      this.activateAccessory();
+      return;
+    }
 
     if (this.snakeGame.getFarmTool()) {
       if (actionId === 'interact.confirm') void this.performInteractAction();
@@ -4239,6 +4269,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMcDonaldsCashier()) return;
     if (this.tryInteractMcDonaldsToilet()) return;
     if (this.tryInteractSnakeCanesCashier()) return;
+    if (this.tryChurch()) return;
     if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
     if (this.tryInteractTownQuestBoard()) return;
@@ -5590,6 +5621,11 @@ export default class SnakeScene extends Phaser.Scene {
   private handleStepDeath(result: ReturnType<SnakeGame['actionStep']>): boolean {
     if (result.status !== 'dead') {
       return false;
+    }
+    // A lethal action can earn a final achievement before a revive or game over.
+    if (!this.sceneClient) {
+      for (const event of drainAchievementEvents(this.snakeGame))
+        this.recordAchievementEvent(event);
     }
     try {
       this.reportDeathDebug(result.deathReason);
@@ -12000,10 +12036,13 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.setFlag('equipment.gunEnabled', totals.gunEnabled ? true : undefined);
     this.setFlag('equipment.activeTool', totals.activeTool);
-    if (totals.activeTool !== 'binoculars' && this.surveyViewportTool === 'binoculars') {
+    if (
+      this.snakeGame.getEquippedAccessoryAction() !== 'binoculars' &&
+      this.surveyViewportTool === 'binoculars'
+    ) {
       this.surveyViewportTool = null;
     }
-    if (totals.activeTool !== 'gopro') {
+    if (this.snakeGame.getEquippedAccessoryAction() !== 'gopro') {
       if (this.highlightMode === 'countdown') {
         this.cancelGoProCountdown();
       } else if (this.highlightMode === 'recording') {
@@ -12302,6 +12341,8 @@ export default class SnakeScene extends Phaser.Scene {
     );
     this.updateSimulation(delta);
     this.updateSurveyToolState();
+    const accessory = this.snakeGame.getEquippedAccessoryAction();
+    this.mobileControls?.setAccessory(accessory);
     this.updateAutomaticFire();
     this.updateThermalVignette(delta);
     if (this.snakeGame.getInventory().getItemCount('weapon-snakephone') > 0) {
@@ -12310,7 +12351,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.deathCutscene ||
         this.remoteDeath ||
         this.paused ||
-        this.snakeGame.getEquippedActiveTool() !== 'snakephone'
+        this.snakeGame.getEquippedAccessoryAction() !== 'snakephone'
       ) {
         phone.close();
       }
@@ -12642,8 +12683,17 @@ export default class SnakeScene extends Phaser.Scene {
       case 'save.quick':
         this.saveUI.save();
         return true;
-      case 'aim.fire':
-        return this.openPhone();
+      case 'accessory.activate':
+        return this.activateAccessory();
+      case 'aim.fire': {
+        if (this.isModalPopupVisible() || this.drivingCar || this.minecraftMode) return false;
+        const direction = this.snakeGame.getDirection();
+        this.handleActiveToolClick(direction, {
+          x: direction.x * this.grid.cell * 8,
+          y: direction.y * this.grid.cell * 8,
+        });
+        return true;
+      }
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
@@ -15401,6 +15451,11 @@ export default class SnakeScene extends Phaser.Scene {
     this.backgroundMods = { ...mods };
     this.setFlag('background.id', id);
     this.setFlag('background.mods', this.backgroundMods);
+    if (mods.startingEquipment && !this.getFlag('background.startingEquipmentGranted')) {
+      this.snakeGame.addItem(mods.startingEquipment, 1);
+      this.snakeGame.getInventory().equip(mods.startingEquipment);
+      this.setFlag('background.startingEquipmentGranted', true);
+    }
     this.applyEquipmentEffects();
     this.applyStartingMechanicFlags(mods.mechanicFlags);
     this.skillTree.getOverlay().announce(`Background: ${id}`, '#9ad1ff', 1800);
@@ -17480,6 +17535,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (digSite && this.distanceFromHeadToLocal(digSite.foreman) <= 2) {
       return { text: `Start excavation with ${digSite.foreman.name} (${interact})` };
     }
+    if (this.snakeGame.getNearbyChurch()) return { text: copy('pedestal') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
     if (alchemyStation) {
@@ -17840,6 +17896,118 @@ export default class SnakeScene extends Phaser.Scene {
       },
     );
     return true;
+  }
+
+  private tryChurch() {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
+    const view = this.snakeGame.getNearbyChurch();
+    if (!view) return false;
+    const { home } = view;
+    const leave = { id: 'leave', title: copy('leave'), description: '' };
+    const options: NormalizedChoiceOption[] = [];
+    if (home) {
+      options.push({
+        id: 'preach',
+        title: copy('preach'),
+        disabled: !view.canPreach,
+        description:
+          copy('status', { count: home.members.length, pop: home.popularity.toFixed(2) }) +
+          ' · ' +
+          (!home.members.length
+            ? copy('find', { room: home.destination })
+            : view.canPreach
+              ? copy('preachHint')
+              : copy('tomorrow')),
+      });
+    }
+    if (view.canFound)
+      options.push({ id: 'found', title: copy('found'), description: copy('foundHint') });
+    options.push({
+      id: 'pray',
+      title: copy('pray'),
+      description: view.canPray ? copy('prayer') : copy('tomorrow'),
+      disabled: !view.canPray,
+    });
+    if (view.canLoot)
+      options.push({ id: 'loot', title: copy('loot'), description: copy('lootHint') });
+    this.paused = true;
+    this.villageShopPopup.show(home?.name ?? copy('pedestal'), [...options, leave], (id) => {
+      if (id !== 'found') {
+        void this.submitChurch(id);
+        return;
+      }
+      const name = window.prompt(copy('name'));
+      if (name === null) {
+        this.resumeGameplayAfterModal();
+        return;
+      }
+      const choice = founding('found:sun:' + name);
+      if (!choice) {
+        this.showQuestHintPopup(copy('invalid'), '#ffcf70');
+        this.resumeGameplayAfterModal();
+        return;
+      }
+      this.villageShopPopup.show(
+        copy('symbol'),
+        [
+          ...symbols.map((s, i) => ({
+            id: 'found:' + s + ':' + choice.name,
+            title: ['☀', '◉', '◎', '☾', '♨', '★'][i] + '  ' + copy(s),
+            description: copy('confirm', { name: choice.name }),
+          })),
+          leave,
+        ],
+        (key) => void this.submitChurch(key),
+      );
+    });
+    return true;
+  }
+
+  private async submitChurch(optionId: string) {
+    let continuing = false;
+    try {
+      if (optionId === 'leave') return;
+      this.paused = true;
+      const result = await this.gameConnection.send({
+        type: 'worldInteraction',
+        action: 'church',
+        optionId,
+        playerId: this.snakeGame.getLocalPlayerId(),
+      });
+      this.isDirty = true;
+      const s = result.sermon;
+      if (s) {
+        const { opening, choices } = statement(s);
+        const status = copy('crowd', { count: s.attendance, vibe: s.vibe, chain: s.chain });
+        const title = s.turn + 1 + '/10  ' + faces(s.vibe);
+        this.villageShopPopup.show(
+          title,
+          [
+            {
+              id: 'crowd',
+              title: status,
+              description: copy(s.reaction) + '\n' + opening,
+              disabled: true,
+            },
+            ...choices.map((c) => ({
+              id: 'say:' + s.turn + ':' + c.id,
+              title: c.text,
+              description: '',
+            })),
+            { id: 'leave', title: copy('pause'), description: copy('forfeit') },
+          ],
+          (key) => void this.submitChurch(key),
+        );
+        this.villageShopPopup.countDown(title, seconds(s), 'say:' + s.turn + ':4');
+        continuing = true;
+      } else
+        this.showQuestHintPopup(
+          result.message ?? result.reason ?? copy('unavailable'),
+          result.ok ? '#ffd166' : '#ff6b6b',
+        );
+    } finally {
+      if (!continuing) this.resumeGameplayAfterModal();
+    }
   }
 
   private tryInteractArcaneShrine(): boolean {
@@ -23884,6 +24052,31 @@ export default class SnakeScene extends Phaser.Scene {
       this.actorInteractionTitle(profile),
       this.actorInteractionOptions(profile, canPickpocket),
       async (id) => {
+        if (id === 'cult-invite' && profile.actorId) {
+          const action = 'invite:' + profile.actorId;
+          if (this.snakeGame.getChurchInvite(profile.actorId) === 'disciple') {
+            this.showQuestDialogue(
+              profile.displayName,
+              [copy('story1'), copy('story2'), copy('story3')],
+              {
+                onClose: () => {
+                  this.questPopup.hide();
+                  this.villageShopPopup.show(
+                    copy('quest'),
+                    [
+                      { id: action, title: copy('welcome'), description: copy('invite') },
+                      { id: 'leave', title: copy('leave'), description: '' },
+                    ],
+                    (key) => void this.submitChurch(key),
+                  );
+                },
+              },
+              { closeLabel: copy('quest'), nextLabel: '…' },
+              this.speakerForRelationshipProfile(profile, profile.portraitId),
+            );
+          } else await this.submitChurch(action);
+          return;
+        }
         this.setChoicePopupVisible(false);
         const actorRole = profile.actorId
           ? this.snakeGame.getActorRole(profile.actorId)
@@ -24221,6 +24414,16 @@ export default class SnakeScene extends Phaser.Scene {
       actorRole === 'thief' ||
       /Guild\b/.test(profile.displayName);
     const options: Array<{ id: string; title: string; description: string }> = [];
+    const invitation = profile.actorId && this.snakeGame.getChurchInvite(profile.actorId);
+    if (invitation)
+      options.push({
+        id: 'cult-invite',
+        title: copy(invitation),
+        description:
+          invitation === 'disciple'
+            ? copy('description')
+            : copy('inviteHint', { name: this.snakeGame.getChurchName() }),
+      });
     if (actorRole === 'bartender') {
       options.push({
         id: 'buy-rumor',
@@ -24930,13 +25133,19 @@ export default class SnakeScene extends Phaser.Scene {
       run: 'Run',
     };
     const danger = new Set(['divorce', 'break-up', 'fight', 'run']);
-    const actions = this.snakeGame.getRelationshipActions(profile).map((id) => ({
-      id: id as DatingSceneAction,
-      label: labels[id] ?? id,
-      tone: danger.has(id) ? ('danger' as const) : undefined,
-      disabled: id === 'apologize' && !needsApology,
-      reason: id === 'apologize' && !needsApology ? 'no hurt' : undefined,
-    }));
+    const available = this.snakeGame.getRelationshipActions(profile);
+    const actions = available
+      .filter((id) => id !== 'talk' || !available.includes('flirt'))
+      .map((id) => ({
+        id: id as DatingSceneAction,
+        label:
+          id === 'talk' && (stage === 'dating' || stage === 'lover' || stage === 'married')
+            ? 'Flirt'
+            : (labels[id] ?? id),
+        tone: danger.has(id) ? ('danger' as const) : undefined,
+        disabled: id === 'apologize' && !needsApology,
+        reason: id === 'apologize' && !needsApology ? 'no hurt' : undefined,
+      }));
     return [...actions, { id: 'leave', label: 'Leave' }];
   }
 
@@ -25016,6 +25225,20 @@ export default class SnakeScene extends Phaser.Scene {
       this.showDatingScene(sequence.profile);
       return;
     }
+    if (sequence.kind === 'date' && String(action).startsWith('branch-')) {
+      if (this.actorIntentPending) return;
+      void this.datingIntent({ action: 'choose', branchId: action }).then((response) => {
+        if (this.activeDatingSequence !== sequence) return;
+        const event = response.actorOutcome?.sequence;
+        if (!event) return;
+        sequence.pages = event.pages;
+        sequence.branchResults = event.branchResults;
+        sequence.index = 0;
+        sequence.terminalResult = response.actorOutcome?.relationship;
+        this.renderDatingSequence();
+      });
+      return;
+    }
     if (String(action).startsWith('branch-')) {
       const result = sequence.branchResults[action];
       sequence.branchOutcome = result?.outcome;
@@ -25039,6 +25262,11 @@ export default class SnakeScene extends Phaser.Scene {
     if (!sequence) return;
     if (sequence.index >= sequence.pages.length) {
       this.activeDatingSequence = null;
+      if (sequence.kind === 'date') {
+        void this.showDatingScene(sequence.profile, sequence.terminalResult);
+        this.skillTree.getOverlay().refresh();
+        return;
+      }
       void this.datingIntent({ action: 'choose', branchId: sequence.branchId }).then((response) => {
         const result = response.actorOutcome?.relationship;
         if (result) void this.showDatingScene(sequence.profile, result);
@@ -25053,16 +25281,34 @@ export default class SnakeScene extends Phaser.Scene {
       state,
       line: page.line,
       lineIsNarration: page.lineIsNarration,
+      backdrop: page.backdrop,
+      dateTitle: page.dateTitle,
+      chemistry: page.chemistry,
       result: {
         ok: true,
         title: sequence.profile.displayName,
         message: page.result ?? '',
         color: '#ffbdfd',
         state,
+        outcome: page.juiceTier
+          ? {
+              tier: page.juiceTier,
+              mood:
+                page.juiceTier === 'loved' || page.juiceTier === 'liked'
+                  ? 'happy'
+                  : page.juiceTier === 'hated'
+                    ? 'angry'
+                    : page.juiceTier === 'disliked'
+                      ? 'sad'
+                      : 'neutral',
+            }
+          : undefined,
       },
       actions: page.actions ?? [
         { id: 'continue', label: 'Continue' },
-        { id: 'leave', label: 'Back', tone: 'quiet' },
+        ...(sequence.kind === 'date'
+          ? []
+          : [{ id: 'leave' as const, label: 'Back', tone: 'quiet' as const }]),
       ],
       onAction: (action) => this.handleDatingSceneAction(sequence.profile, action),
     });

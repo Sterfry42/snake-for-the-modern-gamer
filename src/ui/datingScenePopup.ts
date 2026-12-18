@@ -1,4 +1,6 @@
 import Phaser from 'phaser';
+import type { DateBackdrop } from '../relationships/dateSession.js';
+import { drawDateBackdrop } from './datingBackdrop.js';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { RuntimeSpriteFactory } from './runtimeSpriteFactory.js';
 import type {
@@ -9,6 +11,10 @@ import type {
 } from '../relationships/relationshipTypes.js';
 import {
   getDatingPortraitAsset,
+  heartscaleUrl,
+  portraitAside,
+  portraitReaction,
+  type DatingPortraitAsset,
   type DatingPortraitMood,
 } from '../relationships/datingPortraitManifest.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
@@ -51,6 +57,9 @@ interface DatingSceneOptions {
   result?: RelationshipEventResult;
   actions?: readonly DatingSceneButton[];
   lineIsNarration?: boolean;
+  backdrop?: DateBackdrop;
+  dateTitle?: string;
+  chemistry?: number;
   onAction(action: DatingSceneAction): void;
 }
 
@@ -58,7 +67,22 @@ export class DatingScenePopup {
   private readonly spriteFactory: RuntimeSpriteFactory;
   private readonly dlss5PortraitService: Dlss5PortraitService;
   private container?: Phaser.GameObjects.Container;
+  private backdropArt?: Phaser.GameObjects.Graphics;
+  private backdropKey = '';
   private portrait?: Phaser.GameObjects.Image;
+  private portraitTouch?: Phaser.GameObjects.Zone;
+  private aside?: Phaser.GameObjects.Text;
+  private currentAsset?: DatingPortraitAsset;
+  private currentMood: DatingPortraitMood = 'neutral';
+  private reactionTimer?: number;
+  private portraitRevision = 0;
+  private currentStage?: RelationshipState['stage'];
+  private asideCount = 0;
+  private blinkTimer?: Phaser.Time.TimerEvent;
+  private breathing?: Phaser.Tweens.Tween;
+  private readonly portraits = new Set<string>();
+  private closed = false;
+  private readonly loadingArt = new Map<string, Promise<boolean>>();
   private title?: Phaser.GameObjects.Text;
   private statText?: Phaser.GameObjects.Text;
   private lineText?: Phaser.GameObjects.Text;
@@ -86,18 +110,56 @@ export class DatingScenePopup {
     this.hoveredActionIndex = -1;
     const width = this.scene.scale.width;
     const height = this.scene.scale.height;
+    const key = options.backdrop ? `${options.backdrop}:${width}:${height}` : '';
+    if (this.backdropArt && key !== this.backdropKey) {
+      this.backdropKey = key;
+      this.backdropArt.clear();
+      if (options.backdrop) drawDateBackdrop(this.backdropArt, options.backdrop, width, height);
+    }
     const profile = options.profile;
     const state = options.state;
     const portraitSize = Math.min(512, Math.floor(Math.min(width * 0.62, height * 0.68)));
     const topHeight = Math.floor(height * 0.68);
     const mood = this.getPortraitMood(state, options.result);
+    this.resetReaction();
+    this.currentMood = mood;
+    this.currentStage = state?.stage;
+    this.asideCount = 0;
+    this.currentAsset = getDatingPortraitAsset(profile, mood) ?? undefined;
     this.setPortrait(profile, portraitSize, topHeight, mood);
+    const touchSize = portraitSize * 0.8;
+    this.portraitTouch?.setPosition(width / 2, topHeight / 2).setSize(touchSize, touchSize);
+    if (this.portraitTouch?.input) this.portraitTouch.input.hitArea.setSize(touchSize, touchSize);
+    this.aside?.setPosition(width / 2, height * 0.625).setWordWrapWidth(Math.max(120, width - 64));
 
-    this.title?.setText(profile.displayName);
+    const title = options.dateTitle
+      ? `${profile.displayName} · ${options.dateTitle}`
+      : profile.displayName;
+    this.title
+      ?.setText(title)
+      .setFontSize(Math.max(16, Math.min(30, Math.floor((width - 48) / (title.length * 0.57)))));
+
     this.statText?.setText(
-      state
-        ? `Stage ${state.stage}   Affection ${state.affection}   Trust ${state.trust}   Jealousy ${state.jealousy}   Resentment ${state.resentment}`
-        : 'Stage stranger   Affection 0   Trust 0   Jealousy 0   Resentment 0',
+      [
+        'Stage ' + (state?.stage ?? 'stranger'),
+        'Affection ' + (state?.affection ?? 0),
+        'Trust ' + (state?.trust ?? 0),
+        'Jealousy ' + (state?.jealousy ?? 0),
+        'Resentment ' + (state?.resentment ?? 0),
+        ...(options.chemistry === undefined
+          ? []
+          : [
+              options.chemistry >= 5
+                ? 'Date: Smitten'
+                : options.chemistry >= 2
+                  ? 'Date: Enjoying it'
+                  : options.chemistry <= -4
+                    ? 'Date: Furious'
+                    : options.chemistry < 0
+                      ? 'Date: Uncomfortable'
+                      : 'Date: Getting acquainted',
+            ]),
+      ].join(width >= 1650 ? '   ' : '\n'),
     );
     this.lineText?.setText(options.lineIsNarration ? options.line : `"${options.line}"`);
     const resultMessage = this.formatResultMessage(
@@ -113,6 +175,8 @@ export class DatingScenePopup {
   }
 
   hide(): void {
+    this.resetReaction();
+    this.currentAsset = undefined;
     this.container?.setVisible(false);
     this.activeDlss5PortraitRequestKey = null;
     this.onAction = undefined;
@@ -130,6 +194,10 @@ export class DatingScenePopup {
 
   handleControllerCommand(command: ControllerNavCommand): boolean {
     if (!this.isVisible()) return false;
+    if (command === 'primary') {
+      this.reactToPortrait();
+      return true;
+    }
     if (command === 'left' || command === 'up') {
       this.moveControllerSelection(-1);
       return true;
@@ -144,7 +212,12 @@ export class DatingScenePopup {
       return true;
     }
     if (command === 'cancel') {
-      const leave = this.currentActions.find((action) => action.id === 'leave' && !action.disabled);
+      const leave = this.currentActions.find(
+        (action) =>
+          (action.id === 'leave' ||
+            (action.id.startsWith('branch-date-') && action.id.endsWith('-leave'))) &&
+          !action.disabled,
+      );
       if (leave) this.pickAction(leave, 'controller');
       return true;
     }
@@ -153,6 +226,10 @@ export class DatingScenePopup {
 
   handleKeyboardEvent(event: KeyboardEvent): boolean {
     if (!this.isVisible()) return false;
+    if (event.key === 'p' || event.key === 'P') {
+      if (!event.repeat) this.reactToPortrait();
+      return true;
+    }
     this.keyboardFocus = true;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
       this.moveControllerSelection(-1);
@@ -191,6 +268,145 @@ export class DatingScenePopup {
     return message;
   }
 
+  private resetReaction(): void {
+    this.stopMotion();
+    this.portraitRevision++;
+    this.activeDlss5PortraitRequestKey = null;
+    if (this.reactionTimer !== undefined) window.clearTimeout(this.reactionTimer);
+    this.reactionTimer = undefined;
+    this.aside?.setVisible(false);
+    this.portrait?.setAngle(0);
+  }
+
+  private stopMotion(): void {
+    this.breathing?.stop();
+    this.breathing = undefined;
+    this.blinkTimer?.remove();
+    this.blinkTimer = undefined;
+  }
+
+  private startMotion(asset: DatingPortraitAsset): void {
+    const image = this.portrait;
+    const look = asset.look;
+    if (!image || !look || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const revision = this.portraitRevision;
+    this.breathing = this.scene.tweens.add({
+      targets: image,
+      y: image.y - 3,
+      scaleY: image.scaleY * 1.009,
+      duration: 2000,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+    const closedKey = asset.key + '-blink';
+    const schedule = () => {
+      this.blinkTimer = this.scene.time.delayedCall(4200, () => {
+        if (image.texture.key !== asset.key || this.reactionTimer !== undefined) {
+          schedule();
+          return;
+        }
+        void this.loadArt(asset, true).then((loaded) => {
+          if (this.portraitRevision !== revision || this.closed || !loaded) return;
+          if (image.texture.key !== asset.key || this.reactionTimer !== undefined) {
+            schedule();
+            return;
+          }
+          image.setTexture(closedKey);
+          this.blinkTimer = this.scene.time.delayedCall(120, () => {
+            if (image.texture.key === closedKey) image.setTexture(asset.key);
+            schedule();
+          });
+        });
+      });
+    };
+    schedule();
+  }
+
+  // Limit resident textures across a long run, including alternate expressions.
+  private rememberArt(key: string): void {
+    this.portraits.delete(key);
+    this.portraits.add(key);
+    if (this.portraits.size <= 18) return;
+    for (const old of this.portraits) {
+      if (old === this.currentAsset?.key || old === this.portrait?.texture.key || old === key)
+        continue;
+      this.portraits.delete(old);
+      if (this.scene.textures.exists(old)) this.scene.textures.remove(old);
+      break;
+    }
+  }
+
+  private loadArt(asset: DatingPortraitAsset, blink = false): Promise<boolean> {
+    const key = blink ? asset.key + '-blink' : asset.key;
+    if (this.scene.textures.exists(key)) {
+      if (asset.onDemand) this.rememberArt(key);
+      return Promise.resolve(true);
+    }
+    const pending = this.loadingArt.get(key);
+    if (pending) return pending;
+    const request = new Promise<boolean>((resolve) => {
+      const image = new Image();
+      image.onload = () => {
+        if (this.closed) {
+          resolve(false);
+          return;
+        }
+        const textures = this.scene.textures;
+        const ready = Boolean(textures && (textures.exists(key) || textures.addImage(key, image)));
+        if (ready && asset.onDemand) this.rememberArt(key);
+        resolve(ready);
+      };
+      image.onerror = () => resolve(false);
+      image.src =
+        blink && asset.look ? heartscaleUrl(asset.look, asset.mood ?? 'neutral', true) : asset.url;
+    }).finally(() => this.loadingArt.delete(key));
+    this.loadingArt.set(key, request);
+    return request;
+  }
+
+  private reactToPortrait(): void {
+    const asset = this.currentAsset;
+    const image = this.portrait;
+    if (!asset || !image || !this.isVisible() || this.reactionTimer !== undefined) return;
+    if (asset.onDemand && this.loadingArt.has(asset.key)) return;
+    const revision = this.portraitRevision;
+    if (image.texture.key === asset.key + '-blink') image.setTexture(asset.key);
+    const guarded =
+      this.currentMood === 'angry' ||
+      this.currentMood === 'sad' ||
+      ['hostile', 'vengeful', 'murderous', 'heartbroken', 'estranged'].includes(
+        this.currentStage ?? '',
+      );
+    this.aside
+      ?.setText(
+        portraitAside(asset, this.currentMood, this.currentStage, this.asideCount++ % 2 === 1),
+      )
+      .setVisible(true);
+    const reaction = portraitReaction(asset);
+    if (!guarded && image.texture.key === asset.key) {
+      if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) image.setAngle(-3);
+      void this.loadArt(reaction).then((loaded) => {
+        if (
+          loaded &&
+          revision === this.portraitRevision &&
+          this.reactionTimer !== undefined &&
+          image.texture.key === asset.key
+        )
+          image.setTexture(reaction.key);
+      });
+    }
+    this.reactionTimer = window.setTimeout(() => {
+      if (revision !== this.portraitRevision) return;
+      if (image.texture.key === reaction.key && this.scene.textures.exists(asset.key)) {
+        image.setTexture(asset.key);
+      }
+      this.reactionTimer = undefined;
+      this.aside?.setVisible(false);
+      image.setAngle(0);
+    }, 2600);
+  }
+
   private setPortrait(
     profile: RelationshipCandidateProfile,
     portraitSize: number,
@@ -198,7 +414,17 @@ export class DatingScenePopup {
     mood: DatingPortraitMood,
   ): void {
     const width = this.scene.scale.width;
-    const asset = getDatingPortraitAsset(profile, mood);
+    const asset = this.currentAsset;
+    if (asset?.onDemand && !this.scene.textures.exists(asset.key)) {
+      const revision = this.portraitRevision;
+      this.setGeneratedPortrait(profile, portraitSize, topHeight, mood);
+      void this.loadArt(asset).then((loaded) => {
+        if (loaded && revision === this.portraitRevision && this.isVisible()) {
+          this.setPortrait(profile, portraitSize, topHeight, mood);
+        }
+      });
+      return;
+    }
 
     if (asset && this.scene.textures.exists(asset.key)) {
       this.activeDlss5PortraitRequestKey = null;
@@ -206,10 +432,17 @@ export class DatingScenePopup {
         ?.setTexture(asset.key)
         .clearTint()
         .setAlpha(1)
-        .setDisplaySize(portraitSize, portraitSize)
-        .setPosition(width / 2, Math.max(18 + portraitSize / 2, topHeight / 2))
+        .setDisplaySize(
+          asset.look ? portraitSize * 0.72 : portraitSize,
+          asset.look ? portraitSize * 0.864 : portraitSize,
+        )
+        .setPosition(
+          width / 2,
+          asset.look ? topHeight * 0.5 : Math.max(18 + portraitSize / 2, topHeight / 2),
+        )
         .setVisible(true);
       this.applyPortraitMoodTreatment(mood, asset.mood === mood);
+      this.startMotion(asset);
       this.startDlss5PortraitLoad(profile, portraitSize, topHeight, mood);
       return;
     }
@@ -284,6 +517,7 @@ export class DatingScenePopup {
     mood: DatingPortraitMood,
   ): void {
     const width = this.scene.scale.width;
+    this.stopMotion();
     this.portrait
       ?.setTexture(textureKey)
       .clearTint()
@@ -338,10 +572,42 @@ export class DatingScenePopup {
     const background = this.scene.add
       .rectangle(0, 0, width, height, 0x130d1f, 0.96)
       .setOrigin(0, 0);
+    this.backdropArt = this.scene.add.graphics();
     const vignette = this.scene.add
       .rectangle(width / 2, height / 2, width - 28, height - 28, 0x000000, 0)
       .setStrokeStyle(3, 0xffbdfd, 0.62);
     this.portrait = this.scene.add.image(width / 2, height * 0.34, '').setOrigin(0.5);
+    const touch = this.scene.add.zone(0, 0, 1, 1).setInteractive({ useHandCursor: true });
+    touch.on('pointerdown', () => this.reactToPortrait());
+    this.portraitTouch = touch;
+    const hint = this.scene.add
+      .text(width - 28, height * 0.61, 'Tap portrait · P', {
+        fontFamily: 'monospace',
+        fontSize: '12px',
+        color: '#ffd1e9',
+        backgroundColor: '#291027',
+        padding: { x: 6, y: 4 },
+      })
+      .setOrigin(1, 1);
+    hint.setInteractive({ useHandCursor: true }).on('pointerdown', () => this.reactToPortrait());
+    this.aside = this.scene.add
+      .text(0, 0, '', {
+        fontFamily: 'Georgia, serif',
+        fontSize: '17px',
+        color: '#fff3f8',
+        backgroundColor: '#381732',
+        padding: { x: 12, y: 7 },
+        align: 'center',
+      })
+      .setOrigin(0.5, 1)
+      .setVisible(false);
+    this.scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.closed = true;
+      this.stopMotion();
+      this.portraitRevision++;
+      this.activeDlss5PortraitRequestKey = null;
+      if (this.reactionTimer !== undefined) window.clearTimeout(this.reactionTimer);
+    });
     this.title = this.scene.add
       .text(24, 18, '', {
         fontFamily: "Georgia, 'Times New Roman', serif",
@@ -392,8 +658,12 @@ export class DatingScenePopup {
     this.container = this.scene.add
       .container(0, 0, [
         background,
+        this.backdropArt,
         vignette,
         this.portrait,
+        touch,
+        hint,
+        this.aside,
         dialoguePanel,
         this.title,
         this.statText,
@@ -437,7 +707,11 @@ export class DatingScenePopup {
     this.actionButtons.forEach((button) => button.destroy());
     this.actionTexts = [];
     this.actionButtons = [];
-    const columns = Math.min(5, Math.max(1, actions.length));
+    const columns = Math.min(
+      5,
+      Math.max(1, actions.length),
+      Math.max(1, Math.floor((width - 40) / 116)),
+    );
     const rows = Math.ceil(actions.length / columns);
     const gap = 8;
     const buttonHeight = 42;
@@ -468,6 +742,7 @@ export class DatingScenePopup {
             fontSize: disabled || actions.length > 8 ? '11px' : '14px',
             color: disabled ? '#7b7b86' : quiet ? '#9ad1ff' : danger ? '#ffc0b8' : '#ffe6f4',
             fixedWidth: buttonWidth - 12,
+            wordWrap: { width: buttonWidth - 12 },
             align: 'center',
           },
         )

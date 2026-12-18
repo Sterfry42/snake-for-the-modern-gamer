@@ -3,7 +3,7 @@ import { createBaseActor } from '../actorFactory.js';
 import { getActorActivityProp, getActorSleepMarker } from '../actorActivityProps.js';
 import { selectActorEnvironmentReaction, selectActorRadiantBark } from '../actorEnvironment.js';
 import { findActorGridPath } from '../actorNavigation.js';
-import { decideActorBrain } from '../actorBrains.js';
+import { chooseShareableMemory, decideActorBrain } from '../actorBrains.js';
 import {
   ActorOccupancyResolver,
   actorsAreAdjacent,
@@ -121,6 +121,36 @@ describe('actor presence simulation', () => {
       reason: 'faction-conflict',
       source: 'faction',
     });
+  });
+
+  it('requires bandits to acquire a nearby target before interrupting travel', () => {
+    const bandit = actor('actor:bandit-aware', 'bandits');
+    bandit.role = 'bandit';
+    bandit.presence = createActorPresence({ roomId: '0,0,0', position: { x: 2, y: 2 } });
+    const fisher = actor('actor:fisher-aware', 'hearthbound-remnant');
+    fisher.role = 'fisher';
+    fisher.presence = createActorPresence({ roomId: '0,0,0', position: { x: 7, y: 2 } });
+    expect(findFactionConflictGoals([bandit, fisher], () => false)).toEqual([]);
+    expect(findFactionConflictGoals([bandit, fisher], () => true)[0]?.goal.targetActorId).toBe(
+      fisher.id,
+    );
+    fisher.presence.position = { x: 20, y: 2 };
+    expect(findFactionConflictGoals([bandit, fisher], () => true)).toEqual([]);
+  });
+
+  it('allows eyewitnesses to gossip about autonomous faction violence', () => {
+    const witness = actor('actor:witness', 'hearthbound-remnant');
+    witness.memory = [
+      {
+        id: 'memory:autonomous-defeat',
+        type: 'enemy-defeated',
+        summary: 'A bandit defeated a guard.',
+        source: 'witnessed',
+        intensity: 42,
+        tags: ['combat', 'actor-vs-actor', 'faction'],
+      },
+    ];
+    expect(chooseShareableMemory(witness)?.id).toBe('memory:autonomous-defeat');
   });
 
   it('keeps ActorRegistry room lookups indexed as actors move and disappear', () => {
@@ -364,6 +394,22 @@ describe('actor presence simulation', () => {
     const route = findActorGridPath({ start, goals: [{ x: 2, y: 2 }], canStandAt });
     expect(route?.directions).toHaveLength(4);
     expect(checked.has('1,1')).toBe(true);
+  });
+
+  it('finds a distant room goal within the ordinary search budget', () => {
+    const route = findActorGridPath({
+      start: { x: 1, y: 1 },
+      goals: [{ x: 30, y: 20 }],
+      canStandAt: ({ x, y }) => x >= 0 && y >= 0 && x < 32 && y < 24,
+    });
+    expect(route?.directions).toHaveLength(48);
+  });
+
+  it('does not show ranged combat solely because a bandit is hostile to the player', () => {
+    const bandit = actor('actor:bandit-idle', 'bandits');
+    bandit.hostility = 'hostile';
+    bandit.goal = { kind: 'wander', priority: 10, roomId: '0,0,0' };
+    expect(inferActorActivity({ actor: bandit }).kind).toBe('idle');
   });
 
   it('finds a reusable grid path around blocking tiles', () => {

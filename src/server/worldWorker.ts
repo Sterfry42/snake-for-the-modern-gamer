@@ -17,6 +17,7 @@ port.on('message', ({ id, job }: { id: number; job: WorldJob }) => {
       const path = findActorGridPath({
         start: job.start,
         goals: [job.goal],
+        maxNodes: cols * rows + 1,
         canStandAt: ({ x, y }) =>
           x >= 0 && y >= 0 && x < cols && y < rows && walkable[y * cols + x] === 1,
       });

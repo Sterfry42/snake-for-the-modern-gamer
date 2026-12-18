@@ -196,6 +196,20 @@ export function createBaseActor(args: {
     humanoid &&
     args.health?.state !== 'dead' &&
     stableStringHashPositive(`${args.id}:travel-potion`) % 4 === 0;
+  const phoneChance =
+    args.role === 'bandit'
+      ? /leader|captain|chief/i.test(args.displayName)
+        ? 20
+        : 5
+      : args.role === 'equipmentMerchant' ||
+          args.role === 'scribe' ||
+          args.role === 'blackMarketMerchant'
+        ? 20
+        : 0;
+  const carryPhone =
+    humanoid &&
+    args.health?.state !== 'dead' &&
+    stableStringHashPositive(`${args.id}:carried-phone`) % 100 < phoneChance;
   return {
     id: args.id,
     kind: args.kind,
@@ -217,7 +231,14 @@ export function createBaseActor(args: {
     opinions: {},
     relationships: [],
     memory: [],
-    ...(carryPotion ? { inventory: { 'healing-potion': 1 } } : {}),
+    ...(carryPotion || carryPhone
+      ? {
+          inventory: {
+            ...(carryPotion ? { 'healing-potion': 1 } : {}),
+            ...(carryPhone ? { 'weapon-snakephone': 1 } : {}),
+          },
+        }
+      : {}),
     health: args.health,
     combat: args.combat,
     hostility: args.hostility,

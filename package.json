@@ -9,6 +9,7 @@
   },
   "scripts": {
     "server": "tsx server/main.ts",
+    "simulate": "tsx scripts/simulate-living-world.ts",
     "dev": "vite",
     "test:world-generation": "vitest run src/world/__tests__/worldGenerationFairness.test.ts",
     "build:apworld": "node scripts/buildApworldPackage.mjs",

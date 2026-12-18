@@ -119,20 +119,20 @@ export const ITEMS: readonly Item[] = [
     id: 'weapon-snakephone',
     name: 'SnakePhone',
     description:
-      'Equip in the weapon slot and use your active tool to check the weather or shop from anywhere.',
+      'Equip in the accessory slot and use Activate Accessory to check the weather or shop from anywhere.',
     kind: 'equipment',
-    slot: 'weapon',
-    modifiers: { activeTool: 'snakephone' },
+    slot: 'accessory',
+    modifiers: { accessoryAction: 'snakephone' },
   },
   {
     id: 'weapon-gopro',
     name: 'GoPro',
     description:
-      'Equip it in the weapon slot, click for a live countdown, then record six seconds worth posting.',
+      'Equip in the accessory slot and use Activate Accessory for a live countdown, then record six seconds worth posting.',
     kind: 'equipment',
-    slot: 'weapon',
+    slot: 'accessory',
     modifiers: {
-      activeTool: 'gopro',
+      accessoryAction: 'gopro',
     },
   },
   {
@@ -150,11 +150,11 @@ export const ITEMS: readonly Item[] = [
     id: 'weapon-binoculars',
     name: 'Binoculars',
     description:
-      'Equip them in the weapon slot and click to survey a full 3x3 room block. The wise old snake says the edges still know the rules.',
+      'Equip in the accessory slot and use Activate Accessory to survey a full 3x3 room block. The wise old snake says the edges still know the rules.',
     kind: 'equipment',
-    slot: 'weapon',
+    slot: 'accessory',
     modifiers: {
-      activeTool: 'binoculars',
+      accessoryAction: 'binoculars',
     },
   },
   {

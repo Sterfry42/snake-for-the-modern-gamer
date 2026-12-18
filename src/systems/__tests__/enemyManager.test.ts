@@ -21,6 +21,27 @@ function makeRoom(biomeId: BiomeId = 'verdigris-basin'): RoomSnapshot {
 }
 
 describe('EnemyManager', () => {
+  it('spawns a complete wild snake without overlapping room-local player tiles', () => {
+    const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
+    const room = { ...makeRoom(), id: '1,0,0', apple: { x: 2, y: 2 } } as RoomSnapshot;
+    const occupied = [{ x: defaultGameConfig.grid.cols + 3, y: 2 }];
+    manager.ensureRoamingSnakes(
+      room.id,
+      room,
+      occupied,
+      { spawnChance: 1, minBodyLength: 3, maxBodyLength: 3, maxPerRoom: 1, moveCooldown: 1 },
+      () => 0.5,
+    );
+    const snakes = manager.getRoamingSnakes();
+    expect(snakes).toHaveLength(1);
+    const snake = snakes[0]!;
+    expect(snake.body).toHaveLength(3);
+    expect(snake.actorId).toBe(`enemy:${room.id}:${snake.id}`);
+    expect(snake.body).not.toContainEqual({ x: 2, y: 2 });
+    expect(snake.body).not.toContainEqual({ x: 3, y: 2 });
+    expect(snake.currentHearts).toBe(1);
+  });
+
   it('telegraphs a wizard Firebolt and commits to its original lane', () => {
     const manager = new EnemyManager(defaultGameConfig.grid, () => 0.5);
     const room = makeRoom();

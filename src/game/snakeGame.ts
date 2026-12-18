@@ -1,3 +1,18 @@
+import { recordLivingEvent } from '../achievements/livingWorld.js';
+import { createBaseActor } from '../actors/actorFactory.js';
+import {
+  copy,
+  questId,
+  founders,
+  emptyChurches,
+  destination,
+  founding,
+  validChurchAction,
+  restoreChurch,
+  altar,
+  type Churches,
+} from '../cult/church.js';
+import { beginSermon, seconds, speak, growth, type Sermon } from '../cult/sermon.js';
 import {
   frontierFollowerOrders,
   frontierTravelGroups,
@@ -245,9 +260,9 @@ import {
 } from '../quests/definitions/worldWorkQuests.js';
 import {
   BOUNTY_QUEST_IDS,
+  hasAmbientVillageQuest,
+  isGenericQuestOffer,
   PROFESSION_QUESTS,
-  PROFESSION_QUEST_IDS,
-  CONTEXT_ONLY_QUEST_IDS,
   isQuestInCirculation,
 } from '../quests/questOfferPolicy.js';
 import type { QuestRegistry } from '../quests/questRegistry.js';
@@ -592,7 +607,7 @@ import {
   isBanditAggressor,
 } from '../actors/actorSpeech.js';
 import { actorViolenceReaction, isPlayerViolenceEvent } from '../actors/actorViolenceReaction.js';
-import { actorPrimaryFaction } from '../factions/factionRelations.js';
+import { actorPrimaryFaction, relationBetweenFactions } from '../factions/factionRelations.js';
 import {
   createRoadDriver,
   roadDriverConversation,
@@ -829,6 +844,7 @@ interface NpcBodyState {
   wanderRadius: number;
   moveCooldown: number;
   stationary: boolean;
+  recentDanger?: { roomId: string; positions: Vector2Like[]; expiresAtMs: number };
 }
 
 interface RoomNpcBodyCandidate {
@@ -868,6 +884,7 @@ export interface FootballInstance {
 }
 
 export interface BombInstance {
+  ignitedBySpell?: boolean;
   id: string;
   roomId: string;
   position: Vector2Like;
@@ -1820,6 +1837,7 @@ export class SnakeGame implements QuestRuntime {
     this.construction.clear();
     this.farming.clear();
     this.constructionPlacement = null;
+    this.sermon = undefined;
     this.questController.reset(this);
     this.actors.reset();
     this.rumors.load(undefined);
@@ -2161,6 +2179,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getPlayers(): readonly PlayerRuntime[] {
+    if (this.livingWorld) return [];
     this.syncPlayerMap();
     return Array.from(this.players.values());
   }
@@ -2299,6 +2318,7 @@ export class SnakeGame implements QuestRuntime {
         directionQueue: this.snake.directionQueue,
         score: this.snake.score,
         flags: { ...this.snake.flags },
+        farmLots: this.inventory.saveFarmLots(),
         inventory: Object.fromEntries(this.inventory.getAllItems()),
         equipment: Object.fromEntries(this.inventory.getAllEquipped()),
         activeQuests: this.questController.getActive().map((quest) => quest.id),
@@ -2328,6 +2348,7 @@ export class SnakeGame implements QuestRuntime {
       this.snake.score = saved.score;
       this.inventory.clear();
       for (const [id, count] of Object.entries(saved.inventory)) this.inventory.addItem(id, count);
+      this.inventory.restoreFarmLots(saved.farmLots);
       for (const id of Object.values(saved.equipment)) {
         const item = getItem(id);
         if (item) this.inventory.equip(item);
@@ -2818,16 +2839,17 @@ export class SnakeGame implements QuestRuntime {
       farming: measure('farming', () =>
         this.farming.projection(roomIds ?? [this.snake.currentRoomId], this.localPlayerId),
       ),
-      flags: measure('flags', () =>
-        roomIds
+      flags: measure('flags', () => ({
+        'church.view': structuredClone(this.world.churches),
+        ...(roomIds
           ? Object.fromEntries(
               Object.entries(this.snake.flags).filter(
                 ([key]) =>
                   !['actors.save', 'events.save', 'rumors.save', 'factions.v2.save'].includes(key),
               ),
             )
-          : { ...this.snake.flags },
-      ),
+          : this.snake.flags),
+      })),
       inventory: Object.fromEntries(this.inventory.getAllItems()),
       equipment: Object.fromEntries(this.inventory.getAllEquipped()),
       quests: measure('quests', () => ({
@@ -4990,7 +5012,7 @@ export class SnakeGame implements QuestRuntime {
     for (const snake of this.enemies.getRoamingSnakes()) {
       if (snake.roomId !== roomId) continue;
       const body = snake.body ?? [snake.position];
-      if (body.some((segment) => segment.x === localX && segment.y === localY)) {
+      if (body.slice(1).some((segment) => segment.x === localX && segment.y === localY)) {
         return true;
       }
     }
@@ -5951,15 +5973,11 @@ export class SnakeGame implements QuestRuntime {
       loadedRoomId: room.id,
       roomNumber: this.getRoomsVisitedCount(),
       atmosphere: this.getAtmosphereForRoom(room),
+      canAcquireFactionTarget: (source, target) =>
+        this.canLawSee(room, source.presence!.position, target.presence!.position, 10),
       materializeLoadedActors: () => this.materializeDirtyActorsForRoom(room),
       processLoadedActors: () => {
-        const loadedActors = this.actors.getActorsInRoom(room.id);
-        const loadedWork = this.tickNpcBodies(room);
-        return {
-          brainsProcessed: loadedActors.filter((actor) => actor.brainId && actor.brainId !== 'none')
-            .length,
-          ...loadedWork,
-        };
+        return this.tickNpcBodies(room);
       },
       advanceOffscreenActors: () =>
         this.advanceActorsOffscreenTowardGoals(
@@ -6102,6 +6120,10 @@ export class SnakeGame implements QuestRuntime {
     let currentRoomAppleChanged = false;
     const rivals = [...this.enemies.getRivalSnakes()];
     for (const rival of rivals) {
+      if (!this.syncEnemySnakeActor(rival)) {
+        roomsChanged.add(rival.roomId);
+        continue;
+      }
       const body = rival.body?.map((segment) => ({ ...segment })) ?? [{ ...rival.position }];
       if (body.length === 0) {
         this.enemies.removeEnemy(rival.id);
@@ -6143,6 +6165,7 @@ export class SnakeGame implements QuestRuntime {
       };
       const previousRoomId = rival.roomId;
       this.enemies.updateEnemy(nextRival);
+      this.syncEnemySnakeActor(nextRival);
       roomsChanged.add(previousRoomId);
       roomsChanged.add(nextRival.roomId);
       if (previousRoomId !== nextRival.roomId) {
@@ -6202,6 +6225,10 @@ export class SnakeGame implements QuestRuntime {
     if (roamingSnakes.length === 0) return;
 
     for (const snake of roamingSnakes) {
+      if (!this.syncEnemySnakeActor(snake)) {
+        roomsChanged.add(snake.roomId);
+        continue;
+      }
       const body = snake.body?.map((seg) => ({ ...seg })) ?? [{ ...snake.position }];
       if (body.length === 0) {
         this.enemies.removeEnemy(snake.id);
@@ -6220,79 +6247,59 @@ export class SnakeGame implements QuestRuntime {
       const allBodySegments: Vector2Like[] = [];
 
       for (const rival of this.enemies.getRivalSnakes()) {
-        if (rival.body) {
+        if (rival.roomId === snake.roomId && rival.body) {
           allBodySegments.push(...rival.body.map((s) => ({ ...s })));
         }
       }
 
       for (const other of this.enemies.getRoamingSnakes()) {
-        if (other.body) {
+        if (other.id !== snake.id && other.roomId === snake.roomId && other.body) {
           allBodySegments.push(...other.body.map((s) => ({ ...s })));
         }
       }
 
-      const obstacleSet = new Set(allBodySegments.map((s) => `${s.x},${s.y}`));
+      const obstacleSet = new Set([...allBodySegments, ...body.slice(0, -1)].map(vectorKey));
 
+      const movingSnake = { ...snake, body };
+      const resolveMove = (direction: Vector2Like) => {
+        const move = this.getRivalSnakeMoveTarget(movingSnake, direction);
+        if (!move) return null;
+        const nextBody =
+          move.roomId === snake.roomId
+            ? [move.position, ...body.slice(0, -1)]
+            : this.buildRivalSnakeBodyAfterRoomChange(move.position, direction, body.length);
+        return this.canRivalSnakeOccupy(move.roomId, nextBody, snake.id)
+          ? { ...move, body: nextBody }
+          : null;
+      };
       const result = this.enemies.getRoamingSnakeMoveTarget(
-        { ...snake, body } as EnemyInstance & { body: Vector2Like[] },
+        movingSnake,
         snake.roomId,
         room,
         obstacleSet,
         this._rng,
+        (direction) => resolveMove(direction) !== null,
       );
-
-      if (!result) {
+      const move = result ? resolveMove(result.dir) : null;
+      if (!move || !result) {
         snake.moveCooldown = (this.config.roamingSnakes ?? defaultRoamingSnakeConfig).moveCooldown;
         this.enemies.updateEnemy(snake);
         continue;
       }
 
-      const newHead = { x: snake.position.x + result.dir.x, y: snake.position.y + result.dir.y };
-      let newRoomId = snake.roomId;
-
-      if (!isCaveRoomId(snake.roomId)) {
-        const roomDx = newHead.x < 0 ? -1 : newHead.x >= this.config.grid.cols ? 1 : 0;
-        const roomDy = newHead.y < 0 ? -1 : newHead.y >= this.config.grid.rows ? 1 : 0;
-
-        if (roomDx !== 0 || roomDy !== 0) {
-          const shifted = this.shiftRoomId(snake.roomId, roomDx, roomDy);
-          if (!shifted) {
-            snake.moveCooldown = 1;
-            this.enemies.updateEnemy(snake);
-            continue;
-          }
-          newRoomId = shifted;
-          if (newHead.x < 0) newHead.x = this.config.grid.cols - 1;
-          else if (newHead.x >= this.config.grid.cols) newHead.x = 0;
-          if (newHead.y < 0) newHead.y = this.config.grid.rows - 1;
-          else if (newHead.y >= this.config.grid.rows) newHead.y = 0;
-        }
-      }
-
-      const newBody: Vector2Like[] = [newHead, ...body.slice(0, -1)];
-
-      const targetRoom = this.world.getRoom(newRoomId);
-      const targetLocal = newHead;
-      const tile = targetRoom.layout[targetLocal.y]?.[targetLocal.x];
-      if (
-        this.construction.isCreatureSolid(targetRoom, targetLocal.x, targetLocal.y) ||
-        tile === '~'
-      ) {
-        snake.moveCooldown = 1;
-        this.enemies.updateEnemy(snake);
-        continue;
-      }
-
       const previousRoomId = snake.roomId;
-      this.enemies.updateEnemy({
+      const newRoomId = move.roomId;
+      const updated: EnemyInstance = {
         ...snake,
         roomId: newRoomId,
-        position: { ...newHead },
-        body: newBody,
+        position: { ...move.position },
+        body: move.body,
         aimDirection: result.dir,
         moveCooldown: (this.config.roamingSnakes ?? defaultRoamingSnakeConfig).moveCooldown,
         flashTicks: Math.max(0, snake.flashTicks - 1),
-      });
+      };
+      this.enemies.updateEnemy(updated);
+      this.syncEnemySnakeActor(updated);
       roomsChanged.add(previousRoomId);
       if (previousRoomId !== newRoomId) {
         roomsChanged.add(newRoomId);
@@ -6306,6 +6313,7 @@ export class SnakeGame implements QuestRuntime {
     const roamingSnakes = this.enemies.getRoamingSnakes();
 
     for (const snake of roamingSnakes) {
+      if (snake.roomId !== this.snake.currentRoomId) continue;
       const body = snake.body?.map((seg) => ({ ...seg })) ?? [{ ...snake.position }];
       if (body.length === 0) continue;
 
@@ -6337,7 +6345,7 @@ export class SnakeGame implements QuestRuntime {
       if (snake.roomId !== this.snake.currentRoomId) continue;
       const localHead = this.worldToLocal(snake.roomId, playerHead);
       const body = snake.body ?? [snake.position];
-      for (const segment of body) {
+      for (const segment of body.slice(1)) {
         if (segment.x === localHead.x && segment.y === localHead.y) {
           return true;
         }
@@ -6445,12 +6453,7 @@ export class SnakeGame implements QuestRuntime {
       const nextBody =
         move.roomId === rival.roomId
           ? [move.position, ...rival.body.slice(0, -1).map((segment) => ({ ...segment }))]
-          : this.buildRivalSnakeBodyAfterRoomChange(
-              move.roomId,
-              move.position,
-              direction,
-              rival.body.length,
-            );
+          : this.buildRivalSnakeBodyAfterRoomChange(move.position, direction, rival.body.length);
       if (this.canRivalSnakeOccupy(move.roomId, nextBody, rival.id)) {
         return { roomId: move.roomId, body: nextBody, direction };
       }
@@ -6591,7 +6594,6 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private buildRivalSnakeBodyAfterRoomChange(
-    roomId: string,
     head: Vector2Like,
     direction: Vector2Like,
     length: number,
@@ -6599,11 +6601,11 @@ export class SnakeGame implements QuestRuntime {
     const body: Vector2Like[] = [];
     for (let i = 0; i < Math.max(1, length); i += 1) {
       body.push({
-        x: Math.min(Math.max(head.x + direction.x * i, 0), this.config.grid.cols - 1),
-        y: Math.min(Math.max(head.y + direction.y * i, 0), this.config.grid.rows - 1),
+        x: head.x + direction.x * i,
+        y: head.y + direction.y * i,
       });
     }
-    return body.filter((segment) => this.isRivalSnakeLocalTileOpen(roomId, segment));
+    return body;
   }
 
   private canRivalSnakeOccupy(
@@ -6614,20 +6616,19 @@ export class SnakeGame implements QuestRuntime {
     if (body.length === 0) {
       return false;
     }
-    const seen = new Set<string>();
-    for (const segment of body) {
-      const key = `${segment.x},${segment.y}`;
-      if (seen.has(key) || !this.isRivalSnakeLocalTileOpen(roomId, segment)) {
-        return false;
-      }
-      seen.add(key);
+    const head = body[0]!;
+    if (body.slice(1).some((segment) => segment.x === head.x && segment.y === head.y)) {
+      return false;
     }
+    if (body.some((segment) => !this.isRivalSnakeLocalTileOpen(roomId, segment))) return false;
     const otherEnemies = this.enemies
       .getEnemiesInRoom(roomId)
       .filter((enemy) => enemy.id !== enemyId);
     return !body.some((segment) =>
-      otherEnemies.some(
-        (enemy) => enemy.position.x === segment.x && enemy.position.y === segment.y,
+      otherEnemies.some((enemy) =>
+        (enemy.body ?? [enemy.position]).some(
+          (other) => other.x === segment.x && other.y === segment.y,
+        ),
       ),
     );
   }
@@ -7343,6 +7344,13 @@ export class SnakeGame implements QuestRuntime {
       source: 'bomb',
       extra: { radius: bomb.radius },
     });
+    if (
+      result.previous > 0 &&
+      result.killed &&
+      bomb.ignitedBySpell &&
+      bomb.ownerPlayerId === this.localPlayerId
+    )
+      recordLivingEvent(this, 'combat:ownMagic');
     return result.killed;
   }
 
@@ -9510,6 +9518,7 @@ export class SnakeGame implements QuestRuntime {
       !villageTheft &&
       crop?.plantedBy === this.localPlayerId
     ) {
+      recordLivingEvent(this, 'farm:harvest');
       this.setFlag(
         'farm.quest.ownHarvests',
         Number(this.getFlag<number>('farm.quest.ownHarvests') ?? 0) + 1,
@@ -9829,9 +9838,51 @@ export class SnakeGame implements QuestRuntime {
     for (const loot of this.farming.takeLoot(actorId))
       this.inventory.addItem(loot.itemId, loot.count);
   }
+  private syncEnemySnakeActor(enemy: EnemyInstance): boolean {
+    const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
+    if (!enemy.actorId) {
+      enemy.actorId = actorId;
+      this.enemies.updateEnemy(enemy);
+    }
+    const existing = this.actors.getActor(actorId);
+    if (
+      existing &&
+      existing.health?.state !== 'dead' &&
+      existing.currentRoomId === enemy.roomId &&
+      existing.health?.current === enemy.currentHearts
+    )
+      return true;
+    const actor = this.actors.registry.ensureEnemyActor({
+      actorId,
+      enemyId: enemy.id,
+      roomId: enemy.roomId,
+      name: enemy.name,
+      encounterKind: enemy.encounterKind,
+      currentHearts: enemy.currentHearts,
+      maxHearts: enemy.maxHearts,
+      createdAtRoomNumber: this.getRoomsVisitedCount(),
+    });
+    if (actor.health?.state === 'dead') {
+      this.enemies.removeEnemy(enemy.id);
+      return false;
+    }
+    return true;
+  }
+
+  private notePlayerNpcKill(actorId: string): void {
+    const actor = this.actors.getActor(actorId);
+    if (!actor) return;
+    if (actor.flags.nemesisResurrected && actor.flags.consumedByPlayer === this.localPlayerId)
+      recordLivingEvent(this, 'combat:repeatKill');
+  }
   private markEnemyActorDefeated(enemy: EnemyInstance, eaten = false, awardLoot = true): void {
     const actorId = enemy.actorId ?? actorIdForEnemy(enemy.roomId, enemy.id);
-    if (this.isHostileHumanoidEnemy(enemy) && !this.actors.getActor(actorId)) {
+    if (
+      (this.isHostileHumanoidEnemy(enemy) ||
+        enemy.encounterKind === 'rival-snake' ||
+        enemy.encounterKind === 'roaming-snake') &&
+      !this.actors.getActor(actorId)
+    ) {
       this.actors.registry.ensureEnemyActor({
         actorId,
         enemyId: enemy.id,
@@ -9843,6 +9894,7 @@ export class SnakeGame implements QuestRuntime {
         createdAtRoomNumber: this.getRoomsVisitedCount(),
       });
     }
+    if (awardLoot || eaten) this.notePlayerNpcKill(actorId);
     this.actors.registry.update(actorId, (actor) => ({
       ...actor,
       health: { current: 0, max: actor.health?.max ?? 1, state: 'dead' },
@@ -9851,7 +9903,12 @@ export class SnakeGame implements QuestRuntime {
       presence: eaten
         ? undefined
         : createActorPresence({ roomId: enemy.roomId, position: enemy.position, stationary: true }),
-      flags: { ...actor.flags, dead: true, eaten: eaten || actor.flags.eaten },
+      flags: {
+        ...actor.flags,
+        dead: true,
+        eaten: eaten || actor.flags.eaten,
+        ...(eaten ? { consumedByPlayer: this.localPlayerId } : {}),
+      },
     }));
     if (eaten && awardLoot) this.considerNemesisAfterDeath(actorId);
     if (enemy.id.startsWith('ruin-wizard:')) this.completeWizardTower(enemy.roomId);
@@ -10035,6 +10092,8 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'Invalid quantity or unavailable items.' };
     const quote = this.getMerchantSellOffers(actorId).find((offer) => offer.itemId === itemId);
     if (!quote) return { ok: false, message: 'This item cannot be sold.' };
+    if (resolveProduce(itemId) && this.inventory.sellingToSeedSeller(itemId, count, actorId))
+      recordLivingEvent(this, 'farm:localSale');
     this.inventory.removeItem(itemId, count);
     this.addScore(quote.price * count);
     if (resolveProduce(itemId)?.crop.contraband) {
@@ -10161,6 +10220,8 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: 'That ruin is not available here.' };
     if (!this.construction.can(room.id, ownerId, 'demolish'))
       return { ok: false, message: 'Claim this room or obtain demolition permission first.' };
+    if (site.kind === 'church' && site.condition === 'intact')
+      return { ok: false, message: copy('permanent') };
     if (site.kind === 'wizardTower' && room.wizardTower?.floor === 1) {
       const floors = [wizardTowerLayerId(room.id, 2), wizardTowerLayerId(room.id, 3)];
       if (
@@ -10249,6 +10310,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isLocalPlayerInWorld(): boolean {
+    if (this.livingWorld) return false;
     const player = this.getPlayer(this.localPlayerId);
     return !player || isPlayerInWorld(player);
   }
@@ -10407,12 +10469,11 @@ export class SnakeGame implements QuestRuntime {
       return menu;
     }
     menu.options.push(...this.getStoryQuestActorOptions(actor));
-    if (
-      actor.role === 'questGiver' &&
-      this.isCurrentTownLargeQuestGiverActor(actor.id) &&
-      !this.getTownLargeQuestForActor(actor.id)
-    ) {
-      menu.options = menu.options.filter((option) => option.id !== 'take-quest');
+    if (actor.role === 'questGiver') {
+      const hasQuest = this.isCurrentTownLargeQuestGiverActor(actor.id)
+        ? Boolean(this.getTownLargeQuestForActor(actor.id))
+        : this.hasGenericQuestForGiver(room.id, actor.id);
+      if (!hasQuest) menu.options = menu.options.filter((option) => option.id !== 'take-quest');
     }
     if (actor.role !== 'questGiver' && this.getProfessionQuestForActor(actor.id)) {
       menu.options.push({ id: 'take-quest', label: 'Take Quest', enabled: true, priority: 86 });
@@ -11445,6 +11506,8 @@ export class SnakeGame implements QuestRuntime {
       }
     } else if (offer.itemId) {
       this.addItem(offer.itemId, count);
+      if (CROPS.some((c) => c.seedItemId === offer.itemId))
+        this.inventory.tagFarmUnits(offer.itemId, count, actorId);
     }
     if (offer.cardId) {
       this.addCardToCollection(offer.cardId, 1);
@@ -12716,8 +12779,10 @@ export class SnakeGame implements QuestRuntime {
     }
     this.propagateWorldEvent(event);
     this.propagateSocialConsequences(event);
-    this.applyFactionReportsForEvent(event);
-    this.applyKarmaForWorldEvent(event);
+    if (!event.tags.includes('actor-vs-actor')) {
+      this.applyFactionReportsForEvent(event);
+      this.applyKarmaForWorldEvent(event);
+    }
     return event;
   }
 
@@ -13031,7 +13096,14 @@ export class SnakeGame implements QuestRuntime {
     severity = 48,
     raiders: readonly Actor[] = [],
   ): FactionCurrentEvent {
-    const room = this.getCurrentRoom();
+    return this.startBanditRaidForRoom(this.getCurrentRoom(), severity, raiders);
+  }
+
+  private startBanditRaidForRoom(
+    room: RoomSnapshot,
+    severity: number,
+    raiders: readonly Actor[],
+  ): FactionCurrentEvent {
     const ongoing = this.factionEvents
       .getEventsForRoom(room.id, 128)
       .find((event) => event.type === 'raid-active' && event.phase === 'active');
@@ -13999,10 +14071,13 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private tickFactionRaidGameplay(): void {
-    const room = this.world.getRoom(this.snake.currentRoomId);
     const currentRoomNumber = this.getRoomsVisitedCount();
     this.rumors.tick(currentRoomNumber);
     this.factionEvents.tick(currentRoomNumber);
+    this.tickFactionRaidRoom(this.world.getRoom(this.snake.currentRoomId), currentRoomNumber);
+  }
+
+  private tickFactionRaidRoom(room: RoomSnapshot, currentRoomNumber: number): void {
     this.maybeStartAmbientSettlementRaid(room, currentRoomNumber);
     for (const event of this.factionEvents.getEventsForRoom(room.id, 8)) {
       if (
@@ -14063,7 +14138,7 @@ export class SnakeGame implements QuestRuntime {
           actor.presence?.materialized &&
           actor.goal?.kind !== 'sleep',
       );
-    this.startBanditRaidForCurrentRoom(Math.min(70, 36 + danger * 4), raiders);
+    this.startBanditRaidForRoom(room, Math.min(70, 36 + danger * 4), raiders);
   }
 
   private spawnBanditRaidForEvent(
@@ -15297,7 +15372,8 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const current = schedule.workPosition;
-    if (current?.x === position.x && current.y === position.y) {
+    // Materialization is an arrival, not a reassignment of the workstation.
+    if (current && (current.x !== 0 || current.y !== 0)) {
       return;
     }
     this.actors.registry.update(actor.id, (entry) => ({
@@ -15874,7 +15950,9 @@ export class SnakeGame implements QuestRuntime {
         const fleeing = actor.playerHostility?.state === 'fleeing' || actor.hostility === 'fleeing';
         if (fleeing) {
           const head =
-            this.snake.currentRoomId === room.id ? this.snake.bodySegments[0] : undefined;
+            !this.livingWorld && this.snake.currentRoomId === room.id
+              ? this.snake.bodySegments[0]
+              : undefined;
           const threat = head ? this.worldToLocalInRoom(room.id, head) : undefined;
           if (!threat || !this.canLawSee(room, enemy.position, threat, 8)) {
             this.actors.setPlayerHostility(
@@ -16083,10 +16161,25 @@ export class SnakeGame implements QuestRuntime {
         (threat) =>
           threat.actorId !== actor?.id &&
           (!threat.targetActorId || threat.targetActorId === actor?.id) &&
-          manhattanDistance(threat.position, position) <= 8 &&
-          this.canLawSee(room, position, threat.position, 8),
+          (!actor ||
+            threat.targetActorId === actor.id ||
+            !threat.actorId ||
+            this.isActorThreatTo(actor, threat.actorId)) &&
+          manhattanDistance(threat.position, position) <= 10 &&
+          this.canLawSee(room, position, threat.position, 10),
       )
       .map((threat) => threat.position);
+  }
+
+  private isActorThreatTo(actor: Actor, threatActorId: string): boolean {
+    const threat = this.actors.getActor(threatActorId);
+    if (!threat || threat.flags.bloodMoonFrenzy) return true;
+    if (threat.goal?.targetActorId === actor.id) return true;
+    const relation = relationBetweenFactions(
+      actorPrimaryFaction(actor),
+      actorPrimaryFaction(threat),
+    );
+    return relation !== 'allied' && relation !== 'friendly';
   }
 
   private emergencyLineForActor(actor: Actor, room: RoomSnapshot): string | undefined {
@@ -16238,7 +16331,7 @@ export class SnakeGame implements QuestRuntime {
 
   private tickNpcBodies(room: RoomSnapshot): ActorTickWorkMetrics {
     this.advanceActorConversations(room.id);
-    const work: ActorTickWorkMetrics = { conversationsProcessed: 1 };
+    const work: ActorTickWorkMetrics = { conversationsProcessed: 1, brainsProcessed: 0 };
     this.syncFactionShellPresence(room.id);
     const bodies = this.getNpcBodiesInRoom(room.id);
     if (bodies.length === 0) {
@@ -16250,7 +16343,7 @@ export class SnakeGame implements QuestRuntime {
     );
     const roomThreats = this.roomActorThreats(room.id);
     const socialTargetsByActorId = this.buildNpcBodySocialTargets(bodies);
-    const head = this.snake.bodySegments[0];
+    const head = this.livingWorld ? undefined : this.snake.bodySegments[0];
     const playerHeadLocal = head ? this.worldToLocalInRoom(room.id, head) : undefined;
     const atmosphere = this.getAtmosphereState();
     const occupancy = new ActorOccupancyResolver([
@@ -16269,7 +16362,7 @@ export class SnakeGame implements QuestRuntime {
         position: body.position,
         blocksMovement: true,
       })),
-      ...this.snake.bodySegments.map((segment, index) => ({
+      ...(this.livingWorld ? [] : this.snake.bodySegments).map((segment, index) => ({
         id: `player:${index}`,
         position: this.worldToLocalInRoom(room.id, segment),
         blocksMovement: true,
@@ -16308,8 +16401,16 @@ export class SnakeGame implements QuestRuntime {
     }
     for (const body of bodies) {
       if (body.actorId && enemyActorIds.has(body.actorId)) continue;
+      if (
+        this.livingWorld &&
+        body.actorId &&
+        this.actorsTransitionedFromLoadedRoomThisTick.has(body.actorId)
+      )
+        continue;
       let actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
-      const isHostile = Boolean(actor && actorIsHostileToPlayer(actor, this.localPlayerId));
+      const isHostile = Boolean(
+        !this.livingWorld && actor && actorIsHostileToPlayer(actor, this.localPlayerId),
+      );
       if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') {
         this.removeNpcBody(body.relationshipId);
         continue;
@@ -16476,6 +16577,23 @@ export class SnakeGame implements QuestRuntime {
           actor = this.actors.getActor(actor.id) ?? actor;
         }
       }
+      // Do not instantly walk back toward a pursuer as soon as it leaves sight.
+      // This is body-local perception, not omniscient tracking of a hidden actor.
+      const dangerNow = Number(this.getFlag<number>('timeMs') ?? 0);
+      if (threats.length) {
+        body.recentDanger = {
+          roomId: room.id,
+          positions: threats.map((p) => ({ ...p })),
+          expiresAtMs: dangerNow + 2_500,
+        };
+      } else if (
+        body.recentDanger?.roomId === room.id &&
+        body.recentDanger.expiresAtMs > dangerNow
+      ) {
+        threats.push(...body.recentDanger.positions);
+      } else {
+        body.recentDanger = undefined;
+      }
       const roomDangerActive =
         threats.length > 0 ||
         actor?.flags.raidShelter === true ||
@@ -16516,6 +16634,7 @@ export class SnakeGame implements QuestRuntime {
       if (actor?.flags.raidShelter === true) {
         body.wanderRadius = Math.max(body.wanderRadius, 4);
       }
+      work.brainsProcessed = (work.brainsProcessed ?? 0) + 1;
       const decision = decideActorBrain({
         actor,
         body,
@@ -16533,6 +16652,35 @@ export class SnakeGame implements QuestRuntime {
         actor.health?.state !== 'dead'
       )
         continue;
+      if (
+        actor?.role === 'fisher' &&
+        actor.flags.source === 'wilderness-camp' &&
+        actor.goal?.kind === 'work' &&
+        actor.goal.roomId === room.id &&
+        actor.goal.targetPosition?.x === body.position.x &&
+        actor.goal.targetPosition.y === body.position.y &&
+        !roomDangerActive &&
+        decision.kind !== 'fleeThreat' &&
+        CARDINAL_DIRECTIONS.some(
+          (d) => room.layout[body.position.y + d.y]?.[body.position.x + d.x] === '~',
+        )
+      ) {
+        const now = Number(this.getFlag<number>('timeMs') ?? 0);
+        if (now >= Number(actor.flags.nextFishAtMs ?? 0)) {
+          const fish = getFishByBiome(room.biomeId).filter((entry) => entry.rarity === 'common');
+          if (fish.length) {
+            const item = `fish-${fish[0]!.typeId}`;
+            this.actors.registry.update(actor.id, (current) => ({
+              ...current,
+              flags: { ...current.flags, nextFishAtMs: now + 15_000 },
+              inventory: {
+                ...current.inventory,
+                [item]: Math.min(12, (current.inventory?.[item] ?? 0) + 1),
+              },
+            }));
+          }
+        }
+      }
       const huntingTarget =
         actor?.role === 'hunter' &&
         actor.flags.source === 'wilderness-camp' &&
@@ -16692,6 +16840,11 @@ export class SnakeGame implements QuestRuntime {
       if (travelTarget && body.moveCooldown > travelCooldown) {
         body.moveCooldown = 0;
       }
+      // Stationary workers start with a long idle cooldown (999 ticks).
+      // Emergency flight must interrupt that cooldown, not wait for it.
+      if (decision.kind === 'fleeThreat') {
+        body.moveCooldown = Math.min(body.moveCooldown, decision.moveCooldown);
+      }
       body.moveCooldown -= 1;
       const speedKit = actor?.combat?.specialization;
       if (
@@ -16712,7 +16865,7 @@ export class SnakeGame implements QuestRuntime {
       }
       body.moveCooldown = travelTarget
         ? travelCooldown
-        : !isHostile && !roomDangerActive
+        : !isHostile && !roomDangerActive && decision.kind !== 'fleeThreat'
           ? Math.max(15, decision.moveCooldown * 3)
           : decision.moveCooldown;
       let travelPath = travelTarget ? this.planNpcTravel(room, body, travelTarget) : undefined;
@@ -16746,7 +16899,14 @@ export class SnakeGame implements QuestRuntime {
         actorId: body.actorId ?? body.relationshipId,
         current: body.position,
         preferredDirections,
-        canStandAt: (position) => this.canNpcBodyStandAt(room, body, position),
+        canStandAt: (position) =>
+          this.canNpcBodyStandAt(
+            room,
+            decision.kind === 'fleeThreat'
+              ? { ...body, wanderRadius: Math.max(this.config.grid.cols, this.config.grid.rows) }
+              : body,
+            position,
+          ),
       });
       body.position = resolution.to;
       if (resolution.moved) {
@@ -16761,7 +16921,7 @@ export class SnakeGame implements QuestRuntime {
         this.actorReachedLoadedTransitionTarget(body.position, travelTarget)
       ) {
         const goalRoomId = actor.goal.roomId;
-        const nextRoomId = this.selectNextActorTravelRoomForActor(actor, room, goalRoomId);
+        const nextRoomId = this.loadedTravelLeg(actor, room, goalRoomId).nextRoomId;
         if (nextRoomId === room.id) {
           continue;
         }
@@ -16823,6 +16983,9 @@ export class SnakeGame implements QuestRuntime {
           this.actors.registry.completeGoal(actor.id, 'farm-escape');
         }
         this.actorsTransitionedFromLoadedRoomThisTick.add(actor.id);
+        if (this.livingWorld?.focus.has(nextRoomId)) {
+          this.actorMaterializationDirtyRooms.add(nextRoomId);
+        }
         const transitioned = this.actors.getActor(actor.id) ?? actor;
         this.actors.setActivity(
           actor.id,
@@ -16911,6 +17074,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private serverSimulationFidelity = false;
+  private livingWorld?: { scope: Set<string>; focus: Set<string>; nextFocusAtMs: number };
   private nextNearbyActorWorkAtMs = 0;
   private nextFarActorWorkAtMs = 0;
   private farActorWork: string[] = [];
@@ -16923,7 +17087,9 @@ export class SnakeGame implements QuestRuntime {
     string,
     {
       key: string;
+      start: Vector2Like;
       result?: { directions: Vector2Like[] } | null;
+      retryAtMs?: number;
     }
   >();
 
@@ -16937,18 +17103,51 @@ export class SnakeGame implements QuestRuntime {
         start: body.position,
         goals: [target],
         canStandAt: (position) => this.canNpcBodyStandAt(room, body, position),
+        maxNodes: this.config.grid.cols * this.config.grid.rows + 1,
       });
-    if (!this.worldWork?.available()) return local();
     const id = body.actorId ?? body.relationshipId;
-    const key = `${this.getReplicationEpoch()}:${room.id}:${this.world.getRoomRevision(room.id)}:${body.position.x},${body.position.y}:${target.x},${target.y}`;
+    const actor = body.actorId ? this.actors.getActor(body.actorId) : undefined;
+    const key = `${this.getReplicationEpoch()}:${room.id}:${this.world.getRoomRevision(room.id)}:${target.x},${target.y}:${actor?.goal?.kind}:${actor?.goal?.reason}:${actor?.goal?.roomId}:${body.anchor.x},${body.anchor.y}:${body.wanderRadius}`;
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
     const previous = this.pathJobs.get(id);
-    if (previous?.key === key) return previous.result;
-    if (!this.worldWork.canAccept()) return undefined;
-    if (this.pathJobs.size >= 96 && !previous) {
+    if (previous?.key === key) {
+      const start = previous.start;
+      if (start.x === body.position.x && start.y === body.position.y) {
+        if (previous.result === null && now < (previous.retryAtMs ?? 0)) return undefined;
+        if (previous.result === undefined && this.worldWork?.available()) return undefined;
+      }
+      if (previous.result) {
+        let x = start.x;
+        let y = start.y;
+        const directions = previous.result.directions;
+        for (let i = 0; i <= directions.length; i++) {
+          if (x === body.position.x && y === body.position.y) {
+            const next = directions[i];
+            if (!next || this.canNpcBodyStandAt(room, body, { x: x + next.x, y: y + next.y })) {
+              return { directions: directions.slice(i, i + 1) };
+            }
+            break;
+          }
+          const direction = directions[i];
+          if (direction) {
+            x += direction.x;
+            y += direction.y;
+          }
+        }
+      }
+    }
+    if (this.pathJobs.size >= 512 && !previous) {
       const oldest = this.pathJobs.keys().next().value;
       if (oldest !== undefined) this.pathJobs.delete(oldest);
     }
-    const entry: { key: string; result?: { directions: Vector2Like[] } | null } = { key };
+    const entry: typeof previous & object = { key, start: { ...body.position } };
+    if (!this.worldWork?.available()) {
+      entry.result = local();
+      if (!entry.result) entry.retryAtMs = now + 2_000;
+      this.pathJobs.set(id, entry);
+      return entry.result && { directions: entry.result.directions.slice(0, 1) };
+    }
+    if (!this.worldWork.canAccept()) return undefined;
     const { cols, rows } = this.config.grid;
     const walkable = new Uint8Array(cols * rows);
     for (let y = 0; y < rows; y++)
@@ -16960,8 +17159,11 @@ export class SnakeGame implements QuestRuntime {
         (result) => {
           if (this.pathJobs.get(id) !== entry) return;
           if (!result) this.pathJobs.delete(id);
-          else if (result.kind === 'path')
+          else if (result.kind === 'path') {
             entry.result = result.directions && { directions: result.directions };
+            if (!entry.result)
+              entry.retryAtMs = Number(this.getFlag<number>('timeMs') ?? 0) + 2_000;
+          }
         },
       )
     )
@@ -16972,6 +17174,154 @@ export class SnakeGame implements QuestRuntime {
 
   enableServerSimulationFidelity(): void {
     this.serverSimulationFidelity = true;
+  }
+
+  /**
+   * Standalone observer policy. Never add synthetic players or award exploration.
+   * A fresh authority game owns this policy for the lifetime of a laboratory run.
+   */
+  initializeLivingWorld(roomIds: readonly string[]): void {
+    if (this.runtimeMode !== 'authority' || this.livingWorld || !roomIds.length) {
+      throw new Error('Living world requires a fresh authority game and a nonempty region');
+    }
+    const scope = new Set(roomIds);
+    const rooms = roomIds.map((id) => this.world.getRoom(id));
+    const focus = new Set(
+      rooms
+        .filter((room) => room.town || room.village || room.goblinCamp || room.wildernessCamp)
+        .map((room) => room.id),
+    );
+    if (!rooms.some((room) => room.town) || !focus.size) {
+      throw new Error('Living world region must contain a town');
+    }
+    this.livingWorld = { scope, focus, nextFocusAtMs: 0 };
+    this.setFlag('timeMs', 0);
+    this.enableServerSimulationFidelity();
+    for (const room of rooms) {
+      this.applyTownRuntimeToRoom(room);
+      this.ensureActorsFromRoomContent(room, true);
+      this.seedFrontierSettlement(room);
+    }
+    this.refreshLivingWorldFocus(0);
+    // The bootstrap character may have materialized actors before the lab was enabled.
+    for (const actor of this.actors.registry.getAll()) {
+      if (!actor.presence?.materialized || focus.has(actor.presence.roomId)) continue;
+      this.actors.setPresence(
+        actor.id,
+        { ...actor.presence, materialized: false },
+        'living-world-initial-fidelity',
+      );
+    }
+    for (const id of this.npcBodyRooms.keys()) {
+      const roomId = this.npcBodyRooms.get(id);
+      if (roomId && !focus.has(roomId)) this.removeNpcBody(id);
+    }
+  }
+
+  private refreshLivingWorldFocus(nowMs: number): void {
+    const lab = this.livingWorld;
+    if (!lab || nowMs < lab.nextFocusAtMs) return;
+    lab.nextFocusAtMs = nowMs + 1_000;
+    // Promotions are sticky for the run: retain physical combat and its aftermath.
+    // Only surface rooms in the region and their authored town interiors are promoted.
+    for (const actor of this.actors.registry.getAll()) {
+      if (actor.health?.state === 'dead' || actor.hostility === 'dead') continue;
+      for (const id of [actor.currentRoomId, actor.goal?.roomId]) {
+        if (!id || lab.focus.has(id)) continue;
+        const interior = id.startsWith('layer:townInterior:');
+        const anchor = this.actorTravelAnchor(actor, id);
+        if (!lab.scope.has(anchor)) continue;
+        const interesting =
+          interior ||
+          actor.goal?.kind === 'attackActor' ||
+          Boolean(actor.flags.frontierParty) ||
+          Boolean(actor.flags.activeRaidId);
+        if (!interesting) continue;
+        const room = this.tryGetActorTravelRoom(id, actor);
+        if (!room) continue;
+        lab.focus.add(id);
+        this.applyTownRuntimeToRoom(room);
+        this.ensureActorsFromRoomContent(room, true);
+        this.actorMaterializationDirtyRooms.add(id);
+      }
+    }
+    for (const id of lab.focus) {
+      if (nowMs === 0) this.actorMaterializationDirtyRooms.add(id);
+    }
+  }
+
+  getLivingWorldObservation() {
+    if (!this.livingWorld) throw new Error('Living world is not initialized');
+    return {
+      scope: [...this.livingWorld.scope],
+      focus: [...this.livingWorld.focus],
+      roomsVisited: this.getRoomsVisitedCount(),
+      atmosphere: this.getAtmosphereState(),
+      factions: this.factionEvents.save(),
+      rumors: this.rumors.save(),
+      hotRooms: this.world.getCachedRoomCount(),
+      knownRooms: this.world.getKnownRoomCount(),
+    };
+  }
+
+  getLivingWorldCheckpoint() {
+    if (!this.livingWorld) throw new Error('Living world is not initialized');
+    return {
+      farming: this.farming.save(),
+      construction: this.construction.save(),
+      townRuntime: this.createTownRuntimeStore().list(),
+      roadTraffic: this.world.getRoadTrafficSaveData(),
+      layers: this.world.getLayerInstances(),
+    };
+  }
+
+  /** One ordinary 100 ms Actor/bullet quantum, with no player action clock. */
+  advanceLivingWorld(nowMs: number): void {
+    const lab = this.livingWorld;
+    if (!lab || nowMs !== Number(this.getFlag<number>('timeMs') ?? 0) + 100) {
+      throw new Error('Living world must advance in consecutive 100 ms quanta');
+    }
+    this.setFlag('timeMs', nowMs);
+    this.updateAtmosphere(100);
+    this.bulletClockStep();
+    this.refreshLivingWorldFocus(nowMs);
+    const roomNumber = this.getRoomsVisitedCount();
+    this.rumors.tick(roomNumber);
+    this.factionEvents.tick(roomNumber);
+    this.actorsTransitionedFromLoadedRoomThisTick.clear();
+    this.expireInterruptedActorSleep(nowMs);
+    const contexts = [...lab.focus].map((id) => {
+      const room = this.world.peekCachedRoom(id) ?? this.world.getRoom(id);
+      this.applyTownRuntimeToRoom(room);
+      this.ensureActorsFromRoomContent(room);
+      this.tickFactionRaidRoom(room, roomNumber);
+      this.tickFrontierRemains(id);
+      this.tickFrontierParties(room);
+      this.tickFactionEnemyShells(room);
+      return {
+        loadedRoomId: id,
+        atmosphere: this.getAtmosphereForRoom(room),
+        canAcquireFactionTarget: (source: Actor, target: Actor) =>
+          this.canLawSee(room, source.presence!.position, target.presence!.position, 10),
+        materializeLoadedActors: () => this.materializeDirtyActorsForRoom(room),
+        processLoadedActors: () => this.tickNpcBodies(room),
+      };
+    });
+    const [primary, ...additionalRooms] = contexts;
+    if (!primary) throw new Error('Living world has no detailed rooms');
+    this.actors.tick({
+      ...primary,
+      additionalRooms,
+      nowMs,
+      deltaMs: 100,
+      roomNumber,
+      advanceOffscreenActors: () =>
+        this.advanceActorsOffscreenTowardGoals(primary.loadedRoomId, roomNumber, nowMs),
+    });
+    if (nowMs >= this.nextBusinessRecoveryAtMs) {
+      this.nextBusinessRecoveryAtMs = nowMs + 5_000;
+      this.recoverOverdueTownBusinessActors(roomNumber);
+    }
   }
 
   private actorTownLayerBuilding(actor: Actor, layerId: string) {
@@ -17108,11 +17458,13 @@ export class SnakeGame implements QuestRuntime {
     nowMs: number,
   ): number {
     let actorsMoved = 0;
-    const occupiedRooms = new Set(
-      this.getPlayers()
-        .filter((player) => isPlayerInWorld(player))
-        .map((player) => player.snake.currentRoomId),
-    );
+    const occupiedRooms =
+      this.livingWorld?.focus ??
+      new Set(
+        this.getPlayers()
+          .filter((player) => isPlayerInWorld(player))
+          .map((player) => player.snake.currentRoomId),
+      );
     const relevantRooms = new Set(occupiedRooms);
     for (const id of occupiedRooms) {
       if (this.isCoordinateRoomId(id)) {
@@ -17557,11 +17909,13 @@ export class SnakeGame implements QuestRuntime {
     const elapsedPhaseMs =
       (DAY_PHASE_DURATIONS_MS[atmosphere.dayPhase] ?? 0) * atmosphere.phaseProgress;
     let recovered = 0;
-    const occupiedRooms = new Set(
-      this.getPlayers()
-        .filter((player) => isPlayerInWorld(player))
-        .map((player) => player.snake.currentRoomId),
-    );
+    const occupiedRooms =
+      this.livingWorld?.focus ??
+      new Set(
+        this.getPlayers()
+          .filter((player) => isPlayerInWorld(player))
+          .map((player) => player.snake.currentRoomId),
+      );
     for (const actor of this.actors.registry.getForWork('business')) {
       const policy = townBusinessPolicyForRole(actor.role);
       const deadlineMs = policy?.recoveryDeadlineMs[atmosphere.dayPhase];
@@ -18196,6 +18550,41 @@ export class SnakeGame implements QuestRuntime {
     }));
   }
 
+  private readonly loadedTravelLegs = new Map<
+    string,
+    { key: string; nextRoomId: string; target?: Vector2Like; expiresAt: number }
+  >();
+
+  private loadedTravelLeg(actor: Actor, room: RoomSnapshot, goalRoomId: string) {
+    const key = `${this.getReplicationEpoch()}:${room.id}:${this.world.getRoomRevision(room.id)}:${goalRoomId}:${actor.goal?.kind}:${actor.goal?.reason}`;
+    const now = Number(this.getFlag<number>('timeMs') ?? 0);
+    const previous = this.loadedTravelLegs.get(actor.id);
+    if (previous?.key === key && now < previous.expiresAt) return previous;
+    const nextRoomId = this.selectNextActorTravelRoomForActor(actor, room, goalRoomId);
+    const target = this.getLoadedActorTravelLegTarget(actor, room, nextRoomId);
+    const leg = { key, nextRoomId, target, expiresAt: now + (target ? 10_000 : 2_000) };
+    if (!previous && this.loadedTravelLegs.size >= 512) {
+      const oldest = this.loadedTravelLegs.keys().next().value;
+      if (oldest !== undefined) this.loadedTravelLegs.delete(oldest);
+    }
+    this.loadedTravelLegs.set(actor.id, leg);
+    if (
+      target &&
+      (previous?.key !== key ||
+        previous.target?.x !== target.x ||
+        previous.target.y !== target.y ||
+        previous.nextRoomId !== nextRoomId)
+    ) {
+      this.actors.recordActorTelemetry('actor.travel_leg_selected', actor.id, 'loaded-travel', {
+        fromRoomId: room.id,
+        toRoomId: nextRoomId,
+        finalRoomId: goalRoomId,
+        target: { ...target },
+      });
+    }
+    return leg;
+  }
+
   private getActorLoadedTravelTarget(
     actor: Actor,
     room: RoomSnapshot,
@@ -18230,17 +18619,7 @@ export class SnakeGame implements QuestRuntime {
     if (!actor.goal?.roomId || actor.goal.roomId === room.id) {
       return undefined;
     }
-    const nextRoomId = this.selectNextActorTravelRoomForActor(actor, room, actor.goal.roomId);
-    const target = this.getLoadedActorTravelLegTarget(actor, room, nextRoomId);
-    if (target) {
-      this.actors.recordActorTelemetry('actor.travel_leg_selected', actor.id, 'loaded-travel', {
-        fromRoomId: room.id,
-        toRoomId: nextRoomId,
-        finalRoomId: actor.goal.roomId,
-        target: { ...target },
-      });
-    }
-    return target;
+    return this.loadedTravelLeg(actor, room, actor.goal.roomId).target;
   }
 
   private actorReachedLoadedTransitionTarget(
@@ -18285,6 +18664,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isPlayerBodyAtLocal(roomId: string, position: Vector2Like): boolean {
+    if (this.livingWorld) return false;
     if (!roomsShareTileSpace(roomId, this.snake.currentRoomId)) return false;
     return this.snake.bodySegments.some((segment) => {
       const local = this.worldToLocalInRoom(roomId, segment);
@@ -18721,6 +19101,7 @@ export class SnakeGame implements QuestRuntime {
         this.actors.resumeGoal(source.id);
       }
       if (playerAttack) {
+        this.notePlayerNpcKill(target.id);
         this.setFlag('achievement.enemyDefeated', {
           enemyId: target.id,
           method: playerAttack,
@@ -18764,7 +19145,7 @@ export class SnakeGame implements QuestRuntime {
           ),
         });
       } else
-        this.actors.emitWorldEvent({
+        this.emitWorldEvent({
           type: 'enemy-defeated',
           roomId,
           sourceActorId: source?.id,
@@ -18779,6 +19160,11 @@ export class SnakeGame implements QuestRuntime {
           ],
           summary: `${source?.displayName ?? 'A world hazard'} defeated ${target.displayName}.`,
           createdAtRoomNumber: nowRoom,
+          witnessActorIds: this.violenceWitnesses(
+            roomId,
+            target.presence?.position ?? { x: 0, y: 0 },
+            [target.id, ...(source ? [source.id] : [])],
+          ),
         });
     }
     return true;
@@ -18792,18 +19178,14 @@ export class SnakeGame implements QuestRuntime {
     if (this.getActorConversationRuntime(a) || this.getActorConversationRuntime(b)) {
       return false;
     }
-    if (Number(a.flags.socialCooldownUntilMs ?? 0) > nowMs) {
-      return false;
-    }
-    if (Number(b.flags.socialCooldownUntilMs ?? 0) > nowMs) {
-      return false;
-    }
-    if (this.isConversationTooClose(roomId, a.presence?.position)) {
-      return false;
-    }
+    const coolingDown = (actor: Actor) =>
+      typeof actor.flags.socialCooldownUntilMs === 'number'
+        ? actor.flags.socialCooldownUntilMs > nowMs
+        : Number(actor.flags.socialCooldownUntilRoom ?? 0) > this.getRoomsVisitedCount();
     return (
-      Number(a.flags.socialCooldownUntilRoom ?? 0) <= this.getRoomsVisitedCount() &&
-      Number(b.flags.socialCooldownUntilRoom ?? 0) <= this.getRoomsVisitedCount()
+      !coolingDown(a) &&
+      !coolingDown(b) &&
+      !this.isConversationTooClose(roomId, a.presence?.position)
     );
   }
 
@@ -19324,12 +19706,15 @@ export class SnakeGame implements QuestRuntime {
           ? {
               ...entry,
               source: 'heard' as const,
+              eventId: memory.eventId ?? event.id,
               summary: memory.summary,
               tags: [...new Set([...entry.tags, 'rumor', 'gossip'])],
             }
           : entry,
       ),
     }));
+    if (memory.eventId && this.rumors.rememberForActor(`rumor:${memory.eventId}`, target.id))
+      this.syncRumorFlags();
     this.actors.recordActorTelemetry('actor.rumor_shared', sourceActor.id, 'conversation-rumor', {
       targetActorId: target.id,
       sourceMemoryId: memory.id,
@@ -19994,7 +20379,7 @@ export class SnakeGame implements QuestRuntime {
   checkoutPhoneCart(tier: DeliveryTier): { ok: boolean; message: string } {
     const fail = (message: string) => ({ ok: false, message });
     if (this.replicaSnapshot) return fail('Marketplace is unavailable on remote servers.');
-    if (this.inventory.getEquipped('weapon') !== 'weapon-snakephone')
+    if (this.inventory.getEquipped('accessory') !== 'weapon-snakephone')
       return fail('Equip your SnakePhone first.');
     const state = this.getPhoneState();
     const quote = quotePhoneCart(state.cart, tier);
@@ -20106,7 +20491,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   sendPhoneText(actorId: string, intent: TextIntent): string {
-    if (this.replicaSnapshot || this.inventory.getEquipped('weapon') !== 'weapon-snakephone')
+    if (this.replicaSnapshot || this.inventory.getEquipped('accessory') !== 'weapon-snakephone')
       return 'Equip your phone first.';
     if (!['Talk', 'Ask Personally', 'Flirt'].includes(intent)) return 'Unknown interaction.';
     const state = this.getPhoneState();
@@ -20175,6 +20560,7 @@ export class SnakeGame implements QuestRuntime {
         { id: state.nextId + 1, actorId, text: reply, outgoing: false, read: true, hour: now },
       ].slice(-600),
     });
+    if (intent === 'Flirt') recordLivingEvent(this, 'phone:flirt');
     return '';
   }
 
@@ -21519,7 +21905,7 @@ export class SnakeGame implements QuestRuntime {
 
   deliverPhoneVehicle(carId: string, repair: boolean): { ok: boolean; message: string } {
     const fail = (message: string) => ({ ok: false, message });
-    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone')
+    if (this.runtimeMode === 'client-replica' || this.getEquippedAccessoryAction() !== 'snakephone')
       return fail('Equip your phone first.');
     const vehicle = this.getPhoneVehicles().find((entry) => entry.id === carId);
     if (!vehicle || vehicle.busy || this.getFlag('vehicle.active'))
@@ -21695,6 +22081,19 @@ export class SnakeGame implements QuestRuntime {
     const stoppedOfficer = this.world.getRoadPoliceStops().has(car.id)
       ? this.actors.getActor(roadDriverId(car.id))
       : undefined;
+    if (
+      car.kind === 'police' &&
+      car.owner?.kind !== 'player' &&
+      (driver ||
+        stoppedOfficer?.flags.roadDriverState === 'deployed' ||
+        car.fleet ||
+        car.owner?.kind === 'town') &&
+      Math.max(
+        this.getCurrentTown()?.wantedLevel ?? 0,
+        this.getRegionalPursuit()?.wantedLevel ?? 0,
+      ) === 5
+    )
+      recordLivingEvent(this, 'vehicle:fiveStarTheft');
     const fleetOfficer = driver ?? stoppedOfficer;
     if (car.roadTraffic || stoppedOfficer?.flags.roadDriverState === 'deployed') {
       this.queuePoliceReplacement(car, fleetOfficer);
@@ -22245,6 +22644,7 @@ export class SnakeGame implements QuestRuntime {
     amount: number,
     deferExplosion = false,
     attribution: 'player' | 'world' = 'player',
+    ignitedBySpell = false,
   ): void {
     if (car.raceRival) {
       const race = this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG);
@@ -22273,7 +22673,14 @@ export class SnakeGame implements QuestRuntime {
     }
     this.rememberDestroyedOwnedCar(vehicle);
     this.removeCar(roomId, car.id);
-    this.explodeCar(roomId, VehicleSimulation.center(vehicle), 2, deferExplosion, attribution);
+    this.explodeCar(
+      roomId,
+      VehicleSimulation.center(vehicle),
+      2,
+      deferExplosion,
+      attribution,
+      ignitedBySpell,
+    );
     // Resolve the immediate blast before placing the driver with their crash injury.
     if (moving && driver) this.releaseRoadDriver(room, vehicle, driver, 'crashed', 1);
   }
@@ -22969,8 +23376,10 @@ export class SnakeGame implements QuestRuntime {
     radius = 2,
     defer = false,
     attribution: 'player' | 'world' = 'world',
+    ignitedBySpell = false,
   ): void {
     const bomb: BombInstance = {
+      ...(ignitedBySpell ? { ignitedBySpell } : {}),
       id: `bomb-${this.bombIdCounter++}`,
       roomId,
       position: { x: Math.round(position.x), y: Math.round(position.y) },
@@ -24312,6 +24721,7 @@ export class SnakeGame implements QuestRuntime {
       actor.kind === 'animal' ||
       actor.kind === 'enemy' ||
       actor.hostility === 'hostile' ||
+      actor.hostility === 'fleeing' ||
       actor.hostility === 'dead' ||
       !actorCanSpeakNow(actor) ||
       actor.flags.questCrystalBound === true ||
@@ -24374,7 +24784,7 @@ export class SnakeGame implements QuestRuntime {
     // each time the menu opens. Trust provides a second way to unlock work.
     const trust =
       actor.opinions[this.localPlayerId]?.trust ?? actor.opinions.player?.trust ?? actor.mood.trust;
-    if (this.stableQuestSortValue(actor.id + ':profession-quest') % 100 >= 45 && trust < 10)
+    if (this.stableQuestSortValue(actor.id + ':profession-quest') % 100 >= 25 && trust < 25)
       return null;
     const eligible = candidates.filter(
       (id) =>
@@ -24392,7 +24802,14 @@ export class SnakeGame implements QuestRuntime {
 
   requestQuestFromActor(actorId: string): QuestGiverRequest {
     const actor = this.actors.getActor(actorId);
-    if (!actor || !this.canInteractWithActor(actorId)) return { quest: null, state: 'none' };
+    if (
+      !actor ||
+      !this.canInteractWithActor(actorId) ||
+      actor.hostility === 'hostile' ||
+      actor.hostility === 'fleeing' ||
+      !actorCanSpeakNow(actor)
+    )
+      return { quest: null, state: 'none' };
     if (actor.role === 'questGiver')
       return this.requestQuestFromGiver(this.snake.currentRoomId, actorId);
     const candidate = this.getProfessionQuestForActor(actorId);
@@ -24403,6 +24820,48 @@ export class SnakeGame implements QuestRuntime {
       this.snake.currentRoomId,
     );
     return { quest, state: quest ? 'available' : 'none' };
+  }
+
+  private isGenericQuestCandidate(quest: Quest): boolean {
+    return isGenericQuestOffer(quest.id) && !getStoryQuestDefinition(quest.id);
+  }
+
+  private allowsAmbientQuestForGiver(roomId: string, actorId?: string): boolean {
+    const room = this.world.getRoom(roomId);
+    if (!room.village) return true;
+    const giver = room.questGiver;
+    const actor = actorId
+      ? this.actors.getActor(actorId)
+      : giver
+        ? this.actors.getActor(actorIdForTownResident(`quest:${roomId}`, giver.id, 'questGiver'))
+        : undefined;
+    const trust = actor
+      ? (actor.opinions[this.localPlayerId]?.trust ??
+        actor.opinions.player?.trust ??
+        actor.mood.trust)
+      : 0;
+    return hasAmbientVillageQuest(
+      this.stableQuestSortValue(`${this.worldSeed}:${roomId}:ambient-quest`),
+      trust,
+    );
+  }
+
+  private hasGenericQuestForGiver(roomId: string, actorId?: string): boolean {
+    if (
+      this.getStagedQuestInstances().some(
+        (instance) =>
+          instance.giverRoomId === roomId &&
+          instance.stage !== 'completed' &&
+          instance.stage !== 'failed',
+      )
+    )
+      return true;
+    return (
+      this.allowsAmbientQuestForGiver(roomId, actorId) &&
+      this.questController.hasQuestForGiver(roomId, this, (quest) =>
+        this.isGenericQuestCandidate(quest),
+      )
+    );
   }
 
   requestQuestFromGiver(roomId: string, actorId?: string): QuestGiverRequest {
@@ -24422,14 +24881,9 @@ export class SnakeGame implements QuestRuntime {
         state: 'active',
       };
     }
-    return this.questController.getQuestForGiver(
-      roomId,
-      this,
-      (quest) =>
-        !BOUNTY_QUEST_IDS.has(quest.id) &&
-        !PROFESSION_QUEST_IDS.has(quest.id) &&
-        !CONTEXT_ONLY_QUEST_IDS.has(quest.id) &&
-        !getStoryQuestDefinition(quest.id),
+    if (!this.allowsAmbientQuestForGiver(roomId, actorId)) return { quest: null, state: 'none' };
+    return this.questController.getQuestForGiver(roomId, this, (quest) =>
+      this.isGenericQuestCandidate(quest),
     );
   }
 
@@ -24463,10 +24917,7 @@ export class SnakeGame implements QuestRuntime {
       .getOfferableQuests(this, this.snake.currentRoomId)
       .filter(
         (candidate) =>
-          !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) &&
-          !CONTEXT_ONLY_QUEST_IDS.has(candidate.id) &&
-          !PROFESSION_QUEST_IDS.has(candidate.id) &&
-          !BOUNTY_QUEST_IDS.has(candidate.id),
+          !TOWN_QUEST_EXCLUDED_IDS.has(candidate.id) && this.isGenericQuestCandidate(candidate),
       )
       .filter((candidate) => this.getQuestScale(candidate.id) === 'large');
     if (selectedQuestId) {
@@ -24526,6 +24977,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   canOfferQuestFromGiver(questId: string, giverRoomId: string): boolean {
+    if (questId === 'left-behind') return false;
     if (questId === 'goblin-ledger-debt')
       return Boolean(this.world.getRoom(giverRoomId).goblinCamp);
     if (questId === MAPPED_TREASURE_ID)
@@ -24695,6 +25147,15 @@ export class SnakeGame implements QuestRuntime {
 
   private collectQuestMapMarkers(): QuestMapMarker[] {
     const markers: QuestMapMarker[] = [];
+    const cult = this.churchState().cult;
+    if (cult && cult.owner === this.localPlayerId)
+      markers.push({
+        questId,
+        roomId: cult.members.length ? cult.roomId : cult.destination,
+        kind: cult.members.length ? 'turn-in' : 'target',
+        label: cult.members.length ? cult.name : copy('marker'),
+        color: 0xf4cb68,
+      });
     const mapped = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
     if (
       mapped &&
@@ -25106,6 +25567,15 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getQuestSubtasks(questId: string): string[] {
+    if (questId === 'left-behind') {
+      const cult = this.churchState().cult;
+      if (!cult || cult.owner !== this.localPlayerId) return [];
+      return [
+        cult.members.length
+          ? '[x] ' + copy('welcome')
+          : '[ ] ' + copy('find', { room: cult.destination }),
+      ];
+    }
     if (questId === MAPPED_TREASURE_ID) {
       const target = this.getFlag<MappedTreasure>(MAPPED_TREASURE_FLAG);
       return target
@@ -26902,7 +27372,7 @@ export class SnakeGame implements QuestRuntime {
       return true;
     }
     if (bullet.magic === 'firebolt' && attribution === 'player')
-      return this.hitFireboltActor(roomId, position);
+      return this.hitFireboltTarget(roomId, position);
     if (!bullet.flight) {
       return (
         attribution === 'player' &&
@@ -28353,7 +28823,14 @@ export class SnakeGame implements QuestRuntime {
       );
       if (!vehicle) return { hit: false, defeated: false };
       const defeated = vehicle.car.health <= hearts;
-      this.damageVehicle(vehicle.roomId, vehicle.car, hearts, request.deferExplosion, attribution);
+      this.damageVehicle(
+        vehicle.roomId,
+        vehicle.car,
+        hearts,
+        request.deferExplosion,
+        attribution,
+        source === 'spell',
+      );
       return { hit: true, defeated };
     }
     if (target.kind === 'boss') {
@@ -28513,7 +28990,7 @@ export class SnakeGame implements QuestRuntime {
     return { defeated, affected };
   }
 
-  private hitFireboltActor(roomId: string, position: Vector2Like): boolean {
+  private hitFireboltTarget(roomId: string, position: Vector2Like): boolean {
     const actor = this.actors
       .getActorsInRoom(roomId)
       .find(
@@ -28524,7 +29001,27 @@ export class SnakeGame implements QuestRuntime {
           entry.presence.position.y === position.y &&
           actorIsHostileToPlayer(entry, this.localPlayerId),
       );
-    if (!actor || this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id))
+    // Firebolt can ignite a parked car. Resolve the blast on the bomb clock
+    // so normal death handling and attribution apply even on an adjacent hit.
+    if (!actor) {
+      const vehicle = this.getCollisionVehicles(roomId).find(
+        ({ car, cells }) =>
+          !car.roadTraffic &&
+          !car.raceRival &&
+          car.kind !== 'helicopter' &&
+          !car.driver &&
+          car.health > 0 &&
+          cells.some((cell) => cell.x === position.x && cell.y === position.y),
+      );
+      if (!vehicle) return false;
+      return this.applyCombatDamage({
+        target: { kind: 'vehicle', id: vehicle.car.id, roomId, position },
+        hearts: 1,
+        source: 'spell',
+        deferExplosion: true,
+      }).hit;
+    }
+    if (this.enemies.getEnemiesInRoom(roomId).some((enemy) => enemy.actorId === actor.id))
       return false;
     return this.applyCombatDamage({
       target: { kind: 'enemy', id: actor.id, actorId: actor.id, roomId, position },
@@ -28554,7 +29051,7 @@ export class SnakeGame implements QuestRuntime {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: hit.hit };
     }
-    if (tile && tile !== '#' && tile !== '%' && this.hitFireboltActor(roomId, adjacent)) {
+    if (tile && tile !== '#' && tile !== '%' && this.hitFireboltTarget(roomId, adjacent)) {
       this.recordArcanePresentation('firebolt', undefined, direction);
       return { fired: true, directHit: true };
     }
@@ -28854,6 +29351,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
+      recordLivingEvent(this, 'alchemy:brew');
       this.setFlag(
         'potionsCrafted',
         Number(this.getFlag<number>('potionsCrafted') ?? 0) + result.quantity,
@@ -28861,6 +29359,187 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('ui.itemReward', { itemId: result.outputItemId, count: result.quantity });
     }
     return result;
+  }
+
+  private sermon?: { state: Sermon; deadline: number };
+
+  private churchState() {
+    return this.runtimeMode === 'client-replica'
+      ? (this.getFlag<Churches>('church.view') ?? emptyChurches())
+      : this.world.churches;
+  }
+  getNearbyChurch() {
+    const room = this.getCurrentRoom();
+    const head = this.worldToLocal(room.id, this.snake.head);
+    const site = room.ruins?.find(
+      (s) =>
+        s.kind === 'church' && s.condition !== 'cleared' && manhattanDistance(head, altar(s)) <= 1,
+    );
+    if (!site) return null;
+    const { cult, looted, prayed } = this.churchState();
+    const day = this.getAtmosphereState().worldDay;
+    const home = cult?.siteId === site.id ? cult : undefined;
+    return {
+      site,
+      home,
+      canFound: !cult,
+      canLoot: !home && !looted.includes(site.id),
+      canPray: prayed[site.id] !== day,
+      canPreach:
+        !!home &&
+        home.owner === this.localPlayerId &&
+        home.members.length > 0 &&
+        home.sermonDay !== day,
+    };
+  }
+  getChurchName() {
+    return this.churchState().cult?.name ?? '';
+  }
+  getChurchInvite(actorId: string) {
+    const cult = this.churchState().cult;
+    if (!cult || cult.owner !== this.localPlayerId || cult.members.includes(actorId)) return null;
+    if (!cult.members.length) return actorId === founders[0] ? 'disciple' : null;
+    const actor = this.actors.getActor(actorId);
+    return actor && ['human', 'goblin', 'moleman'].includes(actor.species) ? 'invite' : null;
+  }
+  private seatChurchActor(index: number, room: RoomSnapshot, desired: Vector2Like) {
+    const id = founders[index];
+    const existing = this.actors.getActor(id);
+    if (!existing)
+      this.actors.registry.upsert(
+        createBaseActor({
+          id,
+          kind: 'civilian',
+          role: 'resident',
+          species: 'human',
+          thickness: 'medium',
+          displayName: ['Elias', 'Mara', 'Pip'][index],
+          personality: ['kind'],
+          health: { current: 3, max: 3, state: 'healthy' },
+          hostility: 'neutral',
+          currentRoomId: room.id,
+          homeRoomId: room.id,
+          flags: { source: 'church' },
+          createdAtRoomNumber: this.getRoomsVisitedCount(),
+        }),
+      );
+    else this.actors.registry.update(id, (a) => ({ ...a, homeRoomId: room.id }));
+    const position = this.resolveActorMaterializationPosition(room, desired);
+    this.actors.setPresence(
+      id,
+      createActorPresence({ roomId: room.id, position, stationary: true, wanderRadius: 0 }),
+      'church',
+    );
+    this.actorMaterializationDirtyRooms.add(room.id);
+  }
+  churchAction(input: string): { ok: boolean; message?: string; sermon?: Sermon } {
+    const fail = (key = 'unavailable') => ({ ok: false, message: copy(key) });
+    if (
+      this.runtimeMode !== 'authority' ||
+      !validChurchAction(input) ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      this.getPlayerHealth().current <= 0
+    )
+      return fail();
+    const churches = this.world.churches;
+    const cult = churches.cult;
+    const day = this.getAtmosphereState().worldDay;
+    if (input.startsWith('invite:')) {
+      const id = input.slice(7);
+      const kind = this.getChurchInvite(id);
+      if (!cult || !kind || !this.canInteractWithActor(id)) return fail();
+      if (kind === 'disciple') {
+        const room = this.world.getRoom(cult.roomId);
+        const site = room.ruins?.find((s) => s.id === cult.siteId);
+        if (!site) return fail();
+        const p = altar(site);
+        founders.forEach((_, i) =>
+          this.seatChurchActor(i, room, { x: p.x + [-1, 1, -1][i], y: p.y + (i === 2 ? 4 : 2) }),
+        );
+        cult.members = [...founders];
+        cult.popularity = 3;
+        this.setFlag('cult.disciple', true);
+        this.questController.completeQuestById(questId, this);
+        return { ok: true, message: copy('joined', { room: cult.roomId }) };
+      }
+      cult.members.push(id);
+      cult.popularity += 1;
+      return {
+        ok: true,
+        message: copy('recruited', {
+          name: this.actors.getActor(id)!.displayName,
+          pop: cult.popularity.toFixed(2),
+        }),
+      };
+    }
+    const view = this.getNearbyChurch();
+    if (!view) return fail();
+    const { site, home } = view;
+    if (input === 'pray' && view.canPray) {
+      if (!this.healPlayer(1)) return fail('healthy');
+      churches.prayed[site.id] = day;
+      return { ok: true, message: copy('healed') };
+    }
+    if (input === 'loot' && view.canLoot) {
+      churches.looted.push(site.id);
+      this.addItem('healing-potion', 1);
+      return { ok: true, message: copy('looted') };
+    }
+    const choice = founding(input);
+    if (choice && view.canFound) {
+      const room = this.getCurrentRoom();
+      if (this.getRoomClaim() && !this.construction.can(room.id, this.localPlayerId, 'demolish'))
+        return fail();
+      const quest = this.registry.getById(questId);
+      if (!quest || !this.questController.acceptEncounter(quest, this)) return fail('full');
+      const target = destination(this.worldSeed, room.id);
+      churches.cult = {
+        ...choice,
+        roomId: room.id,
+        siteId: site.id,
+        destination: target,
+        members: [],
+        popularity: 0,
+        owner: this.localPlayerId,
+      };
+      restoreChurch(room, churches.cult);
+      this.seatChurchActor(0, this.world.getRoom(target), {
+        x: Math.floor(this.config.grid.cols / 2),
+        y: Math.floor(this.config.grid.rows / 2),
+      });
+      return { ok: true, message: copy('started', { room: target }) };
+    }
+    if (!home || home.owner !== this.localPlayerId) return fail();
+    const now = Date.now();
+    if (input === 'preach' && view.canPreach) {
+      home.sermonDay = day;
+      const state = beginSermon(site.id, day, home.popularity);
+      this.sermon = { state, deadline: now + seconds(state) * 1000 };
+      return { ok: true, sermon: state };
+    }
+    const session = this.sermon;
+    if (session && home.sermonDay === day && input.startsWith('say:' + session.state.turn + ':')) {
+      const state = speak(session.state, now >= session.deadline ? 4 : Number(input.slice(-1)));
+      if (state.turn < 10) {
+        this.sermon = { state, deadline: now + seconds(state) * 1000 };
+        return { ok: true, sermon: state };
+      }
+      this.sermon = undefined;
+      const factor = growth(state);
+      if (factor > 1 && state.attendance >= 10) recordLivingEvent(this, 'cult:flock');
+      home.popularity *= factor;
+      return {
+        ok: true,
+        message: copy('result', {
+          crowd: state.attendance,
+          vibe: state.vibe,
+          percent: Math.round((factor - 1) * 100),
+          pop: home.popularity.toFixed(2),
+        }),
+      };
+    }
+    return fail();
   }
 
   getNearbyArcaneShrine() {
@@ -29348,7 +30027,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   openPhoneTerminal(notify: (message: string) => void): ComputerRuntime | undefined {
-    if (this.runtimeMode === 'client-replica' || this.getEquippedActiveTool() !== 'snakephone')
+    if (this.runtimeMode === 'client-replica' || this.getEquippedAccessoryAction() !== 'snakephone')
       return undefined;
     return this.createComputerRuntime(
       {
@@ -29367,7 +30046,7 @@ export class SnakeGame implements QuestRuntime {
     if (
       this.runtimeMode === 'client-replica' ||
       runtime.machineId !== 'snakephone' ||
-      this.getEquippedActiveTool() !== 'snakephone'
+      this.getEquippedAccessoryAction() !== 'snakephone'
     )
       return false;
     this.setFlag(PHONE_STATE_FLAG, { ...this.getPhoneState(), terminal: runtime.serialize() });
@@ -29806,6 +30485,7 @@ export class SnakeGame implements QuestRuntime {
         .find(([id, count]) => count > 0 && resolveProduce(id)?.crop.id === farmRecipe.input);
       if (!ingredient)
         return { ok: false, message: `Requires ${farmRecipe.input} produce (any grade).` };
+      if (this.inventory.farmOrigin(ingredient[0])) recordLivingEvent(this, 'farm:meal');
       this.inventory.removeItem(ingredient[0]);
       this.inventory.addItem(`food-${farmRecipe.id}`);
       return { ok: true, message: `Cooked ${farmRecipe.name}.`, consume: true };
@@ -30917,8 +31597,13 @@ export class SnakeGame implements QuestRuntime {
     const rewardScore = caught
       ? Math.max(1, 3 + Math.floor(this._rng() * 5))
       : 8 + Math.floor(this._rng() * 15);
-    const itemId =
-      !caught && this._rng() < 0.35
+    const targetActor = this.actors.getActor(targetActorId);
+    const afterPhoneTheft =
+      !caught && targetActor ? takeActorItem(targetActor, 'weapon-snakephone') : undefined;
+    if (afterPhoneTheft) this.actors.registry.update(targetActorId, () => afterPhoneTheft);
+    const itemId = afterPhoneTheft
+      ? 'weapon-snakephone'
+      : !caught && this._rng() < 0.35
         ? this._rng() < 0.5
           ? 'stolen-signet'
           : 'forged-town-permit'
@@ -30994,7 +31679,7 @@ export class SnakeGame implements QuestRuntime {
         ...relationship,
         rewardScore,
         itemId,
-        message: `Clean fingers, dirty feeling. You lifted ${rewardScore} score${itemId ? ' and a little contraband' : ''}, but ${profile.displayName} senses something off.${guildTestLine}`,
+        message: `Clean fingers, dirty feeling. You lifted ${rewardScore} score${itemId === 'weapon-snakephone' ? ' and a SnakePhone' : itemId ? ' and a little contraband' : ''}, but ${profile.displayName} senses something off.${guildTestLine}`,
         color: '#ffd166',
       };
     }
@@ -31013,7 +31698,7 @@ export class SnakeGame implements QuestRuntime {
     return {
       ok: true,
       title: profile.displayName,
-      message: `You lifted ${rewardScore} score${itemId ? ' and a little contraband' : ''}. No one has made the correct accusation yet.${guildTestLine}`,
+      message: `You lifted ${rewardScore} score${itemId === 'weapon-snakephone' ? ' and a SnakePhone' : itemId ? ' and a little contraband' : ''}. No one has made the correct accusation yet.${guildTestLine}`,
       color: '#b6ff6a',
       state: this.relationshipController.getState(profile.id),
       rewardScore,
@@ -31332,9 +32017,11 @@ export class SnakeGame implements QuestRuntime {
       score: this.getScore(),
       inventory: Object.fromEntries(this.inventory.getAllItems()),
       equipment: Object.fromEntries(this.inventory.getAllEquipped()),
+      farmLots: this.inventory.saveFarmLots(),
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
       roadTraffic: this.world.getRoadTrafficSaveData(),
+      churches: structuredClone(this.world.churches),
       arcaneShrines: this.world.getArcaneShrineSaveData(),
       atmosphere: this.atmosphere.getState(),
       special: this.specialStats.exportState(),
@@ -31636,6 +32323,7 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.world.churches = structuredClone(data.churches ?? emptyChurches());
       this.world.restoreArcaneShrines(data.arcaneShrines);
       this.roadVehicleMotion.clear();
       this.policeAirFireAt.clear();
@@ -31670,6 +32358,7 @@ export class SnakeGame implements QuestRuntime {
         this.inventory.addItem(key, value);
       }
 
+      this.inventory.restoreFarmLots(data.farmLots);
       for (const [, itemId] of Object.entries(data.equipment)) {
         const item = getItem(itemId);
         if (item) {
@@ -32768,23 +33457,16 @@ export class SnakeGame implements QuestRuntime {
     });
   }
 
-  getEquippedActiveTool():
-    | 'gun'
-    | 'gopro'
-    | 'bomb-slingshot'
-    | 'binoculars'
-    | 'snakephone'
-    | undefined {
-    if (
-      this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>(
-        'equipment.activeTool',
-      )
-    ) {
-      return this.getFlag<'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone'>(
-        'equipment.activeTool',
-      );
-    }
+  getEquippedActiveTool(): 'gun' | 'bomb-slingshot' | undefined {
+    const tool = this.getFlag<string>('equipment.activeTool');
+    if (tool === 'gun' || tool === 'bomb-slingshot') return tool;
     return this.getFlag<boolean>('equipment.gunEnabled') ? 'gun' : undefined;
+  }
+
+  getEquippedAccessoryAction(): import('../inventory/item.js').EquipmentModifiers['accessoryAction'] {
+    const id = this.inventory.getEquipped('accessory');
+    const item = id ? getItem(id) : undefined;
+    return item?.kind === 'equipment' ? item.modifiers?.accessoryAction : undefined;
   }
 
   startHighlightRecording(startedAtMs: number): void {

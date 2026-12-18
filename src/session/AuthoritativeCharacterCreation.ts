@@ -79,6 +79,14 @@ export class AuthoritativeCharacterCreation {
       this.game.applyStartingSpecialModifiers(option.mods.specialModifiers);
     for (const [key, value] of Object.entries(option.mods.mechanicFlags ?? {}))
       this.game.setFlag(key, value);
+    if (
+      option.mods.startingEquipment &&
+      !this.game.getFlag('background.startingEquipmentGranted')
+    ) {
+      this.game.addItem(option.mods.startingEquipment, 1);
+      this.game.getInventory().equip(option.mods.startingEquipment);
+      this.game.setFlag('background.startingEquipmentGranted', true);
+    }
     const progression = this.progression();
     progression.refreshEquipment();
     if (option.mods.startingLifeCharges)

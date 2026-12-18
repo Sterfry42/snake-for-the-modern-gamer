@@ -1,3 +1,4 @@
+import { drainAchievementEvents } from '../../session/AuthoritativeAchievements.js';
 import { describe, expect, it } from 'vitest';
 import { getItem } from '../../inventory/itemRegistry.js';
 import { createHeadlessScenario, HeadlessScenario } from '../../test/headless/headlessScenario.js';
@@ -49,6 +50,7 @@ describe('alchemy headless end-to-end', () => {
       source: 'placed',
       worldObjectId: deployed.station.id,
     });
+    expect(drainAchievementEvents(scenario.game)).toContainEqual({ type: 'alchemy:brew' });
     expect(brewed).toEqual({
       ok: true,
       recipeId: 'phase',

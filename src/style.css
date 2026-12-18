@@ -290,6 +290,7 @@ body {
 }
 
 .mobile-controls__center-panel {
+  position: relative;
   align-self: end;
   display: flex;
   gap: clamp(10px, 2vw, 16px);
@@ -310,6 +311,17 @@ body {
   color: #dbe4ff;
   font-size: clamp(11px, 2.4vmin, 15px);
   text-transform: uppercase;
+}
+
+.mobile-controls__utility-button--accessory {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.mobile-controls__utility-button--accessory[hidden] {
+  display: none;
 }
 
 /* The panel is square so the diamond of action buttons keeps its shape. */

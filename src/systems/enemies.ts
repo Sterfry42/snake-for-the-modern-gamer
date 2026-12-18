@@ -290,8 +290,9 @@ export class EnemyManager {
       return;
     }
 
-    if (this.roamingSnakeConfig && this.rng() < this.roamingSnakeConfig.spawnChance) {
-      this.ensureRoamingSnakes(roomId, room, occupiedLocals, this.roamingSnakeConfig, this.rng);
+    if (this.roamingSnakeConfig) {
+      this.ensureRoamingSnakes(roomId, room, occupied, this.roamingSnakeConfig, this.rng);
+      if (this.getEnemiesInRoom(roomId).length > 0) return;
     }
 
     const biome = getBiomeDefinition(room.biomeId);
@@ -762,22 +763,24 @@ export class EnemyManager {
 
     if (candidates.length === 0) return;
 
-    const head = candidates[Math.floor(rng() * candidates.length)];
-
     const bodyLength =
       config.minBodyLength + Math.floor(rng() * (config.maxBodyLength - config.minBodyLength + 1));
-
-    const body: Vector2Like[] = [];
-    for (let i = 0; i < bodyLength; i++) {
-      const segX = head.x - i;
-      if (segX < 0) break;
-      const tile = room.layout[head.y]?.[segX];
-      if (isSolidTile(tile) || tile === '%' || tile === '~') break;
-      if (occupiedLocals.some((seg) => seg.x === segX && seg.y === head.y)) break;
-      body.push({ x: segX, y: head.y });
+    const open = new Set(candidates.map((candidate) => `${candidate.x},${candidate.y}`));
+    for (const enemy of this.enemies.get(roomId) ?? []) {
+      for (const segment of enemy.body ?? [enemy.position])
+        open.delete(`${segment.x},${segment.y}`);
     }
-
-    if (body.length < 2) return;
+    const validHeads = candidates.filter((candidate) =>
+      Array.from({ length: bodyLength }, (_, index) =>
+        open.has(`${candidate.x - index},${candidate.y}`),
+      ).every(Boolean),
+    );
+    if (!validHeads.length) return;
+    const head = validHeads[Math.floor(rng() * validHeads.length)]!;
+    const body = Array.from({ length: bodyLength }, (_, index) => ({
+      x: head.x - index,
+      y: head.y,
+    }));
 
     const hue = Math.floor(rng() * 360);
     const saturation = 0.65 + rng() * 0.25;
@@ -787,9 +790,12 @@ export class EnemyManager {
     const id = `roaming-snake-${this.idCounter++}`;
     const roaming: EnemyInstance = {
       id,
+      actorId: `enemy:${roomId}:${id}`,
       roomId,
       position: { ...head },
       body,
+      currentHearts: 1,
+      maxHearts: 1,
       fireCooldown: 999,
       moveCooldown: 0,
       flashTicks: 0,
@@ -810,6 +816,7 @@ export class EnemyManager {
     room: RoomSnapshot,
     obstacleSet: ReadonlySet<string>,
     rng: RandomGenerator,
+    canMove: (dir: Vector2Like) => boolean = () => true,
   ): { dir: Vector2Like; nextLocal: Vector2Like } | null {
     void roomId;
     void rng;
@@ -845,6 +852,7 @@ export class EnemyManager {
         nextLocal.y >= this.grid.rows;
 
       if (isRoomTransition) {
+        if (!canMove(dir)) continue;
         return {
           dir,
           nextLocal: {
@@ -866,7 +874,7 @@ export class EnemyManager {
 
       const tile = room.layout[nextLocal.y]?.[nextLocal.x];
       if (!tile || isSolidTile(tile) || tile === '%' || tile === '~') continue;
-      if (obstacleSet.has(`${nextLocal.x},${nextLocal.y}`)) continue;
+      if (obstacleSet.has(`${nextLocal.x},${nextLocal.y}`) || !canMove(dir)) continue;
 
       return { dir, nextLocal };
     }

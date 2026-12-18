@@ -36,6 +36,26 @@ function fixture(maxActiveQuests = 2) {
 }
 
 describe('quest controller acceptance and restore', () => {
+  it('previews available work without reserving a quest, then revalidates the assignment', () => {
+    const { controller, runtime, first, second } = fixture();
+    const roomId = '1,1,0';
+    expect(controller.hasQuestForGiver(roomId, runtime, (quest) => quest.id === first.id)).toBe(
+      true,
+    );
+    expect(controller.getOffered()).toBeNull();
+    expect(controller.getQuestForGiver(roomId, runtime, (quest) => quest.id === first.id)).toEqual({
+      quest: first,
+      state: 'available',
+    });
+    expect(controller.getQuestForGiver(roomId, runtime, (quest) => quest.id === second.id)).toEqual(
+      {
+        quest: second,
+        state: 'available',
+      },
+    );
+    expect(controller.getOffered()).toBe(second);
+  });
+
   it('offers an already satisfied objective and rewards it exactly once on acceptance', () => {
     const { controller, runtime, first } = fixture();
     const completed = vi.spyOn(first, 'isCompleted').mockReturnValue(true);
@@ -75,6 +95,59 @@ describe('quest controller acceptance and restore', () => {
     controller.restoreQuestIds(save, runtime);
     runtime.setFlag('applesEaten', 3);
     expect(controller.handleCompletions(runtime)).toEqual([first]);
+  });
+
+  it('preserves a pending giver offer through a board cycle and failed renewal', () => {
+    const { runtime, first } = fixture();
+    const bounty = new CounterQuest('eat-5-apples');
+    const registry = new QuestRegistry();
+    registry.register(first);
+    registry.register(bounty);
+    const board = new QuestController(registry);
+    board.offerSpecificQuestById(first.id, runtime, 'town');
+    expect(board.acceptBoardBounty(bounty.id, runtime, 2)).toBe(bounty);
+    expect(board.getOffered()).toBe(first);
+    runtime.setFlag('applesEaten', 3);
+    board.handleCompletions(runtime);
+    const fail = vi.spyOn(bounty, 'onAccept').mockImplementationOnce(() => {
+      throw new Error('failed renewal');
+    });
+    expect(() => board.acceptBoardBounty(bounty.id, runtime, 3)).toThrow('failed renewal');
+    fail.mockRestore();
+    expect(board.getCompletedIds()).toContain(bounty.id);
+    expect(board.getBoardBounties(runtime, 3)).toEqual([bounty]);
+    expect(board.acceptOffered(runtime)).toBe(first);
+  });
+
+  it('drops a pending offer resolved by an external story event', () => {
+    const { controller, runtime, first, second } = fixture();
+    controller.offerSpecificQuestById(first.id, runtime);
+    controller.completeQuestById(first.id, runtime);
+    expect(controller.acceptOffered(runtime)).toBeNull();
+    controller.offerSpecificQuestById(second.id, runtime);
+    controller.failQuestById(second.id);
+    expect(controller.acceptOffered(runtime)).toBeNull();
+    expect(controller.getActive()).toEqual([]);
+  });
+
+  it('respects giver requirements and frees immediately completed starter slots', () => {
+    const { runtime, first, second } = fixture();
+    const registry = new QuestRegistry();
+    registry.register(first);
+    registry.register(second);
+    registry.register(new CounterQuest('alchemy-basics'));
+    registry.register(new CounterQuest('local'));
+    runtime.requiresQuestGiver = (id) => id === 'local';
+    vi.spyOn(first, 'isCompleted').mockReturnValue(true);
+    const controller = new QuestController(registry, {
+      initialQuestIds: [first.id],
+      initialQuestCount: 4,
+      maxActiveQuests: 2,
+      rng: () => 0.99,
+    });
+    controller.reset(runtime);
+    expect(controller.getCompletedIds()).toEqual([first.id]);
+    expect(controller.getActive()).toEqual([second]);
   });
 
   it('reissues a completed board bounty only on a later day with fresh progress', () => {

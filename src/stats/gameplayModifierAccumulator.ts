@@ -16,7 +16,7 @@ export interface RuntimeModifierTotals {
   firstPersonView: boolean;
   masonryEnabled: boolean;
   gunEnabled: boolean;
-  activeTool?: 'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone';
+  activeTool?: EquipmentModifiers['activeTool'];
   wallSmiteEnabled: boolean;
   swimmingEnabled: boolean;
   regenerator: { interval: number; amount: number } | null;

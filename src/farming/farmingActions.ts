@@ -170,8 +170,10 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
       if (def.specialty === 'ash' && cell.substrate !== 'ash' && !cell.magicBed)
         return fail('Requires ash soil or a prepared specialty bed.');
       if (ctx.inventory.getItemCount(def.seedItemId) < 1) return fail('Missing seed.');
+      const seller = ctx.inventory.farmOrigin(def.seedItemId)?.seller;
       ctx.inventory.removeItem(def.seedItemId);
-      ctx.farms.plant(cell, def.id, ctx.playerId);
+      const planted = ctx.farms.plant(cell, def.id, ctx.playerId);
+      if (seller) planted.seedSellerId = seller;
       break;
     }
     case 'water':
@@ -188,6 +190,7 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
       if (cell.crop?.stage !== 'ready') return fail('Not ready or already harvested.');
       const def = CROPS.find((crop) => crop.id === cell.crop?.cropId);
       if (!def) return fail('Unknown crop.');
+      const harvested = cell.crop;
       const item = produceItem(def, ctx.farms.quality(cell));
       if (def.regrowDays) {
         cell.crop.progress = 0;
@@ -198,6 +201,8 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
       } else delete cell.crop;
       cell.fertility = Math.max(0, cell.fertility - 5);
       ctx.inventory.addItem(item, def.yield);
+      if (harvested.plantedBy === ctx.playerId && !isVillageFarmPlot(ctx.room, x, y))
+        ctx.inventory.tagFarmUnits(item, def.yield, harvested.seedSellerId);
       ctx.farms.touch(ctx.room.id, cell);
       return { ok: true, message: `Harvested ${def.yield} ${def.label}: ${item}.` };
     }

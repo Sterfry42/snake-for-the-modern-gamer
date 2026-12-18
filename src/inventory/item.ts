@@ -6,7 +6,8 @@ export type EquipmentSlot =
   | 'gloves'
   | 'cloak'
   | 'belt'
-  | 'amulet';
+  | 'amulet'
+  | 'accessory';
 
 export const EQUIPMENT_SLOTS: readonly EquipmentSlot[] = [
   'weapon',
@@ -17,6 +18,7 @@ export const EQUIPMENT_SLOTS: readonly EquipmentSlot[] = [
   'cloak',
   'belt',
   'amulet',
+  'accessory',
 ];
 
 export interface BaseItem {
@@ -44,7 +46,9 @@ export interface EquipmentModifiers {
   // Enables player shooting when equipped.
   gunEnabled?: boolean;
   // Selects the weapon-slot click action.
-  activeTool?: 'gun' | 'gopro' | 'bomb-slingshot' | 'binoculars' | 'snakephone';
+  activeTool?: 'gun' | 'bomb-slingshot';
+  // Separate from weapon modifiers: activated by the equipped accessory action.
+  accessoryAction?: 'gopro' | 'binoculars' | 'snakephone';
   // Reduces exposure in temperature hazard biomes.
   heatResistance?: number;
   coldResistance?: number;

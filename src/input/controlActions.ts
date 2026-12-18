@@ -13,6 +13,7 @@ export type ControlActionId =
   | 'ability.primary'
   | 'ability.context'
   | 'maneuver.activate'
+  | 'accessory.activate'
   | 'aim.fire'
   | 'menu.pause'
   | 'map.toggle'
@@ -170,6 +171,18 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
       keyboardMouse: bind('Shift'),
       controller: bind('Left Trigger'),
       mobile: bind('Maneuver Button'),
+    },
+    rebindable: true,
+  },
+  {
+    id: 'accessory.activate',
+    label: 'Activate Accessory',
+    category: 'actions',
+    description: 'Use the equipped accessory without replacing your weapon.',
+    defaultBindings: {
+      keyboardMouse: bind('V'),
+      controller: bind('Right Stick Click'),
+      mobile: bind('Accessory Button'),
     },
     rebindable: true,
   },

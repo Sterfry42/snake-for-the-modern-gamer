@@ -1,3 +1,4 @@
+import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
 import type { WorldWork, WorldResult } from './WorldWork.js';
@@ -109,6 +110,7 @@ export class WorldService {
     for (const room of rooms) this.rooms.set(room.id, room);
   }
   private readonly rooms = new RoomSnapshotCache();
+  churches = emptyChurches();
   private readonly visitedArcaneShrines = new Map<string, ArcaneShrine>();
 
   rememberArcaneShrine(roomId: string, shrine: ArcaneShrine): void {
@@ -633,7 +635,9 @@ export class WorldService {
       }
       this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
     }
-    return this.rooms.get(roomId)!;
+    const result = this.rooms.get(roomId)!;
+    if (this.churches.cult?.roomId === roomId) restoreChurch(result, this.churches.cult);
+    return result;
   }
 
   private emitRoomGeneratedDebug(room: RoomSnapshot, durationMs: number): void {
@@ -732,6 +736,7 @@ export class WorldService {
 
   clear(): void {
     this.replicationEpoch = ++WorldService.nextReplicationId;
+    this.churches = emptyChurches();
     this.townsById.clear();
     this.rooms.clear();
     this.visitedArcaneShrines.clear();

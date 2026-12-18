@@ -200,6 +200,78 @@ describe('authoritative presentation and multiplayer combat', () => {
     ).toMatchObject({ ok: false });
   });
 
+  it('advances a multi-choice date on the authority and records one date only at its ending', async () => {
+    const { game, room, session, alice } = setup();
+    const actor = createBaseActor({
+      id: 'dating-session-ada',
+      displayName: 'Ada',
+      role: 'resident',
+      kind: 'civilian',
+      species: 'human',
+      thickness: 'medium',
+      currentRoomId: room.id,
+    });
+    actor.presence = {
+      roomId: room.id,
+      position: { x: 6, y: 10 },
+      materialized: true,
+      stationary: true,
+    };
+    game.getActorSystem().registry.upsert(actor);
+    const profile = game
+      .getPresentRelationshipProfilesForRoom()
+      .find((entry) => entry.actorId === actor.id)!;
+    for (let i = 0; i < 6; i++) {
+      game.applyRelationshipBranchChoice(
+        profile,
+        {
+          id: 'setup-flirt',
+          label: 'Sincere compliment',
+          line: 'A lovely setup.',
+          tags: ['honesty'],
+          targetTier: 'loved',
+        },
+        'flirt',
+      );
+    }
+    game.applyRelationshipChoice(profile, 'ask-out');
+    const before = game.getRelationshipState(profile)!;
+    expect(game.getRelationshipActions(profile)).toContain('date');
+    const begun = await session.executeCommand({
+      type: 'actorAction',
+      action: 'begin',
+      actorId: actor.id,
+      playerId: alice,
+    });
+    const revision = begun.actorOutcome!.revision;
+    const context = { type: 'datingAction', actorId: actor.id, revision, playerId: alice } as const;
+    let response = await session.executeCommand({ ...context, action: 'start', kind: 'date' });
+    expect(response.ok).toBe(true);
+    let count = 0;
+    while (!response.actorOutcome?.relationship && count < 12) {
+      const action = response.actorOutcome?.sequence?.pages.find((page) => page.actions)
+        ?.actions?.[0];
+      expect(action).toBeDefined();
+      const command = { ...context, action: 'choose', branchId: action!.id } as const;
+      response = await session.executeCommand(command);
+      expect(response.ok).toBe(true);
+      expect(await session.executeCommand(command)).toMatchObject({ ok: false });
+      if (!response.actorOutcome?.relationship) {
+        const current = game.getRelationshipState(profile)!;
+        expect(current.acceptedDates).toBe(before.acceptedDates);
+        expect(current.rejectedDates).toBe(before.rejectedDates);
+        expect(current.affection).toBe(before.affection);
+      }
+      count++;
+    }
+    expect(count).toBeGreaterThanOrEqual(2);
+    expect(response.actorOutcome?.relationship?.ok).toBe(true);
+    const after = game.getRelationshipState(profile)!;
+    expect(after.acceptedDates + after.rejectedDates).toBe(
+      before.acceptedDates + before.rejectedDates + 1,
+    );
+  });
+
   it('publishes repeated feedback once, preserves order, and keeps snapshots free of consumed effects', async () => {
     const { game, session, alice, bob, events } = setup();
     game.setFlag('ui.bombExplosion', { x: 5, y: 10, roomId: game.getCurrentRoom().id });

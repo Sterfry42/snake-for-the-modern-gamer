@@ -15,6 +15,7 @@ export interface PlayerCheckpoint {
   directionQueue: SnakeDirectionQueue;
   score: number;
   flags: Record<string, unknown>;
+  farmLots?: import('../game/saveTypes.js').GameSaveData['farmLots'];
   inventory: Record<string, number>;
   equipment: Record<string, string>;
   activeQuests: string[];

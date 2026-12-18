@@ -352,6 +352,117 @@ function drawSymbol(context: CanvasRenderingContext2D, kind: string, variant?: s
   }
 }
 
+function drawLivingPortrait(context: CanvasRenderingContext2D, id: string): boolean {
+  const gold = '#ffd166',
+    green = '#70dc8f',
+    red = '#ff6174',
+    blue = '#68baff',
+    white = '#f4f5d7',
+    dark = '#203249';
+  const box = (x: number, y: number, w: number, h: number, color: string) =>
+    rect(context, x, y, w, h, color);
+  switch (id) {
+    case 'farm.harvest':
+    case 'farm.local':
+      box(3, 3, 3, 3, green);
+      box(5, 5, 3, 2, green);
+      box(9, 2, 4, 3, green);
+      box(8, 4, 2, 4, green);
+      box(5, 7, 7, 5, red);
+      box(6, 12, 5, 1, white);
+      box(8, 13, 1, 2, white);
+      box(6, 8, 2, 1, white);
+      if (id === 'farm.local') {
+        box(10, 9, 5, 5, gold);
+        box(12, 10, 1, 3, '#bd731b');
+      }
+      break;
+    case 'farm.meal':
+      for (const x of [5, 9]) {
+        box(x, 3, 1, 2, white);
+        box(x + 1, 5, 1, 2, white);
+      }
+      box(2, 8, 12, 2, white);
+      box(3, 8, 10, 1, gold);
+      box(5, 8, 2, 1, green);
+      box(3, 10, 10, 2, blue);
+      box(5, 12, 6, 2, white);
+      break;
+    case 'alchemy.brew':
+      box(6, 2, 4, 2, gold);
+      box(6, 4, 4, 5, white);
+      box(7, 4, 2, 4, dark);
+      box(4, 8, 8, 6, white);
+      box(5, 9, 6, 4, '#b06bff');
+      box(6, 10, 1, 2, white);
+      box(11, 4, 2, 2, '#deabff');
+      break;
+    case 'relationships.snexting':
+      box(3, 1, 10, 14, blue);
+      box(4, 3, 8, 9, dark);
+      box(7, 13, 2, 1, white);
+      box(5, 5, 2, 2, red);
+      box(9, 5, 2, 2, red);
+      box(5, 7, 6, 1, red);
+      box(6, 8, 4, 1, red);
+      box(7, 9, 2, 1, red);
+      break;
+    case 'cult.flock':
+      box(7, 2, 2, 3, white);
+      box(6, 5, 4, 3, '#c098ff');
+      box(4, 7, 8, 2, gold);
+      for (const x of [2, 7, 12]) {
+        box(x, 10, 2, 2, white);
+        box(x - 1, 12, 4, 2, green);
+      }
+      break;
+    case 'combat.bell':
+      box(7, 2, 2, 2, white);
+      box(5, 4, 6, 2, gold);
+      box(4, 6, 8, 5, gold);
+      box(3, 11, 10, 1, white);
+      box(7, 12, 2, 2, gold);
+      box(5, 6, 1, 3, white);
+      for (const x of [2, 13]) box(x, 5, 1, 4, red);
+      break;
+    case 'combat.ownWorstEnemy':
+      drawSnake(context, green);
+      box(7, 2, 5, 2, red);
+      box(5, 3, 3, 3, gold);
+      box(6, 4, 1, 1, white);
+      box(4, 6, 2, 1, red);
+      break;
+    case 'vehicles.whoop':
+    case 'vehicles.dui': {
+      const police = id === 'vehicles.whoop';
+      if (police) {
+        box(5, 2, 3, 2, red);
+        box(8, 2, 3, 2, blue);
+      } else {
+        box(5, 1, 1, 2, white);
+        box(6, 3, 2, 1, white);
+        box(9, 2, 2, 1, white);
+      }
+      box(4, 4, 8, 4, police ? white : red);
+      box(5, 5, 6, 3, dark);
+      box(2, 8, 12, 4, police ? blue : red);
+      box(3, 9, 2, 1, gold);
+      box(11, 9, 2, 1, gold);
+      box(6, 10, 4, 1, dark);
+      for (const x of [3, 10]) box(x, 12, 3, 2, '#8793aa');
+      if (!police) {
+        box(7, 5, 1, 2, white);
+        box(8, 7, 2, 1, white);
+        box(7, 8, 1, 2, dark);
+      }
+      break;
+    }
+    default:
+      return false;
+  }
+  return true;
+}
+
 export function ensureAchievementPortrait(
   scene: Phaser.Scene,
   definition: AchievementDefinition,
@@ -365,6 +476,10 @@ export function ensureAchievementPortrait(
   context.clearRect(0, 0, SIZE, SIZE);
   rect(context, 0, 0, 16, 16, '#0b1622');
   const seed = hashString(definition.id);
+  if (drawLivingPortrait(context, definition.id)) {
+    texture.refresh();
+    return key;
+  }
   if (definition.id === 'core.firstApple') drawApple(context, false);
   else if (
     [

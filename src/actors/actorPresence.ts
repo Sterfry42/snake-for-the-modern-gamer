@@ -127,7 +127,11 @@ export function inferActorActivity(args: {
   if (args.decision?.kind === 'fleeThreat' || args.actor.hostility === 'fleeing') {
     return activity('fleeing', 'brain', args.roomNumber);
   }
-  if (args.actor.goal?.kind === 'attackActor' || args.actor.hostility === 'hostile') {
+  if (
+    args.actor.goal?.kind === 'attackActor' ||
+    args.actor.goal?.reason === 'hostile-player' ||
+    args.actor.flags.bloodMoonFrenzy === true
+  ) {
     return activity(
       args.actor.combat?.ranged ? 'combat-ranged' : 'combat-melee',
       'combat',
@@ -170,6 +174,10 @@ export function inferActorActivity(args: {
     return activity(workActivityForRole(args.actor.role), 'schedule', args.roomNumber);
   }
   if (args.actor.goal?.kind === 'work' && args.actor.role === 'fisher') {
+    const target = args.actor.goal.targetPosition;
+    const position = args.actor.presence?.position;
+    if (target && position && (target.x !== position.x || target.y !== position.y))
+      return activity('walking', 'brain', args.roomNumber);
     return activity('fishing', 'schedule', args.roomNumber);
   }
   if (args.actor.role === 'hunter' && args.actor.goal?.reason === 'schedule:hunt') {
@@ -361,7 +369,10 @@ function resolveSchedulePlace(
   }
 }
 
-export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
+export function findFactionConflictGoals(
+  actors: readonly Actor[],
+  canAcquireTarget?: (source: Actor, target: Actor) => boolean,
+): Array<{
   actorId: string;
   goal: ActorGoal;
   activity: ActorActivity;
@@ -388,6 +399,13 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       actor.presence.roomId === actor.currentRoomId,
   );
 
+  const byRoom = new Map<string, Actor[]>();
+  for (const actor of liveActors) {
+    const roomId = actor.currentRoomId!;
+    const members = byRoom.get(roomId) ?? [];
+    members.push(actor);
+    byRoom.set(roomId, members);
+  }
   for (const actor of liveActors) {
     // Faction membership does not conscript civilians or passive prey into combat.
     if (
@@ -412,12 +430,25 @@ export function findFactionConflictGoals(actors: readonly Actor[]): Array<{
       continue;
     // Preserve a committed non-faction fight instead of stealing its target.
     if (actor.goal?.kind === 'attackActor' && actor.goal.reason !== 'faction-conflict') continue;
-    const candidates = liveActors.filter((candidate) => {
+    const candidates = (byRoom.get(actor.currentRoomId!) ?? []).filter((candidate) => {
       if (candidate.id === actor.id) return false;
       if (candidate.currentRoomId !== actor.currentRoomId) return false;
       const relation = relationBetweenFactions(actorFaction, actorPrimaryFaction(candidate));
       if (relation !== 'hostile' && relation !== 'war') return false;
       if (actor.role === 'animalPredator') return candidate.role === 'animalPrey';
+      if (
+        actor.role === 'bandit' &&
+        manhattanDistance(actor.presence!.position, candidate.presence!.position) >
+          (actor.goal?.targetActorId === candidate.id ? 16 : 10)
+      )
+        return false;
+      if (
+        actor.role === 'bandit' &&
+        actor.goal?.targetActorId !== candidate.id &&
+        canAcquireTarget &&
+        !canAcquireTarget(actor, candidate)
+      )
+        return false;
       if (actor.role === 'guard' || actor.role === 'gateGuard') {
         return (
           candidate.role === 'bandit' ||

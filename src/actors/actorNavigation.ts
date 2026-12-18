@@ -25,39 +25,48 @@ export function findActorGridPath(request: ActorPathRequest): ActorPathResult | 
   }
 
   const maxNodes = request.maxNodes ?? 512;
-  const queue: Vector2Like[] = [{ ...request.start }];
-  const cameFrom = new Map<string, string | null>([[vectorKey(request.start), null]]);
-  const positions = new Map<string, Vector2Like>([
-    [vectorKey(request.start), { ...request.start }],
-  ]);
-  // Passability is stable within a search. Check walls once even when
-  // multiple paths reach them, and only rank newly discovered neighbors.
-  const blocked = new Set<string>();
-  for (let index = 0; index < queue.length && index < maxNodes; index++) {
-    const current = queue[index]!;
+  // A* with integer Manhattan priorities. Prefer the deepest node within a priority to avoid
+  // flooding an open rectangle of equally short routes; a better route can reopen a node.
+  const startKey = vectorKey(request.start);
+  const frontier = new Map<number, Array<{ position: Vector2Like; cost: number }>>();
+  let priority = nearestGoalDistance(request.start, request.goals);
+  frontier.set(priority, [{ position: { ...request.start }, cost: 0 }]);
+  const costs = new Map<string, number>([[startKey, 0]]);
+  const cameFrom = new Map<string, string | null>([[startKey, null]]);
+  const positions = new Map<string, Vector2Like>([[startKey, { ...request.start }]]);
+  const passable = new Map<string, boolean>([[startKey, true]]);
+  let expanded = 0;
+  while (frontier.size && expanded < maxNodes) {
+    const bucket = frontier.get(priority);
+    if (!bucket?.length) {
+      frontier.delete(priority);
+      if (!frontier.size) break;
+      priority = Math.min(...frontier.keys());
+      continue;
+    }
+    const { position: current, cost } = bucket.pop()!;
     const currentKey = vectorKey(current);
-    const neighbors: Vector2Like[] = [];
+    if (costs.get(currentKey) !== cost) continue;
+    if (goalKeys.has(currentKey)) return buildPath(currentKey, cameFrom, positions);
+    expanded++;
     for (const direction of CARDINAL_DIRECTIONS) {
       const next = { x: current.x + direction.x, y: current.y + direction.y };
       const key = vectorKey(next);
-      if (cameFrom.has(key) || blocked.has(key)) continue;
-      if (!request.canStandAt(next)) {
-        blocked.add(key);
-        continue;
+      const nextCost = cost + 1;
+      if ((costs.get(key) ?? Infinity) <= nextCost) continue;
+      let open = passable.get(key);
+      if (open === undefined) {
+        open = request.canStandAt(next);
+        passable.set(key, open);
       }
-      neighbors.push(next);
-    }
-    neighbors.sort(
-      (a, b) => nearestGoalDistance(a, request.goals) - nearestGoalDistance(b, request.goals),
-    );
-    for (const next of neighbors) {
-      const key = vectorKey(next);
+      if (!open) continue;
+      costs.set(key, nextCost);
       cameFrom.set(key, currentKey);
       positions.set(key, next);
-      if (goalKeys.has(key)) {
-        return buildPath(key, cameFrom, positions);
-      }
-      queue.push(next);
+      const score = nextCost + nearestGoalDistance(next, request.goals);
+      const entries = frontier.get(score) ?? [];
+      entries.push({ position: next, cost: nextCost });
+      frontier.set(score, entries);
     }
   }
 

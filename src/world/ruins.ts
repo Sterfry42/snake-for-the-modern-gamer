@@ -33,6 +33,8 @@ export type RuinProp =
   | 'rubble'
   | 'brokenBeam'
   | 'brokenPillar'
+  | 'pew'
+  | import('../cult/church.js').SymbolId
   | 'brokenPew'
   | 'ivy'
   | 'crackedFloor'
@@ -561,7 +563,7 @@ export function ruinSiteLabel(site: RuinSite): string {
  */
 export function clearRuinSite(room: RoomSnapshot, siteId: string): boolean {
   const site = room.ruins?.find((entry) => entry.id === siteId && entry.condition !== 'cleared');
-  if (!site) return false;
+  if (!site || (site.kind === 'church' && site.condition === 'intact')) return false;
   const otherCells = new Set(
     (room.ruins ?? [])
       .filter((entry) => entry.id !== siteId && entry.condition !== 'cleared')
