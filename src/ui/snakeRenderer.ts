@@ -1,4 +1,4 @@
-import { RoomLighting, SAMPLES, snakeShadow } from './roomLighting.js';
+import { RoomLighting, SAMPLES, objectShadows } from './roomLighting.js';
 import {
   roomDecorationAt,
   roomDecorationSignature,
@@ -309,7 +309,10 @@ export class SnakeRenderer {
     }
   >();
   private readonly snakeSprites: Phaser.GameObjects.Image[] = [];
-  private shadow?: ReturnType<typeof snakeShadow>;
+  private shadows?: ReturnType<typeof objectShadows>;
+  private readonly shadowSprites: Phaser.GameObjects.Image[] = [];
+  private shadowCount = 0;
+  private residentShadowStart = 0;
   private readonly snakeLayer: Phaser.GameObjects.Container;
   private readonly hatSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponSprite: Phaser.GameObjects.Image;
@@ -560,7 +563,8 @@ export class SnakeRenderer {
 
     this.drawTownDoorBanner(opts.townDoorBanner);
     const lighting = opts.dynamicLighting === false ? undefined : opts.atmosphere;
-    this.shadow = lighting ? snakeShadow(room, lighting) : undefined;
+    this.shadows = lighting ? objectShadows(room, lighting) : undefined;
+    this.shadowCount = 0;
     this.drawAtmosphereBaseTint(opts.atmosphere);
     let furnitureIndex = 0;
     let vegetationIndex = 0;
@@ -743,6 +747,8 @@ export class SnakeRenderer {
       currentRoomId,
       roomPlacements,
     );
+    this.residentShadowStart = this.shadowCount;
+    this.hideUnusedSprites(this.shadowSprites, this.shadowCount);
   }
 
   private hideUnusedSprites(sprites: readonly Phaser.GameObjects.Image[], used: number): void {
@@ -753,6 +759,8 @@ export class SnakeRenderer {
   }
 
   hide(): void {
+    this.shadows = undefined;
+    this.hideUnusedSprites(this.shadowSprites, 0);
     this.townDoorBannerText?.setVisible(false);
     for (const label of this.playerNameplates.values()) label.setVisible(false);
     this.shadowGraphics.clear();
@@ -3034,6 +3042,7 @@ export class SnakeRenderer {
         .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
         .setTint(appleColor)
         .setVisible(true);
+      this.castSpriteShadow(sprite, 'apple', snapshot ? applePresentationId(snapshot) : undefined);
       if (snapshot) {
         this.registerRetainedPresentationTarget(applePresentationId(snapshot), sprite);
       }
@@ -3508,19 +3517,60 @@ export class SnakeRenderer {
     });
   }
 
-  private drawSegmentShadow(x: number, y: number, head: boolean, alpha: number) {
-    if (!this.shadow) return;
-    const { dx, dy, alpha: shade } = this.shadow;
-    const cell = this.grid.cell;
-    const size = head ? 1 : 0.86;
-    this.shadowGraphics.fillStyle(0x0b1020, shade * alpha);
-    this.shadowGraphics.fillEllipse(
-      x + (0.5 + dx) * cell,
-      y + (0.5 + dy) * cell,
-      cell * size,
-      cell * size,
-      12,
-    );
+  // Reuse the opaque pixels of the actual frame. No texture generation,
+  // pixel readback or per-segment ellipse tessellation on the render path.
+  private castSpriteShadow(
+    source: Phaser.GameObjects.Image | Phaser.GameObjects.Sprite,
+    kind: 'snake' | 'apple' | 'actor',
+    presentationId?: string,
+  ): void {
+    if (!this.shadows || !source.visible) return;
+    const projection = this.shadows[kind];
+    const index = this.shadowCount++;
+    let shadow = this.shadowSprites[index];
+    if (!shadow) {
+      shadow = this.scene.add.image(0, 0, source.texture.key).setTintFill(0x0b1020);
+      this.shadowSprites.push(shadow);
+    }
+    const dx = projection.dx * this.grid.cell;
+    const dy = projection.dy * this.grid.cell;
+    if (shadow.frame !== source.frame) shadow.setTexture(source.texture.key, source.frame.name);
+    if (shadow.depth !== this.shadowGraphics.depth) shadow.setDepth(this.shadowGraphics.depth);
+    shadow
+      .setPosition(source.x + this.scaledPx(dx), source.y + this.scaledPx(dy))
+      .setScale(source.scaleX, source.scaleY)
+      .setRotation(source.rotation)
+      .setFlip(source.flipX, source.flipY)
+      .setAlpha(projection.alpha * source.alpha)
+      .setVisible(true);
+    if (presentationId)
+      this.registerRetainedPresentationTarget(presentationId, shadow, { x: dx, y: dy });
+  }
+
+  // Residents animate independently of static room redraws. Follow their
+  // final screen positions after camera and movement interpolation.
+  syncResidentShadows(
+    residents: Iterable<{ sprite: Phaser.GameObjects.Image }>,
+    giver?: Phaser.GameObjects.Sprite,
+  ): void {
+    if (!this.shadows) return;
+    this.shadowCount = this.residentShadowStart;
+    for (const resident of residents) this.castSpriteShadow(resident.sprite, 'actor');
+    if (giver) this.castSpriteShadow(giver, 'actor');
+    this.hideUnusedSprites(this.shadowSprites, this.shadowCount);
+  }
+
+  drawCarShadow(center: Vector2Like, angle: number, width: number, height: number): void {
+    if (!this.shadows) return;
+    const { dx, dy, alpha } = this.shadows.car;
+    const g = this.shadowGraphics;
+    g.save();
+    // Translate in world space before rotating the chassis around its center.
+    g.translateCanvas(center.x + dx * this.grid.cell, center.y + dy * this.grid.cell);
+    g.rotateCanvas(angle);
+    g.fillStyle(0x0b1020, alpha);
+    g.fillRoundedRect(-width / 2, -height / 2, width, height, 5 / this.renderScale);
+    g.restore();
   }
 
   private drawSnake(
@@ -3572,7 +3622,6 @@ export class SnakeRenderer {
       const presentationPosition = this.getPresentationTilePosition(`${identity}:${index}`);
       const x = (presentationPosition?.x ?? renderPosition.x) * this.grid.cell;
       const y = (presentationPosition?.y ?? renderPosition.y) * this.grid.cell;
-      if (!ghostly) this.drawSegmentShadow(x, y, index === 0, alpha);
       const sprite = this.ensureSnakeSprite(index, retained.sprites);
       const variant = this.resolveVariant(snakeBody, index, direction);
       sprite
@@ -3582,6 +3631,7 @@ export class SnakeRenderer {
         .setAlpha(alpha * pulse * ghostAlpha)
         .setTint(tintColor)
         .setVisible(true);
+      if (!ghostly) this.castSpriteShadow(sprite, 'snake', `${identity}:${index}`);
       this.registerRetainedPresentationTarget(`${identity}:${index}`, sprite);
 
       if (activeHat && index === 0) {
@@ -3759,7 +3809,13 @@ export class SnakeRenderer {
       const presentationPosition = this.getPresentationTilePosition(`${identity}:${segmentIndex}`);
       const x = (presentationPosition?.x ?? renderPosition.x) * this.grid.cell;
       const y = (presentationPosition?.y ?? renderPosition.y) * this.grid.cell;
-      if (!ghostly) this.drawSegmentShadow(x, y, segmentIndex === 0, 1);
+      if (!ghostly && this.shadows) {
+        const { dx, dy, alpha } = this.shadows.snake;
+        const cell = this.grid.cell;
+        this.shadowGraphics
+          .fillStyle(0x0b1020, alpha)
+          .fillRect(x + dx * cell, y + dy * cell, cell, cell);
+      }
       this.graphics.fillStyle(shellColor, 0.96 * pulse * ghostAlpha);
       this.graphics.fillRect(x, y, this.grid.cell, this.grid.cell);
       this.graphics.fillStyle(baseColor, pulse * ghostAlpha);
@@ -4344,6 +4400,7 @@ export class SnakeRenderer {
           .setAlpha(1)
           .clearTint()
           .setVisible(true);
+        this.castSpriteShadow(sprite, 'actor', `enemy:${enemy.id}:${segmentIndex}`);
         this.registerRetainedPresentationTarget(`enemy:${enemy.id}:${segmentIndex}`, sprite);
       });
     });
@@ -4535,6 +4592,7 @@ export class SnakeRenderer {
         .setAlpha(alpha)
         .clearTint()
         .setVisible(true);
+      this.castSpriteShadow(sprite, 'snake', `enemy:${enemy.id}:${segmentIndex}`);
       this.registerRetainedPresentationTarget(`enemy:${enemy.id}:${segmentIndex}`, sprite);
     });
 

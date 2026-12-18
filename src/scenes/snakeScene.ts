@@ -12439,6 +12439,10 @@ export default class SnakeScene extends Phaser.Scene {
     } else if (!dlss5PresentationActive) {
       this.dlss5PresentationProcessor.reset();
     }
+    this.snakeRenderer.syncResidentShadows(
+      this.villageResidentRetainedTargets.values(),
+      this.questGiverSprite,
+    );
     this.updateDlss5Reconstruction(dlss5TopDownRetainedActive);
     this.gameConnection?.recordAuthorityFrame?.();
   }
@@ -17350,8 +17354,12 @@ export default class SnakeScene extends Phaser.Scene {
     g.save();
     g.translateCanvas(center.x * scale, center.y * scale);
     g.rotateCanvas(car.angle);
-    g.fillStyle(0x000000, 0.25);
-    g.fillEllipse(0, height * 0.04, width * 1.18, height * 1.04);
+    this.snakeRenderer.drawCarShadow(
+      center,
+      car.angle,
+      CAR_WIDTH_TILES * cell * impactPulse,
+      CAR_HEIGHT_TILES * cell,
+    );
     g.fillStyle(bodyColor, 1);
     g.fillRoundedRect((-width / 2) * impactPulse, -height / 2, width * impactPulse, height, 5);
     g.fillStyle(hoodColor, 1);

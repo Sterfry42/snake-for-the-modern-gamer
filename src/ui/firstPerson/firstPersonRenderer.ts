@@ -153,7 +153,12 @@ export class FirstPersonRenderer {
         room.id +
         '|' +
         room.layout.join('|') +
-        JSON.stringify([room.vegetation, room.ruinDecorations, room.goblinCamp?.fires]);
+        JSON.stringify([
+          room.vegetation,
+          room.ruinDecorations,
+          room.goblinCamp?.fires,
+          room.ruins?.map((site) => [site.id, site.kind, site.condition]),
+        ]);
       if (!this.field || this.fieldKey !== key) {
         this.field = new RoomLighting(room);
         this.fieldKey = key;

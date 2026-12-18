@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDefaultAtmosphereState } from '../world/atmosphereSystem.js';
 import { resolveAtmosphereForBiomeId } from '../world/atmosphereResolver.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { RoomLighting, SAMPLES, sunlight, snakeShadow } from './roomLighting.js';
+import { RoomLighting, SAMPLES, sunlight, objectShadows } from './roomLighting.js';
 
 function field(row = '...#...') {
   const room: RoomSnapshot = {
@@ -27,21 +27,66 @@ function pixel(f: RoomLighting, x: number, y = 1) {
   return f.rgba.slice(i, i + 4);
 }
 describe('room light transport', () => {
+  it('keeps low objects close to the ground and projects taller objects farther', () => {
+    const v = view();
+    v.state.dayPhase = 'dawn';
+    v.state.phaseProgress = 0.25;
+    const { apple, snake, actor, car } = objectShadows({}, v);
+    const length = ({ dx, dy }: typeof snake) => Math.hypot(dx, dy);
+    expect(length(apple)).toBeLessThan(length(snake));
+    expect(length(snake)).toBeCloseTo(0.15);
+    expect(snake.alpha).toBeLessThanOrEqual(0.22);
+    expect(length(actor)).toBeGreaterThan(length(snake));
+    expect(length(car)).toBeGreaterThan(length(actor));
+    v.state.dayPhase = 'day';
+    v.state.phaseProgress = 0.5;
+    expect(length(objectShadows({}, v).snake)).toBeLessThan(0.05);
+  });
+
+  it('projects taller wizard tower walls without filling the open doorway', () => {
+    const room = field().room;
+    const tower: RoomSnapshot = {
+      ...room,
+      ruins: [
+        {
+          id: 'tower',
+          kind: 'wizardTower',
+          condition: 'intact',
+          bounds: { left: 3, top: 2, width: 2, height: 1 },
+          cells: [
+            { x: 3, y: 2 },
+            { x: 4, y: 2 },
+          ],
+        },
+      ],
+    };
+    const layout = ['.......', '.......', '...#...'];
+    const wall = new RoomLighting({ ...room, layout });
+    const high = new RoomLighting({ ...tower, layout });
+    const v = view();
+    v.state.dayPhase = 'day';
+    v.state.phaseProgress = 0.5;
+    wall.update(v, 0);
+    high.update(v, 0);
+    expect(pixel(high, 3)[3]).toBeGreaterThan(pixel(wall, 3)[3]);
+    expect(pixel(high, 4)[3]).toBe(0);
+  });
+
   it('moves the snake shadow with the sun and keeps a contact shadow indoors and at night', () => {
     const v = view();
     v.state.dayPhase = 'dawn';
     v.state.phaseProgress = 0.28;
-    expect(snakeShadow({}, v).dx).toBeLessThan(0);
+    expect(objectShadows({}, v).snake.dx).toBeLessThan(0);
     v.state.dayPhase = 'dusk';
     v.state.phaseProgress = 0.72;
-    expect(snakeShadow({}, v).dx).toBeGreaterThan(0);
+    expect(objectShadows({}, v).snake.dx).toBeGreaterThan(0);
     v.shelterMode = 'interior';
-    const contact = snakeShadow({}, v);
+    const contact = objectShadows({}, v).snake;
     expect(contact.dx).toBe(0);
     expect(contact.alpha).toBeGreaterThan(0);
     v.shelterMode = 'exposed';
     v.state.dayPhase = 'night';
-    expect(snakeShadow({}, v)).toEqual(contact);
+    expect(objectShadows({}, v).snake).toEqual(contact);
   });
 
   it('casts west at sunrise and east at sunset, with shorter shadows at midday', () => {

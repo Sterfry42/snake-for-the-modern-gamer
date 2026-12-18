@@ -37,17 +37,40 @@ export function sunlight(
   };
 }
 
-/** Offsets in tile units, with a short contact shadow under diffuse light. */
-export function snakeShadow(
+// Height relative to one tile. Cap low-angle projections to keep moving
+// silhouettes attached to their owners even at sunrise and sunset.
+const profiles = {
+  apple: { height: 0.09, limit: 0.12, opacity: 0.18 },
+  snake: { height: 0.13, limit: 0.15, opacity: 0.22 },
+  actor: { height: 0.36, limit: 0.45, opacity: 0.24 },
+  car: { height: 0.55, limit: 0.68, opacity: 0.26 },
+};
+
+export function objectShadows(
   room: Pick<RoomSnapshot, 'layer' | 'cave'>,
   view: ResolvedAtmosphereView,
 ) {
   const sun = sunlight(view.state);
-  if (room.layer || room.cave || view.shelterMode !== 'exposed' || !sun.opacity)
-    return { dx: 0, dy: 0.15, alpha: 0.22 };
-  const scale = Math.min(0.32, 0.85 / Math.hypot(sun.dx, sun.dy));
-  return { dx: sun.dx * scale, dy: Math.min(-0.21, sun.dy * scale), alpha: 0.14 + sun.opacity };
+  const direct = !room.layer && !room.cave && view.shelterMode === 'exposed' && sun.opacity > 0;
+  const length = Math.hypot(sun.dx, sun.dy);
+  function project(profile: typeof profiles.snake) {
+    if (!direct) return { dx: 0, dy: 0.045, alpha: 0.1 };
+    const scale = Math.min(profile.height, profile.limit / length);
+    return {
+      dx: sun.dx * scale,
+      dy: sun.dy * scale,
+      alpha: profile.opacity - (profile.opacity - 0.08) * (1 - sun.opacity / 0.32),
+    };
+  }
+  return {
+    snake: project(profiles.snake),
+    apple: project(profiles.apple),
+    actor: project(profiles.actor),
+    car: project(profiles.car),
+  };
 }
+
+const TOWER_HEIGHT = 5;
 
 type Lamp = Pick<LightSource, 'x' | 'y' | 'radiusTiles' | 'intensity' | 'color' | 'flicker'>;
 interface Beam {
@@ -99,6 +122,14 @@ export class RoomLighting {
         if (tile === 'L' && (room.wildernessCamp || room.layer))
           lamp(x, y, 4.5, 0xffad60, 0.86, true);
       }
+    // Only surviving perimeter walls are tall. The open floor and door
+    // must still transmit light inside the walkable tower.
+    for (const site of room.ruins ?? []) {
+      if (room.layer || site.kind !== 'wizardTower' || site.condition === 'cleared') continue;
+      for (const { x, y } of site.cells) {
+        if (room.layout[y]?.[x] === '#') this.heights[y * cols + x] = TOWER_HEIGHT;
+      }
+    }
     for (const building of room.town?.buildings ?? []) {
       if (
         room.layer ||
@@ -144,7 +175,7 @@ export class RoomLighting {
         const px = (x + 0.5) / SAMPLES,
           py = (y + 0.5) / SAMPLES;
         const z = this.heightAt(px, py);
-        for (let i = 1; i * 0.45 < distance * 5; i++) {
+        for (let i = 1; i * 0.45 < distance * TOWER_HEIGHT; i++) {
           const u = px - i * dx,
             v = py - i * dy;
           if (u < 0 || v < 0 || u >= this.width / SAMPLES || v >= this.height / SAMPLES) break;
