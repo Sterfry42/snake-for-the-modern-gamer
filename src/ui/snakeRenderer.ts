@@ -1,3 +1,4 @@
+import { RoomLighting, SAMPLES } from './roomLighting.js';
 import {
   roomDecorationAt,
   roomDecorationSignature,
@@ -255,6 +256,12 @@ interface RoomScenerySprite {
 }
 
 interface StaticRoomLayer {
+  lighting?: {
+    field: RoomLighting;
+    texture: Phaser.Textures.CanvasTexture;
+    image: Phaser.GameObjects.Image;
+    buffer: ImageData;
+  };
   signature: string;
   floors: Phaser.GameObjects.RenderTexture;
   walls: Phaser.GameObjects.RenderTexture;
@@ -290,8 +297,6 @@ export class SnakeRenderer {
   private readonly playerNameplates = new Map<string, Phaser.GameObjects.Text>();
   private readonly spriteFactory: RuntimeSpriteFactory;
   private readonly overlayGraphics: Phaser.GameObjects.Graphics;
-  private readonly darknessTexture: Phaser.GameObjects.RenderTexture;
-  private readonly darknessRevealGraphics: Phaser.GameObjects.Graphics;
   private readonly lightGlowGraphics: Phaser.GameObjects.Graphics;
   private dlss5LightGlowFx: Phaser.FX.Glow | null = null;
   private readonly otherSnakeSprites = new Map<
@@ -373,12 +378,6 @@ export class SnakeRenderer {
     this.wallGraphics = wallGraphics;
     this.baseTintGraphics = this.scene.add.graphics();
     this.overlayGraphics = this.scene.add.graphics().setDepth(BULLET_LAYER_DEPTH + 0.75);
-    this.darknessTexture = this.scene.add
-      .renderTexture(0, 0, this.grid.cols * this.grid.cell, this.grid.rows * this.grid.cell)
-      .setOrigin(0, 0)
-      .setDepth(BULLET_LAYER_DEPTH + 0.7)
-      .setVisible(false);
-    this.darknessRevealGraphics = this.scene.add.graphics().setVisible(false);
     this.lightGlowGraphics = this.scene.add
       .graphics()
       .setDepth(BULLET_LAYER_DEPTH + 0.72)
@@ -491,7 +490,7 @@ export class SnakeRenderer {
     this.overlayGraphics.clearMask();
     this.lightGlowGraphics.clear();
     this.lightGlowGraphics.clearMask();
-    this.darknessTexture.clear().setVisible(false);
+
     this.wallGraphics.clear();
 
     const opts = options ?? {};
@@ -506,7 +505,6 @@ export class SnakeRenderer {
       this.wallGraphics.setScale(this.renderScale);
       this.overlayGraphics.setScale(this.renderScale);
       this.lightGlowGraphics.setScale(this.renderScale);
-      this.darknessTexture.setScale(this.renderScale);
     }
     // Rebuild the presentation lookup in place: a fresh Map per frame churned
     // the GC on the DLSS5/first-person path for no gain.
@@ -544,6 +542,7 @@ export class SnakeRenderer {
       if (!roomPlacements.has(roomId)) {
         if (layer.floors.visible) layer.floors.setVisible(false);
         if (layer.walls.visible) layer.walls.setVisible(false);
+        layer.lighting?.image.setVisible(false);
         layer.sceneryContainers?.forEach((container) => {
           if (container.visible) container.setVisible(false);
         });
@@ -568,6 +567,7 @@ export class SnakeRenderer {
     let bombIndex = 0;
     for (const entry of renderRooms) {
       const layer = this.drawCachedRoom(entry.room, entry.offset);
+      this.drawRoomLighting(layer, entry.room, opts.atmosphere, opts.renderTimeMs ?? 0);
       this.withRoomOffset(entry.offset, () => {
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -720,7 +720,7 @@ export class SnakeRenderer {
       [{ id: 'local', name: opts.localPlayerName, body: snakeBody }, ...(opts.otherPlayers ?? [])],
       roomPlacements,
     );
-    this.drawDarknessOverlay(opts.atmosphere, opts.renderTimeMs ?? 0);
+
     this.drawLightningStrikeMarker(opts.lightningStrike ?? null, opts.renderTimeMs ?? 0);
     this.drawSkyEventFlash(opts.atmosphere, opts.renderTimeMs ?? 0);
     this.drawLightningFlash(opts.atmosphere, opts.renderTimeMs ?? 0);
@@ -749,6 +749,7 @@ export class SnakeRenderer {
     for (const layer of this.staticRoomLayers.values()) {
       layer.floors.setVisible(false);
       layer.walls.setVisible(false);
+      layer.lighting?.image.setVisible(false);
       layer.sceneryContainers?.forEach((container) => container.setVisible(false));
     }
     this.graphics.clear();
@@ -758,7 +759,7 @@ export class SnakeRenderer {
     this.lightGlowGraphics.clear();
     this.lightGlowGraphics.clearMask();
     this.wallGraphics.clear();
-    this.darknessTexture.clear().setVisible(false);
+
     this.otherSnakeSprites.forEach((retained) => {
       retained.sprites.forEach((sprite) => sprite.setVisible(false));
       retained.hat.setVisible(false);
@@ -840,49 +841,58 @@ export class SnakeRenderer {
     this.baseTintGraphics.fillStyle(view.tint.color, view.tint.alpha).fillRect(0, 0, width, height);
   }
 
-  private drawDarknessOverlay(
+  private drawRoomLighting(
+    layer: StaticRoomLayer,
+    room: RoomSnapshot,
     view: ResolvedAtmosphereView | undefined,
-    renderTimeMs: number,
+    ms: number,
   ): void {
-    if (!view || view.darkness.darknessAlpha <= 0) {
+    if (!view) {
+      layer.lighting?.image.setVisible(false);
       return;
     }
-    const width = this.getRenderSurfaceWidthPx();
-    const height = this.getRenderSurfaceHeightPx();
-    this.darknessTexture.clear();
-    this.darknessTexture.setSize(width, height);
-    this.darknessTexture.fill(0x020713, view.darkness.darknessAlpha, 0, 0, width, height);
-    this.darknessTexture.setVisible(true);
-
+    if (!layer.lighting) {
+      const field = new RoomLighting(room);
+      const key = 'sun-' + Phaser.Utils.String.UUID();
+      const manager = this.scene.textures;
+      const texture = manager.createCanvas(key, field.width, field.height);
+      if (!texture) return;
+      texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const image = this.scene.add
+        .image(0, 0, key)
+        .setOrigin(0)
+        .setDepth(BULLET_LAYER_DEPTH + 0.7);
+      image.once('destroy', () => {
+        if (manager.exists(key)) manager.remove(key);
+      });
+      layer.lighting = {
+        field,
+        texture,
+        image,
+        buffer: texture.getContext().createImageData(field.width, field.height),
+      };
+    }
+    const { field, texture, image, buffer } = layer.lighting;
+    if (field.update(view, ms)) {
+      buffer.data.set(field.rgba);
+      texture.getContext().putImageData(buffer, 0, 0);
+      texture.refresh();
+    }
+    image
+      .setPosition(layer.floors.x, layer.floors.y)
+      .setScale((this.grid.cell * this.renderScale) / SAMPLES)
+      .setVisible(true);
     for (const light of view.darkness.lightSources) {
-      this.eraseDarknessForLight(light, renderTimeMs);
-      this.drawWarmLightCore(light, renderTimeMs);
+      if (light.roomId === room.id && view.darkness.darknessAlpha > 0)
+        this.drawWarmLightCore(
+          {
+            ...light,
+            x: light.x + layer.floors.x / (this.grid.cell * this.renderScale),
+            y: light.y + layer.floors.y / (this.grid.cell * this.renderScale),
+          },
+          ms,
+        );
     }
-  }
-
-  private eraseDarknessForLight(
-    light: ResolvedAtmosphereView['darkness']['lightSources'][number],
-    renderTimeMs: number,
-  ): void {
-    const radiusPx = light.radiusTiles * this.grid.cell;
-    if (radiusPx <= 0 || light.intensity <= 0) {
-      return;
-    }
-    const cx = light.x * this.grid.cell + this.grid.cell / 2;
-    const cy = light.y * this.grid.cell + this.grid.cell / 2;
-    const flicker = light.flicker ? 0.94 + Math.sin(renderTimeMs / 180 + light.x * 1.7) * 0.06 : 1;
-    const intensity = Phaser.Math.Clamp(light.intensity * flicker, 0, 1.2);
-    const reveal = this.darknessRevealGraphics.clear();
-
-    reveal.fillStyle(0xffffff, Math.min(0.16, intensity * 0.13));
-    reveal.fillCircle(cx, cy, radiusPx * 1.08);
-    reveal.fillStyle(0xffffff, Math.min(0.48, 0.22 + intensity * 0.24));
-    reveal.fillCircle(cx, cy, radiusPx * 0.86);
-    reveal.fillStyle(0xffffff, Math.min(0.78, 0.42 + intensity * 0.3));
-    reveal.fillCircle(cx, cy, radiusPx * 0.48);
-
-    this.darknessTexture.erase([reveal]);
-    reveal.clear();
   }
 
   private drawWarmLightCore(
@@ -897,10 +907,12 @@ export class SnakeRenderer {
     const cy = light.y * this.grid.cell + this.grid.cell / 2;
     const flicker = light.flicker ? 0.92 + Math.sin(renderTimeMs / 150 + light.y * 1.3) * 0.08 : 1;
     const warmAlpha = Math.min(0.14, light.intensity * flicker * 0.12);
-    this.lightGlowGraphics.fillStyle(light.color, warmAlpha).fillCircle(cx, cy, radiusPx * 0.26);
+    this.lightGlowGraphics
+      .fillStyle(light.color, warmAlpha)
+      .fillCircle(cx, cy, Math.min(this.grid.cell * 0.27, radiusPx * 0.26));
     this.lightGlowGraphics
       .fillStyle(light.color, warmAlpha * 0.35)
-      .fillCircle(cx, cy, radiusPx * 0.42);
+      .fillCircle(cx, cy, Math.min(this.grid.cell * 0.43, radiusPx * 0.42));
   }
 
   private drawAtmosphereGroundJuice(
@@ -1319,6 +1331,7 @@ export class SnakeRenderer {
   }
 
   private destroyStaticRoomLayer(layer: StaticRoomLayer): void {
+    layer.lighting?.image.destroy();
     layer.floors.destroy();
     layer.walls.destroy();
     layer.sceneryContainers?.forEach((container) => container.destroy());

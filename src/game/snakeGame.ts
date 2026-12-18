@@ -17031,42 +17031,72 @@ export class SnakeGame implements QuestRuntime {
     const targets = new Map<string, ActorBrainSocialTarget[]>();
     const actorBodies = bodies
       .map((body) => ({
-        body,
+        position: { ...body.position },
         actor: body.actorId ? this.actors.getActor(body.actorId) : undefined,
       }))
-      .filter((entry): entry is { body: NpcBodyState; actor: Actor } => Boolean(entry.actor));
+      .filter((entry): entry is { position: Vector2Like; actor: Actor } => Boolean(entry.actor));
+    // Scatter into the nine possible listener buckets in registration order.
+    // Iterating buckets around a listener instead would change ties and seeded outcomes.
+    const buckets = new Map<number, typeof actorBodies>();
+    const stride = Math.ceil(this.config.grid.cols / 5) + 3;
+    const bucket = (p: Vector2Like) => Math.floor(p.y / 5) * stride + Math.floor(p.x / 5);
+    if (actorBodies.length >= 48) {
+      for (const candidate of actorBodies) {
+        const center = bucket(candidate.position);
+        for (let y = -1; y <= 1; y++)
+          for (let x = -1; x <= 1; x++) {
+            const key = center + y * stride + x;
+            const group = buckets.get(key);
+            if (group) group.push(candidate);
+            else buckets.set(key, [candidate]);
+          }
+      }
+    }
+    // These snapshots are read-only and identical for every unrelated listener.
+    const strangers = new Map<string, ActorBrainSocialTarget>();
     for (const entry of actorBodies) {
       // Select a story for the actual listener, but bound memory work to nearby
       // actors instead of scanning every memory for every actor in the room.
       const shareable = chooseShareableMemory(entry.actor);
-      const links = new Map<string, ActorSocialLink>();
+      const links = entry.actor.relationships.length
+        ? new Map<string, ActorSocialLink>()
+        : undefined;
       for (const link of entry.actor.relationships) {
-        if (!links.has(link.actorId)) links.set(link.actorId, link);
+        if (links && !links.has(link.actorId)) links.set(link.actorId, link);
       }
       const nearby: ActorBrainSocialTarget[] = [];
-      for (const candidate of actorBodies) {
+      for (const candidate of buckets.size
+        ? (buckets.get(bucket(entry.position)) ?? [])
+        : actorBodies) {
         // The brain cannot select anyone beyond five tiles. Avoid allocating
         // a target record for every distant resident in a busy town.
         if (
           candidate.actor.id === entry.actor.id ||
-          manhattanDistance(entry.body.position, candidate.body.position) > 5
+          manhattanDistance(entry.position, candidate.position) > 5
         )
           continue;
-        const link = links.get(candidate.actor.id);
+        const link = links?.get(candidate.actor.id);
         const memory = shareable
           ? chooseShareableMemory(entry.actor, (item) =>
               canShareMemoryWith(entry.actor, candidate.actor, item),
             )
           : undefined;
-        nearby.push({
+        const shared = !link && !memory ? strangers.get(candidate.actor.id) : undefined;
+        if (shared) {
+          nearby.push(shared);
+          continue;
+        }
+        const target: ActorBrainSocialTarget = {
           actorId: candidate.actor.id,
-          position: { ...candidate.body.position },
+          position: candidate.position,
           relationship: link?.relationship ?? 'unknown',
           strength: link?.strength ?? 0,
           hasRumorOpportunity: Boolean(memory),
           memoryToShare: memory,
           knownToPlayer: link?.knownToPlayer,
-        });
+        };
+        if (!link && !memory) strangers.set(candidate.actor.id, target);
+        nearby.push(target);
       }
       targets.set(entry.actor.id, nearby);
     }
@@ -19172,9 +19202,6 @@ export class SnakeGame implements QuestRuntime {
 
   private canStartCasualActorConversation(roomId: string, a: Actor, b: Actor): boolean {
     const nowMs = Number(this.getFlag<number>('timeMs') ?? 0);
-    if (!this.canActorCasuallySocialize(a) || !this.canActorCasuallySocialize(b)) {
-      return false;
-    }
     if (this.getActorConversationRuntime(a) || this.getActorConversationRuntime(b)) {
       return false;
     }
@@ -19185,6 +19212,8 @@ export class SnakeGame implements QuestRuntime {
     return (
       !coolingDown(a) &&
       !coolingDown(b) &&
+      this.canActorCasuallySocialize(a) &&
+      this.canActorCasuallySocialize(b) &&
       !this.isConversationTooClose(roomId, a.presence?.position)
     );
   }
@@ -19198,11 +19227,6 @@ export class SnakeGame implements QuestRuntime {
       actor.flags.ambientKind === 'camp' ||
       actor.flags.raidShelter ||
       actor.flags.raidDefender
-    )
-      return false;
-    if (
-      actor.presence?.roomId &&
-      this.emergencyLineForActor(actor, this.world.getRoom(actor.presence.roomId))
     )
       return false;
     if (
@@ -19231,6 +19255,11 @@ export class SnakeGame implements QuestRuntime {
     ) {
       return false;
     }
+    if (
+      actor.presence?.roomId &&
+      this.emergencyLineForActor(actor, this.world.getRoom(actor.presence.roomId))
+    )
+      return false;
     return actor.activity?.kind !== 'sheltering';
   }
 

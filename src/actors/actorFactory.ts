@@ -443,7 +443,7 @@ export function createActorFromTownResident(args: EnsureTownResidentActorArgs): 
   });
 }
 
-function scheduleForTownResidentRole(
+export function scheduleForTownResidentRole(
   role: ActorRole,
   args: EnsureTownResidentActorArgs,
 ): ActorSchedule {

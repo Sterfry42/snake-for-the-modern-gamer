@@ -17,7 +17,7 @@ import type { EnemyInstance } from '../systems/enemies.js';
 import { stableStringHash32 } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
 import {
-  townResidentPresences,
+  type TownResidentPresence,
   townBuildingLayerId,
   type TownResident,
   type TownStructure,
@@ -327,19 +327,49 @@ export class ActorSystem {
     roomNumber?: number,
     atmosphere?: ResolvedAtmosphereView,
   ): Actor[] {
+    // Room projections may be mutable. Index once per sync, preserving first-match order.
+    const work = new Map<string, string>();
+    const services = new Map<string, string | undefined>();
+    for (const building of town.buildings ?? []) {
+      if (!building.templateId) continue;
+      if (!services.has(building.kind)) services.set(building.kind, townBuildingLayerId(building));
+      const owner = building.ownerResidentId;
+      if (
+        owner !== undefined &&
+        building.enterable &&
+        (!town.modularPlan || building.kind !== 'residentialHome') &&
+        !work.has(owner)
+      )
+        work.set(owner, townBuildingLayerId(building)!);
+    }
+    const posts = new Map<string, TownResidentPresence[]>();
+    for (const presence of town.residentPresences ?? []) {
+      const list = posts.get(presence.residentId);
+      if (list) list.push(presence);
+      else posts.set(presence.residentId, [presence]);
+    }
     const actors = town.residents.map((resident) => {
+      const positions = posts.get(resident.id);
       const workRoomId =
-        interiorWorkRoomIdForResident(town, resident.id) ??
-        serviceInteriorRoomIdForResident(town, resident) ??
-        interiorPresenceRoomIdForResident(town, resident.id) ??
+        work.get(resident.id) ??
+        serviceInteriorRoomIdForResident(town, resident, services) ??
+        positions?.find((p) => p.source === 'interior')?.roomId ??
         resident.workRoomId;
       const logicalRoomId =
         town.modularPlan &&
         atmosphere?.state.dayPhase === 'night' &&
         resident.homeRoomId?.endsWith(':residentialHome')
           ? resident.homeRoomId
-          : logicalRoomIdForTownResident(town, resident, roomId, workRoomId);
-      const postPosition = initialTownResidentPosition(town, resident, logicalRoomId);
+          : (positions?.find((p) => p.roomId === roomId)?.roomId ??
+            workRoomId ??
+            resident.homeRoomId ??
+            town.entranceRoomId);
+      const presence = positions?.find((p) => p.roomId === logicalRoomId);
+      const postPosition = presence
+        ? { x: presence.x, y: presence.y }
+        : logicalRoomId.startsWith('layer:') || town.modularPlan
+          ? undefined
+          : { x: resident.x, y: resident.y };
       return this.registry.ensureTownResidentActor({
         actorId: resident.actorId,
         residentId: resident.id,
@@ -1121,35 +1151,10 @@ function socialRelationshipFor(actorId: string, targetId: string): ActorSocialLi
   return 'friend';
 }
 
-function interiorWorkRoomIdForResident(
-  town: TownStructure,
-  residentId: string,
-): string | undefined {
-  const building = (town.buildings ?? []).find(
-    (entry) =>
-      entry.enterable &&
-      entry.templateId &&
-      entry.ownerResidentId === residentId &&
-      (!town.modularPlan || entry.kind !== 'residentialHome'),
-  );
-  if (!building?.templateId) {
-    return undefined;
-  }
-  return townBuildingLayerId(building);
-}
-
-function interiorPresenceRoomIdForResident(
-  town: TownStructure,
-  residentId: string,
-): string | undefined {
-  return town.residentPresences?.find(
-    (presence) => presence.residentId === residentId && presence.source === 'interior',
-  )?.roomId;
-}
-
 function serviceInteriorRoomIdForResident(
   town: TownStructure,
   resident: TownResident,
+  services: ReadonlyMap<string, string | undefined>,
 ): string | undefined {
   const buildingKind =
     resident.role === 'bartender' ||
@@ -1164,43 +1169,7 @@ function serviceInteriorRoomIdForResident(
   if (!buildingKind) {
     return undefined;
   }
-  const building = town.buildings.find((entry) => entry.kind === buildingKind && entry.templateId);
-  return building ? townBuildingLayerId(building) : undefined;
-}
-
-function logicalRoomIdForTownResident(
-  town: TownStructure,
-  resident: TownResident,
-  observedRoomId: string,
-  workRoomId: string | undefined,
-): string {
-  const observedPresence = townResidentPresences(town, observedRoomId).find(
-    (presence) => presence.residentId === resident.id,
-  );
-  return (
-    observedPresence?.roomId ??
-    workRoomId ??
-    resident.workRoomId ??
-    resident.homeRoomId ??
-    town.entranceRoomId
-  );
-}
-
-function initialTownResidentPosition(
-  town: TownStructure,
-  resident: TownResident,
-  roomId: string,
-): { x: number; y: number } | undefined {
-  const presence = town.residentPresences?.find(
-    (candidate) => candidate.residentId === resident.id && candidate.roomId === roomId,
-  );
-  if (presence) {
-    return { x: presence.x, y: presence.y };
-  }
-  if (roomId.startsWith('layer:') || town.modularPlan) {
-    return undefined;
-  }
-  return { x: resident.x, y: resident.y };
+  return services.get(buildingKind);
 }
 
 function applyEventConsequences(
