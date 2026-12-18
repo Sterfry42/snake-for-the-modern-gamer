@@ -122,6 +122,12 @@ export class RoomLighting {
         if (tile === 'L' && (room.wildernessCamp || room.layer))
           lamp(x, y, 4.5, 0xffad60, 0.86, true);
       }
+    for (const site of room.ruins ?? []) {
+      if (site.kind !== 'church' || site.condition === 'cleared') continue;
+      const x = site.bounds.left + Math.floor(site.bounds.width / 2),
+        y = site.bounds.top + 2;
+      lamp(x, y, 3.5, 0xffbe54, 0.74, true);
+    }
     // Only surviving perimeter walls are tall. The open floor and door
     // must still transmit light inside the walkable tower.
     for (const site of room.ruins ?? []) {

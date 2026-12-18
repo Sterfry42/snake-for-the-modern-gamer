@@ -432,7 +432,7 @@ export function tryPlaceWorldRuin(
         );
       if (kind === 'church')
         return (
-          (Math.abs(x - center) <= 3 && y >= 1 && y < height - 1) ||
+          (Math.abs(x - center) <= (style === 'chapel' ? 3 : 4) && y >= 1 && y < height - 1) ||
           (style !== 'chapel' && Math.abs(y - 6) <= 2 && x >= 2 && x < width - 2)
         );
       return true;
@@ -461,7 +461,10 @@ export function tryPlaceWorldRuin(
         !inFootprint(lx + 1, ly) ||
         !inFootprint(lx, ly - 1) ||
         !inFootprint(lx, ly + 1);
-      const southDoor = lx === center && !inFootprint(lx, ly + 1);
+      const southDoor =
+        kind === 'church'
+          ? Math.abs(lx - center) <= 1 && ly === height - 2
+          : lx === center && !inFootprint(lx, ly + 1);
       const wear = siteRoll(site.id, lx, ly);
       const cornerTower =
         kind === 'fort' && (lx < 3 || lx >= width - 3) && (ly < 3 || ly >= height - 3);

@@ -1,6 +1,30 @@
 import type { FeatureStrings as FeatureStringsType } from '../../types.js';
 
 export const FEATURE_STRINGS_EN: FeatureStringsType = {
+  cult_elias_bark: 'Elias here! You came for us?',
+  cult_elias_talk:
+    'Mara and Pip are waiting for word. Invite me to {name} and we’ll come together.',
+  cult_hope_bark0: 'I saved you a pew.',
+  cult_hope_bark1: 'Still learning the words!',
+  cult_hope_bark2: 'I think I believe.',
+  cult_hope_talk0: 'I used to sit by the door in case I wanted to leave. Today I sat up front.',
+  cult_hope_talk1: 'I joined {name} for the soup. I stayed because you remembered my name.',
+  cult_hope_talk2: 'I still have questions. But when you spoke, for once I wasn’t afraid.',
+  cult_faith_bark0: 'Bless the sacred coil!',
+  cult_faith_bark1: 'I brought two converts!',
+  cult_faith_bark2: 'Teach us another verse!',
+  cult_faith_talk0:
+    'I walked three rooms in the rain for your last sermon. I’d walk six for the next.',
+  cult_faith_talk1: 'We meet every evening to recite your words. Even the bit about parking.',
+  cult_faith_talk2: 'My family joined {name} yesterday. We had to bring our own pew.',
+  cult_zeal_bark0: 'YOUR SHED SKIN IS HOLY!',
+  cult_zeal_bark1: 'COMMAND ME, SACRED COIL!',
+  cult_zeal_bark2: 'I LIVE FOR THE SERMON!',
+  cult_zeal_talk0: 'You sneezed last Tuesday. We have already translated it into twelve languages.',
+  cult_zeal_talk1:
+    'I sold my house to print your sermons. I sleep on the pamphlets. I have never known such peace.',
+  cult_zeal_talk2:
+    'Every scale is scripture. Every turn is prophecy. My entire life belongs to {name}!',
   cult_permanent: 'Your headquarters cannot be demolished.',
   cult_quest: 'Left Behind',
   cult_description:
@@ -14,7 +38,7 @@ export const FEATURE_STRINGS_EN: FeatureStringsType = {
   cult_healed: 'A quiet moment restores one heart.',
   cult_looted: 'You pocket a healing potion. The pedestal is empty.',
   cult_full: 'Make space in your quest journal before founding a cult.',
-  cult_result: '{crowd} attended · Vibe {vibe} · {percent}% · Popularity {pop}',
+  cult_result: '{crowd} attended · Vibe {vibe} · Popularity {pop} ({percent}% change)',
   cult_listen: 'The room falls quiet.',
   cult_agree: 'Heads nod in unison.',
   cult_drift: 'You lost the thread.',

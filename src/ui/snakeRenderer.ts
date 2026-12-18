@@ -1,3 +1,4 @@
+import { altar } from '../cult/church.js';
 import { RoomLighting, SAMPLES, objectShadows } from './roomLighting.js';
 import {
   roomDecorationAt,
@@ -583,6 +584,7 @@ export class SnakeRenderer {
       const layer = this.drawCachedRoom(entry.room, entry.offset);
       this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
       this.withRoomOffset(entry.offset, () => {
+        this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
           this.getMasonryBlockAge(roomId, lx, ly),
@@ -1832,6 +1834,71 @@ export class SnakeRenderer {
       this.wallGraphics
         .fillStyle(0x302820, 0.95)
         .fillRect((banner.x + 0.18) * cell, (banner.y + 0.46) * cell, cell * 0.64, cell * 0.17);
+    }
+  }
+
+  private drawChurch(room: RoomSnapshot, ms: number) {
+    const site = room.ruins?.find((s) => s.kind === 'church' && s.condition !== 'cleared');
+    if (!site) return;
+    const { x, y } = altar(site);
+    const c = this.grid.cell,
+      px = c / 12;
+    const gold = 0xffcf70,
+      stone = 0x33273e;
+    const g = this.graphics;
+    // A runner leads to the one usable pedestal. Never paint over a wall.
+    for (let row = y + 1; row < site.bounds.top + site.bounds.height - 1; row++) {
+      if (room.layout[row]?.[x] !== '.') continue;
+      g.fillStyle(site.condition === 'intact' ? 0x853654 : 0x633f57, 0.78).fillRect(
+        x * c,
+        row * c,
+        c,
+        c,
+      );
+      for (const side of [1, 10])
+        g.fillStyle(gold, 0.8).fillRect(x * c + side * px, row * c, px, c);
+    }
+    // Tall gold spire and two leaded windows on the sanctuary's north wall.
+    const wall = this.wallGraphics;
+    const cx = (x + 0.5) * c,
+      top = y * c;
+    for (const dx of [-2, 2]) {
+      if (room.layout[y - 1]?.[x + dx] !== '#') continue;
+      const left = cx + dx * c;
+      wall.fillStyle(stone).fillRect(left - 5 * px, top - 12 * px, 10 * px, 12 * px);
+      wall
+        .fillStyle(gold)
+        .fillRect(left - 4 * px, top - 9 * px, 8 * px, 8 * px)
+        .fillRect(left - 2 * px, top - 11 * px, 4 * px, 2 * px);
+      wall.fillStyle(0x873d96).fillRect(left - 3 * px, top - 8 * px, 6 * px, 6 * px);
+      wall
+        .fillStyle(0x7be6e0)
+        .fillRect(left - px, top - 9 * px, 2 * px, 7 * px)
+        .fillRect(left - 3 * px, top - 6 * px, 6 * px, px);
+    }
+    wall.fillStyle(stone).fillRect(cx - 6 * px, top - 12 * px, c, c);
+    wall
+      .fillStyle(0x623a75)
+      .fillTriangle(cx - 8 * px, top - 10 * px, cx, top - 20 * px, cx + 8 * px, top - 10 * px);
+    wall
+      .fillStyle(gold)
+      .fillRect(cx - px, top - 24 * px, 2 * px, 9 * px)
+      .fillRect(cx - 4 * px, top - 21 * px, 8 * px, 2 * px);
+    wall
+      .fillStyle(0xffedac)
+      .fillRect(cx - 2 * px, top - 8 * px, 4 * px, 4 * px)
+      .fillRect(cx - 3 * px, top - 4 * px, 6 * px, px);
+    if (room.layout[y]?.[x] !== '.') return;
+    g.lineStyle(px, gold, 0.85 + Math.sin(ms / 280) * 0.15).strokeRect(x * c, top, c, c);
+    for (const side of [-1, 1]) {
+      const wick = cx + side * 8 * px;
+      g.fillStyle(0xfff4cc).fillRect(wick - px, top + 5 * px, 2 * px, 5 * px);
+      g.fillStyle(gold).fillRect(
+        wick - px,
+        top + (2 + Math.round(Math.sin(ms / 110 + side))) * px,
+        2 * px,
+        2 * px,
+      );
     }
   }
 

@@ -1,9 +1,12 @@
+import { inChurch } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { createBaseActor } from '../actors/actorFactory.js';
 import {
   copy,
   questId,
   founders,
+  churchLine,
+  disciplePosition,
   emptyChurches,
   destination,
   founding,
@@ -4875,7 +4878,12 @@ export class SnakeGame implements QuestRuntime {
     }
     // Masonry blocks (the snake's own temporary walls) are always passable.
     // Regular walls still require wall-survival abilities.
-    if (isBlockingTownTile(tile) && tile !== '~' && !this.canSurviveWallStep()) {
+    if (
+      !inChurch(room, head, this.config.grid) &&
+      isBlockingTownTile(tile) &&
+      tile !== '~' &&
+      !this.canSurviveWallStep()
+    ) {
       return {
         key: `wall:${target.x},${target.y}:${direction.x},${direction.y}`,
         graceTicks,
@@ -4887,7 +4895,10 @@ export class SnakeGame implements QuestRuntime {
         graceTicks,
       };
     }
-    if (this.isSelfCollisionStep(target, info.roomId, info.localX, info.localY)) {
+    if (
+      !inChurch(room, head, this.config.grid) &&
+      this.isSelfCollisionStep(target, info.roomId, info.localX, info.localY)
+    ) {
       return {
         key: `self:${target.x},${target.y}:${direction.x},${direction.y}`,
         graceTicks,
@@ -11994,12 +12005,27 @@ export class SnakeGame implements QuestRuntime {
           tags: ['combat', 'reaction'],
         }
       : undefined;
+    const devotion =
+      channel === 'spoken' && bucket === 'talk' && !actorIsHostileToPlayer(currentActor, playerId)
+        ? churchLine(this.churchState().cult, actorId, 'talk', talkCount)
+        : undefined;
+    const testimony: ActorConversationResult | undefined = devotion
+      ? {
+          id: 'church-talk-' + (talkCount % 3),
+          bucket: 'talk',
+          topic: 'talk.generic',
+          source: 'memory',
+          line: devotion,
+          tags: ['church', 'devotion'],
+        }
+      : undefined;
     const result =
       emergencyResult ??
       driverConversation ??
       acknowledgment ??
       reunionResult ??
       gossipGreeting ??
+      testimony ??
       (channel === 'text'
         ? selectPhonePersonalConversation(context)
         : selectActorConversation(context));
@@ -15297,6 +15323,24 @@ export class SnakeGame implements QuestRuntime {
 
   private materializeActorsForRoom(room: RoomSnapshot): number {
     this.actorMaterializationDirtyRooms.delete(room.id);
+    const cult = this.world.churches.cult;
+    if (cult && !cult.members.length && cult.destination === room.id) {
+      const elias = this.actors.getActor(founders[0]);
+      const presence = elias?.presence;
+      if (
+        !presence ||
+        presence.roomId !== room.id ||
+        !presence.stationary ||
+        presence.position.y >= this.config.grid.rows - 3 ||
+        presence.position.y < 4 ||
+        this.construction.isCreatureSolid(room, presence.position.x, presence.position.y)
+      ) {
+        this.seatChurchActor(0, room, {
+          x: Math.floor(this.config.grid.cols / 2),
+          y: Math.floor(this.config.grid.rows / 2),
+        });
+      }
+    }
     const materializedBefore = this.actors
       .getActorsInRoom(room.id)
       .filter((actor) => actor.presence?.materialized).length;
@@ -16631,6 +16675,13 @@ export class SnakeGame implements QuestRuntime {
           atmosphere,
         );
       }
+      // The pre-invitation quest marker promises a specific room.
+      if (
+        actor?.id === founders[0] &&
+        this.world.churches.cult?.destination === room.id &&
+        !this.world.churches.cult.members.length
+      )
+        continue;
       if (actor?.flags.raidShelter === true) {
         body.wanderRadius = Math.max(body.wanderRadius, 4);
       }
@@ -19630,16 +19681,27 @@ export class SnakeGame implements QuestRuntime {
         actorPosition.y < area.top + area.height,
       );
     const recent = this.getFlag<string[]>('actors.ambientRecentLines') ?? [];
-    const bark = selectActorRadiantBark(actor, {
-      roomNumber: this.getRoomsVisitedCount(),
-      atmosphere,
-      settlement,
-      villageArchetype: villageArchetypeAt(room.village, actorPosition),
-      recentLines: recent,
-      civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
-      nowMs,
-      random: this._rng,
-    });
+    const devotion =
+      !actorIsHostileToPlayer(actor, this.localPlayerId) &&
+      churchLine(this.world.churches.cult, actor.id, 'bark', this.getRoomsVisitedCount());
+    const bark = devotion
+      ? {
+          text: devotion,
+          baseText: devotion,
+          category: 'ambient' as const,
+          createdAtMs: nowMs,
+          expiresAtMs: nowMs + 3500,
+        }
+      : selectActorRadiantBark(actor, {
+          roomNumber: this.getRoomsVisitedCount(),
+          atmosphere,
+          settlement,
+          villageArchetype: villageArchetypeAt(room.village, actorPosition),
+          recentLines: recent,
+          civic: settlement ? this.getActorCivicConversationContext(actor) : undefined,
+          nowMs,
+          random: this._rng,
+        });
     this.actors.registry.update(actor.id, (current) => ({
       ...current,
       speech: bark ?? current.speech,
@@ -29453,12 +29515,21 @@ export class SnakeGame implements QuestRuntime {
         }),
       );
     else this.actors.registry.update(id, (a) => ({ ...a, homeRoomId: room.id }));
-    const position = this.resolveActorMaterializationPosition(room, desired);
+    // Relocate the live body as well as the registry entry, before a tick
+    // in the former room can copy stale coordinates back onto the actor.
+    this.removeNpcBody(id);
+    const waiting = index === 0 && room.id === this.world.churches.cult?.destination;
+    const position =
+      (waiting && disciplePosition(room, (p) => this.isWalkableUnoccupiedActorTile(room, p))) ||
+      this.resolveActorMaterializationPosition(room, desired);
     this.actors.setPresence(
       id,
       createActorPresence({ roomId: room.id, position, stationary: true, wanderRadius: 0 }),
       'church',
     );
+    const seated = this.actors.getActor(id);
+    if (seated)
+      this.ensureNpcBody(this.createActorBodyProfile(seated, room.id), position, true, room.id);
     this.actorMaterializationDirtyRooms.add(room.id);
   }
   churchAction(input: string): { ok: boolean; message?: string; sermon?: Sermon } {
@@ -30846,6 +30917,24 @@ export class SnakeGame implements QuestRuntime {
           text: emergency,
           priority: 200,
           tags: ['combat', 'reaction'],
+          portraitId: actor.portraitId,
+        };
+      const devotion =
+        !actorIsHostileToPlayer(actor, this.localPlayerId) &&
+        churchLine(
+          this.churchState().cult,
+          actor.id,
+          'bark',
+          this.getRoomsVisitedCount() +
+            Number(this.getFlag('actor.conversation.total.' + actor.id + '.talk') ?? 0),
+        );
+      if (devotion)
+        return {
+          id: 'church-greeting',
+          text: devotion,
+          priority: 80,
+          roles: [role],
+          tags: ['church'],
           portraitId: actor.portraitId,
         };
       const line = selectActorVoiceLine({

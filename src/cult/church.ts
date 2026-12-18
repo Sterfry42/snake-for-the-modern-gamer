@@ -89,7 +89,7 @@ export function restoreChurch(room: RoomSnapshot, cult?: Cult) {
       !owned.has(x + 1 + ',' + y) ||
       !owned.has(x + ',' + (y - 1)) ||
       !owned.has(x + ',' + (y + 1));
-    const wall = edge && !(dx === 0 && dy > 0);
+    const wall = edge && !(dx <= 1 && y === site.bounds.top + site.bounds.height - 2);
     rows[y][x] = wall ? '#' : '.';
     if (wall) {
       delete props[key];
@@ -112,4 +112,67 @@ export function restoreChurch(room: RoomSnapshot, cult?: Cult) {
   room.layout = rows.map((r) => r.join(''));
   room.ruinDecorations = props;
   site.condition = 'intact';
+}
+
+/** Pick central, reachable ground rather than an isolated pocket or the HUD edge. */
+export function disciplePosition(
+  room: RoomSnapshot,
+  passable: (p: { x: number; y: number }) => boolean,
+) {
+  const height = room.layout.length,
+    width = room.layout[0].length;
+  const queue: { x: number; y: number }[] = [];
+  const seen = new Set<number>();
+  const visit = (x: number, y: number) => {
+    if (
+      x < 0 ||
+      y < 0 ||
+      x >= width ||
+      y >= height ||
+      room.layout[y][x] !== '.' ||
+      seen.has(y * width + x)
+    )
+      return;
+    seen.add(y * width + x);
+    queue.push({ x, y });
+  };
+  for (let x = 0; x < width; x++) {
+    visit(x, 0);
+    visit(x, height - 1);
+  }
+  for (let y = 0; y < height; y++) {
+    visit(0, y);
+    visit(width - 1, y);
+  }
+  let best,
+    score = Infinity;
+  for (let i = 0; i < queue.length; i++) {
+    const p = queue[i],
+      { x, y } = p;
+    visit(x + 1, y);
+    visit(x - 1, y);
+    visit(x, y + 1);
+    visit(x, y - 1);
+    const d = (x - width / 2) ** 2 + (y - height / 2) ** 2;
+    if (x >= 2 && y >= 4 && x < width - 2 && y < height - 3 && d < score && passable(p)) {
+      best = p;
+      score = d;
+    }
+  }
+  return best;
+}
+
+export function churchLine(
+  cult: Cult | undefined,
+  actorId: string,
+  kind: 'talk' | 'bark',
+  count: number,
+) {
+  if (!cult) return;
+  if (!cult.members.length && actorId === founders[0])
+    return copy('elias_' + kind, { name: cult.name });
+  if (!cult.members.includes(actorId)) return;
+  const tier = cult.popularity >= 10 ? 'zeal' : cult.popularity >= 5 ? 'faith' : 'hope';
+  const index = (hashString(actorId) + Math.floor(count)) % 3;
+  return copy(tier + '_' + kind + index, { name: cult.name });
 }
