@@ -25,24 +25,55 @@ describe('standalone living world', () => {
         out,
         goals: false,
       });
-      const records = readFileSync(out, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line));
+      const records = readFileSync(out, 'utf8')
+        .trimEnd()
+        .split('\n')
+        .map((line) => JSON.parse(line));
       expect(records[0].type).toBe('run.start');
+      // Fidelity is a machine-checked declaration, not prose: the hazard and
+      // legacy enemy/animal clocks stay excluded because they are player-head
+      // centric or duplicated by the Actor brains, so wiring them in would
+      // resurrect fake-player activity.
+      expect(records[0].data.clocks).toEqual([
+        'atmosphere',
+        'actor',
+        'bullet',
+        'faction',
+        'rumor',
+        'business-recovery',
+      ]);
+      expect(records[0].data.excluded).toEqual([
+        'player actions',
+        'player wanderer director',
+        'player hazards',
+        'legacy animal/enemy autonomous clocks',
+      ]);
       for (let index = 0; index < records.length; index++) {
         expect(records[index].seq).toBe(index + 1);
         if (index) expect(records[index].simMs).toBeGreaterThanOrEqual(records[index - 1].simMs);
       }
-      const region = records.find(record => record.type === 'region.selected').data;
+      const region = records.find((record) => record.type === 'region.selected').data;
       expect(region.seed).toBe('living-world-1');
       expect(region.roomIds).toHaveLength(225);
       expect(region.towns.length).toBeGreaterThan(0);
-      expect(region.towns.every(town => town.physicalRoomIds.every(id => region.roomIds.includes(id)))).toBe(true);
-      expect(records.filter(record => record.type === 'actor.telemetry' && record.data.type === 'actor.tick')).toHaveLength(2);
-      expect(records.some(record => record.type === 'checkpoint.actor')).toBe(true);
+      expect(
+        region.towns.every((town) =>
+          town.physicalRoomIds.every((id) => region.roomIds.includes(id)),
+        ),
+      ).toBe(true);
+      expect(
+        records.filter(
+          (record) => record.type === 'actor.telemetry' && record.data.type === 'actor.tick',
+        ),
+      ).toHaveLength(2);
+      expect(records.some((record) => record.type === 'checkpoint.actor')).toBe(true);
       const end = records.at(-1);
       expect(end.type).toBe('simulation.end');
       expect(end.data.simulatedMs).toBe(200);
       expect(end.data.observation.focus.length).toBeGreaterThan(0);
-      expect(end.data.observation.roomsVisited).toBe(records.find(record => record.type === 'simulation.start').data.observation.roomsVisited);
+      expect(end.data.observation.roomsVisited).toBe(
+        records.find((record) => record.type === 'simulation.start').data.observation.roomsVisited,
+      );
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
