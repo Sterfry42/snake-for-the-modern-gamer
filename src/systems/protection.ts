@@ -53,6 +53,39 @@ export function canSwimWithoutBreath(flags: GameplayFlags): boolean {
   return booleanFlag(flags, 'equipment.swimmingEnabled') || hasCollisionInvulnerability(flags);
 }
 
+/**
+ * Canonical lethal-hit ordering. Do not add a new death-prevention source
+ * without placing it here first.
+ *
+ * 1. In-step, before the step result is finalized, `SnakeGame.tryFortitudePhoenix`
+ *    consumes a phoenix charge — but only when no ward covers the death reason,
+ *    because the ward must get its own chance below.
+ * 2. Execution deaths (insulted angel / killed by the angel) bypass every
+ *    source and clear charges.
+ * 3. Ward, then fellowship rescue, then growth (too-big-to-fail /
+ *    ablative-mass), then extra-life, then arcane-veil.
+ *
+ * AuthoritativeDeaths and the scene-local death fallback both follow this
+ * order; the ward/fellowship/growth attempts are side-effecting, so each
+ * caller tries them in sequence and stops at the first that succeeds.
+ */
+export const DEATH_PREVENTION_ORDER = [
+  'ward',
+  'fellowship',
+  'growth',
+  'extra-life',
+  'arcane-veil',
+] as const;
+
+export type DeathPreventionSource = (typeof DEATH_PREVENTION_ORDER)[number];
+
+/** First source in canonical order that is currently available, or undefined. */
+export function nextAvailableDeathPrevention(
+  available: ReadonlySet<DeathPreventionSource>,
+): DeathPreventionSource | undefined {
+  return DEATH_PREVENTION_ORDER.find((source) => available.has(source));
+}
+
 export function getPositiveChargeCount(flags: GameplayFlags, key: string): number {
   const value = flags[key] as { charges?: unknown } | undefined;
   const charges = Number(value?.charges ?? 0);
