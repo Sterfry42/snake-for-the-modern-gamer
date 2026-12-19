@@ -1,7 +1,7 @@
 # Snake for the Modern Gamer — Agriculture, Territory & Greenhouse Systems
 
 **Implementation design specification / AI coding-agent handoff**  
-**Status:** Approved product direction; implementation proposed, not yet built  
+**Status:** Implemented — `src/farming/` (21 crops, greenhouse, claims, incidents, authority), covered by `src/farming/*.test.ts`; see git history for the vertical slices.  
 **Scope:** Full, production-quality, persistent farming integrated with the normal Snake game, territorial ownership, seasons, weather, towns, creatures, commerce, consumables, and multiplayer  
 **Repository:** `Sterfry42/snake-for-the-modern-gamer` — <https://github.com/Sterfry42/snake-for-the-modern-gamer>  
 **Reference branch at investigation:** `main`, November 7, 2026  
