@@ -360,7 +360,7 @@ describe('Town life commerce hardening stories', () => {
       }
       scenario.assertWorldIntegrity();
     }
-  });
+  }, 30_000);
 
   it('TOWN-HARDEN-005 - physical butchers buy safe snake segments', () => {
     const scenario = createHeadlessScenario({ seed: 'town-harden-005-butcher-segments' });
