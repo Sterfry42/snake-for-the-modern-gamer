@@ -282,6 +282,7 @@ export type TownBuildingKind =
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'bank'
   | 'jail'
   | 'residentialHome'
   | 'guildAccess';

@@ -1,3 +1,4 @@
+import { branch, furnish } from '../bank/branch.js';
 import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
@@ -1124,6 +1125,7 @@ export class WorldService {
     return {
       id: instance.id,
       layout: rows,
+      bank: instance.templateId === 'bank' ? branch(bounds) : undefined,
       portals: [],
       layer: cloneLayerInstance(instance),
       biomeId: town?.biomeId ?? 'verdigris-basin',
@@ -1883,6 +1885,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'bank':
     case 'wizardShop':
       return 'marketStreet';
     case 'townHall':
@@ -1931,6 +1934,7 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'bank':
     case 'jail':
       return [];
     case 'townHall': {
@@ -2017,6 +2021,13 @@ function townInteriorPalette(
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
       };
+    case 'bank':
+      return {
+        title: 'First National Snake',
+        backgroundColor: 0x123931,
+        wallColor: 0x204439,
+        wallOutlineColor: 0xe2bc71,
+      };
     case 'jail':
       return {
         title: titleOverride ?? 'Jail',
@@ -2073,6 +2084,7 @@ function townInteriorBounds(
     case 'potionMaker':
     case 'mapper':
     case 'wizardShop':
+    case 'bank':
     case 'townHall':
       return { left: 7, top: 5, width: cols - 14, height: rows - 7 };
     case 'inn':
@@ -2148,6 +2160,9 @@ function stampTownInteriorTemplate(
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
       break;
+    case 'bank':
+      furnish(bounds, setTile);
+      break;
     case 'jail': {
       // Closed holding cells and a walkable public corridor. No arrest state yet.
       const cellWidth = Math.floor((bounds.width - 2) / 3);
@@ -2221,6 +2236,7 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'bank':
     case 'jail':
       return [];
     case 'inn':

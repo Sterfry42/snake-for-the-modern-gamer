@@ -1,3 +1,5 @@
+import { BankPanel } from '../bank/panel.js';
+import { bankDigest, bankFlag, type Account, type Channel } from '../bank/bank.js';
 import { loadDynamicLighting, saveDynamicLighting } from '../ui/lightingSettings.js';
 import { copy, founders } from '../cult/church.js';
 import { ChurchPanel } from '../ui/churchPanel.js';
@@ -2680,7 +2682,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private setupInputHandlers(): void {
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-      if (this.churchPanel) return;
+      if (this.churchPanel || this.bankPanel) return;
       if (this.closeComputerTerminal || this.serverConnectionMenu?.visible) return;
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
@@ -3543,6 +3545,12 @@ export default class SnakeScene extends Phaser.Scene {
       },
       markRead: (actorId) => this.snakeGame.markPhoneNotificationsRead(actorId),
       setPreviews: (enabled) => this.snakeGame.setPhonePreviews(enabled),
+      openBank: () => this.openBank('phone'),
+      bankNotice: () => {
+        const account = this.snakeGame.getFlag<Account>(bankFlag);
+        if (!account?.alerts) return '';
+        return bankDigest(account, this.snakeGame.getBankMarket());
+      },
       openTerminal: () =>
         this.snakeGame.openPhoneTerminal((message) => this.showQuestHintPopup(message, '#9ad1ff')),
       saveTerminal: (runtime) => {
@@ -4261,7 +4269,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private async performInteractAction(): Promise<void> {
-    if (this.closeComputerTerminal || this.churchPanel) return;
+    if (this.closeComputerTerminal || this.churchPanel || this.bankPanel) return;
     if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
     if (await this.interactFarmTarget()) return;
@@ -4283,6 +4291,11 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMcDonaldsCashier()) return;
     if (this.tryInteractMcDonaldsToilet()) return;
     if (this.tryInteractSnakeCanesCashier()) return;
+    const bank = this.snakeGame.getNearbyBank();
+    if (bank && !this.paused && !this.choicePopupVisible && !this.offeredQuest) {
+      this.openBank(bank);
+      return;
+    }
     if (this.tryChurch()) return;
     if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
@@ -4763,6 +4776,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private initGame(startPaused = true, resetAchievements = false): void {
+    this.closeBank();
     this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
@@ -7759,6 +7773,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.nextThermalWarningAtMs = 0;
     this.positionalAudio?.destroy();
     this.positionalAudio = undefined;
+    this.closeBank();
     this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
@@ -9775,6 +9790,7 @@ export default class SnakeScene extends Phaser.Scene {
     getClassChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
     getBackgroundChoice?: () => import('../game/saveManager.js').ChoiceWithMods | undefined,
   ): boolean {
+    this.closeBank();
     this.closeChurchPanel();
     this.closeComputerTerminal?.();
     this.phone?.destroy();
@@ -12638,6 +12654,10 @@ export default class SnakeScene extends Phaser.Scene {
 
   private pollControllerInput(): void {
     const snapshot = this.controllerInput.poll();
+    if (this.bankPanel) {
+      for (const e of snapshot.events) if (e.command) this.bankPanel?.navigate(e.command);
+      return;
+    }
     if (this.churchPanel) {
       for (const event of snapshot.events)
         if (event.command) this.churchPanel?.navigate(event.command);
@@ -17599,6 +17619,9 @@ export default class SnakeScene extends Phaser.Scene {
     if (digSite && this.distanceFromHeadToLocal(digSite.foreman) <= 2) {
       return { text: `Start excavation with ${digSite.foreman.name} (${interact})` };
     }
+    const bank = this.snakeGame.getNearbyBank();
+    if (bank)
+      return { text: (bank === 'atm' ? 'ATM' : 'Bank with Gerald') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyChurch()) return { text: copy('pedestal') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
@@ -17962,6 +17985,37 @@ export default class SnakeScene extends Phaser.Scene {
     return true;
   }
 
+  private bankPanel?: BankPanel;
+  private closeBank() {
+    if (!this.bankPanel) return;
+    this.bankPanel.destroy();
+    this.bankPanel = undefined;
+    this.setChoicePopupVisible(false);
+  }
+  private openBank(channel: Channel) {
+    if (this.bankPanel) return;
+    this.phone?.close();
+    this.paused = true;
+    this.setChoicePopupVisible(true);
+    this.bankPanel = new BankPanel(
+      this.snakeGame,
+      channel,
+      async (optionId) => {
+        const result = await this.gameConnection.send({
+          type: 'worldInteraction',
+          action: 'bank',
+          optionId,
+          playerId: this.snakeGame.getLocalPlayerId(),
+        });
+        this.isDirty = true;
+        return result.message ?? result.reason ?? (result.ok ? 'Complete.' : 'Bank unavailable.');
+      },
+      () => {
+        this.closeBank();
+        this.resumeGameplayAfterModal();
+      },
+    );
+  }
   private churchPanel?: ChurchPanel;
   private closeChurchPanel() {
     if (!this.churchPanel) return;

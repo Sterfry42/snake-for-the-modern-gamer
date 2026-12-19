@@ -1,3 +1,4 @@
+import { branchStaff } from '../bank/branch.js';
 import { AnimalRegistry } from '../animals/animalRegistry.js';
 import { actorPrimaryFaction, relationBetweenFactions } from '../factions/factionRelations.js';
 import { actorGoalEquals } from './actorTypes.js';
@@ -214,6 +215,17 @@ export class ActorSystem {
           'dig-foreman-promoted',
         );
       actors.push(this.registry.get(actorId) ?? actor);
+    }
+    if (room.bank) {
+      actors.push(
+        ...this.syncLooseHumanoids(
+          'bank:' + room.id,
+          room.id,
+          branchStaff(room.bank),
+          'hearthbound-remnant',
+          roomNumber,
+        ),
+      );
     }
     if (room.garage) {
       actors.push(

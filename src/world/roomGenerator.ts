@@ -1,3 +1,4 @@
+import { placeBank } from '../bank/branch.js';
 import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
 import { createRng, type RandomGenerator } from '../core/rng.js';
 import { biomeCountsAs } from './biomes.js';
@@ -313,6 +314,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       molemanDigSite: townRoom ? undefined : context.molemanDigSite,
       lavenderFarm: townRoom ? undefined : context.lavenderFarm,
       cheeseShop: townRoom ? undefined : context.cheeseShop,
+      bank: context.bank,
       garage: townRoom && !context.town?.modularPlan ? undefined : context.garage,
       bulletTrainStation: context.bulletTrainStation,
       rollercoasterStation: context.rollercoasterStation,
@@ -624,6 +626,10 @@ export class RoomGenerator implements RoomGenerationOperations {
     )
       return;
     const forbidden = mergeProtectedCells(context.protectedCells, context.spawnGuard?.protected);
+    if ((this.worldGenerationIdentity.terrainVersion ?? 0) >= 5) {
+      placeBank(context, this.worldGenerationIdentity.seed, forbidden);
+      if (context.bank) return;
+    }
     const camp = tryPlaceWildernessCamp(
       context.layout,
       context.roomId,

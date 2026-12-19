@@ -1,0 +1,76 @@
+.snek-bank {
+  width: min(92vw, 600px);
+  max-height: 85dvh;
+  box-sizing: border-box;
+  border: 2px solid #d6ba74;
+  border-radius: 14px;
+  padding: clamp(12px, 3vw, 25px);
+  background: linear-gradient(145deg, #133a34, #081b1d);
+  color: #f5f3dd;
+  font: 15px/1.45 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.snek-bank::backdrop {
+  background: #031112ce;
+}
+.snek-bank :is(header, nav, section) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.snek-bank header {
+  justify-content: space-between;
+  color: #ffdc90;
+  letter-spacing: 0.08em;
+}
+.snek-bank :is(button, input) {
+  font: inherit;
+  background: #1a443e;
+  color: #e5fff2;
+  border: 1px solid #598679;
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+  margin: 2px;
+}
+.snek-bank input {
+  width: 7em;
+  background: #071c1b;
+}
+.snek-bank button:is(:hover, :focus-visible, .active) {
+  color: #062c21;
+  background: #a6eccc;
+}
+.snek-bank button:disabled {
+  opacity: 0.45;
+}
+.snek-bank .listing {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+  font: 14px/1.5 monospace;
+}
+.snek-bank h2 {
+  font: 600 1.55em Georgia;
+  color: #ffdfa1;
+}
+.snek-bank canvas {
+  display: block;
+  width: 100%;
+  background: #061f1b;
+  margin: 10px 0;
+}
+.snek-bank .entry {
+  border-bottom: 1px solid #41645b;
+  padding-bottom: 6px;
+}
+.snek-bank .receipt {
+  color: #ffdc90;
+}
+.snek-bank small {
+  color: #a6eccc;
+  font-size: 14px;
+}

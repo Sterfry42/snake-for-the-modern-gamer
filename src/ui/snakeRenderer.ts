@@ -584,6 +584,7 @@ export class SnakeRenderer {
       const layer = this.drawCachedRoom(entry.room, entry.offset);
       this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
       this.withRoomOffset(entry.offset, () => {
+        if (entry.room.bank) this.drawBank(entry.room.bank);
         this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -1837,6 +1838,64 @@ export class SnakeRenderer {
     }
   }
 
+  private drawBank(bank: NonNullable<RoomSnapshot['bank']>) {
+    const {
+      teller: { x, y },
+      atm,
+      bounds,
+    } = bank;
+    const c = this.grid.cell,
+      g = this.wallGraphics;
+    const gold = 0xffcf70,
+      green = 0x0c433a,
+      marble = 0xe1e4cc;
+    const box = (left: number, top: number, w: number, h: number, color: number) =>
+      g.fillStyle(color, 1).fillRect(left * c, top * c, w * c, h * c);
+    box(x - 3, y, 7, 1, green);
+    box(x - 3, y, 7, 0.16, gold);
+    box(x - 3, y + 0.85, 7, 0.12, gold);
+    for (const side of [-1, 1])
+      for (const offset of [2, 4]) {
+        const col = x + side * 5,
+          row = y + offset;
+        box(col + 0.15, row, 0.7, 1, marble);
+        box(col + 0.6, row, 0.18, 1, 0x96aea7);
+        for (const d of [0, 0.8]) box(col, row + d, 1, 0.2, gold);
+      }
+    const vault = x + 3.5;
+    box(vault, bounds.top, 2, 1.8, 0x546563);
+    g.lineStyle(c * 0.09, gold).strokeCircle((vault + 1) * c, (bounds.top + 0.9) * c, c * 0.66);
+    box(vault + 0.9, bounds.top + 0.4, 0.2, 1, gold);
+    box(vault + 0.5, bounds.top + 0.8, 1, 0.2, gold);
+    const label = (text: string, cx: number, top: number) => {
+      const size = 0.105;
+      box(cx - text.length * 3 * size - 0.15, top, text.length * 6 * size + 0.3, 1, green);
+      const glyphs: Record<string, number[]> = {
+        B: [30, 17, 17, 30, 17, 17, 30],
+        A: [14, 17, 17, 31, 17, 17, 17],
+        N: [17, 25, 25, 21, 19, 19, 17],
+        K: [17, 18, 20, 24, 20, 18, 17],
+        T: [31, 4, 4, 4, 4, 4, 4],
+        M: [17, 27, 21, 21, 17, 17, 17],
+      };
+      [...text].forEach((ch, i) =>
+        glyphs[ch].forEach((row, j) => {
+          for (let k = 0; k < 5; k++)
+            if (row & (16 >> k))
+              box(
+                cx + (i * 6 - text.length * 3 + k) * size,
+                top + 0.13 + j * size,
+                size,
+                size,
+                gold,
+              );
+        }),
+      );
+    };
+    label('BANK', x + 0.5, y);
+    label('ATM', atm.x + 0.5, atm.y - 0.4);
+    box(atm.x + 0.15, atm.y + 0.6, 0.7, 0.25, 0x70fac2);
+  }
   private drawChurch(room: RoomSnapshot, ms: number) {
     const site = room.ruins?.find((s) => s.kind === 'church' && s.condition !== 'cleared');
     if (!site) return;

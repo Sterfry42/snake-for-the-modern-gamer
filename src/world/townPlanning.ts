@@ -356,6 +356,18 @@ export function planModularTown(
   ] as const) {
     if (inventoryRng() < chances[tier]) placeFeature(kind, district);
   }
+  if (createRng(town.id + ':bank:v1')() < [0.18, 0.42, 0.7][tier]!)
+    takeLot({
+      ...jail,
+      id: town.id + ':building:bank',
+      district: 'marketStreet',
+      kind: 'bank',
+      templateId: 'bank',
+      displayName: 'First National Snake',
+      shortLabel: 'Bank',
+      interiorTitle: 'First National Snake',
+      doorLabel: 'Enter Bank',
+    });
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

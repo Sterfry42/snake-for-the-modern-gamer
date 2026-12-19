@@ -17,6 +17,7 @@ export type LayerTemplateId =
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'bank'
   | 'jail'
   | 'residentialHome'
   | 'wizardTowerServants'

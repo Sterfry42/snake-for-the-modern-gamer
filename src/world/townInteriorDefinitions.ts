@@ -66,6 +66,7 @@ export const TOWN_INTERIORS = {
     crimeTarget: true,
     servicePolicyId: 'ordinary-shop',
   },
+  bank: { buildingKind: 'bank', templateId: 'bank', district: 'marketStreet', publicAccess: true },
   jail: {
     buildingKind: 'jail',
     templateId: 'jail',

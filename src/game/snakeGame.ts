@@ -1,3 +1,13 @@
+import { branchStaff } from '../bank/branch.js';
+import {
+  bankFlag,
+  newsFlag,
+  accrue,
+  transact,
+  type News,
+  type Account,
+  type Market,
+} from '../bank/bank.js';
 import { inChurch } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { createBaseActor } from '../actors/actorFactory.js';
@@ -2266,6 +2276,8 @@ export class SnakeGame implements QuestRuntime {
         saved.roomId,
         saved.body.length,
       );
+    const news = this.getFlag<News[]>(newsFlag);
+    if (news) snake.flags[newsFlag] = news;
     const questController = new QuestController(this.registry, {
       ...this.config.quests,
       rng: this._rng,
@@ -15568,6 +15580,22 @@ export class SnakeGame implements QuestRuntime {
         stationary: true,
       });
     }
+    if (room.bank) {
+      for (const staff of branchStaff(room.bank)) {
+        addCandidate({
+          profile: {
+            id: 'bank:' + room.id + ':' + staff.id,
+            actorId: actorIdForTownResident('bank:' + room.id, staff.id, staff.role),
+            displayName: staff.name,
+            species: 'human',
+            homeRoomId: room.id,
+            factionId: 'hearthbound-remnant',
+          },
+          position: { x: staff.x, y: staff.y },
+          stationary: true,
+        });
+      }
+    }
     if (room.garage) {
       addCandidate({
         profile: {
@@ -20457,6 +20485,54 @@ export class SnakeGame implements QuestRuntime {
     return after;
   }
 
+  getNearbyBank() {
+    const room = this.getCurrentRoom(),
+      bank = room.bank;
+    if (!bank) return;
+    const head = this.worldToLocal(room.id, this.snake.head);
+    if (manhattanDistance(head, bank.atm) <= 1) return 'atm';
+    if (Math.abs(head.y - bank.teller.y) <= 1 && Math.abs(head.x - bank.teller.x) <= 3)
+      return 'branch';
+    return;
+  }
+  getBankMarket(): Market {
+    return {
+      seed: this.worldSeed,
+      tick: Math.floor(phoneWorldHour(this.getAtmosphereState()) / 6),
+      events: this.getFlag<News[]>(newsFlag) ?? [],
+    };
+  }
+  private financialNews(symbol: string, headline: string, impact: number) {
+    const { tick, events } = this.getBankMarket();
+    if (events.some((e) => e.symbol === symbol && tick - e.tick < 8)) return;
+    const updated = [
+      ...events.filter((e) => tick - e.tick < 128),
+      { symbol, headline, impact, tick: tick + 1 },
+    ];
+    for (const player of this.getPlayers()) player.snake.flags[newsFlag] = updated;
+    this.setFlag(newsFlag, updated);
+  }
+  bankAction(input: string) {
+    const [channel] = input.split(':');
+    if (
+      this.replicaSnapshot ||
+      !channel ||
+      (channel === 'phone'
+        ? this.getEquippedAccessoryAction() !== 'snakephone'
+        : channel !== this.getNearbyBank())
+    )
+      return { ok: false, message: 'Bank unavailable here.' };
+    const result = transact(
+      this.getBankMarket(),
+      this.getFlag<Account>(bankFlag),
+      this.getScore(),
+      input,
+    );
+    if (typeof result === 'string') return { ok: false, message: result };
+    this.setScore(result.cash);
+    this.setFlag(bankFlag, result.account);
+    return { ok: true, message: 'Transaction complete.' };
+  }
   getPhoneState(): PhoneState {
     return normalizePhoneState(this.getFlag<PhoneState>(PHONE_STATE_FLAG));
   }
@@ -20720,6 +20796,12 @@ export class SnakeGame implements QuestRuntime {
   private handleWorldTimeTransition(before: AtmosphereState, after: AtmosphereState): void {
     if (before.dayPhase === after.dayPhase && before.worldDay === after.worldDay) {
       return;
+    }
+    if (after.worldDay > before.worldDay) {
+      for (const player of this.getPlayers()) {
+        const account = player.snake.flags[bankFlag] as Account | undefined;
+        if (account) player.snake.flags[bankFlag] = accrue(account, after.worldDay);
+      }
     }
     this.resolveDueMayoralElections(after);
   }
@@ -21987,6 +22069,7 @@ export class SnakeGame implements QuestRuntime {
     const state = normalizePhoneState(
       owner.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined,
     );
+    this.financialNews('GAS', 'Local wreck dents fuel demand', -5);
     const wreck = { ...detachedCar(car), health: 0 };
     owner.snake.flags[PHONE_STATE_FLAG] = {
       ...state,
@@ -29442,6 +29525,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
+      this.financialNews('POTN', 'Homemade potions undercut suppliers', -6);
       recordLivingEvent(this, 'alchemy:brew');
       this.setFlag(
         'potionsCrafted',
@@ -32082,6 +32166,8 @@ export class SnakeGame implements QuestRuntime {
       'highlightReel.state',
       'expeditionBoard.state',
       'modernSynergy.state',
+      bankFlag,
+      newsFlag,
       PHONE_STATE_FLAG,
       ALCHEMY_STATE_FLAG,
     ]) {
