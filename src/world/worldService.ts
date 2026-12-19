@@ -1055,7 +1055,9 @@ export class WorldService {
     const centerY = Math.floor(this.grid.rows / 2);
     const palette = townInteriorPalette(
       instance.templateId,
-      building?.interiorTitle ?? instance.displayName,
+      instance.templateId === 'homestead'
+        ? instance.displayName
+        : (building?.interiorTitle ?? instance.displayName),
     );
     const bounds = townInteriorBounds(instance.templateId, this.grid.cols, this.grid.rows);
     const rows = Array.from({ length: this.grid.rows }, () => '#'.repeat(this.grid.cols));
@@ -1885,6 +1887,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'realty':
     case 'bank':
     case 'wizardShop':
       return 'marketStreet';
@@ -1893,6 +1896,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
       return 'townCenter';
     case 'inn':
       return 'tavernInterior';
+    case 'homestead':
     case 'residentialHome':
       return 'residentialStreet';
     default:
@@ -1934,6 +1938,8 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'realty':
+    case 'homestead':
     case 'bank':
     case 'jail':
       return [];
@@ -2021,6 +2027,14 @@ function townInteriorPalette(
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
       };
+    case 'realty':
+    case 'homestead':
+      return {
+        title: titleOverride ?? 'Acorn Lane',
+        backgroundColor: 0x392522,
+        wallColor: 0x804535,
+        wallOutlineColor: 0xf3b873,
+      };
     case 'bank':
       return {
         title: 'First National Snake',
@@ -2084,6 +2098,8 @@ function townInteriorBounds(
     case 'potionMaker':
     case 'mapper':
     case 'wizardShop':
+    case 'realty':
+    case 'homestead':
     case 'bank':
     case 'townHall':
       return { left: 7, top: 5, width: cols - 14, height: rows - 7 };
@@ -2159,6 +2175,13 @@ function stampTownInteriorTemplate(
       setTile(centerX + 4, top + 2, 'L');
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
+      break;
+    case 'realty':
+      fillTile(centerX - 3, top + 4, 7, 1, '#');
+      setTile(left + 3, bottom - 4, 'R');
+      setTile(right - 3, bottom - 4, 'P');
+      break;
+    case 'homestead':
       break;
     case 'bank':
       furnish(bounds, setTile);
@@ -2236,6 +2259,8 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'realty':
+    case 'homestead':
     case 'bank':
     case 'jail':
       return [];

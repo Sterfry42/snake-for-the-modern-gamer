@@ -1,0 +1,283 @@
+import type Phaser from 'phaser';
+import type { RoomSnapshot } from '../world/types.js';
+import { part, additions, type Deed } from './property.js';
+
+const palette: Record<string, number> = {
+  k: 0x251921,
+  h: 0x603327,
+  w: 0xb56738,
+  o: 0xf8b458,
+  y: 0xffe48e,
+  c: 0xfff5d8,
+  b: 0x5489a7,
+  v: 0x303c55,
+  s: 0x88909a,
+  r: 0xc14b50,
+  a: 0x812c46,
+  g: 0x427342,
+  l: 0x90c35c,
+  t: 0x55c6b3,
+};
+const sprites: Record<string, string[]> = {
+  raccoon: [
+    'kk........kk',
+    'ksk.ssss.ksk',
+    'kcssssssssck',
+    '.ssccccccss.',
+    'sskkkkkkkkss',
+    'skkcksskkcks',
+    '.kkkcccckkk.',
+    '..ccckkccc..',
+    '...cccccc...',
+    '..vvcrrcvv..',
+    '.svvvrrvvvs.',
+    '.ccvvvrvvcc.',
+  ],
+  chair: [
+    '.hhhhhh.',
+    '.woooow.',
+    '.wwwwww.',
+    '.whhhhw.',
+    '.oooooo.',
+    'hwwwwwwh',
+    '.h....h.',
+    '.k....k.',
+  ],
+  table: [
+    '........',
+    '..hhhh..',
+    '.woooow.',
+    'woooooow',
+    'hwwwwwwh',
+    '.hhhhhh.',
+    '.h....h.',
+    '.k....k.',
+  ],
+  plant: [
+    '...l....',
+    '.l.gl.ll',
+    'ggllglg.',
+    '.gglgll.',
+    '...gg...',
+    '.woooow.',
+    '..rwwr..',
+    '..hhhh..',
+  ],
+  lamp: [
+    '...oo...',
+    '..oyyo..',
+    '.oyccyo.',
+    'oyyyyyyo',
+    '...ow...',
+    '...ow...',
+    '..woow..',
+    '.hhhhhh.',
+  ],
+  shelf: [
+    'hhhhhhhh',
+    'wbrlcygw',
+    'wbrlcygw',
+    'hwwwwwwh',
+    'wyrblrcw',
+    'wyrblrcw',
+    'hwwwwwwh',
+    'hk....kh',
+  ],
+  rug: [
+    '.y.y.y.y',
+    'arrrrrra',
+    'aryyyyra',
+    'aryrryra',
+    'aryrryra',
+    'aryyyyra',
+    'arrrrrra',
+    '.y.y.y.y',
+  ],
+  sofa: [
+    '.aaaaaa.',
+    'arrrrrra',
+    'arrarrra',
+    'arrrrrra',
+    'yrrrrrry',
+    'arrrrrra',
+    'haaaaaah',
+    '.k....k.',
+  ],
+  bed: [
+    'hwwwwwwh',
+    'wccccccw',
+    'wccccccw',
+    'wbbbbbbw',
+    'wbttttbw',
+    'wbttttbw',
+    'hwwwwwwh',
+    'hk....kh',
+  ],
+  chest: [
+    '.hhhhhh.',
+    'hwoooowh',
+    'hwoooowh',
+    'kkkyykkk',
+    'hwoyyowh',
+    'hwowwowh',
+    'hhhhhhhh',
+    '........',
+  ],
+  fridge: [
+    'sccccccs',
+    'cvcccccs',
+    'cvcccccs',
+    'vvvvvvvv',
+    'cvcccccs',
+    'cvcccccs',
+    'sccccccs',
+    'vvvvvvvv',
+  ],
+  stove: [
+    'ssssssss',
+    'skksskks',
+    'skksskks',
+    'vvvvvvvv',
+    'syyssrrs',
+    'svkkkkvs',
+    'svvvvvvs',
+    'kkkkkkkk',
+  ],
+  toilet: [
+    '..ooooo.',
+    '..oyyyo.',
+    '..oyyyo.',
+    '.oooooo.',
+    'oyyyyyo.',
+    '.ooooo..',
+    '...yo...',
+    '..oooo..',
+  ],
+  stairs: [
+    '...yy...',
+    '..yyyy..',
+    '.y.yy.y.',
+    '...yy...',
+    '...wwwww',
+    '..oooooo',
+    '.wwwwwww',
+    'oooooooo',
+  ],
+  sign: [
+    '...hh...',
+    '..hooh..',
+    '.hooooh.',
+    'hooooooh',
+    'wccrrccw',
+    'wccrrccw',
+    '..hhhh..',
+    '...hh...',
+  ],
+};
+export function drawRealty(
+  room: RoomSnapshot,
+  d: Deed | undefined,
+  g: Phaser.GameObjects.Graphics,
+  c: number,
+) {
+  function stamp(name: string, x: number, y: number, scale = 1, turn = 0) {
+    const rows = sprites[name];
+    if (!rows) return;
+    const size = (c * scale) / rows.length;
+    g.save();
+    g.translateCanvas((x + 0.5) * c, (y + 0.5) * c);
+    g.rotateCanvas((Math.PI * turn) / 2);
+    rows.forEach((row, j) => {
+      for (let i = 0; i < row.length; i++) {
+        const color = palette[row[i]];
+        if (color !== undefined)
+          g.fillStyle(color, 1).fillRect(
+            (i - rows.length / 2) * size,
+            (j - rows.length / 2) * size,
+            size + 0.15,
+            size + 0.15,
+          );
+      }
+    });
+    g.restore();
+  }
+  if (!room.layer) {
+    for (const b of room.town?.buildings ?? []) {
+      if (b.roomId !== room.id || !['homestead', 'realty'].includes(b.kind)) continue;
+      const y = b.door.y + (b.door.y === b.bounds.top ? 1 : -1);
+      stamp(
+        b.kind === 'realty' ? 'raccoon' : d?.building === b.id ? 'plant' : 'sign',
+        b.door.x,
+        y,
+        1.2,
+      );
+    }
+    return;
+  }
+  const mid = Math.floor(room.layout[0].length / 2);
+  if (room.layer.templateId === 'realty') {
+    for (let i = 0; i < 5; i++)
+      g.fillStyle(i % 2 ? palette.s : palette.k, 1).fillRect(
+        (mid + 1.25 + i * 0.24) * c,
+        (8.3 - i * 0.15) * c,
+        0.3 * c,
+        0.64 * c,
+      );
+    stamp('raccoon', mid, 7.55, 2);
+    g.fillStyle(palette.h, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, c);
+    g.fillStyle(palette.o, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, 0.2 * c);
+    g.fillStyle(palette.c, 1).fillRect((mid + 0.16) * c, 9.1 * c, 0.68 * c, 0.6 * c);
+    for (const side of [-1, 1]) {
+      stamp('plant', mid + side * 5, 9, 1.4);
+      stamp(side === 1 ? 'lamp' : 'shelf', mid + side * 6, 12, 1.4);
+      stamp('sofa', mid + side * 5, 14, 1.4);
+    }
+    return;
+  }
+  if (!d || room.layer.templateId !== 'homestead') return;
+  const here = part(room.id, d);
+  if (!here) return;
+  const colors: Record<string, number> = {
+    living: 0xb85a40,
+    guest: 0xd88d5b,
+    study: 0x228780,
+    cellar: 0x494262,
+    bedroom: 0x944760,
+    balcony: 0x4382ab,
+    garden: 0x518744,
+    upstairs: 0x6b4b38,
+    kitchen: 0x348b91,
+  };
+  const color = colors[here];
+  const width = room.layout[0].length - 16;
+  const height = room.layout.length - 9;
+  const outside = here === 'garden' || here === 'balcony';
+  g.fillStyle(color, outside ? 0.62 : 0.13).fillRect(8 * c, 6 * c, width * c, height * c);
+  if (here === 'kitchen' || here === 'garden') {
+    for (let y = 6; y < 6 + height; y++)
+      for (let x = 8 + (y % 2); x < width + 8; x += 2)
+        g.fillStyle(here === 'garden' ? palette.g : palette.c, 0.17).fillRect(x * c, y * c, c, c);
+  }
+  if (!outside) {
+    g.fillStyle(color, 0.68).fillRect((mid - 3) * c, 10 * c, 6 * c, 4 * c);
+    g.lineStyle(0.07 * c, palette.y, 0.8).strokeRect((mid - 2.8) * c, 10.2 * c, 5.6 * c, 3.6 * c);
+  }
+  for (const x of [8, mid * 2 - 10]) {
+    g.fillStyle(palette.h, 1).fillRect(x * c, 5 * c, 2 * c, c);
+    g.fillStyle(outside ? palette.g : here === 'cellar' ? palette.v : palette.b, 1).fillRect(
+      (x + 0.1) * c,
+      5.08 * c,
+      1.8 * c,
+      0.82 * c,
+    );
+    g.fillStyle(palette.o, 1).fillRect((x + 0.94) * c, 5 * c, 0.12 * c, c);
+  }
+  const exits = additions.filter((x) => x.parent === here && d.additions.includes(x.id));
+  exits.forEach((_, i) => stamp('stairs', mid + 2 * i - exits.length + 1, 5));
+  for (const f of d.furniture) {
+    if (f.room !== room.id) continue;
+    if (f.kind === 'lamp')
+      g.fillStyle(0xffd974, 0.18).fillCircle((f.x + 0.5) * c, (f.y + 0.5) * c, 1.55 * c);
+    stamp(f.kind, f.x, f.y, 1, f.rotation);
+  }
+}

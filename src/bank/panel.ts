@@ -1,4 +1,15 @@
 import {
+  additions,
+  directions,
+  eligible,
+  furnishings,
+  installment,
+  near,
+  purchasePrice,
+  status,
+} from '../realty/property.js';
+import { getItem } from '../inventory/itemRegistry.js';
+import {
   bankFlag,
   available,
   reserved,
@@ -68,13 +79,18 @@ export class BankPanel {
   private busy = false;
   constructor(
     private game: SnakeGame,
-    private channel: Channel,
+    private channel: Channel | 'property',
     private send: (input: string) => Promise<string>,
     private leave: () => void,
   ) {
     const r = this.root;
     r.className = 'snek-bank';
-    r.setAttribute('aria-label', 'First National Snake');
+    if (channel === 'property') {
+      const v = game.getPropertyView();
+      this.page = v.inside && !v.collection ? 'Home' : 'Mortgage';
+      r.classList.add('acorn');
+    }
+    r.setAttribute('aria-label', channel === 'property' ? 'Rummage & Co.' : 'First National Snake');
     r.oncancel = (e) => {
       e.preventDefault();
       this.back();
@@ -113,7 +129,7 @@ export class BankPanel {
     this.busy = true;
     let msg = 'Bank unavailable.';
     try {
-      msg = await this.send(this.channel + ':' + order);
+      msg = await this.send(order.startsWith('property:') ? order : this.channel + ':' + order);
     } catch {
       msg = 'Connection interrupted. Check your statement before retrying.';
     } finally {
@@ -146,11 +162,21 @@ export class BankPanel {
       day = Math.floor(m.tick / 4);
     const head = add(r, 'header');
     const title = add(head, 'div');
-    add(title, 'strong', '◆  FIRST NATIONAL SNAKE');
+    add(
+      title,
+      'strong',
+      this.channel === 'property' ? '◆  RUMMAGE & CO.' : '◆  FIRST NATIONAL SNAKE',
+    );
     add(
       title,
       'small',
-      (atm ? 'ATM' : this.channel === 'phone' ? 'SnakePhone' : 'Gerald’s counter') +
+      (this.channel === 'property'
+        ? 'Acorn Lane'
+        : atm
+          ? 'ATM'
+          : this.channel === 'phone'
+            ? 'SnakePhone'
+            : 'Gerald’s counter') +
         '  /  Day ' +
         day +
         ' · ' +
@@ -173,13 +199,28 @@ export class BankPanel {
     }
     const nav = add(r, 'nav');
     const stock = companies.find((c) => c.symbol === this.page);
-    for (const tab of atm
-      ? ['Account', 'Statement']
-      : ['Account', 'ABSE', 'Portfolio', 'Statement']) {
+    const v = this.game.getPropertyView();
+    for (const tab of this.channel === 'property'
+      ? v.shop
+        ? [
+            this.game.getDeed() ? 'Mortgage' : 'Listing',
+            'Showroom',
+            ...(this.game.getDeed() ? ['Rooms'] : []),
+          ]
+        : v.inside
+          ? ['Home', 'Mortgage']
+          : []
+      : atm
+        ? ['Account', 'Statement']
+        : ['Account', 'ABSE', 'Portfolio', 'Statement', 'Mortgage']) {
       const b = button(nav, tab, () => this.go(tab));
-      b.classList.toggle('active', tab === (stock ? 'ABSE' : this.page));
+      b.classList.toggle(
+        'active',
+        (tab === 'Listing' && this.page === 'Mortgage') || tab === (stock ? 'ABSE' : this.page),
+      );
     }
     if (msg) add(r, 'p', msg, 'receipt').setAttribute('role', 'status');
+    if (this.channel === 'property' || this.page === 'Mortgage') return this.property(a, cash);
     const holdings = companies.filter((c) => a?.positions[c.symbol]);
     const value = holdings.reduce((sum, c) => sum + quote(m, c) * a!.positions[c.symbol].shares, 0);
     const basis = holdings.reduce((sum, c) => sum + a!.positions[c.symbol].cost, 0);
@@ -195,7 +236,22 @@ export class BankPanel {
       add(cell, 'strong', number(v));
     };
     if (this.page === 'Account') {
-      metric('Net worth', cash + (a?.savings ?? 0) + value + committed);
+      const deed = this.game.getDeed();
+      const propertyValue = deed
+        ? purchasePrice +
+          additions.reduce(
+            (sum, item) => sum + (deed.additions.includes(item.id) ? item.price : 0),
+            0,
+          )
+        : 0;
+      metric(
+        'Net worth',
+        cash + (a?.savings ?? 0) + value + committed + propertyValue - (deed?.loan.balance ?? 0),
+      );
+      if (deed) {
+        metric('Home at cost', propertyValue);
+        metric('Mortgage', -deed.loan.balance);
+      }
       metric('Carried', cash);
       metric('Savings', a?.savings ?? 0);
       metric('Stocks', value);
@@ -323,6 +379,264 @@ export class BankPanel {
       }
       this.feed(news.slice(0, 2));
     }
+  }
+  private direction = 0;
+  private rotation = 0;
+  private property(a: Account | undefined, cash: number) {
+    const r = this.root,
+      g = this.game,
+      v = g.getPropertyView(),
+      d = g.getDeed();
+    const submit = (id: string) => void this.submit('property:' + id);
+    const review = (id: string, summary: string) => this.confirm('property:' + id, summary);
+    const roomName = (key: string) => additions.find((x) => x.id === key)?.name ?? 'Living room';
+    const terms =
+      'Three interest-free days. Then 5% daily, compounded and rounded up. Every three days we collect any shortfall from savings. An unpaid minimum adds a 10% fee and raises daily interest to 8%. Two misses bring armed collectors. Three authorize home visits. You keep the keys.';
+    const contract = (price: number) =>
+      number(price) +
+      ' score · 0 down · ' +
+      number(Math.ceil(price / 10)) +
+      ' due day ' +
+      (v.day + 6) +
+      '. ' +
+      terms;
+    const title = v.shop
+      ? '🦝  Reginald Rummage'
+      : v.sign
+        ? 'For sale · 14 Acorn Lane'
+        : v.inside
+          ? roomName(v.inside)
+          : '14 Acorn Lane';
+    add(r, 'h2', title);
+    if (v.shop)
+      add(
+        r,
+        'p',
+        d?.loan.balance
+          ? '“We tried sending letters. Then we found out Vincent can drive.”'
+          : d
+            ? '“Congratulations! Have you considered a second floor?”'
+            : '“You can move in today. I’ve already circled where you sign.”',
+        'receipt',
+      );
+    if (v.sign && this.channel === 'property') {
+      add(
+        r,
+        'p',
+        'Locked · ' +
+          number(purchasePrice) +
+          ' score with zero down. Visit Rummage & Co. in ' +
+          v.office?.roomId +
+          ' to sign.',
+      );
+      return;
+    }
+    if (!d && this.page !== 'Showroom') {
+      if (!v.shop) {
+        add(r, 'p', 'Find a Rummage & Co. office in town to buy your first home.');
+        return;
+      }
+      const listing = add(r, 'div', '', 'card');
+      add(listing, 'strong', '14 Acorn Lane · ' + v.listing?.roomId);
+      add(listing, 'small', 'One room • bed and storage included • expandable');
+      add(listing, 'p', contract(purchasePrice));
+      add(listing, 'small', 'One deed per run. No bank account? We open one free at signing.');
+      button(listing, 'Review deed · 0 down', () =>
+        review(
+          'sign',
+          'Buy 14 Acorn Lane in ' + v.listing?.roomId + ' for ' + contract(purchasePrice),
+        ),
+      ).className = 'primary';
+      return;
+    }
+    if (this.page === 'Showroom') {
+      add(
+        r,
+        'p',
+        'Carried score · ' + number(cash) + '   /   Interact inside your own home to unpack.',
+      );
+      for (const f of furnishings) {
+        const line = add(r, 'section', '', 'entry');
+        add(line, 'span', f.icon + '  ' + f.name);
+        button(line, 'Buy · ' + number(f.price), () =>
+          review('buy:' + f.id, 'Buy ' + f.name + ' for ' + number(f.price) + ' carried score?'),
+        ).disabled = f.price > cash;
+      }
+      return;
+    }
+    if (!d) return;
+    const l = d.loan;
+    if (this.page === 'Rooms') {
+      add(
+        r,
+        'p',
+        'Finish each loan before financing another room. Upstairs requires two ground-floor additions.',
+      );
+      for (const x of additions) {
+        const built = d.additions.includes(x.id);
+        const row = add(r, 'section', '', 'entry');
+        add(row, 'span', x.name + ' · off ' + roomName(x.parent));
+        button(row, built ? 'Built' : number(x.price) + ' · finance', () =>
+          review('expand:' + x.id, 'Build ' + x.name + ' for ' + contract(x.price)),
+        ).disabled = !eligible(d, x.id);
+      }
+      return;
+    }
+    if (this.page === 'Home' && v.inside) {
+      add(r, 'small', d.townName + ' · Use the south exit to return.');
+      if (v.inside === 'kitchen') add(r, 'small', 'Cooking is available throughout your kitchen.');
+      if (d.loan.arrears)
+        add(r, 'p', number(d.loan.arrears) + ' overdue · See Mortgage to settle.', 'receipt');
+      for (const x of additions.filter((x) => x.parent === v.inside && d.additions.includes(x.id)))
+        button(r, '↗ ' + x.name, () => submit('enter:' + x.id));
+      if (near(d, v.roomId, v.head, 'bed'))
+        button(r, 'Sleep until dawn', () =>
+          review('rest', 'Advance to tomorrow. Interest and scheduled collections still apply.'),
+        );
+      const inv = g.getInventory();
+      if (['chest', 'fridge'].some((k) => near(d, v.roomId, v.head, k))) {
+        const box = add(r, 'div', '', 'card');
+        add(box, 'strong', 'Household supplies');
+        for (const [id, count] of Object.entries(d.storage))
+          if (count)
+            button(box, 'Take ' + getItem(id)?.name + ' ×' + count, () => submit('take:' + id));
+        for (const [id, count] of inv.getAllItems()) {
+          const item = getItem(id);
+          if (
+            item?.kind === 'consumable' &&
+            !inv.farmOrigin(id) &&
+            !furnishings.some((f) => f.id === id)
+          )
+            button(box, 'Store ' + item.name + ' ×' + count, () => submit('store:' + id));
+        }
+      }
+      const space = add(r, 'div', '', 'card');
+      add(space, 'strong', 'Arrange furniture');
+      add(space, 'small', 'Stand beside a piece to pack it. Choose an adjacent tile to unpack.');
+      d.furniture.forEach((f, i) => {
+        if (f.room === v.roomId && Math.abs(v.head.x - f.x) + Math.abs(v.head.y - f.y) <= 1)
+          button(space, 'Pack ' + f.kind, () => submit('pickup:' + i));
+      });
+      const arrows = ['↑ North', '→ East', '↓ South', '← West'];
+      const dest = add(space, 'section');
+      arrows.forEach((label, i) =>
+        button(dest, label, () => {
+          this.direction = i;
+          this.render();
+        }).classList.toggle('active', i === this.direction),
+      );
+      const dir = directions[this.direction];
+      add(
+        space,
+        'small',
+        'Tile ' +
+          (v.head.x + dir.x) +
+          ', ' +
+          (v.head.y + dir.y) +
+          ' · ' +
+          (g.getCurrentRoom().layout[v.head.y + dir.y]?.[v.head.x + dir.x] === 'W'
+            ? 'Wood floor'
+            : 'Blocked'),
+      );
+      button(space, 'Rotate ↻ ' + this.rotation * 90 + '°', () => {
+        this.rotation = (this.rotation + 1) % 4;
+        this.render();
+      });
+      const items = add(space, 'div');
+      for (const f of furnishings) {
+        const count = v.pack[f.id] ?? inv.getItemCount(f.id);
+        if (count)
+          button(items, f.icon + ' Place ' + f.name + ' ×' + count, () =>
+            submit('place:' + f.id + ':' + this.direction + ':' + this.rotation),
+          );
+      }
+      if (!items.childElementCount)
+        add(items, 'p', 'Visit the showroom in ' + d.office + ' for furniture.');
+      return;
+    }
+    add(r, 'small', d.townName + ' · Home ' + d.street + ' · Realty ' + d.office);
+    const hero = add(r, 'div', '', 'hero');
+    const metric = (label: string, value: string) => {
+      const box = add(hero, 'div');
+      add(box, 'small', label);
+      add(box, 'strong', value);
+    };
+    metric(status(l), number(l.balance) + ' left');
+    if (l.balance) {
+      metric('By day ' + l.due + ' incl. overdue', number(installment(l)));
+      metric('Overdue now', number(l.arrears));
+      metric(
+        'Daily rate',
+        v.day <= l.start + 3 ? '0% through day ' + (l.start + 3) : l.misses ? '8%' : '5%',
+      );
+      if (l.misses >= 2)
+        add(r, 'p', 'Pay ' + number(l.arrears) + ' now to call off the collectors.', 'receipt');
+      add(
+        r,
+        'p',
+        'Paid ' +
+          number(l.paid) +
+          ' · Interest +' +
+          number(l.interest) +
+          ' · Fees +' +
+          number(l.penalties),
+      );
+      const form = add(r, 'div', '', 'card');
+      add(form, 'strong', 'Pay any amount up to ' + number(l.balance));
+      const amount = add(form, 'input');
+      amount.type = 'number';
+      amount.min = '1';
+      amount.step = '1';
+      amount.max = String(l.balance);
+      amount.value = String(l.arrears || installment(l) || Math.min(l.minimum, l.balance));
+      amount.setAttribute('aria-label', 'Mortgage payment');
+      const preset = (label: string, n: number) => {
+        if (n)
+          button(form, label, () => {
+            amount.value = String(n);
+            update();
+          });
+      };
+      preset('Arrears', l.arrears);
+      preset('Minimum', installment(l));
+      preset('Double', Math.min(l.minimum * 2, l.balance));
+      preset('Pay off', l.balance);
+      const options = add(form, 'section');
+      const source = (key: string, name: string, funds: number) =>
+        button(options, name + ' · ' + number(funds), () =>
+          review(
+            'pay:' + key + ':' + Number(amount.value),
+            'Pay ' +
+              number(Number(amount.value)) +
+              ' from ' +
+              name.toLowerCase() +
+              '? Remaining balance ' +
+              number(l.balance - Number(amount.value)) +
+              '.',
+          ),
+        );
+      const wallet = source('cash', 'Carried', cash),
+        bank = source('savings', 'Savings', a?.savings ?? 0);
+      const preview = add(form, 'small');
+      function update() {
+        const n = Number(amount.value),
+          valid = Number.isSafeInteger(n) && n > 0 && n <= l.balance;
+        wallet.disabled = !valid || n > cash;
+        bank.disabled = !valid || n > (a?.savings ?? 0);
+        preview.textContent = valid
+          ? 'After payment · ' +
+            number(l.balance - n) +
+            ' left, ' +
+            number(Math.max(0, installment(l) - n)) +
+            ' still due this cycle.'
+          : 'Enter a whole amount within the balance.';
+      }
+      amount.oninput = update;
+      update();
+      add(r, 'small', terms);
+    } else add(r, 'p', 'The keys are yours. Visit the realtor to finance another room.');
+    add(r, 'h3', 'Mail from Rummage & Co.');
+    for (const line of d.notices) add(r, 'p', line, 'entry');
   }
   private certificate(a: Account, day: number) {
     const box = add(this.root, 'div', '', 'card');

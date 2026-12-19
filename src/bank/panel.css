@@ -261,3 +261,29 @@
 .snek-bank > button + strong {
   margin-left: 8px;
 }
+.snek-bank nav:has(:last-child:nth-child(5)) {
+  grid-template-columns: 1fr 0.7fr 1fr 1.2fr 1.1fr;
+}
+.snek-bank nav:has(:last-child:nth-child(3)) {
+  grid-template-columns: repeat(3, 1fr);
+}
+.snek-bank.acorn {
+  background: linear-gradient(135deg, #432923, #1d191b);
+  border-color: #efaf6e;
+}
+.snek-bank.acorn .entry {
+  justify-content: space-between;
+  border-color: #926043;
+}
+.snek-bank.acorn .card {
+  background: #281915;
+  border-color: #915b42;
+}
+.snek-bank.acorn nav:empty {
+  display: none;
+}
+@media (max-width: 420px) {
+  .snek-bank nav:has(:last-child:nth-child(5)) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}

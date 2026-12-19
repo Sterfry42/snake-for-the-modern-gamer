@@ -368,6 +368,36 @@ export function planModularTown(
       interiorTitle: 'First National Snake',
       doorLabel: 'Enter Bank',
     });
+  // Reserve both parcels before committing either. Do not evict an existing household.
+  if (
+    lots.filter((l) => l.bounds.width >= 7 && l.bounds.height >= 4).length >= 2 &&
+    createRng(town.id + ':realty:1')() < [0.24, 0.48, 0.72][tier]!
+  ) {
+    takeLot({
+      ...jail,
+      id: town.id + ':building:acorn',
+      kind: 'homestead',
+      templateId: 'homestead',
+      district: 'residentialStreet',
+      displayName: 'For sale · 14 Acorn Lane',
+      shortLabel: '14 Acorn',
+      interiorTitle: '14 Acorn Lane',
+      doorLabel: '14 Acorn Lane',
+      doorKind: 'homeDoorClosed',
+      publicAccess: false,
+    });
+    takeLot({
+      ...jail,
+      id: town.id + ':building:realty',
+      kind: 'realty',
+      templateId: 'realty',
+      district: 'marketStreet',
+      displayName: 'Rummage & Co. Realty',
+      shortLabel: 'Realty',
+      interiorTitle: 'Rummage & Co. Realty',
+      doorLabel: 'Enter Rummage & Co.',
+    });
+  }
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

@@ -183,13 +183,24 @@ describe('SnakeGame layer traversal', () => {
 });
 
 function townDoorFixture(templateId: LayerTemplateId) {
-  const scenario = createHeadlessScenario({ seed: 'town-harden-001-mapper-movement-door' });
-  const { room, entrance: generated } = findGeneratedTownDoor(scenario, { templateId: 'mapper' });
+  const scenario = createHeadlessScenario({
+    seed: templateId === 'homestead' ? 'bank' : 'town-harden-001-mapper-movement-door',
+  });
+  if (templateId === 'homestead') {
+    scenario.enterRoom('43,17,0', { x: 7, y: 14 });
+    expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+    expect(scenario.game.propertyAction('sign').ok).toBe(true);
+    expect(scenario.game.returnFromManualResumePause().ok).toBe(true);
+  }
+  const deed = scenario.game.getDeed();
+  const { room, entrance: generated } = deed
+    ? { room: scenario.game.getRoom(deed.street), entrance: { townBuildingId: deed.building } }
+    : findGeneratedTownDoor(scenario, { templateId: 'mapper' });
   const parentX = 11;
   const parentY = 14;
   const entrance: LayerEntrance = {
     id: `test-door:${templateId}`,
-    layerId: `layer:townInterior:${room.town!.id}:traversal:${templateId}`,
+    layerId: deed?.layer ?? `layer:townInterior:${room.town!.id}:traversal:${templateId}`,
     parentRoomId: room.id,
     kind: 'townInterior',
     templateId,

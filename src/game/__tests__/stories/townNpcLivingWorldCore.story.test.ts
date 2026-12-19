@@ -742,13 +742,26 @@ describe('Town NPC living-world core stories', () => {
             if (entrance.templateId === 'thievesGuild') {
               continue;
             }
-            scenario.enterRoom(room.id, adjacentWalkableTile(room, entrance));
-            const entered = scenario.game.enterNearbyTownBuildingDoor(
+            // Each vacant property needs its own buyer. Check both sides of the lock.
+            const visitor =
+              entrance.templateId === 'homestead' ? createHeadlessScenario({ seed }) : scenario;
+            if (entrance.templateId === 'homestead') {
+              visitor.enterRoom(room.id, adjacentWalkableTile(room, entrance));
+              expect(visitor.game.enterNearbyTownBuildingDoor().ok).toBe(false);
+              const office = visitor.game.getPropertyView().office!;
+              const street = visitor.game.getRoom(office.roomId);
+              visitor.enterRoom(street.id, adjacentWalkableTile(street, office.door));
+              expect(visitor.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+              expect(visitor.game.propertyAction('sign').ok).toBe(true);
+              exitCurrentLayerThroughDoor(visitor);
+            }
+            visitor.enterRoom(room.id, adjacentWalkableTile(room, entrance));
+            const entered = visitor.game.enterNearbyTownBuildingDoor(
               entrance.templateId === 'residentialHome' ? entrance.id : undefined,
             );
 
             expect(entered.ok, `${entrance.templateId} failed to enter from ${room.id}`).toBe(true);
-            const interior = scenario.currentRoom();
+            const interior = visitor.currentRoom();
             assertTownTargetsReachable(
               interior,
               interiorReachabilityTargets(interior),
@@ -757,7 +770,7 @@ describe('Town NPC living-world core stories', () => {
                 ? [{ ...interior.layer.spawn, label: `${interior.layer.templateId} spawn` }]
                 : undefined,
             );
-            exitCurrentLayerThroughDoor(scenario);
+            exitCurrentLayerThroughDoor(visitor);
           }
         }
       }

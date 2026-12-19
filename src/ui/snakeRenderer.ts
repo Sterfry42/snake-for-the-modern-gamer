@@ -1,3 +1,5 @@
+import { drawRealty } from '../realty/art.js';
+import type { Deed } from '../realty/property.js';
 import { altar } from '../cult/church.js';
 import { RoomLighting, SAMPLES, objectShadows } from './roomLighting.js';
 import {
@@ -318,6 +320,7 @@ export class SnakeRenderer {
   private readonly hatSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponTextureKeys: Record<HeldWeaponVariant, string>;
+  deed?: Deed;
   private wallGraphics: Phaser.GameObjects.Graphics;
   private readonly shadowGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
@@ -585,6 +588,8 @@ export class SnakeRenderer {
       this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
       this.withRoomOffset(entry.offset, () => {
         if (entry.room.bank) this.drawBank(entry.room.bank);
+        if (entry.room.town || entry.room.layer)
+          drawRealty(entry.room, this.deed, this.wallGraphics, this.grid.cell);
         this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>

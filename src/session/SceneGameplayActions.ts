@@ -82,6 +82,8 @@ export function executeSceneGameplayAction(
         }
         case 'garden':
           return game.interactHouseGarden();
+        case 'property':
+          return game.propertyAction(command.optionId ?? '');
         case 'bank':
           return game.bankAction(command.optionId ?? '');
         case 'church':

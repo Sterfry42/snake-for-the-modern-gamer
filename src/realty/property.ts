@@ -1,0 +1,224 @@
+import type { Account, Market } from '../bank/bank.js';
+import { settle } from '../bank/bank.js';
+import type { Vector2Like } from '../core/math.js';
+
+export const deedKey = 'house.deed',
+  packKey = 'house.furnishings';
+export const purchasePrice = 4300;
+export const additions = [
+  { id: 'kitchen', name: 'Kitchen', price: 4000, parent: 'living' },
+  { id: 'bedroom', name: 'Bedroom', price: 5500, parent: 'living' },
+  { id: 'study', name: 'Study', price: 6000, parent: 'living' },
+  { id: 'garden', name: 'Backyard', price: 7500, parent: 'kitchen' },
+  { id: 'cellar', name: 'Basement', price: 10000, parent: 'living' },
+  { id: 'upstairs', name: 'Upper hall', price: 15000, parent: 'living' },
+  { id: 'guest', name: 'Guest room', price: 8000, parent: 'upstairs' },
+  { id: 'balcony', name: 'Balcony', price: 9000, parent: 'upstairs' },
+];
+export const furnishings = [
+  { id: 'chair', name: 'Walnut chair', price: 40, icon: '🪑' },
+  { id: 'table', name: 'Side table', price: 60, icon: '▦' },
+  { id: 'plant', name: 'Potted fern', price: 75, icon: '🪴' },
+  { id: 'lamp', name: 'Reading lamp', price: 90, icon: '💡' },
+  { id: 'shelf', name: 'Bookshelf', price: 120, icon: '📚' },
+  { id: 'rug', name: 'Woven rug', price: 150, icon: '▧' },
+  { id: 'sofa', name: 'Velvet sofa', price: 225, icon: '🛋' },
+  { id: 'bed', name: 'Bed · rest until dawn', price: 300, icon: '🛏' },
+  { id: 'chest', name: 'Chest · shared home storage', price: 350, icon: '📦' },
+  { id: 'fridge', name: 'Fridge · shared home storage', price: 450, icon: '❄' },
+  { id: 'stove', name: 'Stove · cooking', price: 600, icon: '🍳' },
+  { id: 'alchemy-station', name: 'Alchemy station', price: 800, icon: '⚗' },
+  { id: 'personal-computer', name: 'SnekOS computer', price: 1200, icon: '🖥' },
+  { id: 'toilet', name: 'Solid gold toilet', price: 5000, icon: '🚽' },
+];
+export interface Furnishing extends Vector2Like {
+  kind: string;
+  room: string;
+  rotation: number;
+}
+export interface Mortgage {
+  original: number;
+  balance: number;
+  paid: number;
+  interest: number;
+  penalties: number;
+  start: number;
+  day: number;
+  due: number;
+  minimum: number;
+  credit: number;
+  arrears: number;
+  misses: number;
+}
+export interface Deed {
+  townId: string;
+  townName: string;
+  street: string;
+  office: string;
+  building: string;
+  layer: string;
+  bought: number;
+  visited: number;
+  returning: boolean;
+  loan: Mortgage;
+  additions: string[];
+  furniture: Furnishing[];
+  storage: Record<string, number>;
+  lastHunt?: number;
+  collectors?: string[];
+  huntRoom?: string;
+  trips: number;
+  notices: string[];
+}
+export function mortgage(amount: number, day: number): Mortgage {
+  return {
+    original: amount,
+    balance: amount,
+    paid: 0,
+    interest: 0,
+    penalties: 0,
+    start: day,
+    day,
+    due: day + 6,
+    minimum: Math.ceil(amount / 10),
+    credit: 0,
+    arrears: 0,
+    misses: 0,
+  };
+}
+export function installment(l: Mortgage) {
+  return Math.min(l.balance, l.arrears + Math.max(0, l.minimum - l.credit));
+}
+export function status(l: Mortgage) {
+  return !l.balance
+    ? 'Paid in full'
+    : l.misses >= 3
+      ? 'Home collection authorized'
+      : l.misses >= 2
+        ? 'Mercenary contract'
+        : l.misses
+          ? 'Delinquent'
+          : 'Current';
+}
+export function notify(d: Deed, line: string) {
+  d.notices = [line, ...d.notices].slice(0, 12);
+}
+export function pay(l: Mortgage, n: number) {
+  if (!Number.isSafeInteger(n) || n <= 0 || n > l.balance) return false;
+  const overdue = Math.min(n, l.arrears);
+  l.arrears -= overdue;
+  l.credit += n - overdue;
+  l.paid += n;
+  l.balance -= n;
+  if (!l.arrears || !l.balance) {
+    l.arrears = 0;
+    l.misses = 0;
+  }
+  return true;
+}
+export function logPayment(a: Account, day: number, n: number, label: string) {
+  a.entries.unshift({ day, amount: -n, label });
+  a.entries.length = Math.min(a.entries.length, 64);
+}
+// Process each missed deadline against the savings that existed on that dawn.
+export function service(d: Deed, account: Account, m: Market) {
+  const l = d.loan,
+    end = Math.floor(m.tick / 4);
+  let a = account;
+  while (l.balance && l.day < end) {
+    const day = ++l.day;
+    if (day > l.start + 3) {
+      const charge = Math.min(1e12 - l.balance, Math.ceil((l.balance * (l.misses ? 8 : 5)) / 100));
+      l.interest += charge;
+      l.balance += charge;
+    }
+    if (day === l.due - 1 && installment(l))
+      notify(
+        d,
+        'Day ' +
+          day +
+          ' · Rummage & Co. expects ' +
+          installment(l) +
+          ' tomorrow. We have your account number.',
+      );
+    if (day !== l.due) continue;
+    a = structuredClone(settle(a, { ...m, tick: day * 4 }));
+    const required = installment(l),
+      debit = Math.min(a.savings, required);
+    if (debit) {
+      a.savings -= debit;
+      pay(l, debit);
+      logPayment(a, day, debit, 'Rummage & Co. · automatic collection');
+    }
+    l.credit = 0;
+    l.due += 3;
+    l.arrears = required - debit;
+    let fee = 0;
+    if (l.arrears) {
+      l.misses++;
+      fee = Math.min(1e12 - l.balance, Math.ceil(l.balance / 10));
+      l.penalties += fee;
+      l.balance += fee;
+    }
+    notify(
+      d,
+      'Day ' +
+        day +
+        ' · Collected ' +
+        debit +
+        '. ' +
+        status(l) +
+        (l.arrears ? ' · ' + l.arrears + ' overdue. Late fee ' + fee + '.' : ''),
+    );
+  }
+  return settle(a, m);
+}
+export function part(roomId: string, d: Deed) {
+  if (roomId === d.layer) return 'living';
+  return d.additions.find((id) => roomId === annexId(d, id));
+}
+export function annexId(d: Deed, id: string) {
+  return d.layer + ':' + id + ':homestead';
+}
+export function eligible(d: Deed, id: string) {
+  const item = additions.find((a) => a.id === id);
+  return (
+    !!item &&
+    !d.loan.balance &&
+    !d.additions.includes(id) &&
+    (item.parent === 'living' || d.additions.includes(item.parent)) &&
+    (id !== 'upstairs' ||
+      additions.filter((a) => a.parent === 'living' && d.additions.includes(a.id)).length >= 2)
+  );
+}
+export function validPropertyAction(input: unknown): input is string {
+  return (
+    typeof input === 'string' &&
+    input.length <= 96 &&
+    /^(?:sign|rest|(?:pay:(?:cash|savings):[1-9]\d{0,12})|(?:expand|enter|buy|store|take):[a-z0-9-]+|place:[a-z-]+:[0-3]:[0-3]|pickup:\d{1,3})$/.test(
+      input,
+    )
+  );
+}
+export function neighbor(d: Deed | undefined, town: string | undefined, day: number, roll: number) {
+  if (!d || d.townId !== town || roll % 9 !== 0) return;
+  if (day - d.bought < 2)
+    return 'Heard you bought the place on Acorn Lane. Welcome to the neighborhood!';
+  if (d.returning) return 'Hey neighbor, haven’t seen you around in a while!';
+  if (d.loan.misses >= 2)
+    return 'Two fellas in matching ties were asking for your address. Everything okay?';
+  return 'Hey neighbor, how’s your day been?';
+}
+export const directions = [
+  { x: 0, y: -1 },
+  { x: 1, y: 0 },
+  { x: 0, y: 1 },
+  { x: -1, y: 0 },
+];
+export type Pack = Record<string, number>;
+export function near(d: Deed, room: string, head: Vector2Like, kind: string) {
+  return d.furniture.some(
+    (f) =>
+      f.room === room && f.kind === kind && Math.abs(f.x - head.x) + Math.abs(f.y - head.y) <= 1,
+  );
+}

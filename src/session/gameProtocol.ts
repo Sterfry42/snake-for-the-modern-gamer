@@ -1,3 +1,4 @@
+import { validPropertyAction } from '../realty/property.js';
 import { validBankAction } from '../bank/bank.js';
 import { validChurchAction } from '../cult/church.js';
 import { isRecord } from '../core/saveNormalize.js';
@@ -182,6 +183,7 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         ].some((action) => action === value.action) ||
         ((value.action === 'alchemy' || value.action === 'quest-target') &&
           (value.optionId === undefined || validIdentifier(value.optionId))) ||
+        (value.action === 'property' && validPropertyAction(value.optionId)) ||
         (value.action === 'bank' && validBankAction(value.optionId)) ||
         (value.action === 'church' && validChurchAction(value.optionId)) ||
         (value.action === 'arcane-shrine' &&

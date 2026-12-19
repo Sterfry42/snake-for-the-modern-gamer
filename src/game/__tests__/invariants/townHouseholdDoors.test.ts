@@ -64,6 +64,6 @@ function visibleResidentialDoors(room: RoomSnapshot): Array<{ x: number; y: numb
 
 function residentialEntrances(room: RoomSnapshot) {
   return (room.layerEntrances ?? []).filter(
-    (entrance) => entrance.templateId === 'residentialHome',
+    (entrance) => entrance.templateId === 'residentialHome' || entrance.templateId === 'homestead',
   );
 }

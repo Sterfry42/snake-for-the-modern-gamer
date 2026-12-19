@@ -3549,6 +3549,9 @@ export default class SnakeScene extends Phaser.Scene {
       bankNotice: () => {
         const account = this.snakeGame.getFlag<Account>(bankFlag);
         if (!account?.alerts) return '';
+        const notice = this.snakeGame.getDeed()?.notices[0];
+        if (notice?.startsWith('Day ' + this.snakeGame.getAtmosphereState().worldDay + ' ·'))
+          return notice;
         return bankDigest(account, this.snakeGame.getBankMarket());
       },
       openTerminal: () =>
@@ -4299,6 +4302,16 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryChurch()) return;
     if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
+    const property = this.snakeGame.getPropertyView();
+    if (
+      (property.shop || property.inside || property.sign || property.collection) &&
+      !this.paused &&
+      !this.choicePopupVisible &&
+      !this.offeredQuest
+    ) {
+      this.openBank('property');
+      return;
+    }
     if (this.tryInteractTownQuestBoard()) return;
     if (await this.tryInteractTownBuildingDoor()) return;
     if (await this.tryInteractTownGuildGrate()) return;
@@ -14540,6 +14553,7 @@ export default class SnakeScene extends Phaser.Scene {
         ? undefined
         : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
       this.townBannerEntranceId = townDoorBanner?.entranceId;
+      this.snakeRenderer.deed = this.snakeGame.getDeed();
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         dynamicLighting: this.dynamicLighting,
         townDoorBanner,
@@ -17628,6 +17642,17 @@ export default class SnakeScene extends Phaser.Scene {
     if (alchemyStation) {
       return { text: `${alchemyStation.title} (${interact})` };
     }
+    const estate = this.snakeGame.getPropertyView();
+    const prompt = estate.collection
+      ? 'Settle with collectors'
+      : estate.shop
+        ? 'Rummage & Co. · Realty & furniture'
+        : estate.inside
+          ? 'Home · Rooms & furniture'
+          : estate.sign
+            ? 'For sale · 14 Acorn Lane'
+            : '';
+    if (prompt) return { text: prompt + ' (' + interact + ')' };
     if (this.snakeGame.isNearTownQuestBoard()) {
       return { text: `Read town board (${interact})` };
     }
@@ -17992,7 +18017,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.bankPanel = undefined;
     this.setChoicePopupVisible(false);
   }
-  private openBank(channel: Channel) {
+  private openBank(channel: Channel | 'property') {
     if (this.bankPanel) return;
     this.phone?.close();
     this.paused = true;
@@ -18003,11 +18028,15 @@ export default class SnakeScene extends Phaser.Scene {
       async (optionId) => {
         const result = await this.gameConnection.send({
           type: 'worldInteraction',
-          action: 'bank',
-          optionId,
+          action: optionId.startsWith('property:') ? 'property' : 'bank',
+          optionId: optionId.replace(/^property:/, ''),
           playerId: this.snakeGame.getLocalPlayerId(),
         });
         this.isDirty = true;
+        if (result.ok && optionId.startsWith('property:enter:')) {
+          this.closeBank();
+          this.resumeGameplayAfterModal();
+        }
         return result.message ?? result.reason ?? (result.ok ? 'Complete.' : 'Bank unavailable.');
       },
       () => {
