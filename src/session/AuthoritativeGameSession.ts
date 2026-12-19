@@ -2570,14 +2570,13 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
         this.publishedRooms.set(player.id, player.snake.currentRoomId);
       return this.lastSnapshot;
     }
+    // buildSnapshot detaches (copyGameSnapshot) whenever handlers exist, so
+    // the local handler can take the fresh snapshot directly; cloning it
+    // again was a pure double-copy on the publish path.
     const snapshot = this.buildSnapshot(forceDetach || this.snapshotHandlers.size > 0);
     this.lastSnapshot = snapshot;
     for (const [handler, playerId] of this.snapshotHandlers) {
-      handler(
-        playerId === this.localPlayerId
-          ? structuredClone(snapshot)
-          : this.buildSnapshot(true, playerId),
-      );
+      handler(playerId === this.localPlayerId ? snapshot : this.buildSnapshot(true, playerId));
     }
     for (const player of Object.values(snapshot.players)) {
       const previous = this.publishedRooms.get(player.id);
