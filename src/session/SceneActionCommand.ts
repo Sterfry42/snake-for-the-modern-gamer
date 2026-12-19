@@ -62,7 +62,7 @@ export type SceneActionCommand = { playerId: PlayerId } & (
   | {
       type: 'actorAction';
       actorId: string;
-      action: import('./ActorIntent.js').ActorIntent;
+      action: import('./ActorIntent.js').ActorInteractionAction;
       revision?: number;
       includeBark?: boolean;
     }

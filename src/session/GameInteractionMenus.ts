@@ -29,6 +29,7 @@ const ACTOR_ACTIONS = new Set([
   'spare',
   'bury-remains',
   'inspect',
+  'give-gift',
   'wake',
   'talk',
   'ask-rumor',
@@ -295,6 +296,15 @@ export class GameInteractionMenus {
         message: result.message,
         actorOutcome: outcome,
       };
+    } else if (action === 'inspect')
+      outcome.pages = [
+        [menu?.subtitle, menu?.moodSummary].filter(Boolean).join('\n') ||
+          'They watch you with careful uncertainty.',
+      ];
+    else if (action === 'give-gift') {
+      if (!profile) return { ok: false, reason: 'That person is not here.' };
+      this.states.set(playerId, { id: ++this.nextId, actorId: command.actorId, kind: 'gift' });
+      outcome.revision = this.states.get(playerId)!.id;
     } else if (action === 'pickpocket' && profile)
       outcome.relationship = this.game.pickpocketRelationshipNpc(profile);
     else if (action === 'complete-wedding' && profile)

@@ -126,6 +126,15 @@ describe('relationship popup option assembly', () => {
     ]);
   });
 
+  it('passes inspect, quest and give-gift options through to the scene dispatch', () => {
+    expect(
+      ['inspect', 'give-gift', 'quest:crystal-clause:accept', 'quest:turn-in:some-quest'].every(
+        (id) => isSnakeSceneSupportedActorInteraction(id),
+      ),
+    ).toBe(true);
+    expect(isSnakeSceneSupportedActorInteraction('loot-remains')).toBe(false);
+  });
+
   it('drops canonical options the scene cannot dispatch and closes the disabled ones', () => {
     const options = buildRelationshipPopupOptions(
       baseInput({
@@ -141,14 +150,21 @@ describe('relationship popup option assembly', () => {
         ],
       }),
     );
-    expect(options.map((option) => option.id)).toEqual(['talk', 'shop-closed', 'romance']);
+    expect(options.map((option) => option.id)).toEqual([
+      'talk',
+      'inspect',
+      'quest:fetch-1',
+      'give-gift',
+      'shop-closed',
+      'romance',
+    ]);
     expect(options[0]).toEqual({ id: 'talk', title: 'Talk', description: 'desc:talk' });
-    expect(options[1]).toEqual({
+    expect(options[4]).toEqual({
       id: 'shop-closed',
       title: 'Shop [CLOSED]',
       description: 'The shutters are down.',
     });
-    expect(options[2]?.description).toBe('They are flustered.');
+    expect(options[5]?.description).toBe('They are flustered.');
   });
 
   it('includes the generic shop option — nothing suppresses it anymore', () => {

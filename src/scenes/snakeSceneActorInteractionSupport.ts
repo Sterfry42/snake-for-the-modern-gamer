@@ -2,6 +2,9 @@ import type { ActorInteractionOption } from '../actors/actorInteractions.js';
 
 export function isSnakeSceneSupportedActorInteraction(id: string): boolean {
   return (
+    id === 'inspect' ||
+    id === 'give-gift' ||
+    id.startsWith('quest:') ||
     id === 'wake' ||
     id === 'talk' ||
     id === 'tavern-rest' ||

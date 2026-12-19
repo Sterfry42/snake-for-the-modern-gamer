@@ -213,7 +213,8 @@ export function isClientCommand(value: unknown): value is ClientCommand {
     case 'actorAction':
       return (
         validIdentifier(value.actorId) &&
-        ACTOR_INTENTS.some((action) => action === value.action) &&
+        (ACTOR_INTENTS.some((action) => action === value.action) ||
+          (typeof value.action === 'string' && value.action.startsWith('quest:'))) &&
         (value.action === 'begin'
           ? value.includeBark === undefined || typeof value.includeBark === 'boolean'
           : Number.isSafeInteger(value.revision) &&

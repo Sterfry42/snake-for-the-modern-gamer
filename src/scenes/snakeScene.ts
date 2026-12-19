@@ -24,7 +24,7 @@ import type {
  * Snake Scene
  */
 import Phaser from 'phaser';
-import type { ActorIntent } from '../session/ActorIntent.js';
+import type { ActorInteractionAction } from '../session/ActorIntent.js';
 import {
   describeActionOutcome,
   isGameplayFeedbackKey,
@@ -2181,7 +2181,9 @@ export default class SnakeScene extends Phaser.Scene {
     return result;
   }
 
-  private async actorIntent(action: Exclude<ActorIntent, 'begin'>): Promise<CommandResult> {
+  private async actorIntent(
+    action: Exclude<ActorInteractionAction, 'begin'>,
+  ): Promise<CommandResult> {
     const context = this.actorInteractionContext;
     if (!context || this.actorIntentPending)
       return { ok: false, reason: 'Interaction unavailable.' };
@@ -24115,6 +24117,34 @@ export default class SnakeScene extends Phaser.Scene {
               },
             },
             { closeLabel: 'Talk', nextLabel: 'Listen' },
+            this.speakerForRelationshipProfile(profile, conversationPortraitId),
+          );
+          return;
+        }
+        if (id === 'inspect') {
+          const response = await this.actorIntent(id);
+          if (!response.ok) return;
+          this.showQuestDialogue(
+            profile.displayName,
+            response.actorOutcome?.pages ?? ['Not now.'],
+            { onClose: () => this.closeQuestPopup() },
+            { closeLabel: 'Leave', nextLabel: 'Listen' },
+            this.speakerForRelationshipProfile(profile, conversationPortraitId),
+          );
+          return;
+        }
+        if (id === 'give-gift') {
+          this.showRelationshipGiftPicker(profile);
+          return;
+        }
+        if (id.startsWith('quest:')) {
+          const response = await this.actorIntent(id as `quest:${string}`);
+          if (!response.ok) return;
+          this.showQuestDialogue(
+            profile.displayName,
+            response.actorOutcome?.pages ?? (response.message ? [response.message] : ['Not now.']),
+            { onClose: () => this.closeQuestPopup() },
+            { closeLabel: 'Leave', nextLabel: 'Listen' },
             this.speakerForRelationshipProfile(profile, conversationPortraitId),
           );
           return;

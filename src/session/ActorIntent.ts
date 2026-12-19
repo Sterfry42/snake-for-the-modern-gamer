@@ -12,6 +12,8 @@ export const ACTOR_INTENTS = [
   'spare',
   'bury-remains',
   'close',
+  'inspect',
+  'give-gift',
   'talk',
   'ask-rumor',
   'ask-personal',
@@ -146,6 +148,8 @@ export const ACTOR_INTENTS = [
   'mayor-free-beer',
 ] as const;
 export type ActorIntent = (typeof ACTOR_INTENTS)[number];
+/** An actorAction the client may send: a named intent, or a dynamic quest action (quest:<id>). */
+export type ActorInteractionAction = ActorIntent | `quest:${string}`;
 /** Domain responses carry facts and authored content. The client selects screens, labels, and navigation. */
 export interface ActorOutcome {
   revision: number;
