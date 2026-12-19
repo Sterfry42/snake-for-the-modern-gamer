@@ -106,6 +106,12 @@ export function buildActorInteractionMenu(
   actor: Actor,
   context: ActorInteractionContext = {},
 ): ActorInteractionMenuModel {
+  // Dead actors are not talkable NPCs. Remains are handled by a separate
+  // menu path in SnakeGame.getActorInteractionMenu, so a defeated rival
+  // snake or bandit never surfaces as a ghost interaction here.
+  if (actor.health?.state === 'dead' || actor.hostility === 'dead' || actor.flags.dead === true) {
+    return menu(actor, []);
+  }
   if (actorIsHostileToPlayer(actor, context.playerId)) return menu(actor, []);
   if (actor.hostility === 'surrendering') {
     return menu(actor, [
