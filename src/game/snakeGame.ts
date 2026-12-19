@@ -2,7 +2,7 @@ import { branchStaff } from '../bank/branch.js';
 import {
   bankFlag,
   newsFlag,
-  accrue,
+  settle,
   transact,
   type News,
   type Account,
@@ -9541,6 +9541,7 @@ export class SnakeGame implements QuestRuntime {
       !villageTheft &&
       crop?.plantedBy === this.localPlayerId
     ) {
+      this.financialNews('APPL', 'Independent farms report a fresh harvest', 5);
       recordLivingEvent(this, 'farm:harvest');
       this.setFlag(
         'farm.quest.ownHarvests',
@@ -20531,7 +20532,21 @@ export class SnakeGame implements QuestRuntime {
     if (typeof result === 'string') return { ok: false, message: result };
     this.setScore(result.cash);
     this.setFlag(bankFlag, result.account);
-    return { ok: true, message: 'Transaction complete.' };
+    const [, action, symbol] = input.split(':');
+    const latest = result.account.entries[0];
+    const message =
+      action === 'watch'
+        ? symbol +
+          (result.account.watch?.includes(symbol)
+            ? ' added to watchlist.'
+            : ' removed from watchlist.')
+        : action === 'alerts'
+          ? 'Dawn alerts ' + (result.account.alerts ? 'enabled.' : 'disabled.')
+          : latest.label +
+            (latest.amount
+              ? ' · ' + Math.abs(latest.amount).toLocaleString('en-US') + ' score'
+              : '');
+    return { ok: true, message };
   }
   getPhoneState(): PhoneState {
     return normalizePhoneState(this.getFlag<PhoneState>(PHONE_STATE_FLAG));
@@ -20797,11 +20812,15 @@ export class SnakeGame implements QuestRuntime {
     if (before.dayPhase === after.dayPhase && before.worldDay === after.worldDay) {
       return;
     }
-    if (after.worldDay > before.worldDay) {
-      for (const player of this.getPlayers()) {
-        const account = player.snake.flags[bankFlag] as Account | undefined;
-        if (account) player.snake.flags[bankFlag] = accrue(account, after.worldDay);
-      }
+    const tick = Math.floor(phoneWorldHour(after) / 6);
+    for (const player of this.getPlayers()) {
+      const account = player.snake.flags[bankFlag] as Account | undefined;
+      if (account && (account.day < after.worldDay || account.orders?.length))
+        player.snake.flags[bankFlag] = settle(account, {
+          tick,
+          seed: this.worldSeed,
+          events: (player.snake.flags[newsFlag] as News[] | undefined) ?? [],
+        });
     }
     this.resolveDueMayoralElections(after);
   }
@@ -22266,8 +22285,10 @@ export class SnakeGame implements QuestRuntime {
         this.getCurrentTown()?.wantedLevel ?? 0,
         this.getRegionalPursuit()?.wantedLevel ?? 0,
       ) === 5
-    )
+    ) {
+      this.financialNews('AMMO', 'Police expand security budget after cruiser theft', 9);
       recordLivingEvent(this, 'vehicle:fiveStarTheft');
+    }
     const fleetOfficer = driver ?? stoppedOfficer;
     if (car.roadTraffic || stoppedOfficer?.flags.roadDriverState === 'deployed') {
       this.queuePoliceReplacement(car, fleetOfficer);
@@ -29711,7 +29732,10 @@ export class SnakeGame implements QuestRuntime {
       }
       this.sermon = undefined;
       const factor = growth(state);
-      if (factor > 1 && state.attendance >= 10) recordLivingEvent(this, 'cult:flock');
+      if (factor > 1 && state.attendance >= 10) {
+        this.financialNews('RAIL', 'Pilgrims pack trains after a rousing sermon', 7);
+        recordLivingEvent(this, 'cult:flock');
+      }
       home.popularity *= factor;
       return {
         ok: true,
