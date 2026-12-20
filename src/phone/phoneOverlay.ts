@@ -38,6 +38,7 @@ type Screen =
   | 'youtube'
   | 'autocare';
 interface PhoneOptions {
+  flashlight?: (toggle: boolean) => boolean;
   read: () => {
     weather: ResolvedAtmosphereView;
     score: number;
@@ -1005,6 +1006,16 @@ export class PhoneOverlay {
       this.button(grid, '🏦\nBank', this.options.openBank, 'bank');
       this.button(grid, '⌨\nTerminal', () => this.go('terminal'), 'terminal');
       this.button(grid, '▶\nYouTube', () => this.go('youtube'), 'youtube');
+      if (this.options.flashlight)
+        this.button(
+          grid,
+          '🔦\nLight ' + (this.options.flashlight(false) ? 'on' : 'off'),
+          () => {
+            this.options.flashlight?.(true);
+            this.render();
+          },
+          'flashlight',
+        );
       if (data.vehicles.length)
         this.button(grid, '🚗\nAutoCare', () => this.go('autocare'), 'autocare');
       this.button(grid, '⚙\nSettings', () => this.go('settings'), 'settings');

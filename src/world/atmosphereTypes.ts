@@ -226,6 +226,7 @@ export interface LightSource {
   intensity: number;
   color: number;
   kind: LightSourceKind;
+  cone?: { x: number; y: number };
   flicker?: boolean;
   pulse?: boolean;
 }
@@ -281,6 +282,7 @@ export interface BiomeAtmosphereProfile {
 }
 
 export interface BiomeLightProfile {
+  ambientFloor?: number;
   baseDarknessAdd?: number;
   nightDarknessAdd?: number;
   weatherDarknessAdd?: Partial<Record<GlobalWeather, number>>;

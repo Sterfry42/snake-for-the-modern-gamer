@@ -136,7 +136,13 @@ export function resolveAtmosphereForBiomeId(
 }
 
 function buildDisabledView(biome: BiomeDefinition, state: AtmosphereState): ResolvedAtmosphereView {
-  const darkness = resolveDarkness(biome, state, 'clear', 'interior');
+  const darkness = {
+    ...resolveDarkness(biome, state, 'clear', 'interior'),
+    level: 'bright' as const,
+    darknessAlpha: 0,
+    visibleRadiusTiles: null,
+    debugReason: [],
+  };
   return {
     state: { ...state },
     biomeId: biome.id,
@@ -353,27 +359,33 @@ function resolveDarkness(
       reasons.push(`${reason} ${amount > 0 ? '+' : ''}${amount.toFixed(2)}`);
     }
   };
-  if (shelterMode === 'interior') {
-    add(0.08, 'interior');
-  } else {
-    add({ dawn: 0.15, day: 0, dusk: 0.25, night: 0.45 }[state.dayPhase], state.dayPhase);
-    add(weatherDarknessAdd(state.globalWeather, visual), visual);
-    add(shelterMode === 'underground' ? 0.25 : 0, shelterMode);
-  }
-  if (biome.tags.includes('dense')) add(0.15, 'dense');
-  if (biome.tags.includes('forest')) add(0.05, 'forest');
-  if (biome.tags.includes('haunted')) add(0.1, 'haunted');
-  if (biome.tags.includes('underground') || biome.tags.includes('cave')) add(0.2, 'underground');
-  if (biome.tags.includes('civilized')) add(-0.05, 'civilized');
-  if (
-    shelterMode !== 'interior' &&
-    biome.tags.includes('hot') &&
-    biome.tags.includes('dry') &&
-    state.dayPhase === 'day'
-  ) {
-    add(-0.1, 'sun glare');
-  }
-  if (shelterMode !== 'interior') {
+  // The phase stops meet at both ends. Quantize only at texture precision.
+  const t = smoothstep(0, 1, state.phaseProgress);
+  const daylight = state.dayPhase === 'day';
+  const night = state.dayPhase === 'night';
+  if (shelterMode === 'interior') add(0.16, 'interior');
+  else if (shelterMode === 'underground') add(0.55, 'underground');
+  else {
+    const ambient = night
+      ? 0.21
+      : daylight
+        ? 0
+        : state.dayPhase === 'dawn'
+          ? lerp(0.21, 0, t)
+          : lerp(0, 0.21, t);
+    add(ambient, state.dayPhase);
+    const weather =
+      state.globalWeather === 'clear'
+        ? 0
+        : state.globalWeather === 'storm'
+          ? 0.12
+          : state.globalWeather === 'rain'
+            ? 0.06
+            : weatherDarknessAdd(state.globalWeather, visual) * 0.52;
+    add(weather * (state.weatherTransitionProgress ?? 1), visual);
+    if (biome.tags.includes('dense')) add(0.035 + ambient * 0.42, 'dense');
+    if (biome.tags.includes('forest')) add(0.02, 'forest');
+    if (biome.tags.includes('haunted')) add(0.04, 'haunted');
     switch (state.skyEvent?.current) {
       case 'bloodMoon':
         if (state.dayPhase === 'night') add(0.2, 'blood moon');
@@ -391,19 +403,38 @@ function resolveDarkness(
       case undefined:
         break;
     }
-  }
-  add(lightProfile?.baseDarknessAdd ?? 0, 'biome');
-  if (shelterMode !== 'interior' && state.dayPhase === 'night') {
-    add(lightProfile?.nightDarknessAdd ?? 0, 'biome night');
-  }
-  if (shelterMode !== 'interior') {
+    add(lightProfile?.baseDarknessAdd ?? 0, 'biome');
+    if (night) add(lightProfile?.nightDarknessAdd ?? 0, 'biome night');
     add(lightProfile?.weatherDarknessAdd?.[state.globalWeather] ?? 0, 'weather profile');
+    add(lightProfile?.localVisualDarknessAdd?.[visual] ?? 0, 'local profile');
+    const floor = lightProfile?.ambientFloor ?? (biome.tags.includes('underground') ? 0.5 : 0);
+    const cap = biome.tags.includes('dense') ? 0.38 : 0.35;
+    score = Math.max(floor, Math.min(score, state.skyEvent?.current === 'eclipse' ? 0.65 : cap));
+    if (floor) reasons.push('biome floor ' + floor);
+    // A permanent spore or ash visual alone never triggers a blackout.
+    if (
+      state.globalWeather === 'storm' &&
+      ['whiteout', 'sporeCloud', 'ashfall', 'sandStorm', 'dustStorm', 'fallout'].includes(visual)
+    ) {
+      const strength =
+        smoothstep(0.35, 0.85, state.weatherIntensity) * (state.weatherTransitionProgress ?? 1);
+      add((0.95 - score) * strength, 'severe ' + visual);
+    }
   }
-  add(lightProfile?.localVisualDarknessAdd?.[visual] ?? 0, 'local profile');
-  const level = clampDarknessLevel(darknessLevelForScore(score), lightProfile);
+  const darknessAlpha = Math.round(clamp01(score) * 1000) / 1000;
+  const level = clampDarknessLevel(
+    darknessAlpha >= 0.8
+      ? 'pitchBlack'
+      : darknessAlpha >= 0.36
+        ? 'dark'
+        : darknessAlpha >= 0.1
+          ? 'dim'
+          : 'bright',
+    shelterMode === 'exposed' ? lightProfile : undefined,
+  );
   return {
     level,
-    darknessAlpha: darknessAlphaForLevel(level, score),
+    darknessAlpha,
     visibleRadiusTiles:
       level === 'pitchBlack' ? 4 : level === 'dark' ? 7 : level === 'dim' ? 12 : null,
     lanternRecommended:
@@ -428,13 +459,6 @@ function weatherDarknessAdd(
   return 0;
 }
 
-function darknessLevelForScore(score: number): DarknessLevel {
-  if (score >= 0.85) return 'pitchBlack';
-  if (score >= 0.55) return 'dark';
-  if (score >= 0.2) return 'dim';
-  return 'bright';
-}
-
 function clampDarknessLevel(level: DarknessLevel, profile?: BiomeLightProfile): DarknessLevel {
   const min = profile?.minDarkness;
   const max = profile?.maxDarkness;
@@ -446,19 +470,6 @@ function clampDarknessLevel(level: DarknessLevel, profile?: BiomeLightProfile): 
 
 function darknessRank(level: DarknessLevel): number {
   return { bright: 0, dim: 1, dark: 2, pitchBlack: 3 }[level];
-}
-
-function darknessAlphaForLevel(level: DarknessLevel, score: number): number {
-  switch (level) {
-    case 'bright':
-      return 0;
-    case 'dim':
-      return clamp(0.08 + score * 0.14, 0.08, 0.18);
-    case 'dark':
-      return clamp(0.3 + (score - 0.55) * 0.32, 0.3, 0.48);
-    case 'pitchBlack':
-      return clamp(0.62 + (score - 0.85) * 0.18, 0.62, 0.78);
-  }
 }
 
 function resolveWeatherIcon(

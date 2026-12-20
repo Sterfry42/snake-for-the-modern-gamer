@@ -315,8 +315,12 @@ export class FirstPersonRenderer {
     for (const billboard of projected) {
       const start = Math.max(0, Math.floor(billboard.left));
       const end = Math.min(INTERNAL_WIDTH - 1, Math.ceil(billboard.right));
+      const tileX = Math.floor(billboard.billboard.x),
+        tileY = Math.floor(billboard.billboard.y);
+      const light = this.litColor(0xffffff, tileX, tileY, atmosphere);
+      const visibility = (((light >> 16) & 255) + ((light >> 8) & 255) + (light & 255)) / 765;
       const color = this.applyFog(
-        billboard.billboard.color,
+        this.litColor(billboard.billboard.color, tileX, tileY, atmosphere),
         world.fogColor,
         billboard.distance,
         atmosphere,
@@ -333,7 +337,8 @@ export class FirstPersonRenderer {
         if (source) {
           const u = (column - billboard.left) / Math.max(1, billboard.width);
           const sx = Math.max(0, Math.min(source.width - 1, Math.floor(u * source.width)));
-          this.context.globalAlpha = Math.max(0.35, 1 - billboard.distance / (MAX_DISTANCE * 1.3));
+          this.context.globalAlpha =
+            visibility * Math.max(0.35, 1 - billboard.distance / (MAX_DISTANCE * 1.3));
           this.context.drawImage(source, sx, 0, 1, source.height, column, top, 1, bottom - top);
           this.context.globalAlpha = 1;
         } else {
@@ -418,7 +423,7 @@ export class FirstPersonRenderer {
   private applyAmbient(color: number, atmosphere?: ResolvedAtmosphereView): number {
     const darknessAlpha = atmosphere?.darkness.darknessAlpha;
     if (typeof darknessAlpha !== 'number') return color;
-    return this.scaleColor(color, Math.max(0.25, 1 - darknessAlpha * 0.75));
+    return this.scaleColor(color, Math.max(0.02, 1 - darknessAlpha));
   }
 
   private resolveFloorColor(

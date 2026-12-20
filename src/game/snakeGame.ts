@@ -21915,16 +21915,16 @@ export class SnakeGame implements QuestRuntime {
         shelterMode === 'interior' ? false : this.atmosphereConfig.dayNightTintEnabled,
     };
     const atmosphere = resolveBiomeAtmosphere(biome, this.atmosphere.getState(), shelteredConfig);
-    if (room.cave?.templateId === 'pitchBlackTreasure') {
+    if (room.cave?.templateId === 'pitchBlackTreasure' || room.cave?.templateId === 'deepPassage') {
       return {
         ...atmosphere,
         darkness: {
           ...atmosphere.darkness,
           level: 'pitchBlack',
-          darknessAlpha: 0.92,
+          darknessAlpha: room.cave.templateId === 'deepPassage' ? 0.935 : 0.98,
           visibleRadiusTiles: 3,
           lanternRecommended: true,
-          debugReason: [...atmosphere.darkness.debugReason, 'pitch-black cave override +2.00'],
+          debugReason: [...atmosphere.darkness.debugReason, 'cave template darkness'],
         },
         playerSummary: {
           ...atmosphere.playerSummary,

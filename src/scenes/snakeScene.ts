@@ -1,3 +1,4 @@
+import { vehicleLights } from '../ui/worldLights.js';
 import { realtorTexture } from '../realty/art.js';
 import { isRealtor } from '../realty/realtor.js';
 import { doors, roomName } from '../realty/property.js';
@@ -1342,6 +1343,7 @@ export default class SnakeScene extends Phaser.Scene {
   private unsubscribeMovement: (() => void) | null = null;
   private unsubscribeEvents: (() => void) | null = null;
   private closeComputerTerminal: (() => void) | null = null;
+  private phoneLight = false;
   private phone: PhoneOverlay | null = null;
   private questHud!: QuestHud;
   private questPopup!: QuestPopup;
@@ -3527,6 +3529,13 @@ export default class SnakeScene extends Phaser.Scene {
 
   private ensurePhoneOverlay(): PhoneOverlay {
     this.phone ??= new PhoneOverlay({
+      flashlight: (toggle) => {
+        if (toggle) {
+          this.phoneLight = !this.phoneLight;
+          this.isDirty = true;
+        }
+        return this.phoneLight;
+      },
       read: () => ({
         weather: this.snakeGame.getAtmosphereForRoom(),
         score: this.snakeGame.getScore(),
@@ -14471,9 +14480,22 @@ export default class SnakeScene extends Phaser.Scene {
       binocularsView?.rooms.flatMap((entry) => [...(entry.bombs ?? [])]) ??
       roomSnapshot?.bombs ??
       this.snakeGame.getBombs(room.id);
-    const baseAtmosphere = this.snakeGame.getAtmosphereForRoom(this.snakeGame.getCurrentRoom());
+    const direction = localPlayer?.direction ?? this.snakeGame.getDirection();
+    const bullets = roomSnapshot?.bullets ?? this.snakeGame.getEnemyBullets(room.id);
+    const baseAtmosphere = this.snakeGame.getAtmosphereForRoom(room);
+    this.snakeRenderer.deed = this.snakeGame.getDeed();
+    const visibleCars = new Map<string, readonly ParkedCar[]>();
+    for (const entry of binocularsView?.rooms ?? [{ roomId: room.id }])
+      visibleCars.set(entry.roomId, this.snakeGame.getCars(entry.roomId));
     const atmosphere = this.dynamicLighting
-      ? this.withRoomLightSources(baseAtmosphere, snakeBody, this.currentRoomId, room)
+      ? this.withRoomLightSources(
+          baseAtmosphere,
+          snakeBody,
+          room.id,
+          this.firstPersonInputFacing ?? direction,
+          visibleCars,
+          bullets,
+        )
       : baseAtmosphere;
     this.atmosphereAudioManager.updateAudio(atmosphere);
     const moon = atmosphere.state.skyEvent;
@@ -14488,11 +14510,9 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.cameras.main.setZoom(1);
     this.cameras.main.setScroll(0, 0);
-    const direction = localPlayer?.direction ?? this.snakeGame.getDirection();
     const enemies = roomSnapshot?.enemies ?? this.snakeGame.getEnemies(room.id);
     const followers = roomSnapshot?.followers ?? [];
     const animals = roomSnapshot?.animals ?? this.snakeGame.getAnimals(room.id);
-    const bullets = roomSnapshot?.bullets ?? this.snakeGame.getEnemyBullets(room.id);
     const footballs = roomSnapshot?.footballs ?? this.snakeGame.getFootballs(room.id);
     const alchemyStation = placedAlchemyStation
       ? {
@@ -14572,7 +14592,7 @@ export default class SnakeScene extends Phaser.Scene {
         ? undefined
         : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
       this.townBannerEntranceId = townDoorBanner?.entranceId;
-      this.snakeRenderer.deed = this.snakeGame.getDeed();
+
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         dynamicLighting: this.dynamicLighting,
         townDoorBanner,
@@ -14650,7 +14670,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (!firstPersonRendered) {
       if (binocularsView) {
         for (const entry of binocularsView.rooms) {
-          for (const car of this.snakeGame.getCars(entry.roomId)) {
+          for (const car of visibleCars.get(entry.roomId) ?? []) {
             if (car.id !== this.drivingCar?.id)
               this.drawCar(car, false, entry.offset, binocularsView.scale);
           }
@@ -14658,7 +14678,7 @@ export default class SnakeScene extends Phaser.Scene {
             this.drawCar(this.drivingCar, true, entry.offset, binocularsView.scale);
         }
       } else {
-        this.drawCars(room.id);
+        this.drawCars(room.id, visibleCars.get(room.id) ?? []);
       }
     }
     this.juice.setBombFuseActive(visibleBombs.length > 0);
@@ -15334,103 +15354,104 @@ export default class SnakeScene extends Phaser.Scene {
     atmosphere: ResolvedAtmosphereView,
     snakeBody: readonly Vector2Like[],
     roomId: string,
-    room: RoomSnapshot,
+    facing: Vector2Like,
+    visibleCars: ReadonlyMap<string, readonly ParkedCar[]>,
+    bullets: readonly import('../systems/enemies.js').BulletInstance[],
   ): ResolvedAtmosphereView {
     const lightSources = [...atmosphere.darkness.lightSources];
-    const addLight = (
-      id: string,
-      x: number,
-      y: number,
-      radiusTiles: number,
-      intensity: number,
-      color: number,
-      kind: ResolvedAtmosphereView['darkness']['lightSources'][number]['kind'],
-      flicker = false,
-    ) => {
-      lightSources.push({
-        id,
-        x: Phaser.Math.Clamp(x, 0, this.grid.cols - 1),
-        y: Phaser.Math.Clamp(y, 0, this.grid.rows - 1),
-        roomId,
-        radiusTiles,
-        intensity,
-        color,
-        kind,
-        flicker,
-      });
-    };
-    const villageLike = room.village ?? room.town;
-    for (const [index, lantern] of (villageLike?.lanterns ?? []).entries()) {
-      addLight(
-        `village-lantern:${index}`,
-        lantern.x,
-        lantern.y,
-        4.4,
-        0.78,
-        0xffd48a,
-        'lantern',
-        true,
-      );
+    const night = atmosphere.darkness.darknessAlpha >= 0.1;
+    const d = this.snakeRenderer.deed;
+    for (const [id, cars] of visibleCars) {
+      for (const car of cars)
+        if (car.id !== this.drivingCar?.id) vehicleLights(car, id, false, night, lightSources);
+      if (this.drivingCar?.roomId === id)
+        vehicleLights(this.drivingCar, id, true, night, lightSources);
+      for (const f of d?.furniture ?? [])
+        if (f.room === id && f.kind === 'lamp' && !f.off)
+          lightSources.push({
+            roomId: id,
+            id: 'furniture:' + f.x + ',' + f.y,
+            x: f.x,
+            y: f.y,
+            kind: 'lantern',
+            radiusTiles: 6,
+            intensity: 1,
+            color: 0xffca74,
+          });
+      const actors = this.snakeGame.getActorSystem().registry.getByRoom(id);
+      for (const prop of frontierProps(actors))
+        if (prop.kind === 'campfire')
+          lightSources.push({
+            roomId: id,
+            id: prop.id,
+            x: prop.x,
+            y: prop.y,
+            kind: 'campfire',
+            radiusTiles: 5,
+            intensity: 0.92,
+            color: 0xff9849,
+            flicker: true,
+          });
+      if (night)
+        for (const a of actors) {
+          if (
+            !a.presence?.materialized ||
+            a.presence.roomId !== id ||
+            !(a.kind === 'guard' || a.role === 'wizard')
+          )
+            continue;
+          const wizard = a.role === 'wizard';
+          lightSources.push({
+            roomId: id,
+            id: 'actor:' + a.id,
+            ...a.presence.position,
+            kind: wizard ? 'magic' : 'lantern',
+            radiusTiles: 3.6,
+            intensity: 0.61,
+            color: wizard ? 0xc899ff : 0xffcd7b,
+          });
+        }
     }
-    if (room.biomeId === 'neon-underpass') {
-      addLight('neon-sign-a', 4, 3, 5.8, 0.72, 0xff4fd8, 'neon', true);
-      addLight('neon-sign-b', this.grid.cols - 5, 5, 5.2, 0.62, 0x5ff8ff, 'neon', true);
-    }
-    if (room.biomeId === 'ember-caverns') {
-      addLight(
-        'ember-lava-glow',
-        Math.floor(this.grid.cols * 0.5),
-        this.grid.rows - 4,
-        6.2,
-        0.75,
-        0xff713f,
-        'lava',
-        true,
-      );
-    }
-    if (room.cave?.templateId === 'pitchBlackTreasure') {
-      addLight(
-        'pitch-black-cave-exit',
-        room.cave.exit.x,
-        room.cave.exit.y,
-        3.8,
-        1,
-        0xffd48a,
-        'lantern',
-        true,
-      );
-    }
-    if (atmosphere.state.skyEvent?.current === 'aurora') {
-      addLight(
-        'aurora-sky-light',
-        Math.floor(this.grid.cols * 0.5),
-        2,
-        10,
-        0.35,
-        0x8ffff2,
-        'aurora',
-        true,
-      );
-    }
-    if (atmosphere.state.skyEvent?.current === 'meteorShower') {
-      addLight(
-        'meteor-sky-light',
-        Math.floor(this.grid.cols * 0.45),
-        3,
-        6.5,
-        0.4,
-        0xfff3a8,
-        'meteor',
-        true,
-      );
-    }
+    for (const shot of bullets)
+      if (shot.magic === 'firebolt')
+        lightSources.push({
+          roomId: shot.roomId,
+          id: 'bolt:' + shot.id,
+          ...shot.position,
+          kind: 'magic',
+          radiusTiles: 3,
+          intensity: 0.95,
+          color: 0xff8430,
+        });
     const radiusTiles = Number(this.getFlag<number>('equipment.lightRadiusTiles') ?? 0);
     const head = snakeBody[0];
-    if (radiusTiles > 0 && head) {
+    if ((radiusTiles > 0 || this.phoneLight) && head) {
       const [roomX, roomY] = this.parseRoomCoordinates(roomId);
-      const localX = head.x - roomX * this.grid.cols;
-      const localY = head.y - roomY * this.grid.rows;
-      addLight('player-lantern', localX, localY, radiusTiles * 1.5, 1, 0xffd48a, 'lantern', true);
+      const x = head.x - roomX * this.grid.cols;
+      const y = head.y - roomY * this.grid.rows;
+      if (radiusTiles > 0)
+        lightSources.push({
+          id: 'player-lantern',
+          roomId,
+          x,
+          y,
+          kind: 'lantern',
+          radiusTiles: radiusTiles * 1.5,
+          intensity: 1,
+          color: 0xffd48a,
+        });
+      if (this.phoneLight)
+        lightSources.push({
+          id: 'snakephone',
+          roomId,
+          x,
+          y,
+          kind: 'player',
+          radiusTiles: 4.5,
+          intensity: 1,
+          color: 0xe3f2ff,
+          cone: facing,
+        });
     }
     if (lightSources.length === atmosphere.darkness.lightSources.length) {
       return atmosphere;
@@ -17409,9 +17430,9 @@ export default class SnakeScene extends Phaser.Scene {
     }
   }
 
-  private drawCars(roomId: string): void {
+  private drawCars(roomId: string, cars: readonly ParkedCar[]): void {
     this.drawCarTireTracks(roomId);
-    for (const car of this.snakeGame.getCars(roomId)) {
+    for (const car of cars) {
       this.drawCar(car, false);
     }
     if (this.drivingCar?.roomId === roomId) {
@@ -21013,9 +21034,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.graphics.fillRect((deco.x + 0.35) * cell, (deco.y + 0.3) * cell, cell * 0.3, 2);
           // Bottom cap
           this.graphics.fillRect((deco.x + 0.35) * cell, (deco.y + 0.7) * cell, cell * 0.3, 2);
-          // Warm glow
-          this.graphics.fillStyle(deco.color, 0.12);
-          this.graphics.fillCircle((deco.x + 0.5) * cell, (deco.y + 0.5) * cell, 12);
+
           break;
         case 'ticket-booth':
           // Booth base

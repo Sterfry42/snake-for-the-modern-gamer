@@ -319,8 +319,6 @@ export function drawRealty(
   }
   for (const f of d.furniture) {
     if (f.room !== room.id) continue;
-    if (f.kind === 'lamp' && !f.off)
-      g.fillStyle(0xffd974, 0.18).fillCircle((f.x + 0.5) * c, (f.y + 0.5) * c, 1.55 * c);
     stamp(f.kind, f.x, f.y, 1, f.rotation);
   }
 }
