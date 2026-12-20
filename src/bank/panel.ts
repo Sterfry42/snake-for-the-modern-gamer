@@ -1,3 +1,4 @@
+import { FARM_RECIPES } from '../farming/cropCatalog.js';
 import { boxCapacity, storable, tillLoot, vaultLoot } from './vault.js';
 import {
   type Deed,
@@ -11,7 +12,7 @@ import {
   pay,
   furnishings,
   installment,
-  near,
+  fixtures,
   purchasePrice,
   status,
 } from '../realty/property.js';
@@ -95,10 +96,15 @@ export class BankPanel {
     if (channel === 'branch' && (game.atBankVault() || game.branchAlarm())) this.page = 'Vault';
     if (channel === 'property') {
       const v = game.getPropertyView();
-      this.page = v.inside && !v.collection ? 'Home' : 'Mortgage';
+      this.page = v.target?.kind === 'bench' ? 'Home' : v.target ? 'Furniture' : 'Mortgage';
       r.classList.add('acorn');
     }
-    r.setAttribute('aria-label', channel === 'property' ? 'Rummage & Co.' : 'First National Snake');
+    r.setAttribute(
+      'aria-label',
+      channel === 'property'
+        ? (game.getPropertyView().target?.label ?? 'Rummage & Co.')
+        : 'First National Snake',
+    );
     r.oncancel = (e) => {
       e.preventDefault();
       this.back();
@@ -212,13 +218,19 @@ export class BankPanel {
     add(
       title,
       'strong',
-      this.channel === 'property' ? '◆  RUMMAGE & CO.' : '◆  FIRST NATIONAL SNAKE',
+      this.channel === 'property'
+        ? this.game.getPropertyView().inside
+          ? '◆  14 ACORN LANE'
+          : '◆  RUMMAGE & CO.'
+        : '◆  FIRST NATIONAL SNAKE',
     );
     add(
       title,
       'small',
       (this.channel === 'property'
-        ? 'Acorn Lane'
+        ? this.game.getPropertyView().inside
+          ? 'At home'
+          : 'Acorn Lane'
         : atm
           ? 'ATM'
           : this.channel === 'phone'
@@ -256,7 +268,7 @@ export class BankPanel {
             'Showroom',
             ...(this.game.getDeed() ? ['Rooms'] : []),
           ]
-        : v.inside
+        : v.target?.kind === 'bench'
           ? ['Home', 'Decorate', 'Mortgage']
           : []
       : atm
@@ -542,13 +554,19 @@ export class BankPanel {
       .filter((f) => f.room === room.id);
     const station = g.getAlchemyState().placedStation,
       pc = g.getComputerInRoom(room.id);
-    const selected = furnishings.find((f) => f.id === this.decorating && v.pack[f.id]);
+    const { bench, mailbox } = fixtures(d, room.id, room.layer!.exit);
+    const moving = this.decorating === 'bench';
+    const selected = moving
+      ? { name: 'workbench', icon: '🛠', id: 'bench' }
+      : furnishings.find((f) => f.id === this.decorating && v.pack[f.id]);
     add(
       r,
       'small',
-      selected
-        ? 'Place ' + selected.name + ' on a free tile. Tap a piece to pack it.'
-        : 'Choose a packed item, then tap the floor. Tap an existing piece to pack it.',
+      moving
+        ? 'Tap an empty tile to move the workbench. The editor will close.'
+        : selected
+          ? 'Place ' + selected.name + ' on a free tile. Tap a piece to pack it.'
+          : 'Choose a packed item, then tap the floor. Tap an existing piece to pack it.',
     );
     const bar = add(r, 'section');
     for (const f of furnishings)
@@ -559,10 +577,15 @@ export class BankPanel {
         }).classList.toggle('active', selected === f);
     if (!bar.childElementCount)
       add(bar, 'small', 'Buy furniture at the showroom in ' + d.office + '.');
-    button(bar, 'Rotate ↻ ' + this.rotation * 90 + '°', () => {
-      this.rotation = (this.rotation + 1) % 4;
+    button(bar, moving ? 'Cancel move' : 'Move workbench', () => {
+      this.decorating = moving ? '' : 'bench';
       this.render();
-    });
+    }).classList.toggle('active', moving);
+    if (!moving)
+      button(bar, 'Rotate ↻ ' + this.rotation * 90 + '°', () => {
+        this.rotation = (this.rotation + 1) % 4;
+        this.render();
+      });
     const board = add(r, 'div', '', 'floorplan');
     board.style.gridTemplateColumns = 'repeat(' + (room.layout[0].length - 16) + ',1fr)';
     const match = (p: { x: number; y: number } | undefined, x: number, y: number) =>
@@ -574,15 +597,19 @@ export class BankPanel {
         const piece = pieces.find((p) => match(p, x, y)),
           f = furnishings.find((i) => i.id === piece?.kind);
         const door = exits.find((e) => e.x === x && y <= 7);
-        const marker = match(v.head, x, y)
-          ? '●'
-          : door && y === 6
-            ? '↑'
-            : match(pc, x, y)
-              ? '🖥'
-              : station?.roomId === room.id && match(station.position, x, y)
-                ? '⚗'
-                : '';
+        const marker = match(bench, x, y)
+          ? '🛠'
+          : match(mailbox, x, y)
+            ? '📬'
+            : match(v.head, x, y)
+              ? '●'
+              : door && y === 6
+                ? '↑'
+                : match(pc, x, y)
+                  ? '🖥'
+                  : station?.roomId === room.id && match(station.position, x, y)
+                    ? '⚗'
+                    : '';
         const blocked =
           !!marker ||
           !!door ||
@@ -591,20 +618,25 @@ export class BankPanel {
           Math.abs(x - room.layer!.exit.x) + Math.abs(y - room.layer!.exit.y) < 3 ||
           enemies.some((e) => match(e.position, x, y));
         const cell = button(board, f?.icon || marker, () => {
-          if (piece) submit('pickup:' + piece.index);
+          if (moving && !piece && !blocked) submit('bench:' + x + ':' + y);
+          else if (piece) submit('pickup:' + piece.index);
           else if (selected && !blocked)
             submit('arrange:' + selected.id + ':' + x + ':' + y + ':' + this.rotation);
         });
         cell.dataset.tile = x + ',' + y;
-        cell.disabled = !piece && (blocked || !selected);
+        cell.disabled = moving ? !!piece || blocked : !piece && (blocked || !selected);
         cell.className = piece ? 'placed' : blocked ? 'blocked' : 'free';
-        cell.title = piece
-          ? 'Pack ' + f?.name
-          : door
-            ? roomName(d, door.id)
-            : blocked
-              ? 'Occupied'
-              : (selected?.name ?? 'Floor') + ' ' + x + ', ' + y;
+        cell.title = match(bench, x, y)
+          ? 'Workbench'
+          : match(mailbox, x, y)
+            ? 'Mailbox'
+            : piece
+              ? 'Pack ' + f?.name
+              : door
+                ? roomName(d, door.id)
+                : blocked
+                  ? 'Occupied'
+                  : (selected?.name ?? 'Floor') + ' ' + x + ', ' + y;
         cell.setAttribute('aria-label', cell.title);
         if (piece) cell.style.transform = 'rotate(' + piece.rotation * 90 + 'deg)';
         if (!piece && !blocked && selected) {
@@ -612,7 +644,7 @@ export class BankPanel {
           cell.style.setProperty('--turn', this.rotation * 90 + 'deg');
         }
       }
-    add(r, 'small', '● You · ↑ Door · Dark tiles stay clear for access. South exit ↓');
+    add(r, 'small', '● You · 🛠 Workbench · ↑ Door · South exit ↓');
     const devices = furnishings.filter(
       (f) => ['personal-computer', 'alchemy-station'].includes(f.id) && inv.getItemCount(f.id),
     );
@@ -650,13 +682,16 @@ export class BankPanel {
       (v.day + 6) +
       '. ' +
       terms;
-    const title = v.shop
-      ? '🦝  Reginald Rummage'
-      : v.sign
-        ? 'For sale · 14 Acorn Lane'
-        : v.inside
-          ? roomName(d!, v.inside)
-          : '14 Acorn Lane';
+    const focus = this.page === 'Furniture' ? v.target : undefined;
+    const title =
+      focus?.label ??
+      (v.shop
+        ? '🦝  Reginald Rummage'
+        : v.sign
+          ? 'For sale · 14 Acorn Lane'
+          : v.inside
+            ? roomName(d!, v.inside)
+            : '14 Acorn Lane');
     add(r, 'h2', title);
     if (v.shop)
       add(
@@ -703,7 +738,7 @@ export class BankPanel {
       add(
         r,
         'p',
-        'Carried score · ' + number(cash) + '   /   Interact inside your own home to unpack.',
+        'Carried score · ' + number(cash) + '   /   Unpack at the workbench by your door.',
       );
       for (const f of furnishings) {
         const line = add(r, 'section', '', 'entry');
@@ -715,6 +750,77 @@ export class BankPanel {
       return;
     }
     if (!d) return;
+    if (this.page === 'Furniture') {
+      if (!focus) {
+        add(r, 'p', 'Move closer to use this piece.');
+        return;
+      }
+      const kind = focus.kind;
+      if (kind === 'bed') {
+        add(r, 'p', 'Recover one heart and wake up well rested.', 'card');
+        button(r, 'Sleep until dawn', () =>
+          review('rest', 'Advance to tomorrow. Interest and scheduled collections still apply.'),
+        ).className = 'primary';
+      } else if (kind === 'mailbox') {
+        for (const letter of d.letters ?? []) {
+          const card = add(r, 'section', '', 'card');
+          add(card, 'strong', letter.sender);
+          if (letter.read) add(card, 'p', letter.text);
+          else
+            button(card, letter.gift ? 'Open · 🎁 Housewarming gift' : 'Open letter', () =>
+              submit('read:' + letter.id),
+            ).className = 'primary';
+        }
+        add(r, 'h3', 'Rummage & Co. · Statements');
+        for (const line of d.notices) add(r, 'p', line, 'entry');
+      } else if (kind === 'lamp') {
+        const lamp = d.furniture.find(
+          (f) => f.room === v.roomId && f.x === focus.x && f.y === focus.y,
+        );
+        button(r, lamp?.off ? 'Switch on' : 'Switch off', () => submit('switch'));
+      } else if (kind === 'stove') {
+        add(r, 'small', 'Choose a recipe to cook one serving from your pack.');
+        for (const recipe of [
+          { id: 'cook-fish', name: 'Grilled fish', input: 'fish meat' },
+          { id: 'cook-meat', name: 'Cooked meat', input: 'raw meat' },
+          ...FARM_RECIPES,
+        ])
+          button(r, recipe.name + ' · 1 ' + recipe.input, () => submit('cook:' + recipe.id));
+      } else if (kind !== 'chest' && kind !== 'fridge') {
+        const details: Record<string, string> = {
+          chair: 'Four legs. You have none. Somehow it works.',
+          table: 'A perfect place for the mail you’re avoiding.',
+          plant: 'One new frond. You must be doing something right.',
+          planter: 'Face the soil with seeds or a watering can equipped.',
+          shelf:
+            'You pull down a copy of Compound Interest for Beginners. The last page is a bill.',
+          rug: 'You check underneath. No spare key.',
+          sofa: 'Between the cushions you find a tiny striped hair. Reginald tested this one.',
+          toilet: 'The flush sounds exactly like a cash register.',
+        };
+        add(r, 'p', details[kind] ?? focus.label, 'card');
+      }
+      const inv = g.getInventory();
+      if (kind === 'chest' || kind === 'fridge') {
+        const box = add(r, 'div', '', 'card');
+        add(box, 'strong', 'Household supplies');
+        add(box, 'small', 'Shared by every chest and fridge. Select a supply to move one.');
+        for (const [id, count] of Object.entries(d.storage))
+          if (count)
+            button(box, 'Take ' + getItem(id)?.name + ' ×' + count, () => submit('take:' + id));
+        for (const [id, count] of inv.getAllItems()) {
+          const item = getItem(id);
+          if (
+            item?.kind === 'consumable' &&
+            !inv.farmOrigin(id) &&
+            !furnishings.some((f) => f.id === id)
+          )
+            button(box, 'Store ' + item.name + ' ×' + count, () => submit('store:' + id));
+        }
+      }
+
+      return;
+    }
     const l = d.loan;
     if (this.page === 'Decorate' && v.inside) return this.decorate(d, submit);
     if (this.page === 'Rooms') {
@@ -783,27 +889,6 @@ export class BankPanel {
         'small',
         'A stove lets you cook, a bed lets you rest, and planters grow crops year-round. Use each piece by standing beside it.',
       );
-      if (near(d, v.roomId, v.head, 'bed'))
-        button(r, 'Sleep until dawn', () =>
-          review('rest', 'Advance to tomorrow. Interest and scheduled collections still apply.'),
-        );
-      const inv = g.getInventory();
-      if (['chest', 'fridge'].some((k) => near(d, v.roomId, v.head, k))) {
-        const box = add(r, 'div', '', 'card');
-        add(box, 'strong', 'Household supplies');
-        for (const [id, count] of Object.entries(d.storage))
-          if (count)
-            button(box, 'Take ' + getItem(id)?.name + ' ×' + count, () => submit('take:' + id));
-        for (const [id, count] of inv.getAllItems()) {
-          const item = getItem(id);
-          if (
-            item?.kind === 'consumable' &&
-            !inv.farmOrigin(id) &&
-            !furnishings.some((f) => f.id === id)
-          )
-            button(box, 'Store ' + item.name + ' ×' + count, () => submit('store:' + id));
-        }
-      }
       return;
     }
     add(r, 'small', d.townName + ' · Home ' + d.street + ' · Realty ' + d.office);

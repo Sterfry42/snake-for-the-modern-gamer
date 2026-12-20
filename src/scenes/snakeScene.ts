@@ -1,3 +1,5 @@
+import { realtorTexture } from '../realty/art.js';
+import { isRealtor } from '../realty/realtor.js';
 import { doors, roomName } from '../realty/property.js';
 import { BankPanel } from '../bank/panel.js';
 import { bankDigest, bankFlag, type Account, type Channel } from '../bank/bank.js';
@@ -3185,10 +3187,15 @@ export default class SnakeScene extends Phaser.Scene {
           .find(
             (entry) =>
               entry.presence &&
-              Math.abs((entry.presence.position.x + 0.5) * this.grid.cell - pointer.worldX) <=
-                this.grid.cell / 2 &&
-              Math.abs((entry.presence.position.y + 0.5) * this.grid.cell - pointer.worldY) <=
-                this.grid.cell / 2,
+              (isRealtor(entry.id)
+                ? Math.abs((entry.presence.position.x + 0.5) * this.grid.cell - pointer.worldX) <=
+                    this.grid.cell &&
+                  Math.abs((entry.presence.position.y + 0.05) * this.grid.cell - pointer.worldY) <=
+                    this.grid.cell
+                : Math.abs((entry.presence.position.x + 0.5) * this.grid.cell - pointer.worldX) <=
+                    this.grid.cell / 2 &&
+                  Math.abs((entry.presence.position.y + 0.5) * this.grid.cell - pointer.worldY) <=
+                    this.grid.cell / 2),
           );
         if (actor) {
           const profile = this.snakeGame
@@ -4281,6 +4288,11 @@ export default class SnakeScene extends Phaser.Scene {
       this.confirmStructurePlacement();
       return;
     }
+    const property = this.snakeGame.getPropertyView();
+    if (property.target?.direct && !this.paused && !this.choicePopupVisible && !this.offeredQuest) {
+      this.openBank('property');
+      return;
+    }
     if (this.tryInteractComputer()) return;
     if (this.tryEnterCar()) return;
     if (await this.tryInteractHouseGarden()) return;
@@ -4303,9 +4315,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryChurch()) return;
     if (this.tryInteractArcaneShrine()) return;
     if (this.tryInteractAlchemyStation()) return;
-    const property = this.snakeGame.getPropertyView();
     if (
-      (property.shop || property.inside || property.sign || property.collection) &&
+      (property.target || property.sign || property.nearCollector) &&
       !this.paused &&
       !this.choicePopupVisible &&
       !this.offeredQuest
@@ -12561,10 +12572,17 @@ export default class SnakeScene extends Phaser.Scene {
       const worldX = sprite.x * this.grid.cell;
       const worldY = sprite.y * this.grid.cell;
       const bobOffset = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8;
-      target.sprite.setPosition(worldX, worldY - 2 + bobOffset);
-      target.indicator.setPosition(worldX, worldY - this.grid.cell * 0.58 + bobOffset);
+      const agent = isRealtor(actor.id);
+      target.sprite.setPosition(worldX, worldY - (agent ? this.grid.cell * 0.45 : 2) + bobOffset);
+      target.indicator.setPosition(
+        worldX,
+        worldY - this.grid.cell * (agent ? 1.65 : 0.58) + bobOffset,
+      );
       target.sleepText.setPosition(worldX, worldY - this.grid.cell * 0.66 + bobOffset);
-      target.speechText.setPosition(worldX, worldY - this.grid.cell * 0.78 + bobOffset);
+      target.speechText.setPosition(
+        worldX,
+        worldY - this.grid.cell * (agent ? 1.85 : 0.78) + bobOffset,
+      );
       target.badgeText.setPosition(
         worldX - this.grid.cell * 0.2,
         worldY + this.grid.cell * 0.18 + bobOffset,
@@ -17552,6 +17570,9 @@ export default class SnakeScene extends Phaser.Scene {
 
   private getQuestGiverHint(): { text: string } | null {
     if (this.paused || this.offeredQuest) return null;
+    const estate = this.snakeGame.getPropertyView();
+    if (estate.target?.direct)
+      return { text: estate.target.label + ' (' + this.getInteractPromptText() + ')' };
     const computer = !this.sceneClient && this.snakeGame.getNearbyComputer();
     if (computer) {
       return {
@@ -17653,22 +17674,20 @@ export default class SnakeScene extends Phaser.Scene {
     if (alchemyStation) {
       return { text: `${alchemyStation.title} (${interact})` };
     }
-    const estate = this.snakeGame.getPropertyView();
     const deed = this.snakeGame.getDeed();
     if (deed && estate.inside && !estate.collection && estate.head.y === 7) {
       const doorway = doors(deed, estate.inside).find((d) => d.x === estate.head.x);
-      if (doorway)
-        return { text: '↑ Walk to ' + roomName(deed, doorway.id) + ' · Home (' + interact + ')' };
+      if (doorway) return { text: '↑ Walk to ' + roomName(deed, doorway.id) };
     }
-    const prompt = estate.collection
-      ? 'Settle with collectors'
-      : estate.shop
-        ? 'Rummage & Co. · Realty & furniture'
-        : estate.inside
-          ? 'Home · Rooms & furniture'
+    const prompt =
+      estate.target?.label ??
+      (estate.nearCollector
+        ? 'Settle with collectors'
+        : estate.shop
+          ? 'Talk to Reginald Rummage'
           : estate.sign
             ? 'For sale · 14 Acorn Lane'
-            : '';
+            : '');
     if (prompt) return { text: prompt + ' (' + interact + ')' };
     if (this.snakeGame.isNearTownQuestBoard()) {
       return { text: `Read town board (${interact})` };
@@ -18043,6 +18062,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.snakeGame,
       channel,
       async (optionId) => {
+        if (optionId.startsWith('property:cook:'))
+          return (await this.cookRecipe(optionId.slice('property:cook:'.length))).message;
         const result = await this.gameConnection.send({
           type: 'worldInteraction',
           action: optionId.startsWith('property:') ? 'property' : 'bank',
@@ -18050,7 +18071,11 @@ export default class SnakeScene extends Phaser.Scene {
           playerId: this.snakeGame.getLocalPlayerId(),
         });
         this.isDirty = true;
-        if (result.ok && ['branch:rob', 'branch:raid'].includes(optionId)) {
+        if (
+          result.ok &&
+          (optionId.startsWith('property:bench:') ||
+            ['branch:rob', 'branch:raid'].includes(optionId))
+        ) {
           this.showQuestHintPopup(result.message ?? 'Alarm!', '#ffad77');
           this.closeBank();
           this.resumeGameplayAfterModal();
@@ -24103,6 +24128,7 @@ export default class SnakeScene extends Phaser.Scene {
       .filter(
         (entry) =>
           entry.distance <= 1 ||
+          (entry.distance <= 2 && isRealtor(entry.candidate.actorId)) ||
           (entry.distance <= 2 &&
             entry.candidate.actorId === founders[0] &&
             this.snakeGame.getChurchInvite(founders[0]) === 'disciple'),
@@ -24412,6 +24438,10 @@ export default class SnakeScene extends Phaser.Scene {
             );
             return;
           }
+          if (isRealtor(profile.actorId)) {
+            this.openBank('property');
+            return;
+          }
           switch (getSnakeSceneSpecialShop(actorRole, this.isGarageMechanicProfile(profile))) {
             case 'garage':
               this.showGarageMechanicShop();
@@ -24516,7 +24546,10 @@ export default class SnakeScene extends Phaser.Scene {
           .contacts.some((contact) => contact.actorId === profile.actorId),
       canPickpocket,
       specialistOptions: this.townSpecialistInteractionOptions(profile),
-      describeOption: (id) => actorInteractionDescription(id),
+      describeOption: (id) =>
+        id === 'shop' && isRealtor(profile.actorId)
+          ? 'Homes, financing and the furniture showroom.'
+          : actorInteractionDescription(id),
     });
   }
 
@@ -26107,18 +26140,22 @@ export default class SnakeScene extends Phaser.Scene {
       this.prewarmDlss5PortraitForResident(resident);
       const identity = actorVisualIdentity(actor) ?? actor;
       const palette = actorWorldPalette(identity);
-      const textures = ensureActorWorldTextures(
-        this.runtimeSpriteFactory,
-        identity,
-        this.grid.cell,
-        actorThreatColor(actor, this.snakeGame.getLocalPlayerId()),
-      );
+      const agent = isRealtor(actor.id);
+      const custom = agent ? realtorTexture(this, this.grid.cell) : undefined;
+      const textures = custom
+        ? { idle: custom, blink: custom }
+        : ensureActorWorldTextures(
+            this.runtimeSpriteFactory,
+            identity,
+            this.grid.cell,
+            actorThreatColor(actor, this.snakeGame.getLocalPlayerId()),
+          );
       const blinkOffset = stableStringHashPositive(resident.actorId) % 4_500;
       const world = this.tileToWorldLocalInRoom(actorPresence.position);
       const bobOffset = Math.sin(this.time.now / (220 + index * 17)) * 1.8;
       sprite
         .setTexture(this.actorWorldTextureAt(textures, blinkOffset))
-        .setPosition(world.x, world.y - 2 + bobOffset)
+        .setPosition(world.x, world.y - (agent ? this.grid.cell * 0.45 : 2) + bobOffset)
         .setAngle(0)
         .setVisible(true);
       const presentation = actor ? getActorPresentation(actor) : null;
@@ -26134,7 +26171,7 @@ export default class SnakeScene extends Phaser.Scene {
         .setBackgroundColor(disciple ? '#191628' : 'transparent');
       indicator
         .setText(glyphs ?? '')
-        .setPosition(world.x, world.y - this.grid.cell * 0.58 + bobOffset)
+        .setPosition(world.x, world.y - this.grid.cell * (agent ? 1.65 : 0.58) + bobOffset)
         .setVisible(Boolean(glyphs));
       const sleepMarker = presentation?.sleepMarker;
       sleepText
@@ -26152,7 +26189,7 @@ export default class SnakeScene extends Phaser.Scene {
       );
       speechText
         .setText(speechVisible ? speech!.text : '')
-        .setPosition(world.x, world.y - this.grid.cell * 0.78 + bobOffset)
+        .setPosition(world.x, world.y - this.grid.cell * (agent ? 1.85 : 0.78) + bobOffset)
         .setVisible(speechVisible && !disciple);
       const badges = this.snakeGame.getCivicBadgesForActor(actor.id);
       badgeText
@@ -26269,10 +26306,20 @@ export default class SnakeScene extends Phaser.Scene {
       };
       if (updatePositions || actor.flags.source === 'church') {
         const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
-        target.sprite.setPosition(world.x, world.y - 2 * scale + bob);
-        target.indicator.setPosition(world.x, world.y - this.grid.cell * 0.58 * scale + bob);
+        const agent = isRealtor(actor.id);
+        target.sprite.setPosition(
+          world.x,
+          world.y - (agent ? this.grid.cell * 0.45 : 2) * scale + bob,
+        );
+        target.indicator.setPosition(
+          world.x,
+          world.y - this.grid.cell * (agent ? 1.65 : 0.58) * scale + bob,
+        );
         target.sleepText.setPosition(world.x, world.y - this.grid.cell * 0.66 * scale + bob);
-        target.speechText.setPosition(world.x, world.y - this.grid.cell * 0.78 * scale + bob);
+        target.speechText.setPosition(
+          world.x,
+          world.y - this.grid.cell * (agent ? 1.85 : 0.78) * scale + bob,
+        );
         target.badgeText.setPosition(
           world.x - this.grid.cell * 0.2 * scale,
           world.y + this.grid.cell * 0.18 * scale + bob,
@@ -26350,7 +26397,7 @@ export default class SnakeScene extends Phaser.Scene {
             x: actorPresence.position.x,
             y: actorPresence.position.y,
             visual: {
-              textureKey: textures.idle,
+              textureKey: isRealtor(actor.id) ? realtorTexture(this, 64) : textures.idle,
               factionId: profile.factionId,
               species: profile.species,
             },

@@ -36,6 +36,7 @@ export const furnishings = [
 export interface Furnishing extends Vector2Like {
   kind: string;
   room: string;
+  off?: boolean;
   rotation: number;
 }
 export interface Mortgage {
@@ -68,6 +69,8 @@ export interface Deed {
   names?: Record<string, string>;
   finishes?: Record<string, string>;
 
+  benches?: Record<string, Vector2Like>;
+  letters?: Letter[];
   furniture: Furnishing[];
   storage: Record<string, number>;
   lastHunt?: number;
@@ -253,7 +256,7 @@ export function validPropertyAction(input: unknown): input is string {
     typeof input === 'string' &&
     input.length <= 96 &&
     ((/^rename:[^:]+$/u.test(input) && validRoomName(input.slice(7))) ||
-      /^(?:sign|rest|relocate:personal-computer:[0-3]|finish:[a-z]+|expand:room[1-8]:[a-z0-9]+|arrange:[a-z-]+:\d{1,2}:\d{1,2}:[0-3]|(?:pay:(?:cash|savings):[1-9]\d{0,12})|(?:buy|store|take):[a-z0-9-]+|place:[a-z-]+:[0-3]:[0-3]|pickup:\d{1,4})$/.test(
+      /^(?:sign|rest|switch|read:[a-z0-9]+|bench:\d{1,2}:\d{1,2}|relocate:personal-computer:[0-3]|finish:[a-z]+|expand:room[1-8]:[a-z0-9]+|arrange:[a-z-]+:\d{1,2}:\d{1,2}:[0-3]|(?:pay:(?:cash|savings):[1-9]\d{0,12})|(?:buy|store|take):[a-z0-9-]+|place:[a-z-]+:[0-3]:[0-3]|pickup:\d{1,4})$/.test(
         input,
       ))
   );
@@ -279,4 +282,92 @@ export function near(d: Deed, room: string, head: Vector2Like, kind: string) {
     (f) =>
       f.room === room && f.kind === kind && Math.abs(f.x - head.x) + Math.abs(f.y - head.y) <= 1,
   );
+}
+
+interface Letter {
+  id: string;
+  sender: string;
+  text: string;
+  read?: boolean;
+  gift?: string;
+}
+export function deliverMail(d: Deed, day: number) {
+  const letters = (d.letters ??= []);
+  const send = (id: string, sender: string, text: string, gift?: string) => {
+    if (!letters.some((l) => l.id === id)) letters.unshift({ id, sender, text, gift });
+  };
+  send(
+    'welcome',
+    'Your next-door neighbor',
+    'Welcome to ' +
+      d.townName +
+      '! I split my fern for you. Take it to the workbench by the door and pick a sunny spot. It forgives a lot.',
+    'plant',
+  );
+  if (day >= d.bought + 2)
+    send(
+      'club',
+      'Acorn Lane Garden Club',
+      'You can grow radishes indoors in December. Reginald sells planters. We are still investigating where he gets the sun.',
+    );
+  if (d.loan.misses >= 2)
+    send(
+      'warning',
+      'Your next-door neighbor',
+      'Two suits just asked what time you get home. I told them you moved to the moon. Please pay what’s overdue.',
+    );
+  if (!d.loan.balance)
+    send(
+      'paid',
+      'Reginald Rummage',
+      'Your balance is zero. I’ve enclosed my deepest condolences to the shareholders. Come see me about another room.',
+    );
+  for (const id of d.additions)
+    send(
+      id,
+      'Acorn Lane Builders',
+      'We hung a new door on the north wall of ' +
+        roomName(d, parentOf(d, id)) +
+        '. There’s a workbench inside. What you do with the space is up to you.',
+    );
+}
+export function fixtures(d: Deed, room: string, exit: Vector2Like) {
+  // The protected landing stays clear even in pre-workbench saves.
+  const bench = d.benches?.[room] ?? { x: exit.x - 1, y: exit.y - 1 };
+  const mailbox = room === d.layer ? { x: exit.x + 1, y: exit.y - 1 } : undefined;
+  return { bench, mailbox };
+}
+export function homeTarget(
+  d: Deed,
+  room: string,
+  exit: Vector2Like,
+  head: Vector2Like,
+  dir: Vector2Like,
+) {
+  const { bench, mailbox } = fixtures(d, room, exit);
+  const targets = [
+    { ...bench, kind: 'bench' },
+    ...(mailbox ? [{ ...mailbox, kind: 'mailbox' }] : []),
+    ...d.furniture.filter((f) => f.room === room),
+  ];
+  const at = (x: number, y: number) => targets.find((t) => t.x === x && t.y === y);
+  const item =
+    at(head.x + dir.x, head.y + dir.y) ??
+    at(head.x, head.y) ??
+    targets.find((t) => Math.abs(t.x - head.x) + Math.abs(t.y - head.y) === 1);
+  if (!item) return;
+  const kind = item.kind;
+  const label =
+    kind === 'bench'
+      ? 'Workbench · Edit room'
+      : kind === 'mailbox'
+        ? 'Mailbox · ' + (d.letters?.filter((l) => !l.read).length ?? 0) + ' unread'
+        : (furnishings.find((f) => f.id === kind)?.name ?? kind);
+  return {
+    kind,
+    label,
+    x: item.x,
+    y: item.y,
+    direct: item.x === head.x + dir.x && item.y === head.y + dir.y,
+  };
 }

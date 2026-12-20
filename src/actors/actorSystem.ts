@@ -1,3 +1,4 @@
+import { realtor } from '../realty/realtor.js';
 import { branchStaff } from '../bank/branch.js';
 import { AnimalRegistry } from '../animals/animalRegistry.js';
 import { actorPrimaryFaction, relationBetweenFactions } from '../factions/factionRelations.js';
@@ -215,6 +216,18 @@ export class ActorSystem {
           'dig-foreman-promoted',
         );
       actors.push(this.registry.get(actorId) ?? actor);
+    }
+    if (room.layer?.templateId === 'realty') {
+      const agent = realtor(room);
+      actors.push(
+        ...this.syncLooseHumanoids(
+          agent.townId,
+          room.id,
+          [agent],
+          'hearthbound-remnant',
+          roomNumber,
+        ),
+      );
     }
     if (room.bank) {
       actors.push(

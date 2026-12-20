@@ -15,7 +15,19 @@ function create() {
 function office(g: SnakeGame) {
   g.moveToRoom('43,17,0', { x: 7, y: 14 });
   expect(g.enterNearbyTownBuildingDoor().ok).toBe(true);
+  expect(g.propertyAction('sign').ok).toBe(false);
+  g.placeSnakeBodyAtLocal(
+    g.getCurrentRoom().id,
+    { x: Math.floor(g.getCurrentRoom().layout[0].length / 2), y: 10 },
+    { x: 0, y: -1 },
+  );
   expect(g.propertyAction('sign').ok).toBe(true);
+}
+function bench(g: SnakeGame) {
+  const room = g.getCurrentRoom(),
+    exit = room.layer!.exit;
+  g.placeSnakeBodyAtLocal(room.id, { x: exit.x - 1, y: exit.y - 1 }, { x: 0, y: -1 });
+  expect(g.getPropertyView().target?.kind).toBe('bench');
 }
 function street(g: SnakeGame) {
   g.moveToRoom('42,16,0', { x: 24, y: 10 });
@@ -49,12 +61,15 @@ it('reserves a locked home with a listing and supports extra principal through p
   g.placeSnakeBodyAtLocal(g.getCurrentRoom().id, { x: 9, y: 7 }, { x: 0, y: -1 });
   g.forceDirection(0, -1);
   expect(g.actionStep(false).roomChanged).toBe(true);
+  bench(g);
   expect(g.propertyAction('rename:Snakes & Ladders').ok).toBe(true);
   expect(g.propertyAction('finish:plum').ok).toBe(true);
   expect(g.getFlag('house.itemsPurchased')).toBe(2);
   const room = g.getCurrentRoom().id;
-  g.placeSnakeBodyAtLocal(room, { x: 13, y: 12 }, { x: 0, y: -1 });
-  expect(g.propertyAction('place:plant:0:1').ok).toBe(true);
+  bench(g);
+  expect(g.propertyAction('bench:13:13').ok).toBe(true);
+  g.placeSnakeBodyAtLocal(room, { x: 13, y: 12 }, { x: 0, y: 1 });
+  expect(g.propertyAction('place:plant:1:1').ok).toBe(true);
   const next = create();
   expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
   expect(next.getPropertyView().inside).toBe('room1');
@@ -103,10 +118,13 @@ it('services the loan on the game clock and installs usable stations', async () 
   street(g);
   expect(g.enterNearbyTownBuildingDoor().ok).toBe(true);
   const room = g.getCurrentRoom().id;
-  g.placeSnakeBodyAtLocal(room, { x: 13, y: 12 }, { x: 0, y: -1 });
+  bench(g);
+  expect(g.propertyAction('bench:13:13').ok).toBe(true);
+  g.placeSnakeBodyAtLocal(room, { x: 13, y: 12 }, { x: 1, y: 0 });
   expect(g.propertyAction('place:alchemy-station:0:0')).toMatchObject({ ok: true });
   expect(g.propertyAction('place:personal-computer:1:0')).toMatchObject({ ok: true });
   expect(g.getNearbyComputer()).toBeDefined();
+  g.placeSnakeBodyAtLocal(room, { x: 13, y: 12 }, { x: 0, y: 1 });
   expect(g.propertyAction('relocate:personal-computer:0').ok).toBe(false);
   expect(g.propertyAction('relocate:personal-computer:3').ok).toBe(true);
   expect(g.getNearbyComputer()?.x).toBe(12);
@@ -133,6 +151,11 @@ it('keeps the deed private and prevents a second buyer from taking the same hous
     game.runForPlayer(player, () => {
       game.moveToRoom('43,17,0', { x: 7, y: 14 });
       expect(game.enterNearbyTownBuildingDoor().ok).toBe(true);
+      game.placeSnakeBodyAtLocal(
+        game.getCurrentRoom().id,
+        { x: Math.floor(game.getCurrentRoom().layout[0].length / 2), y: 10 },
+        { x: 0, y: -1 },
+      );
     });
   expect((await session.executeCommand(sign)).ok).toBe(true);
   expect((await session.executeCommand({ ...sign, playerId: bob })).ok).toBe(false);
@@ -198,6 +221,7 @@ it('walks a customized chain of rooms, protects landings and restores the return
   g.enterNearbyTownBuildingDoor();
   for (const id of ['room1', 'room2']) {
     const room = g.getCurrentRoom().id;
+    bench(g);
     expect(g.propertyAction('arrange:stove:9:6:0').ok).toBe(false);
     expect(g.propertyAction('arrange:stove:9:7:0').ok).toBe(false);
     g.placeSnakeBodyAtLocal(room, { x: 9, y: 7 }, { x: 0, y: -1 });
@@ -205,6 +229,7 @@ it('walks a customized chain of rooms, protects landings and restores the return
     expect(g.actionStep(false).roomChanged).toBe(true);
     expect(g.getPropertyView().inside).toBe(id);
   }
+  bench(g);
   expect(g.propertyAction('arrange:stove:13:11:3').ok).toBe(true);
   expect(g.propertyAction('arrange:stove:13:11:3').ok).toBe(false);
   g.placeSnakeBodyAtLocal(g.getCurrentRoom().id, { x: 13, y: 12 }, { x: 0, y: -1 });
@@ -224,15 +249,62 @@ it('lets any room grow real crops without allowing players to pack an active cro
   expect(g.propertyAction('buy:planter').ok).toBe(true);
   street(g);
   g.enterNearbyTownBuildingDoor();
-  g.placeSnakeBodyAtLocal(g.getCurrentRoom().id, { x: 12, y: 10 }, { x: 0, y: -1 });
+  bench(g);
   expect(g.propertyAction('arrange:planter:12:9:0').ok).toBe(true);
+  g.placeSnakeBodyAtLocal(g.getCurrentRoom().id, { x: 12, y: 10 }, { x: 0, y: -1 });
   g.addItem('seed-radish', 1);
   expect(
     g.performFarmAction({ action: 'plant', seedItemId: 'seed-radish', target: { dx: 0, dy: -1 } }),
   ).toMatchObject({ ok: true });
+  bench(g);
   expect(g.propertyAction('pickup:2').ok).toBe(false);
+  g.placeSnakeBodyAtLocal(g.getCurrentRoom().id, { x: 12, y: 10 }, { x: 0, y: -1 });
   const next = create();
   expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
   expect(next.getFarmCells()[0]?.crop?.cropId).toBe('radish');
   expect(next.performFarmAction({ action: 'inspect', target: { dx: 0, dy: -1 } }).ok).toBe(true);
+});
+
+it('anchors shop to the live agent and separates mail, furnishings and room editing', () => {
+  const g = create();
+  office(g);
+  const agent = g
+    .getPresentRelationshipProfilesForRoom()
+    .find((p) => p.displayName === 'Reginald Rummage')!;
+  expect(agent).toMatchObject({ stationary: true, y: 8 });
+  expect(g.getActorShopView(agent.actorId)).toMatchObject({ open: true, offers: [] });
+  const actor = g.getActorSystem().getActor(agent.actorId)!;
+  g.setScore(500);
+  actor.flags.shopClosedReason = 'On break.';
+  expect(g.propertyAction('buy:lamp').ok).toBe(false);
+  delete actor.flags.shopClosedReason;
+  expect(g.propertyAction('buy:lamp').ok).toBe(true);
+  street(g);
+  g.enterNearbyTownBuildingDoor();
+  const room = g.getCurrentRoom(),
+    exit = room.layer!.exit;
+  g.placeSnakeBodyAtLocal(room.id, { x: 13, y: 11 }, { x: 0, y: -1 });
+  expect(g.getPropertyView().target).toBeUndefined();
+  expect(g.propertyAction('finish:plum').ok).toBe(false);
+  expect(g.propertyAction('read:welcome').ok).toBe(false);
+  g.placeSnakeBodyAtLocal(room.id, { x: exit.x + 1, y: exit.y - 1 }, { x: 0, y: -1 });
+  expect(g.propertyAction('read:welcome').ok).toBe(true);
+  expect(g.propertyAction('read:welcome').ok).toBe(false);
+  expect(g.getPropertyView().pack.plant).toBe(1);
+  bench(g);
+  expect(g.propertyAction('bench:10:8').ok).toBe(false);
+  expect(g.propertyAction('bench:13:11').ok).toBe(true);
+  expect(g.propertyAction('pickup:0').ok).toBe(false);
+  const next = create();
+  expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
+  next.placeSnakeBodyAtLocal(room.id, { x: 13, y: 12 }, { x: 0, y: -1 });
+  expect(next.propertyAction('arrange:plant:13:11:0').ok).toBe(false);
+  expect(next.propertyAction('arrange:plant:14:11:0').ok).toBe(true);
+  expect(next.getDeed()?.letters?.find((l) => l.id === 'welcome')?.read).toBe(true);
+  expect(next.propertyAction('arrange:lamp:12:12:0').ok).toBe(true);
+  expect(next.propertyAction('switch').ok).toBe(false);
+  next.placeSnakeBodyAtLocal(room.id, { x: 13, y: 12 }, { x: -1, y: 0 });
+  expect(next.propertyAction('switch').ok).toBe(true);
+  expect(next.getDeed()?.furniture.find((f) => f.kind === 'lamp')?.off).toBe(true);
+  expect(next.propertyAction('finish:plum').ok).toBe(false);
 });

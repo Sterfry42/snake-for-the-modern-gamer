@@ -189,6 +189,12 @@ function townDoorFixture(templateId: LayerTemplateId) {
   if (templateId === 'homestead') {
     scenario.enterRoom('43,17,0', { x: 7, y: 14 });
     expect(scenario.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+    expect(scenario.game.propertyAction('sign').ok).toBe(false);
+    scenario.game.placeSnakeBodyAtLocal(
+      scenario.game.getCurrentRoom().id,
+      { x: Math.floor(scenario.game.getCurrentRoom().layout[0].length / 2), y: 10 },
+      { x: 0, y: -1 },
+    );
     expect(scenario.game.propertyAction('sign').ok).toBe(true);
     expect(scenario.game.returnFromManualResumePause().ok).toBe(true);
   }

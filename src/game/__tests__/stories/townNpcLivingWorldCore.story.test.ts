@@ -752,6 +752,12 @@ describe('Town NPC living-world core stories', () => {
               const street = visitor.game.getRoom(office.roomId);
               visitor.enterRoom(street.id, adjacentWalkableTile(street, office.door));
               expect(visitor.game.enterNearbyTownBuildingDoor().ok).toBe(true);
+              expect(visitor.game.propertyAction('sign').ok).toBe(false);
+              visitor.game.placeSnakeBodyAtLocal(
+                visitor.game.getCurrentRoom().id,
+                { x: Math.floor(visitor.game.getCurrentRoom().layout[0].length / 2), y: 10 },
+                { x: 0, y: -1 },
+              );
               expect(visitor.game.propertyAction('sign').ok).toBe(true);
               exitCurrentLayerThroughDoor(visitor);
             }

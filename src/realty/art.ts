@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { RoomSnapshot } from '../world/types.js';
-import { part, doors, finishes, type Deed } from './property.js';
+import { fixtures, part, doors, finishes, type Deed } from './property.js';
 
 const palette: Record<string, number> = {
   k: 0x251921,
@@ -19,6 +19,26 @@ const palette: Record<string, number> = {
   t: 0x55c6b3,
 };
 const sprites: Record<string, string[]> = {
+  bench: [
+    '.kk...kk',
+    '.so...ys',
+    '.hhccchh',
+    'koocccok',
+    'khhhhhhk',
+    '.w....w.',
+    '.h....h.',
+    '.k....k.',
+  ],
+  mailbox: [
+    '.....rrr',
+    '.....r..',
+    '.kkkkrk.',
+    'ksbbbbsk',
+    'kvkkkkvk',
+    'kvbbbbvk',
+    '.kkhhkk.',
+    '...hh...',
+  ],
   raccoon: [
     'kk........kk',
     'ksk.ssss.ksk',
@@ -219,7 +239,13 @@ export function drawRealty(
       if (b.roomId !== room.id || !['homestead', 'realty'].includes(b.kind)) continue;
       const y = b.door.y + (b.door.y === b.bounds.top ? 1 : -1);
       stamp(
-        b.kind === 'realty' ? 'raccoon' : d?.building === b.id ? 'plant' : 'sign',
+        b.kind === 'realty'
+          ? 'raccoon'
+          : d?.building === b.id
+            ? d.letters?.some((l) => !l.read)
+              ? 'mailbox'
+              : 'plant'
+            : 'sign',
         b.door.x,
         y,
         1.2,
@@ -229,14 +255,6 @@ export function drawRealty(
   }
   const mid = Math.floor(room.layout[0].length / 2);
   if (room.layer.templateId === 'realty') {
-    for (let i = 0; i < 5; i++)
-      g.fillStyle(i % 2 ? palette.s : palette.k, 1).fillRect(
-        (mid + 1.25 + i * 0.24) * c,
-        (8.3 - i * 0.15) * c,
-        0.3 * c,
-        0.64 * c,
-      );
-    stamp('raccoon', mid, 7.55, 2);
     g.fillStyle(palette.h, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, c);
     g.fillStyle(palette.o, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, 0.2 * c);
     g.fillStyle(palette.c, 1).fillRect((mid + 0.16) * c, 9.1 * c, 0.68 * c, 0.6 * c);
@@ -292,10 +310,56 @@ export function drawRealty(
     g.fillStyle(palette.y, 1).fillRect(door.x * c, 6.92 * c, c, c * 0.08);
     stamp('stairs', door.x, door.y);
   }
+  const { bench, mailbox } = fixtures(d, room.id, room.layer.exit);
+  stamp('bench', bench.x, bench.y);
+  if (mailbox) {
+    stamp('mailbox', mailbox.x, mailbox.y);
+    if (d.letters?.some((l) => !l.read))
+      g.fillStyle(palette.y, 1).fillCircle((mailbox.x + 0.5) * c, (mailbox.y - 0.2) * c, 0.15 * c);
+  }
   for (const f of d.furniture) {
     if (f.room !== room.id) continue;
-    if (f.kind === 'lamp')
+    if (f.kind === 'lamp' && !f.off)
       g.fillStyle(0xffd974, 0.18).fillCircle((f.x + 0.5) * c, (f.y + 0.5) * c, 1.55 * c);
     stamp(f.kind, f.x, f.y, 1, f.rotation);
   }
+}
+
+// Use the actor sprite lifecycle so movement, combat and death own visibility.
+export function realtorTexture(scene: Phaser.Scene, cell: number, portrait = false) {
+  const key = (portrait ? 'rummage-portrait-' : 'rummage-') + cell;
+  if (scene.textures.exists(key)) return key;
+  const texture = scene.textures.createCanvas(
+    key,
+    cell * (portrait ? 2 : 4),
+    cell * (portrait ? 2 : 3),
+  )!;
+  const ctx = texture.getContext();
+  const ink = (color: number) => {
+    ctx.fillStyle = '#' + color.toString(16).padStart(6, '0');
+  };
+  if (portrait) {
+    ink(palette.v);
+    ctx.fillRect(0, 0, cell * 2, cell * 2);
+    ctx.translate(-cell, -cell / 2);
+  } else
+    for (let i = 0; i < 5; i++) {
+      ink(i % 2 ? palette.s : palette.k);
+      ctx.fillRect((2.75 + i * 0.24) * cell, (1.75 - i * 0.15) * cell, 0.3 * cell, 0.64 * cell);
+    }
+  const size = cell / 6;
+  sprites.raccoon.forEach((row, y) =>
+    [...row].forEach((pixel, x) => {
+      if (pixel === '.') return;
+      ink(palette[pixel]);
+      ctx.fillRect(
+        Math.round(cell + x * size),
+        Math.round(0.5 * cell + y * size),
+        Math.ceil(size),
+        Math.ceil(size),
+      );
+    }),
+  );
+  texture.refresh();
+  return key;
 }
