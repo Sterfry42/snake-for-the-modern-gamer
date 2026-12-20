@@ -19582,7 +19582,8 @@ export default class SnakeScene extends Phaser.Scene {
     const options: NormalizedChoiceOption[] = pageOffers.map((offer) => ({
       id: `actor-offer:${offer.id}`,
       title: `${offer.label} - ${offer.price} score${offer.itemId ? actorOfferOwnedText(this.snakeGame.getInventory().getItemCount(offer.itemId)) : ''}`,
-      description: offer.note,
+      description:
+        offer.quantity === undefined ? offer.note : `${offer.quantity} in stock · ${offer.note}`,
     }));
     if (safePage > 0) {
       options.push({

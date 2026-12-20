@@ -11746,6 +11746,9 @@ export class SnakeGame implements QuestRuntime {
   private getActorShopOfferRemaining(actorId: string, offer: ActorShopOfferView): number {
     const key = this.getActorShopOfferStockFlagKey(actorId, offer.id);
     const stock = this.actors.getActor(actorId)?.flags[key];
+    // Old saves only recorded remaining stock after a successful sale.
+    // Any recorded tonic count means this merchant already sold today's bottle.
+    if (offer.itemId === 'life-tonic' && stock !== undefined) return 0;
     return Math.max(0, Math.floor(Number(stock ?? offer.quantity ?? 0)));
   }
 

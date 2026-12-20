@@ -5,12 +5,12 @@ The reference build is `too-big-to-snek` at `5391e739276e1d74141e3dd165075ef7eca
 ## Try it
 
 - Use SnakePhone → Light to toggle a short directional beam. Turn the snake to aim. The Traveler Lantern remains steady and hands-free. Home lamp switches use the existing deed state.
-- Compare clear night (21% darkness) with a storm on the grassland (33%), Sable Depths (92%) and the pitch-black treasure cave (98%). Darkness here means the field's ambient overlay before local sources, contact shade and scene tint. Actual monitor luminance varies.
+- Compare clear night (23% darkness) with a storm on the grassland (35%), Sable Depths (92%) and the pitch-black treasure cave (98%). Darkness here means the field's ambient overlay before local sources, contact shade and scene tint. Actual monitor luminance varies.
 - Drive in the rain, look across a room boundary in survey view, and compare the tavern with a closed shop. Watch for stale light when a moving source leaves a room.
 - Compare the two views using the same lamp. The first-person renderer samples light at tile centers. Stylized post, window and crystal details are overhead artwork.
 - Run `node scripts/lighting-lab.mjs` in a checkout containing the baseline commit, then open `dist/lighting-lab.html`. Pass an alternate Git ref to compare another compatible field. This local tool bundles the selected revision's field and atmosphere resolver against the current shared dependencies. The terrain is a diagnostic grid. It omits Phaser, the live scene collector, the HUD and sprite artwork. Move the pointer to carry a light. Use the arrows to aim the phone.
 
-## CPU comparison
+## CPU comparison at `16f5add`
 
 Run `node --import tsx scripts/benchmark-lighting.mjs` at each revision, copying the same harness to the reference checkout. These are medians across three Node 24 runs after 300 warm-up iterations per case. Each run measures 1,200 frames in one 32 by 24 room, including a typed array copy when the image changes. Values are milliseconds per frame. The tail columns are medians of the three within-run 95th percentiles.
 

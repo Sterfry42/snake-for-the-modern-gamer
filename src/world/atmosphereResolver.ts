@@ -366,13 +366,14 @@ function resolveDarkness(
   if (shelterMode === 'interior') add(0.16, 'interior');
   else if (shelterMode === 'underground') add(0.55, 'underground');
   else {
+    const nightAlpha = 0.23;
     const ambient = night
-      ? 0.21
+      ? nightAlpha
       : daylight
         ? 0
         : state.dayPhase === 'dawn'
-          ? lerp(0.21, 0, t)
-          : lerp(0, 0.21, t);
+          ? lerp(nightAlpha, 0, t)
+          : lerp(0, nightAlpha, t);
     add(ambient, state.dayPhase);
     const weather =
       state.globalWeather === 'clear'

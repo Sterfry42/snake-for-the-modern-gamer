@@ -1,3 +1,4 @@
+import { getBiomeDefinition } from '../world/biomes.js';
 import { roomFixtures, fixturePower, type Fixture } from './worldLights.js';
 import { isChasmTile } from '../world/chasms.js';
 import type {
@@ -14,7 +15,9 @@ export const SAMPLES = 3;
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
 
 export function sunlight(
-  state: Pick<AtmosphereState, 'dayPhase' | 'phaseProgress' | 'globalWeather' | 'skyEvent'>,
+  state: Pick<AtmosphereState, 'dayPhase' | 'phaseProgress' | 'globalWeather' | 'skyEvent'> &
+    Partial<Pick<AtmosphereState, 'weatherIntensity' | 'weatherTransitionProgress'>>,
+  air = 0,
 ) {
   const phase = { dawn: 0, day: 1, dusk: 2, night: 3 }[state.dayPhase];
   // Follow the game's phases. At dawn the sun is in the east (+x); north is up.
@@ -22,15 +25,18 @@ export function sunlight(
   const angle = t * Math.PI;
   const altitude = Math.sin(angle) * 1.27;
   const length = Math.min(6, 1 / Math.tan(Math.max(0.01, altitude)));
-  const cloud = {
-    clear: 1,
-    wind: 0.92,
-    rain: 0.38,
-    storm: 0.16,
-    fog: 0.18,
-    coldfront: 0.64,
-    heatwave: 1,
+  const strength =
+    Math.round((state.weatherIntensity ?? 1) * (state.weatherTransitionProgress ?? 1) * 32) / 32;
+  const cover = {
+    clear: 0,
+    wind: 0.08,
+    heatwave: 0,
+    rain: 0.59,
+    storm: 0.87,
+    coldfront: 0.46,
+    fog: 0.78,
   }[state.globalWeather];
+  const cloud = (1 - cover * strength) * (1 - 0.7 * air);
   return {
     dx: -Math.cos(angle) * length,
     dy: -Math.sin(angle) * length,
@@ -48,12 +54,46 @@ const profiles = {
   car: { height: 0.55, limit: 0.68, opacity: 0.26 },
 };
 
-export function objectShadows(
-  room: Pick<RoomSnapshot, 'layer' | 'cave'>,
+// Rooms in underground biomes can still be surface-format town rooms.
+function skyVisible(
+  room: Pick<RoomSnapshot, 'layer' | 'cave'> & Partial<Pick<RoomSnapshot, 'biomeId'>>,
   view: ResolvedAtmosphereView,
 ) {
-  const sun = sunlight(view.state);
-  const direct = !room.layer && !room.cave && view.shelterMode === 'exposed' && sun.opacity > 0;
+  return (
+    !room.layer &&
+    !room.cave &&
+    view.shelterMode === 'exposed' &&
+    !getBiomeDefinition(room.biomeId ?? view.biomeId)?.tags.includes('underground')
+  );
+}
+
+function airDensity(view: ResolvedAtmosphereView) {
+  const base =
+    view.localVisual === 'whiteout'
+      ? 1
+      : view.localVisual === 'fog'
+        ? 0.85
+        : view.localVisual === 'steam'
+          ? 0.48
+          : view.localVisual === 'mist'
+            ? 0.38
+            : 0;
+  return (
+    Math.round(
+      base *
+        (0.45 + 0.55 * (view.state.weatherIntensity ?? 1)) *
+        (view.state.weatherTransitionProgress ?? 1) *
+        32,
+    ) / 32
+  );
+}
+
+export function objectShadows(
+  room: Pick<RoomSnapshot, 'layer' | 'cave'> & Partial<Pick<RoomSnapshot, 'biomeId'>>,
+  view: ResolvedAtmosphereView,
+) {
+  const sun = sunlight(view.state, airDensity(view));
+  const direct = skyVisible(room, view) && sun.opacity > 0;
   const length = Math.hypot(sun.dx, sun.dy);
   function project(profile: typeof profiles.snake) {
     if (!direct) return { dx: 0, dy: 0.045, alpha: 0.1 };
@@ -102,6 +142,8 @@ export class RoomLighting {
   private readonly energy: Float64Array;
   readonly fixtures: Fixture[];
   private readonly vectors: Float32Array;
+  private haze?: Float32Array;
+  private hazeTick = -1;
   private readonly occlusion: Float32Array;
   private readonly reflection: Float32Array;
   private readonly dirty: Uint8Array;
@@ -157,11 +199,10 @@ export class RoomLighting {
         for (let j = 0; j < SAMPLES; j++)
           for (let i = 0; i < SAMPLES; i++) {
             const k = (y * SAMPLES + j) * this.width + x * SAMPLES + i;
-            if (
-              (i !== 1 && this.heightAt(x + i - 1, y)) ||
-              (j !== 1 && this.heightAt(x, y + j - 1))
-            )
-              this.occlusion[k] = 0.085;
+            const side = i !== 1 && this.heightAt(x + i - 1, y);
+            const end = j !== 1 && this.heightAt(x, y + j - 1);
+            // Leave the solar projection as the only strong wall edge.
+            if (side || end) this.occlusion[k] = side && end ? 0.043 : 0.017;
             if (water) this.reflection[k] = 0.12 + (0.11 * ((x * 13 + y * 7 + j * 5 + i) % 7)) / 6;
           }
       }
@@ -202,6 +243,27 @@ export class RoomLighting {
           }
         }
       }
+  }
+  // Low-frequency overlapping wisps in the existing filtered lightmap.
+  // Reuse the field between ticks, including when a moving lamp crosses it.
+  private updateHaze(tick: number) {
+    if (this.hazeTick === tick) return;
+    this.hazeTick = tick;
+    const haze = (this.haze ??= new Float32Array(this.shade.length));
+    const t = tick * 0.045;
+    for (let y = 0; y < this.height; y++) {
+      const row = (y / this.height) * Math.PI * 2;
+      const shift = Math.sin(row + t * 0.6),
+        swell = Math.cos(2 * row - t * 0.5);
+      for (let x = 0; x < this.width; x++) {
+        const col = (x / this.width) * Math.PI * 2;
+        haze[y * this.width + x] =
+          0.5 +
+          0.22 * Math.sin(col + t + shift) +
+          0.16 * Math.cos(row * 2 + col - t * 0.7) +
+          0.12 * swell * Math.sin(3 * col + shift + t);
+      }
+    }
   }
   private outsideHeight(x: number, y: number) {
     for (const n of this.neighbors) {
@@ -382,8 +444,13 @@ export class RoomLighting {
       this.frameKey = '';
     }
     this.neighbors = neighbors;
-    const sun = sunlight(view.state);
-    if (this.room.layer || this.room.cave || view.shelterMode !== 'exposed') sun.opacity = 0;
+    const sky = skyVisible(this.room, view);
+    const air = airDensity(view);
+    const sun = sunlight(view.state, air);
+    if (!sky) sun.opacity = 0;
+    const fog = air && view.particles?.density > 0 && view.particles.alpha > 0 ? air : 0;
+    const tick = fog ? Math.floor(ms / 250) : 0;
+    if (fog) this.updateHaze(tick);
     const dark = Math.max(
       view.darkness.darknessAlpha,
       this.room.layer?.kind === 'ruinInterior'
@@ -394,20 +461,29 @@ export class RoomLighting {
     );
     const phase = view.state.dayPhase;
     const warm =
-      view.shelterMode === 'exposed' && (phase === 'dusk' || phase === 'dawn')
-        ? Math.round(Math.sin(view.state.phaseProgress * Math.PI) * 20)
+      sky && (phase === 'dusk' || phase === 'dawn')
+        ? Math.round(Math.sin(view.state.phaseProgress * Math.PI) * 20 * (sun.opacity / 0.32))
         : 0;
     const wet =
       view.localVisual === 'rain' ||
       view.localVisual === 'neonRain' ||
       view.localVisual === 'heavyRain';
-    const reach =
-      dark >= 0.8 && view.state.globalWeather === 'storm' && view.shelterMode === 'exposed'
+    const reach = air
+      ? 1 - air * 0.31
+      : dark >= 0.8 && view.state.globalWeather === 'storm' && view.shelterMode === 'exposed'
         ? 0.72
         : 1;
-    const key = [sun.opacity && sun.dx, sun.opacity && sun.dy, sun.opacity, dark, warm, wet].join(
-      '/',
-    );
+    const key = [
+      sun.opacity && sun.dx,
+      sun.opacity && sun.dy,
+      sun.opacity,
+      dark,
+      warm,
+      wet,
+      fog,
+      tick,
+      view.localVisual,
+    ].join('/');
     const full = this.frameKey !== key;
     if (full) {
       this.frameKey = key;
@@ -440,6 +516,8 @@ export class RoomLighting {
         this.beams.delete(id);
       }
     if (!full && !this.changed.length) return false;
+    const cool = dark > 0.8 && !sky;
+    const fogColor = view.particles?.color ?? 0xd8ecff;
     const size = full ? this.shade.length : this.changed.length;
     for (let j = 0; j < size; j++) {
       const k = full ? j : this.changed[j],
@@ -449,27 +527,44 @@ export class RoomLighting {
         shadow = this.shade[k];
       const contact = sun.opacity || dark ? this.occlusion[k] : 0;
       const ambient = dark + (1 - dark) * (shadow + contact * (1 - shadow));
-      if (e < 1e-8 && !warm) {
-        this.rgba[i] = ambient ? (shadow ? 18 : 3) : 0;
-        this.rgba[i + 1] = ambient ? (shadow ? 27 : 8) : 0;
-        this.rgba[i + 2] = ambient ? (shadow ? 51 : 21) : 0;
+      // Weight the sky color by actual shading. A trace of shadow used to
+      // recolor the entire ambient mask, especially noticeable at 92% dark.
+      const shade = shadow ? ((1 - dark) * shadow) / ambient : 0;
+      const red = (cool ? 7 : 3) + shade * 15,
+        green = (cool ? 13 : 8) + shade * 19,
+        blue = (cool ? 31 : 21) + shade * 30;
+      if (e < 1e-8 && !warm && !fog) {
+        this.rgba[i] = ambient ? red : 0;
+        this.rgba[i + 1] = ambient ? green : 0;
+        this.rgba[i + 2] = ambient ? blue : 0;
         this.rgba[i + 3] = 255 * ambient;
         continue;
       }
       const dim = ambient * (1 - Math.min(0.97, Math.max(0, e) * 1.4));
       const glow =
         e > 1e-8
-          ? Math.min(0.26, e * (0.06 + 0.17 * ambient + this.reflection[k] + (wet ? 0.035 : 0)))
+          ? Math.min(
+              0.26,
+              e * (0.06 + 0.17 * ambient + this.reflection[k] + (wet ? 0.035 : 0) + fog * 0.07),
+            )
           : 0;
       const tint = warm * 0.002 * (1 - dim);
       const alpha = dim + (glow + tint) * (1 - dim);
       const blend = glow ? (glow * (1 - dim)) / (alpha * e) : 0;
       const base = dim / (alpha || 1),
         gold = (tint * (1 - dim)) / (alpha || 1);
-      this.rgba[i] = base * (shadow ? 18 : 3) + blend * this.energy[i] + gold * 255;
-      this.rgba[i + 1] = base * (shadow ? 27 : 8) + blend * this.energy[i + 1] + gold * 161;
-      this.rgba[i + 2] = base * (shadow ? 51 : 21) + blend * this.energy[i + 2] + gold * 81;
-      this.rgba[i + 3] = 255 * alpha;
+      this.rgba[i] = base * red + blend * this.energy[i] + gold * 255;
+      this.rgba[i + 1] = base * green + blend * this.energy[i + 1] + gold * 161;
+      this.rgba[i + 2] = base * blue + blend * this.energy[i + 2] + gold * 81;
+      if (fog && this.haze) {
+        const veil = fog * this.haze[k] * (0.095 * (1 - dark) + 0.045 * Math.min(1, e));
+        const combined = alpha + (1 - alpha) * veil;
+        const mix = veil / (combined || 1);
+        this.rgba[i] += (((fogColor >> 16) & 255) - this.rgba[i]) * mix;
+        this.rgba[i + 1] += (((fogColor >> 8) & 255) - this.rgba[i + 1]) * mix;
+        this.rgba[i + 2] += ((fogColor & 255) - this.rgba[i + 2]) * mix;
+        this.rgba[i + 3] = 255 * combined;
+      } else this.rgba[i + 3] = 255 * alpha;
     }
     this.changed.length = 0;
     return true;

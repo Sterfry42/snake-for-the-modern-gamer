@@ -15,6 +15,26 @@ import { isSolidTile } from '../../../../world/tiles.js';
 import type { RoomSnapshot } from '../../../../world/types.js';
 
 describe('Town life commerce hardening stories', () => {
+  it('sells one Life Tonic per stocked merchant and rejects repeat purchases without charging', async () => {
+    const scenario = createHeadlessScenario({ seed: 'tonic-0' });
+    scenario.setDayPhase('day');
+    const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'generalStore' });
+    moveSnakeIntoDoor(scenario, room, entrance);
+    await scenario.advanceActorTicks(3);
+    const { game } = scenario;
+    const { id } = currentRoomActorWithRole(scenario, 'equipmentMerchant');
+    game.setScore(3000);
+    const tonic = () => game.getActorShopView(id)?.offers.find((o) => o.itemId === 'life-tonic');
+    expect(tonic()?.quantity).toBe(1);
+    expect(game.purchaseActorShopOffer(id, 'life-tonic').ok).toBe(true);
+    const paid = game.getScore();
+    expect(tonic()).toBeUndefined();
+    expect(game.purchaseActorShopOffer(id, 'life-tonic').ok).toBe(false);
+    expect(game.getScore()).toBe(paid);
+    const key = 'shop.stock.' + game.getAtmosphereState().worldDay + '.' + id + '.life-tonic';
+    game.getActorSystem().registry.update(id, (a) => ({ ...a, flags: { ...a.flags, [key]: 4 } }));
+    expect(tonic()).toBeUndefined();
+  });
   it('TOWN-HARDEN-034 - player layer exits retain the actors and their interior positions', async () => {
     const scenario = createHeadlessScenario({ seed: 'town-harden-034-layer-exit-presence' });
 

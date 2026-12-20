@@ -1076,17 +1076,10 @@ export class SnakeRenderer {
       return;
     }
     const visual = view.localVisual;
-    const foregroundVisuals = new Set([
-      'fog',
-      'mist',
-      'steam',
-      'heatHaze',
-      'whiteout',
-      'dryLightning',
-    ]);
-    if (foreground !== foregroundVisuals.has(visual)) {
+    // Atmospheric scattering is part of the light field in both views.
+    if (visual === 'fog' || visual === 'mist' || visual === 'steam' || visual === 'whiteout')
       return;
-    }
+    if (foreground !== (visual === 'heatHaze' || visual === 'dryLightning')) return;
     const width = this.grid.cols * this.grid.cell;
     const height = this.grid.rows * this.grid.cell;
     const count = Math.floor(18 + view.particles.density * 150);
@@ -1094,26 +1087,6 @@ export class SnakeRenderer {
     const time = Math.max(0, renderTimeMs) * 0.001 * view.particles.speed;
     this.graphics.lineStyle(1, view.particles.color, view.particles.alpha);
     this.graphics.fillStyle(view.particles.color, view.particles.alpha);
-
-    if (visual === 'fog' || visual === 'mist' || visual === 'steam' || visual === 'whiteout') {
-      const bands = visual === 'whiteout' ? 8 : 5;
-      for (let i = 0; i < bands; i++) {
-        const drift = Math.sin(time * 0.9 + i * 1.7) * this.grid.cell * 1.4;
-        const y =
-          positiveMod(seed + i * 47 + Math.floor(time * this.grid.cell * 1.5), height) -
-          this.grid.cell;
-        const alpha = Math.min(0.16, view.particles.alpha * (visual === 'whiteout' ? 0.7 : 0.28));
-        this.graphics
-          .fillStyle(view.particles.color, alpha)
-          .fillRect(
-            drift - this.grid.cell * 2,
-            y,
-            width + this.grid.cell * 4,
-            this.grid.cell * 1.8,
-          );
-      }
-      return;
-    }
 
     if (visual === 'heatHaze') {
       const lines = 11;

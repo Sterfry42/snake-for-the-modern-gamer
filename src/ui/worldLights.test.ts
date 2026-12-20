@@ -4,7 +4,7 @@ import { createDefaultAtmosphereState } from '../world/atmosphereSystem.js';
 import { resolveAtmosphereForBiomeId } from '../world/atmosphereResolver.js';
 import type { LightSource } from '../world/atmosphereTypes.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { RoomLighting, SAMPLES } from './roomLighting.js';
+import { RoomLighting, SAMPLES, sunlight, objectShadows } from './roomLighting.js';
 import { roomFixtures, vehicleLights, fixturePower } from './worldLights.js';
 
 function room(id = 'a'): RoomSnapshot {
@@ -39,9 +39,62 @@ const lamp = (): LightSource => ({
   kind: 'lantern',
 });
 describe('world lighting', () => {
+  it('keeps daylight out of underground towns even at midday', () => {
+    const r = room();
+    r.biomeId = 'sable-depths';
+    r.layout[4] = '...###...';
+    const f = new RoomLighting(r);
+    const v = resolveAtmosphereForBiomeId(r.biomeId, {
+      ...createDefaultAtmosphereState(),
+      phaseProgress: 0.35,
+    });
+    f.update(v, 0);
+    const midday = f.rgba.slice();
+    expect(objectShadows(r, v).actor.dx).toBe(0);
+    v.state.dayPhase = 'night';
+    f.update(v, 0);
+    expect(f.rgba).toEqual(midday);
+  });
+  it('subdues the contact rim on the sun-facing side of a wall', () => {
+    const r = room();
+    r.layout[4] = '....#....';
+    const f = new RoomLighting(r);
+    const v = resolveAtmosphereForBiomeId(r.biomeId, {
+      ...createDefaultAtmosphereState(),
+      dayPhase: 'dawn',
+      phaseProgress: 0.42,
+    });
+    f.update(v, 0);
+    const edge = 4 * ((4 * SAMPLES + 1) * f.width + 5 * SAMPLES) + 3;
+    expect(f.rgba[edge] - pixel(f, 6)[3]).toBeLessThan(6);
+    expect(pixel(f, 3)[3]).toBeGreaterThan(f.rgba[edge] + 20);
+  });
+  it('changes cloud opacity without turning the sun and caches the mist between ticks', () => {
+    const state = {
+      ...createDefaultAtmosphereState(),
+      phaseProgress: 0.32,
+      globalWeather: 'fog' as const,
+      weatherIntensity: 1,
+    };
+    const weak = sunlight({ ...state, weatherIntensity: 0.35 }),
+      strong = sunlight(state);
+    expect(strong.dx).toBe(weak.dx);
+    expect(strong.dy).toBe(weak.dy);
+    expect(strong.opacity).toBeLessThan(weak.opacity);
+    const v = resolveAtmosphereForBiomeId('verdigris-basin', state);
+    const f = new RoomLighting(room());
+    f.update(v, 0);
+    const still = f.rgba.slice();
+    expect(f.update(v, 180)).toBe(false);
+    expect(f.update(v, 1500)).toBe(true);
+    expect(f.rgba).not.toEqual(still);
+    v.particles.density = 0;
+    f.update(v, 2000);
+    expect(f.update(v, 3000)).toBe(false);
+  });
   it('holds a readable night and reserves blackout for specific biomes and severe storms', () => {
     const night = view();
-    expect(night.darkness.darknessAlpha).toBeCloseTo(0.21);
+    expect(night.darkness.darknessAlpha).toBeCloseTo(0.23);
     const storm = { ...night.state, globalWeather: 'storm' as const, weatherIntensity: 1 };
     expect(
       resolveAtmosphereForBiomeId('verdigris-basin', storm).darkness.darknessAlpha,
