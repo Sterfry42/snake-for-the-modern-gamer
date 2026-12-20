@@ -107,6 +107,7 @@ export interface LimitOrder {
   placed: number;
 }
 export interface Account {
+  box?: string[];
   orders?: LimitOrder[];
   settledThrough?: number;
   nextId?: number;

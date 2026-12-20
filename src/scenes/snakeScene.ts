@@ -1,3 +1,4 @@
+import { doors, roomName } from '../realty/property.js';
 import { BankPanel } from '../bank/panel.js';
 import { bankDigest, bankFlag, type Account, type Channel } from '../bank/bank.js';
 import { loadDynamicLighting, saveDynamicLighting } from '../ui/lightingSettings.js';
@@ -17635,7 +17636,17 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const bank = this.snakeGame.getNearbyBank();
     if (bank)
-      return { text: (bank === 'atm' ? 'ATM' : 'Bank with Gerald') + ' (' + interact + ')' };
+      return {
+        text:
+          (bank === 'atm'
+            ? 'ATM'
+            : this.snakeGame.atBankVault()
+              ? 'Vault · Safe deposit boxes'
+              : 'Bank with Gerald') +
+          ' (' +
+          interact +
+          ')',
+      };
     if (this.snakeGame.getNearbyChurch()) return { text: copy('pedestal') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
@@ -17643,6 +17654,12 @@ export default class SnakeScene extends Phaser.Scene {
       return { text: `${alchemyStation.title} (${interact})` };
     }
     const estate = this.snakeGame.getPropertyView();
+    const deed = this.snakeGame.getDeed();
+    if (deed && estate.inside && !estate.collection && estate.head.y === 7) {
+      const doorway = doors(deed, estate.inside).find((d) => d.x === estate.head.x);
+      if (doorway)
+        return { text: '↑ Walk to ' + roomName(deed, doorway.id) + ' · Home (' + interact + ')' };
+    }
     const prompt = estate.collection
       ? 'Settle with collectors'
       : estate.shop
@@ -18033,7 +18050,8 @@ export default class SnakeScene extends Phaser.Scene {
           playerId: this.snakeGame.getLocalPlayerId(),
         });
         this.isDirty = true;
-        if (result.ok && optionId.startsWith('property:enter:')) {
+        if (result.ok && ['branch:rob', 'branch:raid'].includes(optionId)) {
+          this.showQuestHintPopup(result.message ?? 'Alarm!', '#ffad77');
           this.closeBank();
           this.resumeGameplayAfterModal();
         }

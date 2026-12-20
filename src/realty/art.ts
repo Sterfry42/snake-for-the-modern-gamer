@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { RoomSnapshot } from '../world/types.js';
-import { part, additions, type Deed } from './property.js';
+import { part, doors, finishes, type Deed } from './property.js';
 
 const palette: Record<string, number> = {
   k: 0x251921,
@@ -32,6 +32,16 @@ const sprites: Record<string, string[]> = {
     '..vvcrrcvv..',
     '.svvvrrvvvs.',
     '.ccvvvrvvcc.',
+  ],
+  planter: [
+    '........',
+    '........',
+    '........',
+    '........',
+    'woooooow',
+    'hwwwwwwh',
+    'hwowwowh',
+    '.hhhhhh.',
   ],
   chair: [
     '.hhhhhh.',
@@ -190,13 +200,16 @@ export function drawRealty(
     rows.forEach((row, j) => {
       for (let i = 0; i < row.length; i++) {
         const color = palette[row[i]];
-        if (color !== undefined)
+        if (color !== undefined) {
+          const first = i;
+          while (i + 1 < row.length && row[i + 1] === row[first]) i++;
           g.fillStyle(color, 1).fillRect(
-            (i - rows.length / 2) * size,
+            (first - rows.length / 2) * size,
             (j - rows.length / 2) * size,
-            size + 0.15,
+            size * (i - first + 1) + 0.15,
             size + 0.15,
           );
+        }
       }
     });
     g.restore();
@@ -248,7 +261,8 @@ export function drawRealty(
     upstairs: 0x6b4b38,
     kitchen: 0x348b91,
   };
-  const color = colors[here];
+  const custom = d.finishes?.[here];
+  const color = finishes[custom as keyof typeof finishes] ?? colors[here] ?? finishes.cedar;
   const width = room.layout[0].length - 16;
   const height = room.layout.length - 9;
   const outside = here === 'garden' || here === 'balcony';
@@ -258,7 +272,7 @@ export function drawRealty(
       for (let x = 8 + (y % 2); x < width + 8; x += 2)
         g.fillStyle(here === 'garden' ? palette.g : palette.c, 0.17).fillRect(x * c, y * c, c, c);
   }
-  if (!outside) {
+  if (!outside && !custom && colors[here] && here !== 'living') {
     g.fillStyle(color, 0.68).fillRect((mid - 3) * c, 10 * c, 6 * c, 4 * c);
     g.lineStyle(0.07 * c, palette.y, 0.8).strokeRect((mid - 2.8) * c, 10.2 * c, 5.6 * c, 3.6 * c);
   }
@@ -272,8 +286,12 @@ export function drawRealty(
     );
     g.fillStyle(palette.o, 1).fillRect((x + 0.94) * c, 5 * c, 0.12 * c, c);
   }
-  const exits = additions.filter((x) => x.parent === here && d.additions.includes(x.id));
-  exits.forEach((_, i) => stamp('stairs', mid + 2 * i - exits.length + 1, 5));
+  for (const door of doors(d, here)) {
+    g.fillStyle(palette.h, 1).fillRect((door.x - 0.15) * c, 5 * c, c * 1.3, c * 2);
+    g.fillStyle(palette.k, 1).fillRect(door.x * c, 5.18 * c, c, c * 1.8);
+    g.fillStyle(palette.y, 1).fillRect(door.x * c, 6.92 * c, c, c * 0.08);
+    stamp('stairs', door.x, door.y);
+  }
   for (const f of d.furniture) {
     if (f.room !== room.id) continue;
     if (f.kind === 'lamp')

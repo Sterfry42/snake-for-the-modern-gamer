@@ -1,3 +1,4 @@
+import { physicalOrder } from '../bank/vault.js';
 import { validPropertyAction } from '../realty/property.js';
 import { validBankAction } from '../bank/bank.js';
 import { validChurchAction } from '../cult/church.js';
@@ -184,7 +185,8 @@ export function isClientCommand(value: unknown): value is ClientCommand {
         ((value.action === 'alchemy' || value.action === 'quest-target') &&
           (value.optionId === undefined || validIdentifier(value.optionId))) ||
         (value.action === 'property' && validPropertyAction(value.optionId)) ||
-        (value.action === 'bank' && validBankAction(value.optionId)) ||
+        (value.action === 'bank' &&
+          (validBankAction(value.optionId) || physicalOrder(value.optionId))) ||
         (value.action === 'church' && validChurchAction(value.optionId)) ||
         (value.action === 'arcane-shrine' &&
           (value.optionId === 'study' || value.optionId === 'meditate')) ||

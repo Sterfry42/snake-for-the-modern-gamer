@@ -228,3 +228,63 @@ it('reports a daytime execution at the next dawn and reconciles the statement to
   ).toBe(settled.savings);
   expect(bankDigest(accrue(settled, 2), { ...market, tick: 8 })).not.toContain('Filled buy');
 });
+it('protects physical boxes across branches, saves, equipped gear and remote commands', () => {
+  const g = start(),
+    id = '38,18,0',
+    b = g.getRoom(id).bank!;
+  g.moveToRoom(id, { x: b.teller.x, y: b.teller.y + 1 });
+  expect(g.bankAction('branch:open').ok).toBe(true);
+  g.addItem('weapon-snakephone', 1);
+  g.getInventory().equip('weapon-snakephone');
+  expect(g.bankAction('branch:secure:weapon-snakephone').ok).toBe(false);
+  g.addItem('healing-potion', 12);
+  const prior = g.getInventory().getItemCount('healing-potion');
+  for (let i = 0; i < 12; i++) expect(g.bankAction('branch:secure:healing-potion').ok).toBe(true);
+  expect(g.bankAction('phone:retrieve:healing-potion').ok).toBe(false);
+  g.moveToRoom(id, { x: b.atm.x, y: b.atm.y + 1 });
+  expect(g.bankAction('branch:retrieve:healing-potion').ok).toBe(false);
+  expect(g.bankAction('atm:retrieve:healing-potion').ok).toBe(false);
+  const next = start();
+  expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
+  const t = next.getRoom('-6,0,0').bank!.teller;
+  next.moveToRoom('-6,0,0', { x: t.x, y: t.y + 1 });
+  expect(next.bankAction('branch:retrieve:healing-potion').ok).toBe(true);
+  expect(next.getInventory().getItemCount('healing-potion')).toBe(prior - 11);
+});
+it('requires a physical robbery, seals the till and permits one same-day vault raid', () => {
+  const g = start(),
+    id = '38,18,0',
+    b = g.getRoom(id).bank!;
+  g.moveToRoom(id, { x: b.teller.x, y: b.teller.y + 1 });
+  expect(g.bankAction('phone:rob').ok).toBe(false);
+  expect(g.bankAction('branch:raid').ok).toBe(false);
+  const cash = g.getScore();
+  expect(g.bankAction('branch:rob').ok).toBe(true);
+  expect(g.getScore()).toBe(cash + 350);
+  expect(g.bankAction('branch:rob').ok).toBe(false);
+  expect(g.getEnemies(id).some((e) => e.name?.includes('Security'))).toBe(true);
+  expect(g.getBankMarket().events.some((e) => e.symbol === 'FANG' && e.impact < 0)).toBe(true);
+  g.moveToRoom(id, { x: b.teller.x + 4, y: b.bounds.top + 1 });
+  expect(g.bankAction('branch:raid').ok).toBe(true);
+  expect(g.getScore()).toBe(cash + 1000);
+  expect(g.bankAction('branch:raid').ok).toBe(false);
+  const next = start();
+  expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
+  expect(next.branchAlarm()?.canRaid).toBe(false);
+  for (let i = 0; i < 3; i++) next.updateAtmosphere(285000);
+  expect(next.branchAlarm()).toBeUndefined();
+  expect(next.getEnemies(id).some((e) => e.id.includes('bank-response-'))).toBe(false);
+});
+it('a town robbery triggers town law', () => {
+  const g = start(),
+    id = '134,16,0',
+    street = g.getRoom(id);
+  const door = street.layerEntrances!.find((e) => e.templateId === 'bank')!;
+  g.placeSnakeBodyAtLocal(id, adjacentWalkableTile(street, door), { x: 0, y: -1 });
+  expect(g.enterNearbyTownBuildingDoor().ok).toBe(true);
+  const room = g.getCurrentRoom(),
+    t = room.bank!.teller;
+  g.placeSnakeBodyAtLocal(room.id, { x: t.x, y: t.y + 1 }, { x: 0, y: -1 });
+  expect(g.bankAction('branch:rob').ok).toBe(true);
+  expect(g.getCurrentRoom().town!.wantedLevel).toBeGreaterThan(0);
+});

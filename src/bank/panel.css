@@ -287,3 +287,58 @@
     grid-template-columns: repeat(3, 1fr);
   }
 }
+.snek-bank nav:has(:last-child:nth-child(6)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.snek-bank .warning,
+.snek-bank .danger {
+  background: #502622;
+  border: 1px solid #da856a;
+  color: #ffe0c7;
+  padding: 10px;
+  border-radius: 8px;
+}
+.snek-bank .floorplan {
+  display: grid;
+  gap: 1px;
+  width: min(100%, 450px);
+  margin: 10px auto;
+  background: #241913;
+  padding: 4px;
+  border-radius: 6px;
+}
+.snek-bank .floorplan button {
+  display: grid;
+  place-content: center;
+  aspect-ratio: 1;
+  line-height: 1;
+  font-size: clamp(10px, 3.5vw, 17px);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 2px;
+  background: #71452e;
+  color: #ffd475;
+}
+.snek-bank .floorplan button.blocked {
+  background: #351e1b;
+  opacity: 1;
+}
+.snek-bank .floorplan button.placed {
+  background: #ad7145;
+}
+.snek-bank .floorplan button:is(:focus-visible, :hover):enabled {
+  background: #83c098;
+  outline: 2px solid #cce5b2;
+}
+.snek-bank .floorplan .free:is(:focus-visible, :hover)::before {
+  content: attr(data-ghost);
+  transform: rotate(var(--turn));
+}
+.snek-bank .room-name {
+  width: min(65%, 17em);
+}
+.snek-bank.acorn > small {
+  display: block;
+  margin: 4px 0;
+}

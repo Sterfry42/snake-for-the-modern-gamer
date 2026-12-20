@@ -5,7 +5,8 @@ import type { Vector2Like } from '../core/math.js';
 export const deedKey = 'house.deed',
   packKey = 'house.furnishings';
 export const purchasePrice = 4300;
-export const additions = [
+// Preserve the layout and prices of deeds signed before free-form construction.
+const legacyRooms = [
   { id: 'kitchen', name: 'Kitchen', price: 4000, parent: 'living' },
   { id: 'bedroom', name: 'Bedroom', price: 5500, parent: 'living' },
   { id: 'study', name: 'Study', price: 6000, parent: 'living' },
@@ -19,6 +20,7 @@ export const furnishings = [
   { id: 'chair', name: 'Walnut chair', price: 40, icon: '🪑' },
   { id: 'table', name: 'Side table', price: 60, icon: '▦' },
   { id: 'plant', name: 'Potted fern', price: 75, icon: '🪴' },
+  { id: 'planter', name: 'Indoor planter · grow crops', price: 180, icon: '🌱' },
   { id: 'lamp', name: 'Reading lamp', price: 90, icon: '💡' },
   { id: 'shelf', name: 'Bookshelf', price: 120, icon: '📚' },
   { id: 'rug', name: 'Woven rug', price: 150, icon: '▧' },
@@ -62,6 +64,10 @@ export interface Deed {
   returning: boolean;
   loan: Mortgage;
   additions: string[];
+  parents?: Record<string, string>;
+  names?: Record<string, string>;
+  finishes?: Record<string, string>;
+
   furniture: Furnishing[];
   storage: Record<string, number>;
   lastHunt?: number;
@@ -138,7 +144,7 @@ export function service(d: Deed, account: Account, m: Market) {
         'Day ' +
           day +
           ' · Rummage & Co. expects ' +
-          installment(l) +
+          projection(l).due +
           ' tomorrow. We have your account number.',
       );
     if (day !== l.due) continue;
@@ -180,24 +186,76 @@ export function part(roomId: string, d: Deed) {
 export function annexId(d: Deed, id: string) {
   return d.layer + ':' + id + ':homestead';
 }
-export function eligible(d: Deed, id: string) {
-  const item = additions.find((a) => a.id === id);
+
+export const finishes = {
+  cedar: 0xb85a40,
+  lagoon: 0x228780,
+  plum: 0x694682,
+  rose: 0xc25274,
+  sage: 0x518744,
+  honey: 0xe0a243,
+  slate: 0x43536d,
+};
+const prices = [4000, 5500, 6000, 7500, 8000, 9000, 10000, 15000];
+export function nextRoom(d: Deed) {
+  const n = d.additions.length;
+  return n < prices.length ? { id: 'room' + (n + 1), price: prices[n] } : undefined;
+}
+export function roomValue(d: Deed) {
   return (
-    !!item &&
-    !d.loan.balance &&
-    !d.additions.includes(id) &&
-    (item.parent === 'living' || d.additions.includes(item.parent)) &&
-    (id !== 'upstairs' ||
-      additions.filter((a) => a.parent === 'living' && d.additions.includes(a.id)).length >= 2)
+    purchasePrice +
+    d.additions.reduce(
+      (sum, id) =>
+        sum + (legacyRooms.find((a) => a.id === id)?.price ?? prices[Number(id.slice(4)) - 1] ?? 0),
+      0,
+    )
   );
+}
+export function roomName(d: Deed, id: string) {
+  return (
+    d.names?.[id] ??
+    legacyRooms.find((a) => a.id === id)?.name ??
+    (id === 'living' ? 'Front room' : 'Room ' + id.slice(4))
+  );
+}
+export function parentOf(d: Deed, id: string) {
+  return d.parents?.[id] ?? legacyRooms.find((a) => a.id === id)?.parent ?? 'living';
+}
+export function doors(d: Deed, parent: string) {
+  return d.additions
+    .filter((id) => parentOf(d, id) === parent)
+    .map((id, i) => ({ id, x: 9 + 2 * i, y: 6 }));
+}
+export function doorway(d: Deed | undefined, room: string, x: number, y: number) {
+  if (!d || y !== 6) return;
+  const parent = part(room, d);
+  return parent ? doors(d, parent).find((link) => link.x === x) : undefined;
+}
+export function validRoomName(label: string) {
+  return /^[\p{L}\p{N}][\p{L}\p{N} .’'&!-]{0,23}$/u.test(label) && label === label.trim();
+}
+export function projection(l: Mortgage) {
+  let balance = l.balance;
+  for (let day = l.day + 1; day <= l.due; day++) {
+    if (day > l.start + 3)
+      balance = Math.min(1e12, balance + Math.ceil((balance * (l.misses ? 8 : 5)) / 100));
+  }
+  const due = installment({ ...l, balance });
+  return {
+    balance,
+    due,
+    after: balance - due,
+    reduce: Math.min(balance, Math.max(due, balance - l.balance + 1)),
+  };
 }
 export function validPropertyAction(input: unknown): input is string {
   return (
     typeof input === 'string' &&
     input.length <= 96 &&
-    /^(?:sign|rest|(?:pay:(?:cash|savings):[1-9]\d{0,12})|(?:expand|enter|buy|store|take):[a-z0-9-]+|place:[a-z-]+:[0-3]:[0-3]|pickup:\d{1,3})$/.test(
-      input,
-    )
+    ((/^rename:[^:]+$/u.test(input) && validRoomName(input.slice(7))) ||
+      /^(?:sign|rest|relocate:personal-computer:[0-3]|finish:[a-z]+|expand:room[1-8]:[a-z0-9]+|arrange:[a-z-]+:\d{1,2}:\d{1,2}:[0-3]|(?:pay:(?:cash|savings):[1-9]\d{0,12})|(?:buy|store|take):[a-z0-9-]+|place:[a-z-]+:[0-3]:[0-3]|pickup:\d{1,4})$/.test(
+        input,
+      ))
   );
 }
 export function neighbor(d: Deed | undefined, town: string | undefined, day: number, roll: number) {

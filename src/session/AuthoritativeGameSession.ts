@@ -1185,6 +1185,17 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
         this.emitSnapshot(false, command.playerId);
       return { ok: true };
     }
+    if (
+      command.type === 'worldInteraction' &&
+      command.action === 'property' &&
+      command.optionId === 'rest'
+    ) {
+      const result = await this.game.runForPlayerAsync(command.playerId, () =>
+        this.game.sleepAtHome(),
+      );
+      this.emitSnapshot();
+      return result;
+    }
     if (isSceneActionCommand(command)) {
       const result = this.game.runForPlayer(command.playerId, () => {
         if (!this.game.getPlayer(command.playerId)?.alive)
