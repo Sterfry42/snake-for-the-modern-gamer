@@ -35,7 +35,7 @@ import {
   type Pack,
   type Deed,
 } from '../realty/property.js';
-import { branchStaff } from '../bank/branch.js';
+import { branchStaff, bankFrame } from '../bank/branch.js';
 import {
   bankFlag,
   newsFlag,
@@ -20610,7 +20610,7 @@ export class SnakeGame implements QuestRuntime {
       !this.isCurrentRoomRaidActive();
     const target =
       inside && room.layer
-        ? homeTarget(d, room.id, room.layer.spawn, head, this.getDirection())
+        ? homeTarget(d, room.id, room.layer, head, this.getDirection())
         : undefined;
     const sign =
       !room.layer &&
@@ -21066,8 +21066,12 @@ export class SnakeGame implements QuestRuntime {
   atBankVault(room = this.getCurrentRoom(), h = this.worldToLocal(room.id, this.snake.head)) {
     const b = room.bank;
     if (!b) return false;
+    const { vault, sideways } = bankFrame(b);
+    const along = sideways ? h.y - vault.y : h.x - vault.x;
+    const depth = sideways ? h.x - vault.x : h.y - vault.y;
     return (
-      Math.abs(h.x - b.teller.x - 4) <= 1 && h.y >= b.bounds.top + 1 && h.y <= b.bounds.top + 2
+      Math.abs(along) <= 1 &&
+      (depth === 0 || depth === (b.side === 'north' || b.side === 'west' ? -1 : 1))
     );
   }
   branchAlarm() {
@@ -21144,7 +21148,7 @@ export class SnakeGame implements QuestRuntime {
     const head = this.worldToLocal(room.id, this.snake.head);
     for (const side of raid ? [-1, 1] : [1]) {
       const spot = [3, 4, 2, 5]
-        .map((offset) => ({ x: bank.teller.x + side * 2, y: bank.teller.y + offset }))
+        .map((offset) => bankFrame(bank).fromCounter(side * 2, offset))
         .find(
           (position) =>
             this.isWalkableUnoccupiedActorTile(room, position) &&
@@ -21200,7 +21204,11 @@ export class SnakeGame implements QuestRuntime {
     const head = this.worldToLocal(room.id, this.snake.head);
     if (manhattanDistance(head, bank.atm) <= 1) return 'atm';
     if (this.atBankVault(room, head)) return 'branch';
-    if (Math.abs(head.y - bank.teller.y) <= 1 && Math.abs(head.x - bank.teller.x) <= 3)
+    const across = bank.side === 'east' || bank.side === 'west';
+    if (
+      Math.abs(head.y - bank.teller.y) <= (across ? 3 : 1) &&
+      Math.abs(head.x - bank.teller.x) <= (across ? 1 : 3)
+    )
       return 'branch';
     return;
   }
@@ -30877,7 +30885,7 @@ export class SnakeGame implements QuestRuntime {
     const d = this.getDeed(),
       here = d && part(room.id, d);
     if (!d || !here || !room.layer) return [];
-    const { bench, mailbox } = fixtures(d, room.id, room.layer.spawn);
+    const { bench, mailbox } = fixtures(d, room.id, room.layer);
     return [
       bench,
       ...(mailbox ? [mailbox] : []),

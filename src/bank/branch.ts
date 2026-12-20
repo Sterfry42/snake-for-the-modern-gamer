@@ -16,14 +16,24 @@ export function branch(actual: Rect, side: DoorSide = 'south') {
     guard: point({ x: x - 3, y: bounds.top + bounds.height - 3 }),
   };
 }
-export function branchStaff({ teller, guard, side }: ReturnType<typeof branch>) {
+export function bankFrame(bank: ReturnType<typeof branch>) {
+  const { point, source } = interiorFrame(bank.bounds, bank.side);
+  const mid = source.left + Math.floor(source.width / 2);
+  const row = source.top + Math.floor(source.height / 3);
+  return {
+    sideways: bank.side === 'west' || bank.side === 'east',
+    fromCounter: (dx: number, dy: number) => point({ x: mid + dx, y: row + dy }),
+    vault: point({ x: mid + 4, y: source.top + 1 }),
+  };
+}
+export function branchStaff(bank: ReturnType<typeof branch>) {
+  const { guard } = bank;
   return [
     {
       id: 'teller',
       name: 'Gerald the Teller',
       role: 'shopkeeper' as const,
-      x: teller.x + (side === 'east' ? -1 : side === 'west' ? 1 : 0),
-      y: teller.y + (side === 'north' ? 1 : side === 'east' || side === 'west' ? 0 : -1),
+      ...bankFrame(bank).fromCounter(0, -1),
     },
     { id: 'security', name: 'Penny the Guard', role: 'guard' as const, ...guard },
   ];

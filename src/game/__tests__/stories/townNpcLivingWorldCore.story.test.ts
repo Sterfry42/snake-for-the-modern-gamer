@@ -755,7 +755,10 @@ describe('Town NPC living-world core stories', () => {
               expect(visitor.game.propertyAction('sign').ok).toBe(false);
               visitor.game.placeSnakeBodyAtLocal(
                 visitor.game.getCurrentRoom().id,
-                { x: Math.floor(visitor.game.getCurrentRoom().layout[0].length / 2), y: 10 },
+                {
+                  x: Math.floor(visitor.game.getCurrentRoom().layout[0].length / 2),
+                  y: visitor.currentRoom().layer?.doorSide === 'north' ? 16 : 10,
+                },
                 { x: 0, y: -1 },
               );
               expect(visitor.game.propertyAction('sign').ok).toBe(true);

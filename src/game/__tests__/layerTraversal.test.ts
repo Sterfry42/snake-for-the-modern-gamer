@@ -113,8 +113,28 @@ describe('SnakeGame layer traversal', () => {
       expect(interior.id).toBe(entrance.layerId);
       const { spawn, exit } = interior.layer!;
       expect(interior.layout[exit.y][exit.x]).toBe(LAYER_EXIT_TILE);
-      expect(game.getSnakeBody()[0]).toEqual({ x: exit.x, y: exit.y - 1 });
+      // The fixture has its landing west of the door. The guild uses a floor grate.
+      const inward = templateId === 'thievesGuild' ? { x: 0, y: -1 } : { x: 1, y: 0 };
+      expect(game.getDirection()).toEqual(inward);
+      expect(game.getSnakeBody()[0]).toEqual({ x: exit.x + inward.x, y: exit.y + inward.y });
       expect(game.getSnakeBody()[0]).toEqual(spawn);
+      if (templateId === 'bank') {
+        const bank = interior.bank!;
+        expect(
+          game.atBankVault(interior, {
+            x: bank.bounds.left + bank.bounds.width - 2,
+            y: bank.teller.y + 4,
+          }),
+        ).toBe(true);
+        expect(game.atBankVault(interior, spawn)).toBe(false);
+      }
+      if (templateId === 'realty') {
+        const agent = game
+          .getPresentRelationshipProfilesForRoom()
+          .find((a) => a.displayName === 'Reginald Rummage');
+        expect(agent).toBeDefined();
+        expect(interior.layout[agent!.y][agent!.x - 1]).toBe('#');
+      }
       expect(game.returnFromManualResumePause()).toEqual({ ok: true });
       expect(game.getCurrentRoom().id).toBe(room.id);
       expect(game.getFlag('layers.active')).toBeUndefined();
@@ -125,7 +145,7 @@ describe('SnakeGame layer traversal', () => {
 
       expect(game.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
       expect(game.getCurrentRoom()).toBe(interior);
-      game.forceDirection(0, 1);
+      game.forceDirection(exit.x - spawn.x, exit.y - spawn.y);
       expect(game.actionStep(false)).toMatchObject({ status: 'alive', roomChanged: true });
       expect(game.getCurrentRoom().id).toBe(room.id);
       expect(game.getFlag('layers.active')).toBeUndefined();
@@ -192,7 +212,7 @@ function townDoorFixture(templateId: LayerTemplateId) {
     expect(scenario.game.propertyAction('sign').ok).toBe(false);
     scenario.game.placeSnakeBodyAtLocal(
       scenario.game.getCurrentRoom().id,
-      { x: Math.floor(scenario.game.getCurrentRoom().layout[0].length / 2), y: 10 },
+      { x: Math.floor(scenario.game.getCurrentRoom().layout[0].length / 2), y: 16 },
       { x: 0, y: -1 },
     );
     expect(scenario.game.propertyAction('sign').ok).toBe(true);

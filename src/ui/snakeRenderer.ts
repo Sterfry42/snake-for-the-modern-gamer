@@ -1,3 +1,4 @@
+import { bankFrame } from '../bank/branch.js';
 import { drawRealty } from '../realty/art.js';
 import type { Deed } from '../realty/property.js';
 import { altar } from '../cult/church.js';
@@ -1959,8 +1960,8 @@ export class SnakeRenderer {
     const {
       teller: { x, y },
       atm,
-      bounds,
     } = bank;
+    const frame = bankFrame(bank);
     const c = this.grid.cell,
       g = this.wallGraphics;
     const gold = 0xffcf70,
@@ -1968,19 +1969,27 @@ export class SnakeRenderer {
       marble = 0xe1e4cc;
     const box = (left: number, top: number, w: number, h: number, color: number) =>
       g.fillStyle(color, 1).fillRect(left * c, top * c, w * c, h * c);
-    box(x - 3, y, 7, 1, green);
-    box(x - 3, y, 7, 0.16, gold);
-    box(x - 3, y + 0.85, 7, 0.12, gold);
+    for (let i = -3; i <= 3; i++) {
+      const tile = frame.fromCounter(i, 0);
+      box(tile.x, tile.y, 1, 1, green);
+      for (const d of [0, 0.85])
+        box(
+          tile.x + (frame.sideways ? d : 0),
+          tile.y + (frame.sideways ? 0 : d),
+          frame.sideways ? 0.15 : 1,
+          frame.sideways ? 1 : 0.15,
+          gold,
+        );
+    }
     for (const side of [-1, 1])
       for (const offset of [2, 4]) {
-        const col = x + side * 5,
-          row = y + (bank.side === 'north' ? -offset : offset);
+        const { x: col, y: row } = frame.fromCounter(side * 5, offset);
         box(col + 0.15, row, 0.7, 1, marble);
         box(col + 0.6, row, 0.18, 1, 0x96aea7);
         for (const d of [0, 0.8]) box(col, row + d, 1, 0.2, gold);
       }
-    const vault = x + 3.5;
-    const back = bank.side === 'north' ? bounds.top + bounds.height - 1.8 : bounds.top;
+    const vault = frame.vault.x - 0.5,
+      back = frame.vault.y - 0.4;
     box(vault, back, 2, 1.8, 0x546563);
     g.lineStyle(c * 0.09, gold).strokeCircle((vault + 1) * c, (back + 0.9) * c, c * 0.66);
     box(vault + 0.9, back + 0.4, 0.2, 1, gold);

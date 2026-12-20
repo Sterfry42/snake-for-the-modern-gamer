@@ -1,3 +1,4 @@
+import { officePoint } from '../layers/interiorFrame.js';
 import type { LightSource, ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isSolidTile } from '../world/tiles.js';
@@ -206,8 +207,10 @@ export function roomFixtures(room: RoomSnapshot) {
     for (const p of [room.bank.atm, room.bank.teller]) add(p.x, p.y, 5, 0xc7eaff, 0.84);
   if (room.layer) {
     const { exit, templateId } = room.layer;
-    if (templateId === 'realty')
-      add(Math.floor(cols / 2) + 6, room.layer.doorSide === 'north' ? 14 : 12, 5, 0xffd974, 0.81);
+    if (templateId === 'realty') {
+      const lamp = officePoint(room, 6, 7);
+      add(lamp.x, lamp.y, 5, 0xffd974, 0.81);
+    }
     add(exit.x, exit.y, 4, 0xffdfa2, 0.68);
     if (room.layer.kind === 'townInterior') {
       const dx = room.layer.spawn.x - exit.x,
@@ -216,7 +219,7 @@ export function roomFixtures(room: RoomSnapshot) {
       for (const across of [Math.floor(count * 0.27), Math.floor(count * 0.72)]) {
         let x = dx ? (dx > 0 ? cols - 1 : 0) : across,
           y = dy ? (dy > 0 ? rows - 1 : 0) : across;
-        while (room.layout[y]?.[x] && isSolidTile(room.layout[y][x])) {
+        while ((dx || dy) && room.layout[y]?.[x] && isSolidTile(room.layout[y][x])) {
           x -= dx;
           y -= dy;
         }

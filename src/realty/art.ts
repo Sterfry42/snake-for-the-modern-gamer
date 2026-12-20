@@ -1,3 +1,4 @@
+import { officePoint } from '../layers/interiorFrame.js';
 import type Phaser from 'phaser';
 import type { RoomSnapshot } from '../world/types.js';
 import { fixtures, part, doors, finishes, type Deed } from './property.js';
@@ -255,14 +256,20 @@ export function drawRealty(
   }
   const mid = Math.floor(room.layout[0].length / 2);
   if (room.layer.templateId === 'realty') {
-    const row = (y: number) => (room.layer?.doorSide === 'north' ? 26 - y : y);
-    g.fillStyle(palette.h, 1).fillRect((mid - 3) * c, row(9) * c, 7 * c, c);
-    g.fillStyle(palette.o, 1).fillRect((mid - 3) * c, row(9) * c, 7 * c, 0.2 * c);
-    g.fillStyle(palette.c, 1).fillRect((mid + 0.16) * c, (row(9) + 0.1) * c, 0.68 * c, 0.6 * c);
+    for (let dx = -3; dx <= 3; dx++) {
+      const { x, y } = officePoint(room, dx, 4);
+      g.fillStyle(palette.h, 1).fillRect(x * c, y * c, c, c);
+      g.fillStyle(palette.o, 1).fillRect(x * c, y * c, c, 0.2 * c);
+      if (!dx) g.fillStyle(palette.c, 1).fillRect((x + 0.16) * c, (y + 0.1) * c, 0.68 * c, 0.6 * c);
+    }
+    const prop = (kind: string, dx: number, depth: number) => {
+      const p = officePoint(room, dx, depth);
+      stamp(kind, p.x, p.y, 1.4);
+    };
     for (const side of [-1, 1]) {
-      stamp('plant', mid + side * 5, row(9), 1.4);
-      stamp(side === 1 ? 'lamp' : 'shelf', mid + side * 6, row(12), 1.4);
-      stamp('sofa', mid + side * 5, row(14), 1.4);
+      prop('plant', side * 5, 4);
+      prop(side === 1 ? 'lamp' : 'shelf', side * 6, 7);
+      prop('sofa', side * 5, 9);
     }
     return;
   }
@@ -311,7 +318,7 @@ export function drawRealty(
     g.fillStyle(palette.y, 1).fillRect(door.x * c, 6.92 * c, c, c * 0.08);
     stamp('stairs', door.x, door.y);
   }
-  const { bench, mailbox } = fixtures(d, room.id, room.layer.spawn);
+  const { bench, mailbox } = fixtures(d, room.id, room.layer);
   stamp('bench', bench.x, bench.y);
   if (mailbox) {
     stamp('mailbox', mailbox.x, mailbox.y);

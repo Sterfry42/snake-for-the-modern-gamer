@@ -554,7 +554,7 @@ export class BankPanel {
       .filter((f) => f.room === room.id);
     const station = g.getAlchemyState().placedStation,
       pc = g.getComputerInRoom(room.id);
-    const { bench, mailbox } = fixtures(d, room.id, room.layer!.spawn);
+    const { bench, mailbox } = fixtures(d, room.id, room.layer!);
     const moving = this.decorating === 'bench';
     const selected = moving
       ? { name: 'workbench', icon: '🛠', id: 'bench' }

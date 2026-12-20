@@ -27,3 +27,19 @@ export function interiorFrame(bounds: Rect, side: DoorSide = 'south') {
   const door = { x: left + Math.floor(source.width / 2), y: top + source.height - 1 };
   return { source, point, door, exit: point(door), spawn: point({ ...door, y: door.y - 1 }) };
 }
+
+export function shopBounds(cols: number, rows: number) {
+  return { left: 7, top: 5, width: cols - 14, height: rows - 7 };
+}
+
+export function officePoint(
+  room: { layout: readonly string[]; layer?: { doorSide?: DoorSide } },
+  offset: number,
+  depth: number,
+) {
+  const { source, point } = interiorFrame(
+    shopBounds(room.layout[0].length, room.layout.length),
+    room.layer?.doorSide,
+  );
+  return point({ x: source.left + Math.floor(source.width / 2) + offset, y: source.top + depth });
+}

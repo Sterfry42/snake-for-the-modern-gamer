@@ -1,3 +1,4 @@
+import { officePoint } from '../layers/interiorFrame.js';
 import { actorIdForTownResident } from '../actors/actorFactory.js';
 import type { RoomSnapshot } from '../world/types.js';
 export function realtor(room: RoomSnapshot) {
@@ -10,8 +11,7 @@ export function realtor(room: RoomSnapshot) {
     id,
     role,
     name: 'Reginald Rummage',
-    x: Math.floor(room.layout[0].length / 2),
-    y: room.layer?.doorSide === 'north' ? 18 : 8,
+    ...officePoint(room, 0, 3),
   };
 }
 export function isRealtor(id?: string) {

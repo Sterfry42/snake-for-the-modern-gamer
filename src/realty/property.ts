@@ -331,20 +331,23 @@ export function deliverMail(d: Deed, day: number) {
         '. There’s a workbench inside. What you do with the space is up to you.',
     );
 }
-export function fixtures(d: Deed, room: string, spawn: Vector2Like) {
-  // The protected landing stays clear even in pre-workbench saves.
-  const bench = d.benches?.[room] ?? { x: spawn.x - 1, y: spawn.y };
-  const mailbox = room === d.layer ? { x: spawn.x + 1, y: spawn.y } : undefined;
+type Landing = Pick<import('../layers/layerTypes.js').LayerInstance, 'spawn' | 'exit'>;
+export function fixtures(d: Deed, room: string, { spawn, exit }: Landing) {
+  // Keep the path clear on either side of a landing in any orientation.
+  const beside = (offset: number) =>
+    spawn.x === exit.x ? { x: spawn.x + offset, y: spawn.y } : { x: spawn.x, y: spawn.y + offset };
+  const bench = d.benches?.[room] ?? beside(-1);
+  const mailbox = room === d.layer ? beside(1) : undefined;
   return { bench, mailbox };
 }
 export function homeTarget(
   d: Deed,
   room: string,
-  spawn: Vector2Like,
+  landing: Landing,
   head: Vector2Like,
   dir: Vector2Like,
 ) {
-  const { bench, mailbox } = fixtures(d, room, spawn);
+  const { bench, mailbox } = fixtures(d, room, landing);
   const targets = [
     { ...bench, kind: 'bench' },
     ...(mailbox ? [{ ...mailbox, kind: 'mailbox' }] : []),

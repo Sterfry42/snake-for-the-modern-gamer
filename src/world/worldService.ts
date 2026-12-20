@@ -1,4 +1,4 @@
-import { interiorFrame, doorSide } from '../layers/interiorFrame.js';
+import { interiorFrame, doorSide, shopBounds } from '../layers/interiorFrame.js';
 import { branch, furnish } from '../bank/branch.js';
 import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
@@ -2122,7 +2122,7 @@ function townInteriorBounds(
     case 'homestead':
     case 'bank':
     case 'townHall':
-      return { left: 7, top: 5, width: cols - 14, height: rows - 7 };
+      return shopBounds(cols, rows);
     case 'inn':
       return { left: 5, top: 4, width: cols - 10, height: rows - 6 };
     case 'residentialHome':
