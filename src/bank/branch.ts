@@ -1,26 +1,29 @@
+import { interiorFrame, type DoorSide } from '../layers/interiorFrame.js';
 import { vectorKey, type Rect } from '../core/math.js';
 import { createRng } from '../core/rng.js';
 import type { RoomGenerationContext } from '../world/generation/types.js';
 import { findRandomRectPlacement, fillRect, setTile } from '../world/structurePlacement.js';
 
-export function branch(bounds: Rect) {
+export function branch(actual: Rect, side: DoorSide = 'south') {
+  const { source: bounds, point } = interiorFrame(actual, side);
   const x = bounds.left + Math.floor(bounds.width / 2),
     y = bounds.top + Math.floor(bounds.height / 3);
   return {
-    bounds,
-    teller: { x, y },
-    atm: { x: bounds.left + bounds.width - 3, y: bounds.top + bounds.height - 1 },
-    guard: { x: x - 3, y: bounds.top + bounds.height - 3 },
+    bounds: actual,
+    side,
+    teller: point({ x, y }),
+    atm: point({ x: bounds.left + bounds.width - 3, y: bounds.top + bounds.height - 1 }),
+    guard: point({ x: x - 3, y: bounds.top + bounds.height - 3 }),
   };
 }
-export function branchStaff({ teller, guard }: ReturnType<typeof branch>) {
+export function branchStaff({ teller, guard, side }: ReturnType<typeof branch>) {
   return [
     {
       id: 'teller',
       name: 'Gerald the Teller',
       role: 'shopkeeper' as const,
-      x: teller.x,
-      y: teller.y - 1,
+      x: teller.x + (side === 'east' ? -1 : side === 'west' ? 1 : 0),
+      y: teller.y + (side === 'north' ? 1 : side === 'east' || side === 'west' ? 0 : -1),
     },
     { id: 'security', name: 'Penny the Guard', role: 'guard' as const, ...guard },
   ];

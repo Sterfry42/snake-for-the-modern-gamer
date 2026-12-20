@@ -46,6 +46,8 @@ function palette(kind?: string) {
       return 0xc7eaff;
     case 'potionMaker':
       return 0x73fadc;
+    case 'gym':
+      return 0x99ffed;
     case 'wizardShop':
     case 'wizardTowerSanctum':
     case 'wizardTowerServants':
@@ -92,6 +94,11 @@ export function roomFixtures(room: RoomSnapshot) {
         : room.biomeId === 'liberty-badlands'
           ? 0xffb85b
           : 0xffce81;
+  if (room.signpost?.lit)
+    add(room.signpost.x, room.signpost.y, 4, 0xffbf72, 0.73, {
+      schedule: 'street',
+      kind: 'lantern',
+    });
   const lamps = room.village?.lanterns ?? room.town?.lanterns ?? [];
   if (!room.layer)
     for (const p of lamps) add(p.x, p.y, 4.9, regional, 0.83, { schedule: 'street' });
@@ -199,15 +206,26 @@ export function roomFixtures(room: RoomSnapshot) {
     for (const p of [room.bank.atm, room.bank.teller]) add(p.x, p.y, 5, 0xc7eaff, 0.84);
   if (room.layer) {
     const { exit, templateId } = room.layer;
-    if (templateId === 'realty') add(Math.floor(cols / 2) + 6, 12, 5, 0xffd974, 0.81);
+    if (templateId === 'realty')
+      add(Math.floor(cols / 2) + 6, room.layer.doorSide === 'north' ? 14 : 12, 5, 0xffd974, 0.81);
     add(exit.x, exit.y, 4, 0xffdfa2, 0.68);
     if (room.layer.kind === 'townInterior') {
-      for (const x of [Math.floor(cols * 0.27), Math.floor(cols * 0.72)]) {
-        const y = room.layout.findIndex(
-          (row, i) => i > 0 && !isSolidTile(row[x]) && isSolidTile(room.layout[i - 1][x]),
-        );
-        if (y < 1) continue;
-        add(x, y - 1, 8, 0xffe3b0, 0.86, { schedule: 'sun', art: 'window', cone: { x: 0, y: 1 } });
+      const dx = room.layer.spawn.x - exit.x,
+        dy = room.layer.spawn.y - exit.y;
+      const count = dx ? rows : cols;
+      for (const across of [Math.floor(count * 0.27), Math.floor(count * 0.72)]) {
+        let x = dx ? (dx > 0 ? cols - 1 : 0) : across,
+          y = dy ? (dy > 0 ? rows - 1 : 0) : across;
+        while (room.layout[y]?.[x] && isSolidTile(room.layout[y][x])) {
+          x -= dx;
+          y -= dy;
+        }
+        if (!room.layout[y]?.[x] || !room.layout[y + dy]?.[x + dx]) continue;
+        add(x + dx, y + dy, 8, 0xffe3b0, 0.86, {
+          schedule: 'sun',
+          art: 'window',
+          cone: { x: -dx, y: -dy },
+        });
         if (templateId !== 'homestead')
           add(x, y, 6, palette(templateId), 0.68, {
             art: 'sconce',

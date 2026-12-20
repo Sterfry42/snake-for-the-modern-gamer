@@ -255,13 +255,14 @@ export function drawRealty(
   }
   const mid = Math.floor(room.layout[0].length / 2);
   if (room.layer.templateId === 'realty') {
-    g.fillStyle(palette.h, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, c);
-    g.fillStyle(palette.o, 1).fillRect((mid - 3) * c, 9 * c, 7 * c, 0.2 * c);
-    g.fillStyle(palette.c, 1).fillRect((mid + 0.16) * c, 9.1 * c, 0.68 * c, 0.6 * c);
+    const row = (y: number) => (room.layer?.doorSide === 'north' ? 26 - y : y);
+    g.fillStyle(palette.h, 1).fillRect((mid - 3) * c, row(9) * c, 7 * c, c);
+    g.fillStyle(palette.o, 1).fillRect((mid - 3) * c, row(9) * c, 7 * c, 0.2 * c);
+    g.fillStyle(palette.c, 1).fillRect((mid + 0.16) * c, (row(9) + 0.1) * c, 0.68 * c, 0.6 * c);
     for (const side of [-1, 1]) {
-      stamp('plant', mid + side * 5, 9, 1.4);
-      stamp(side === 1 ? 'lamp' : 'shelf', mid + side * 6, 12, 1.4);
-      stamp('sofa', mid + side * 5, 14, 1.4);
+      stamp('plant', mid + side * 5, row(9), 1.4);
+      stamp(side === 1 ? 'lamp' : 'shelf', mid + side * 6, row(12), 1.4);
+      stamp('sofa', mid + side * 5, row(14), 1.4);
     }
     return;
   }
@@ -310,7 +311,7 @@ export function drawRealty(
     g.fillStyle(palette.y, 1).fillRect(door.x * c, 6.92 * c, c, c * 0.08);
     stamp('stairs', door.x, door.y);
   }
-  const { bench, mailbox } = fixtures(d, room.id, room.layer.exit);
+  const { bench, mailbox } = fixtures(d, room.id, room.layer.spawn);
   stamp('bench', bench.x, bench.y);
   if (mailbox) {
     stamp('mailbox', mailbox.x, mailbox.y);

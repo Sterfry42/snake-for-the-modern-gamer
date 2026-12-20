@@ -1,3 +1,4 @@
+import { interiorFrame, doorSide } from '../layers/interiorFrame.js';
 import { branch, furnish } from '../bank/branch.js';
 import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
@@ -894,8 +895,11 @@ export class WorldService {
         room?.layer?.exit ??
         (instance.kind === 'ruinInterior'
           ? wizardTowerFloorDoorTiles(this.grid).exit
-          : townInteriorDoorTiles(instance.templateId, this.grid).exit);
-      const spawn = { x: exit.x, y: exit.y - 1 };
+          : townInteriorDoorTiles(instance.templateId, this.grid, instance.doorSide).exit);
+      const spawn =
+        instance.kind === 'townInterior' && instance.doorSide
+          ? townInteriorDoorTiles(instance.templateId, this.grid, instance.doorSide).spawn
+          : { x: exit.x, y: exit.y - 1 };
       const state = instance.state === 'locked' ? 'locked' : 'available';
       const restored = cloneLayerInstance({ ...instance, exit, spawn, state });
       this.layerInstances.set(instance.id, restored);
@@ -982,9 +986,10 @@ export class WorldService {
     const { spawn, exit } =
       entrance.kind === 'ruinInterior'
         ? wizardTowerFloorDoorTiles(this.grid)
-        : townInteriorDoorTiles(entrance.templateId, this.grid);
+        : townInteriorDoorTiles(entrance.templateId, this.grid, doorSide(entrance));
     return {
       id: entrance.layerId,
+      doorSide: doorSide(entrance),
       kind: entrance.kind,
       parentRoomId: entrance.parentRoomId,
       entranceId: entrance.id,
@@ -1051,17 +1056,22 @@ export class WorldService {
           districtKind,
         )
       : undefined;
-    const centerX = Math.floor(this.grid.cols / 2);
-    const centerY = Math.floor(this.grid.rows / 2);
     const palette = townInteriorPalette(
       instance.templateId,
       instance.templateId === 'homestead'
         ? instance.displayName
         : (building?.interiorTitle ?? instance.displayName),
     );
-    const bounds = townInteriorBounds(instance.templateId, this.grid.cols, this.grid.rows);
+    const actual = townInteriorBounds(instance.templateId, this.grid.cols, this.grid.rows);
+    const { point, door, source: bounds } = interiorFrame(actual, instance.doorSide);
+    const centerX = door.x,
+      centerY =
+        instance.doorSide === 'west' || instance.doorSide === 'east'
+          ? bounds.top + Math.floor(bounds.height / 2)
+          : Math.floor(this.grid.rows / 2);
     const rows = Array.from({ length: this.grid.rows }, () => '#'.repeat(this.grid.cols));
-    const setTile = (x: number, y: number, tile: string): void => {
+    const setTile = (cx: number, cy: number, tile: string): void => {
+      const { x, y } = point({ x: cx, y: cy });
       const row = rows[y];
       if (!row || x < 0 || x >= row.length) return;
       rows[y] = row.substring(0, x) + tile + row.substring(x + 1);
@@ -1082,7 +1092,7 @@ export class WorldService {
       setTile(bounds.left, y, '#');
       setTile(bounds.left + bounds.width - 1, y, '#');
     }
-    const { exit } = instance;
+    const exit = door;
     setTile(exit.x, exit.y, LAYER_EXIT_TILE);
     setTile(exit.x - 1, exit.y, 'W');
     setTile(exit.x + 1, exit.y, 'W');
@@ -1105,8 +1115,7 @@ export class WorldService {
           y: bounds.top + Math.floor(bounds.height / 2),
         };
         setTile(position.x, position.y, 'G');
-        const x = Math.max(2, Math.min(this.grid.cols - 3, position.x));
-        const y = Math.max(2, Math.min(this.grid.rows - 3, position.y));
+        const { x, y } = point(position);
         residentPresences.push({
           residentId: resident.id,
           roomId: instance.id,
@@ -1127,7 +1136,7 @@ export class WorldService {
     return {
       id: instance.id,
       layout: rows,
-      bank: instance.templateId === 'bank' ? branch(bounds) : undefined,
+      bank: instance.templateId === 'bank' ? branch(actual, instance.doorSide) : undefined,
       portals: [],
       layer: cloneLayerInstance(instance),
       biomeId: town?.biomeId ?? 'verdigris-basin',
@@ -1889,6 +1898,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'mapper':
     case 'realty':
     case 'bank':
+    case 'gym':
     case 'wizardShop':
       return 'marketStreet';
     case 'townHall':
@@ -1924,6 +1934,7 @@ function townInteriorResidentsForBuilding(
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'gym':
     case 'wizardShop':
     case 'inn':
       return owner ? [owner] : [];
@@ -2020,6 +2031,13 @@ function townInteriorPalette(
         wallColor: 0x5f6d42,
         wallOutlineColor: 0xd7e09b,
       };
+    case 'gym':
+      return {
+        title: titleOverride ?? 'Gym',
+        backgroundColor: 0x18222c,
+        wallColor: 0x274452,
+        wallOutlineColor: 0x80e4cf,
+      };
     case 'wizardShop':
       return {
         title: titleOverride ?? 'Wizard Shop',
@@ -2073,11 +2091,12 @@ function townInteriorPalette(
   }
 }
 
-function townInteriorDoorTiles(templateId: LayerTemplateId, grid: GridConfig) {
-  const { left, top, width, height } = townInteriorBounds(templateId, grid.cols, grid.rows);
-  const x = Math.min(left + width - 3, Math.max(left + 2, Math.floor(grid.cols / 2)));
-  const y = top + height - 1;
-  return { spawn: { x, y: y - 1 }, exit: { x, y } };
+function townInteriorDoorTiles(
+  templateId: LayerTemplateId,
+  grid: GridConfig,
+  side?: LayerInstance['doorSide'],
+) {
+  return interiorFrame(townInteriorBounds(templateId, grid.cols, grid.rows), side);
 }
 
 function townInteriorBounds(
@@ -2097,6 +2116,7 @@ function townInteriorBounds(
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'gym':
     case 'wizardShop':
     case 'realty':
     case 'homestead':
@@ -2167,6 +2187,13 @@ function stampTownInteriorTemplate(
       setTile(centerX - 4, centerY, 'S');
       setTile(centerX + 4, centerY, 'S');
       setTile(centerX, bottom - 4, 'P');
+      break;
+    case 'gym':
+      for (const x of [left + 3, right - 3]) {
+        for (const y of [top + 3, top + 6, bottom - 4]) setTile(x, y, 'M');
+        setTile(x, top + 1, 'L');
+      }
+      fillTile(centerX - 2, top + 2, 5, 1, 'A');
       break;
     case 'wizardShop':
       fillTile(left + 2, top + 3, bounds.width - 4, 1, 'A');
@@ -2256,6 +2283,7 @@ function townInteriorResidentPositions(
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'gym':
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];

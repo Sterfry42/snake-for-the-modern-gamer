@@ -117,6 +117,7 @@ export interface MosaicCoastMetadata {
 }
 
 export interface RoomSnapshot {
+  signpost?: import('./wayfinding.js').Signpost;
   id: string;
   layout: string[];
   archetypeId?: string;

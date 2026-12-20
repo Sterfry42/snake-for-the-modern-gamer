@@ -1,3 +1,4 @@
+import { placeSign } from './wayfinding.js';
 import { placeBank } from '../bank/branch.js';
 import type { GridConfig, WorldConfig } from '../config/gameConfig.js';
 import { createRng, type RandomGenerator } from '../core/rng.js';
@@ -355,6 +356,8 @@ export class RoomGenerator implements RoomGenerationOperations {
       return projectRuinedTown(room, membership, context.grid, externalSides, gateSides);
     }
     attachWizardTowerEntrance(room);
+    const sign = placeSign(room, this.worldGenerationIdentity, this.structureResolver);
+    if (sign) room.signpost = sign;
     return room;
   }
 

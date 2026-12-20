@@ -331,20 +331,20 @@ export function deliverMail(d: Deed, day: number) {
         '. There’s a workbench inside. What you do with the space is up to you.',
     );
 }
-export function fixtures(d: Deed, room: string, exit: Vector2Like) {
+export function fixtures(d: Deed, room: string, spawn: Vector2Like) {
   // The protected landing stays clear even in pre-workbench saves.
-  const bench = d.benches?.[room] ?? { x: exit.x - 1, y: exit.y - 1 };
-  const mailbox = room === d.layer ? { x: exit.x + 1, y: exit.y - 1 } : undefined;
+  const bench = d.benches?.[room] ?? { x: spawn.x - 1, y: spawn.y };
+  const mailbox = room === d.layer ? { x: spawn.x + 1, y: spawn.y } : undefined;
   return { bench, mailbox };
 }
 export function homeTarget(
   d: Deed,
   room: string,
-  exit: Vector2Like,
+  spawn: Vector2Like,
   head: Vector2Like,
   dir: Vector2Like,
 ) {
-  const { bench, mailbox } = fixtures(d, room, exit);
+  const { bench, mailbox } = fixtures(d, room, spawn);
   const targets = [
     { ...bench, kind: 'bench' },
     ...(mailbox ? [{ ...mailbox, kind: 'mailbox' }] : []),

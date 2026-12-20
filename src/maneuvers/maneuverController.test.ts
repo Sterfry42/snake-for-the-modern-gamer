@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   MANEUVER_DEFINITIONS,
-  MANEUVER_PRICE_SCORE,
   MANEUVER_SHARED_COOLDOWN_STEPS,
   getManeuverTrainerAssignment,
   validateManeuverCatalog,
@@ -9,7 +8,7 @@ import {
 import { ManeuverController, normalizeManeuverState } from './maneuverController.js';
 
 describe('maneuver catalog', () => {
-  it('defines the four launch maneuvers with shared price and cooldown', () => {
+  it('defines the four launch maneuvers with individual prices and cooldown', () => {
     validateManeuverCatalog();
 
     expect(MANEUVER_DEFINITIONS.map((definition) => definition.id)).toEqual([
@@ -18,9 +17,7 @@ describe('maneuver catalog', () => {
       'sidewinder',
       'rewind',
     ]);
-    expect(
-      MANEUVER_DEFINITIONS.every((definition) => definition.priceScore === MANEUVER_PRICE_SCORE),
-    ).toBe(true);
+    expect(MANEUVER_DEFINITIONS.map((d) => d.priceScore)).toEqual([500, 800, 600, 900]);
     expect(
       MANEUVER_DEFINITIONS.every(
         (definition) => definition.cooldownSteps === MANEUVER_SHARED_COOLDOWN_STEPS,

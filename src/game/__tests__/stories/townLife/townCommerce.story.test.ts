@@ -15,6 +15,30 @@ import { isSolidTile } from '../../../../world/tiles.js';
 import type { RoomSnapshot } from '../../../../world/types.js';
 
 describe('Town life commerce hardening stories', () => {
+  it('preserves heading at a gym and charges the first trainer’s price once', async () => {
+    const scenario = createHeadlessScenario({ seed: 'rep-tile' });
+    scenario.setDayPhase('day');
+    const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'gym' });
+    const { game } = scenario;
+    expect(game.getManeuverOfferForCurrentTown()).toBeNull();
+    moveSnakeIntoDoor(scenario, room, entrance);
+    expect(scenario.currentRoom().layer?.templateId).toBe('gym');
+    expect(game.getDirection().y).toBe(entrance.y - entrance.returnPosition.y);
+    await scenario.advanceActorTicks(3);
+    currentRoomActorWithRole(scenario, 'physicalTrainer');
+    expect(game.getManeuverOfferForCurrentTown()?.id).toBe('dash');
+    game.setScore(499);
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(false);
+    game.setScore(500);
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(true);
+    expect(game.getScore()).toBe(0);
+    expect(game.getManeuverState().equippedId).toBe('dash');
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(true);
+    expect(game.getScore()).toBe(0);
+    exitCurrentLayerThroughDoor(scenario);
+    expect(game.getCurrentRoom().id).toBe(room.id);
+    expect(game.getDirection().y).toBe(entrance.returnPosition.y - entrance.y);
+  });
   it('sells one Life Tonic per stocked merchant and rejects repeat purchases without charging', async () => {
     const scenario = createHeadlessScenario({ seed: 'tonic-0' });
     scenario.setDayPhase('day');

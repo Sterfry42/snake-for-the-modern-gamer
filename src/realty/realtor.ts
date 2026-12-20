@@ -11,7 +11,7 @@ export function realtor(room: RoomSnapshot) {
     role,
     name: 'Reginald Rummage',
     x: Math.floor(room.layout[0].length / 2),
-    y: 8,
+    y: room.layer?.doorSide === 'north' ? 18 : 8,
   };
 }
 export function isRealtor(id?: string) {

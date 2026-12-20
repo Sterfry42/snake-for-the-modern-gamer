@@ -18,7 +18,7 @@ function office(g: SnakeGame) {
   expect(g.propertyAction('sign').ok).toBe(false);
   g.placeSnakeBodyAtLocal(
     g.getCurrentRoom().id,
-    { x: Math.floor(g.getCurrentRoom().layout[0].length / 2), y: 10 },
+    { x: Math.floor(g.getCurrentRoom().layout[0].length / 2), y: 16 },
     { x: 0, y: -1 },
   );
   expect(g.propertyAction('sign').ok).toBe(true);
@@ -153,7 +153,7 @@ it('keeps the deed private and prevents a second buyer from taking the same hous
       expect(game.enterNearbyTownBuildingDoor().ok).toBe(true);
       game.placeSnakeBodyAtLocal(
         game.getCurrentRoom().id,
-        { x: Math.floor(game.getCurrentRoom().layout[0].length / 2), y: 10 },
+        { x: Math.floor(game.getCurrentRoom().layout[0].length / 2), y: 16 },
         { x: 0, y: -1 },
       );
     });
@@ -271,7 +271,7 @@ it('anchors shop to the live agent and separates mail, furnishings and room edit
   const agent = g
     .getPresentRelationshipProfilesForRoom()
     .find((p) => p.displayName === 'Reginald Rummage')!;
-  expect(agent).toMatchObject({ stationary: true, y: 8 });
+  expect(agent).toMatchObject({ stationary: true, y: 18 });
   expect(g.getActorShopView(agent.actorId)).toMatchObject({ open: true, offers: [] });
   const actor = g.getActorSystem().getActor(agent.actorId)!;
   g.setScore(500);

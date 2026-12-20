@@ -398,6 +398,32 @@ export function planModularTown(
       doorLabel: 'Enter Rummage & Co.',
     });
   }
+  const coach = town.residents.find((r) => r.role === 'physicalTrainer');
+  const gymRoll = createRng(town.id + ':gym:v1');
+  if (coach && gymRoll() < 0.6) {
+    const name = [
+      'The Rep Tile',
+      'No Legs, No Excuses',
+      'Planet Hissness',
+      'The Swole Serpent',
+      'Core Strength',
+      'Anytime Slitherness',
+    ][Math.floor(gymRoll() * 6)]!;
+    takeLot({
+      ...jail,
+      id: town.id + ':building:gym',
+      district: 'marketStreet',
+      kind: 'gym',
+      templateId: 'gym',
+      displayName: name,
+      shortLabel: 'Gym',
+      interiorTitle: name,
+      doorLabel: 'Enter ' + name,
+      doorKind: 'shopDoorClosed',
+      ownerResidentId: coach.id,
+      ownerResidentRole: coach.role,
+    });
+  }
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

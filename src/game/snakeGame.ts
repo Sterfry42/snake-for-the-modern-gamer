@@ -206,7 +206,6 @@ import {
   type ModernSynergyState,
 } from '../systems/modernSynergy.js';
 import {
-  MANEUVER_PRICE_SCORE,
   getManeuverDefinition,
   getManeuverTrainerAssignment,
   validateManeuverCatalog,
@@ -5244,7 +5243,12 @@ export class SnakeGame implements QuestRuntime {
     const instance = this.world.ensureLayerInstance(entrance);
     const layerRoom = this.world.getRoom(instance.id);
     const { spawn, exit } = layerRoom.layer ?? instance;
-    const arrival = this.resolvePlayerTraversalArrival(layerRoom, spawn, { x: 0, y: -1 }, exit);
+    const arrival = this.resolvePlayerTraversalArrival(
+      layerRoom,
+      spawn,
+      { x: spawn.x - exit.x, y: spawn.y - exit.y },
+      exit,
+    );
     if (!arrival) {
       const message = 'The entrance is blocked. Wait for a clear path.';
       this.recordLayerTraversal('enter', source, 'rejected', instance.id, entrance.id, 'crowded');
@@ -5260,6 +5264,10 @@ export class SnakeGame implements QuestRuntime {
     )
       this.applyCurrentTownCrime('theft', true, 1);
     this.snake.teleportTo(instance.id, position, direction);
+    if (instance.templateId === 'gym' && instance.townId) {
+      this.maneuvers.ensureTrainerDiscovered(`town:${instance.townId}:physical-trainer`);
+      this.persistManeuverState();
+    }
     this.visitedRooms.add(instance.id);
     const runtime: LayerRuntimeState = {
       layerId: instance.id,
@@ -5322,7 +5330,9 @@ export class SnakeGame implements QuestRuntime {
     const arrival = this.resolvePlayerTraversalArrival(
       parent,
       runtime.returnPosition,
-      { x: 0, y: 1 },
+      door && (runtime.returnPosition.x !== door.x || runtime.returnPosition.y !== door.y)
+        ? { x: runtime.returnPosition.x - door.x, y: runtime.returnPosition.y - door.y }
+        : { x: 0, y: 1 },
       door,
       true,
     );
@@ -9145,7 +9155,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private applyTownRuntimeState(town: TownStructure): TownStructure {
-    const baseTown = this.getPersonalLawBase(this.ensurePhysicalTrainerInTown(town));
+    const baseTown = this.getPersonalLawBase(town);
     const next = this.createTownRuntimeStore().applyToTown(baseTown);
     // Without a runtime record applyToTown returns the original room town.
     // Do not assign gates to it: the room is revision-tracked and a selector
@@ -9192,64 +9202,6 @@ export class SnakeGame implements QuestRuntime {
     return this.createTownRuntimeStore().update(town.id, (state) => ({ ...state, civic }));
   }
 
-  private ensurePhysicalTrainerInTown(town: TownStructure): TownStructure {
-    if (
-      !(town.townTags ?? []).includes('human') ||
-      town.residents.some((resident) => resident.role === 'physicalTrainer')
-    ) {
-      return town;
-    }
-
-    const next = cloneTown(town);
-    const roomId = this.getPhysicalTrainerRoomId(next);
-    const x = Math.max(
-      2,
-      Math.min(this.config.grid.cols - 3, Math.floor(this.config.grid.cols / 2)),
-    );
-    const y = Math.max(
-      2,
-      Math.min(this.config.grid.rows - 3, Math.floor(this.config.grid.rows / 2)),
-    );
-    const name = 'Coach Marco';
-    const id = `${next.id}:physical-trainer`;
-    const profile = createHumanoidIdentity(name);
-    const resident: TownStructure['residents'][number] = {
-      ...profile,
-      id,
-      name,
-      actorId: `town:${next.id}:physicalTrainer:${id}`,
-      x,
-      y,
-      role: 'physicalTrainer',
-      homeRoomId: roomId,
-      workRoomId: roomId,
-      townId: next.id,
-      factionId: next.factionId,
-    };
-
-    next.residents = [...next.residents, resident];
-    next.residentPresences = [
-      ...(next.residentPresences ?? []),
-      {
-        residentId: id,
-        roomId,
-        x,
-        y,
-        source: 'district',
-        role: 'physicalTrainer',
-      },
-    ];
-    return next;
-  }
-
-  private getPhysicalTrainerRoomId(town: TownStructure): string {
-    const preferredDistricts = new Set(['residentialStreet', 'residential']);
-    const preferred = Object.entries(town.districtByRoomId).find(([, district]) =>
-      preferredDistricts.has(district),
-    );
-    return preferred?.[0] ?? town.entranceRoomId;
-  }
-
   private saveTownRuntimeState(town: TownStructure): void {
     const previous = this.getTownRuntimeState(town);
     this.createTownRuntimeStore().update(town.id, (runtime) => ({
@@ -9284,12 +9236,12 @@ export class SnakeGame implements QuestRuntime {
 
   private findBaseTownById(townId: string): TownStructure | undefined {
     const current = this.world.peekCachedRoom(this.snake.currentRoomId)?.town;
-    if (current?.id === townId) return this.ensurePhysicalTrainerInTown(current);
+    if (current?.id === townId) return current;
     const indexed = this.world.getTownById(townId);
-    if (indexed) return this.ensurePhysicalTrainerInTown(indexed);
+    if (indexed) return indexed;
     for (const room of this.world.snapshot().values()) {
       if (room.town?.id === townId) {
-        return this.ensurePhysicalTrainerInTown(room.town);
+        return room.town;
       }
     }
     return undefined;
@@ -20368,13 +20320,25 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getManeuverOfferForCurrentTown(): { id: ManeuverId; trainerId: string } | null {
-    const town = this.getCurrentRoom().town;
-    if (!town) {
+    const room = this.getCurrentRoom();
+    const town = room.town;
+    if (
+      !town ||
+      room.layer?.templateId !== 'gym' ||
+      !this.actors
+        .getActorsInRoom(room.id)
+        .some(
+          (a) =>
+            a.role === 'physicalTrainer' &&
+            this.canInteractWithActor(a.id) &&
+            this.getActorShopView(a.id)?.open,
+        )
+    )
       return null;
-    }
     const trainerId = `town:${town.id}:physical-trainer`;
-    const discoveryIndex = this.maneuvers.ensureTrainerDiscovered(trainerId);
-    this.persistManeuverState();
+    const trainers = this.maneuvers.getState().discoveredTrainerIds;
+    const index = trainers.indexOf(trainerId);
+    const discoveryIndex = index < 0 ? trainers.length : index;
     return {
       id: getManeuverTrainerAssignment(town.id, discoveryIndex),
       trainerId,
@@ -20391,7 +20355,7 @@ export class SnakeGame implements QuestRuntime {
     if (!offer) {
       return {
         ok: false,
-        message: 'Physical Trainers teach only in human towns.',
+        message: 'Speak to the personal trainer inside a gym.',
         color: '#ff6b6b',
       };
     }
@@ -20419,16 +20383,16 @@ export class SnakeGame implements QuestRuntime {
         color: '#9ad1ff',
       };
     }
-    if (this.getScore() < MANEUVER_PRICE_SCORE) {
+    if (this.getScore() < definition.priceScore) {
       return {
         ok: false,
         id: offer.id,
-        message: `${definition.name} training costs ${MANEUVER_PRICE_SCORE} score.`,
+        message: `${definition.name} training costs ${definition.priceScore} score.`,
         color: '#ff6b6b',
       };
     }
-    this.addScore(-MANEUVER_PRICE_SCORE);
-    this.maneuvers.markTrainerDiscovered(offer.trainerId);
+    this.addScore(-definition.priceScore);
+    this.maneuvers.ensureTrainerDiscovered(offer.trainerId);
     const learned = this.maneuvers.learn(offer.id);
     if (!learned.autoEquipped && equipAfterPurchase) {
       this.maneuvers.equip(offer.id);
@@ -20444,7 +20408,7 @@ export class SnakeGame implements QuestRuntime {
         itemId: offer.id,
         itemName: definition.name,
         trainerId: offer.trainerId,
-        costScore: MANEUVER_PRICE_SCORE,
+        costScore: definition.priceScore,
         equipped: learned.autoEquipped || equipAfterPurchase,
         autoEquipped: learned.autoEquipped,
       },
@@ -20646,7 +20610,7 @@ export class SnakeGame implements QuestRuntime {
       !this.isCurrentRoomRaidActive();
     const target =
       inside && room.layer
-        ? homeTarget(d, room.id, room.layer.exit, head, this.getDirection())
+        ? homeTarget(d, room.id, room.layer.spawn, head, this.getDirection())
         : undefined;
     const sign =
       !room.layer &&
@@ -30913,7 +30877,7 @@ export class SnakeGame implements QuestRuntime {
     const d = this.getDeed(),
       here = d && part(room.id, d);
     if (!d || !here || !room.layer) return [];
-    const { bench, mailbox } = fixtures(d, room.id, room.layer.exit);
+    const { bench, mailbox } = fixtures(d, room.id, room.layer.spawn);
     return [
       bench,
       ...(mailbox ? [mailbox] : []),

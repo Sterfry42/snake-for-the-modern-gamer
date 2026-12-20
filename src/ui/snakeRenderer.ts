@@ -141,6 +141,11 @@ const TOWN_SIGN_STYLES: Partial<
     ink: 0x855e31,
     icon: ['XX.XX.X', 'XXXXXXX', 'X.X.X.X', 'X.XXX.X', 'X.X.X.X', 'XXXXXXX', 'X.XX.XX'],
   },
+  gym: {
+    palette: [0x244254, 0x91e7da],
+    ink: 0x214858,
+    icon: ['.......', '.X...X.', 'XX...XX', 'XXXXXXX', 'XX...XX', '.X...X.', '.......'],
+  },
   wizardShop: {
     palette: [0x4c628b, 0xb3bdd2],
     ink: 0x5e478b,
@@ -1437,6 +1442,47 @@ export class SnakeRenderer {
         this.drawManualMovementBoundary(room);
         this.drawRoomWalls(room);
         this.drawTownBuildingSigns(room);
+        if (room.signpost) {
+          const { x, y, lit } = room.signpost,
+            c = this.grid.cell;
+          const rect = (a: number, b: number, w: number, h: number, color: number) =>
+            wallCommands
+              .fillStyle(color, 1)
+              .fillRect((x + a / 12) * c, (y + b / 12) * c, (c * w) / 12, (c * h) / 12);
+          rect(4, 1, 3, 11, 0x392a27);
+          rect(5, 1, 1, 10, 0xac7342);
+          for (const [row, side] of [
+            [2, 1],
+            [6, 0],
+          ]) {
+            rect(1 + side, row, 9, 3, 0x633b25);
+            rect(1 + side, row, 9, 2, 0xd69c56);
+            rect(side ? 11 : 0, row + 1, 1, 1, 0xffcf81);
+            rect(5, row + 1, 1, 1, 0x4a3122);
+          }
+          if (lit) {
+            rect(4, -1, 4, 3, 0x50372e);
+            rect(5, 0, 2, 2, 0xffe5a4);
+          }
+        }
+        if (room.layer?.templateId === 'gym') {
+          const c = this.grid.cell;
+          room.layout.forEach((row, y) => {
+            for (let x = 0; x < row.length; x++)
+              if (row[x] === 'M') {
+                const rect = (dx: number, dy: number, w: number, h: number, color: number) =>
+                  wallCommands
+                    .fillStyle(color, 1)
+                    .fillRect((x + dx / 12) * c, (y + dy / 12) * c, (w * c) / 12, (h * c) / 12);
+                rect(0, 0, 12, 12, 0x243141);
+                rect(0, 5, 12, 2, 0xb9cdd5);
+                for (const side of [1, 9]) {
+                  rect(side, 2, 2, 8, 0x0f1827);
+                  rect(side, 2, 1, 7, 0x65c8bd);
+                }
+              }
+          });
+        }
         if (room.town || room.village || roomRoads(room).length) {
           const c = this.grid.cell,
             u = Math.max(1, Math.round(c / 12));
@@ -1928,16 +1974,17 @@ export class SnakeRenderer {
     for (const side of [-1, 1])
       for (const offset of [2, 4]) {
         const col = x + side * 5,
-          row = y + offset;
+          row = y + (bank.side === 'north' ? -offset : offset);
         box(col + 0.15, row, 0.7, 1, marble);
         box(col + 0.6, row, 0.18, 1, 0x96aea7);
         for (const d of [0, 0.8]) box(col, row + d, 1, 0.2, gold);
       }
     const vault = x + 3.5;
-    box(vault, bounds.top, 2, 1.8, 0x546563);
-    g.lineStyle(c * 0.09, gold).strokeCircle((vault + 1) * c, (bounds.top + 0.9) * c, c * 0.66);
-    box(vault + 0.9, bounds.top + 0.4, 0.2, 1, gold);
-    box(vault + 0.5, bounds.top + 0.8, 1, 0.2, gold);
+    const back = bank.side === 'north' ? bounds.top + bounds.height - 1.8 : bounds.top;
+    box(vault, back, 2, 1.8, 0x546563);
+    g.lineStyle(c * 0.09, gold).strokeCircle((vault + 1) * c, (back + 0.9) * c, c * 0.66);
+    box(vault + 0.9, back + 0.4, 0.2, 1, gold);
+    box(vault + 0.5, back + 0.8, 1, 0.2, gold);
     const label = (text: string, cx: number, top: number) => {
       const size = 0.105;
       box(cx - text.length * 3 * size - 0.15, top, text.length * 6 * size + 0.3, 1, green);

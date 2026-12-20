@@ -1,3 +1,4 @@
+import { readSign, type Destination } from '../world/wayfinding.js';
 import { vehicleLights } from '../ui/worldLights.js';
 import { realtorTexture } from '../realty/art.js';
 import { isRealtor } from '../realty/realtor.js';
@@ -2966,7 +2967,11 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
 
-      if (!this.paused && isKeyboardEventForAction(event, 'maneuver.activate')) {
+      if (
+        !this.paused &&
+        isKeyboardEventForAction(event, 'maneuver.activate') &&
+        this.getManeuverState().equippedId
+      ) {
         this.emitInputActionDebug('maneuver.activate', 'keyboard', event.code);
         if (this.getManeuverState().equippedId === 'sidewinder') {
           this.sidewinderPrimed = true;
@@ -4212,6 +4217,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private tryActivateManeuver(relativeDirection?: { x: number; y: number }): boolean {
+    const state = this.snakeGame.getManeuverState();
+    if (!state.equippedId || !state.learnedIds.includes(state.equippedId)) return false;
     if (this.drivingCar || this.paused || this.titleVisible || this.deathCutscene) return false;
     if (this.sceneClient) {
       void this.submitRemote({
@@ -4231,17 +4238,13 @@ export default class SnakeScene extends Phaser.Scene {
       this.playManeuverJuice(result.id);
     } else {
       this.playManeuverRejectedJuice();
-      if (this.shouldShowManeuverPopup(result.reason)) {
+      if (result.reason === 'form') {
         this.showQuestHintPopup(result.message, '#ff9f1c');
       }
     }
     this.skillTree.getOverlay().refresh();
     this.isDirty = true;
     return result.ok;
-  }
-
-  private shouldShowManeuverPopup(reason: unknown): boolean {
-    return reason === 'no-maneuver' || reason === 'not-learned' || reason === 'form';
   }
 
   private playManeuverJuice(id: ManeuverId): void {
@@ -4336,6 +4339,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractTownQuestBoard()) return;
     if (await this.tryInteractTownBuildingDoor()) return;
     if (await this.tryInteractTownGuildGrate()) return;
+    if (this.tryReadSign()) return;
     if (this.tryInteractLibertyStructure()) return;
     if (this.tryInteractMolemanDigSite()) return;
     // A merchant is an NPC first: their actor menu owns Talk, Pick Pocket, and Shop.
@@ -11671,7 +11675,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   getQuestMapMarkers() {
-    return this.snakeGame.getQuestMapMarkers();
+    const markers = this.snakeGame.getQuestMapMarkers();
+    const pin = this.getFlag<Destination>('ui.signpostPin');
+    return pin
+      ? [...markers, { ...pin, questId: 'signpost', kind: 'target' as const, color: 0xffc279 }]
+      : markers;
   }
 
   getQuestObjectiveSummaries(questId: string): QuestObjectiveSummary[] {
@@ -17648,6 +17656,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.isInHouse() && this.arcadeSnakeSaveData.hasHomeCabinet && this.isNearTile('Z')) {
       return { text: `Play home arcade (${interact})` };
     }
+    if (room.signpost && this.distanceFromHeadToLocal(room.signpost) <= 1)
+      return { text: `Read signpost (${interact})` };
     const libertyHint = this.getLibertyStructureHint(room);
     if (libertyHint) {
       return { text: libertyHint };
@@ -19176,7 +19186,7 @@ export default class SnakeScene extends Phaser.Scene {
     });
   }
 
-  private showManeuverTrainerShop(trainerName: string): void {
+  private showManeuverTrainerShop(trainerName: string, feedback = ''): void {
     const offer = this.snakeGame.getManeuverOfferForCurrentTown();
     if (!offer) {
       this.closeVillageShop();
@@ -19218,46 +19228,96 @@ export default class SnakeScene extends Phaser.Scene {
         description: `${baseDescription} First maneuver auto-equips.`,
       });
     }
+    options.push({
+      id: 'lesson',
+      title: 'Free walkthrough',
+      description: 'Ask the trainer when to use ' + definition.name + '.',
+    });
     options.push({ id: 'leave', title: 'Leave', description: 'Step away from the training mat.' });
-    this.villageShopPopup.show(`${trainerName}'s Maneuver Training`, options, async (id) => {
-      if (id === 'leave') {
-        this.closeVillageShop();
-        return;
-      }
-      const result = await this.gameConnection.send(
-        id === 'equip'
-          ? {
-              type: 'maneuverAction',
-              action: 'equip',
-              id: offer.id,
-              playerId: this.snakeGame.getLocalPlayerId(),
-            }
-          : {
-              type: 'worldInteraction',
-              action: id === 'buy-equip' ? 'trainer-equip' : 'trainer-learn',
-              playerId: this.snakeGame.getLocalPlayerId(),
+    this.villageShopPopup.show(
+      feedback || `${trainerName}'s Maneuver Training`,
+      options,
+      async (id) => {
+        if (id === 'leave') {
+          this.closeVillageShop();
+          return;
+        }
+        if (id === 'lesson') {
+          const examples = {
+            dash: [
+              'See that apple seven tiles ahead? Line up a clear lane.',
+              'Press ' +
+                control +
+                ' once. You burst straight ahead. A wall in the lane blocks the dash.',
+            ],
+            ghost: [
+              'Boxed in? Activate just before you need protection.',
+              'Watch the Ghost counter. Get back onto a safe tile before your eight steps run out.',
+            ],
+            rewind: [
+              'Imagine taking a hit right after turning into an alley.',
+              'Press ' +
+                control +
+                ' to restore your position, heading and hearts from ten tiles ago. You need that much history first.',
+            ],
+            sidewinder: [
+              'Face north. Picture an opening three tiles to your right.',
+              'Hold ' +
+                control +
+                ' and steer right. You shift three tiles east and keep facing north.',
+            ],
+          };
+          this.showQuestDialogue(
+            trainerName,
+            examples[offer.id],
+            {
+              onClose: () => {
+                this.closeQuestPopup();
+                this.showManeuverTrainerShop(trainerName);
+              },
             },
-      );
-      if (result.ok && id !== 'equip') {
-        const nextState = this.snakeGame.getManeuverState();
-        this.recordAchievementEvent({
-          type: 'maneuver:learned',
-          maneuverId: offer.id,
-          learnedCount: nextState.learnedIds.length,
-          totalCount: MANEUVER_IDS.length,
-        });
-        if (nextState.learnedIds.length >= MANEUVER_IDS.length) {
+            { closeLabel: 'Back', nextLabel: 'Next' },
+          );
+          return;
+        }
+        const result = await this.gameConnection.send(
+          id === 'equip'
+            ? {
+                type: 'maneuverAction',
+                action: 'equip',
+                id: offer.id,
+                playerId: this.snakeGame.getLocalPlayerId(),
+              }
+            : {
+                type: 'worldInteraction',
+                action: id === 'buy-equip' ? 'trainer-equip' : 'trainer-learn',
+                playerId: this.snakeGame.getLocalPlayerId(),
+              },
+        );
+        if (result.ok && id !== 'equip') {
+          const nextState = this.snakeGame.getManeuverState();
           this.recordAchievementEvent({
-            type: 'maneuver:allLearned',
+            type: 'maneuver:learned',
+            maneuverId: offer.id,
             learnedCount: nextState.learnedIds.length,
             totalCount: MANEUVER_IDS.length,
           });
+          if (nextState.learnedIds.length >= MANEUVER_IDS.length) {
+            this.recordAchievementEvent({
+              type: 'maneuver:allLearned',
+              learnedCount: nextState.learnedIds.length,
+              totalCount: MANEUVER_IDS.length,
+            });
+          }
         }
-      }
-      this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
-      this.skillTree.getOverlay().refresh();
-      this.showManeuverTrainerShop(trainerName);
-    });
+        if (result.ok) this.showQuestHintPopup(result.message ?? 'Trained.', result.color);
+        this.skillTree.getOverlay().refresh();
+        this.showManeuverTrainerShop(
+          trainerName,
+          result.ok ? '' : (result.message ?? 'Unavailable.'),
+        );
+      },
+    );
   }
 
   private villageTrimServiceKey(): string {
@@ -24690,6 +24750,48 @@ export default class SnakeScene extends Phaser.Scene {
     return town
       ? this.townGossipLine(town)
       : `${displayName} says this place has not organized itself enough to gossip properly.`;
+  }
+
+  private tryReadSign() {
+    const room = this.snakeGame.getCurrentRoom();
+    if (
+      this.paused ||
+      this.offeredQuest ||
+      this.choicePopupVisible ||
+      !room.signpost ||
+      this.distanceFromHeadToLocal(room.signpost) > 1
+    )
+      return false;
+    const routes = readSign(room, (id) => this.snakeGame.peekCachedRoom(id));
+    const pin = this.getFlag<Destination>('ui.signpostPin');
+    const choices: NormalizedChoiceOption[] = routes.map(({ label, arrow, distance, roomId }) => ({
+      id: roomId,
+      title: `${arrow} ${label} · ${distance} room${distance === 1 ? '' : 's'}`,
+      description: pin?.roomId === roomId ? 'Remove map pin' : 'Mark on map',
+    }));
+    if (pin && !routes.some((r) => r.roomId === pin.roomId))
+      choices.push({
+        id: 'clear',
+        title: 'Remove pin · ' + pin.label,
+        description: 'Clear the signpost marker.',
+      });
+    choices.push({ id: 'leave', title: 'Leave', description: 'Keep walking.' });
+    this.paused = true;
+    this.setChoicePopupVisible(true);
+    this.villageShopPopup.show('Signpost', choices, (id) => {
+      const target = routes.find((r) => r.roomId === id);
+      if (id === 'clear' || target)
+        this.setFlag(
+          'ui.signpostPin',
+          target && target.roomId !== pin?.roomId
+            ? { roomId: target.roomId, label: target.label }
+            : undefined,
+        );
+      this.paused = false;
+      this.setChoicePopupVisible(false);
+      this.isDirty = true;
+    });
+    return true;
   }
 
   private getLibertyStructureHint(room: ReturnType<SnakeGame['getCurrentRoom']>): string | null {
