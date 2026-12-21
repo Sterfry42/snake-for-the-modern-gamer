@@ -26,6 +26,16 @@ describe('DLSS 5 settings', () => {
     });
   });
 
+  it('caches the read so per-frame polls do not hit localStorage', () => {
+    saveDlss5Settings({ enabled: true });
+    // Mutate storage behind the cache's back: polls must not re-read it.
+    storage.set(DLSS5_STORAGE_KEY, 'false');
+    expect(loadDlss5Settings()).toEqual({ enabled: true });
+
+    saveDlss5Settings({ enabled: false });
+    expect(loadDlss5Settings()).toEqual({ enabled: false });
+  });
+
   it('defaults off and persists enabled state locally', () => {
     expect(loadDlss5Settings()).toEqual({ enabled: false });
 

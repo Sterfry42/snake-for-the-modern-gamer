@@ -91,6 +91,26 @@ describe('local snapshot room scoping', () => {
     expect(replica.game.getScore()).toBe(33);
   });
 
+  it('hands snapshot handlers a detached snapshot, fresh on every publication', () => {
+    const { game, session } = setup();
+    const homeId = game.getCurrentRoom().id;
+    const received: GameSnapshot[] = [];
+    const unsubscribe = session.onSnapshot((snapshot) => received.push(snapshot));
+    received.length = 0;
+
+    session.actionStep(false);
+    session.actionStep(false);
+    expect(received.length).toBeGreaterThanOrEqual(2);
+    expect(received[0]).not.toBe(received[1]);
+    // Detached: mutating the live room afterwards must not rewrite the
+    // published snapshot (no live RoomSnapshotCache proxy aliasing).
+    const published = received[0]!;
+    const room = game.getRoom(homeId);
+    room.apple = { x: 9, y: 9 };
+    expect(published.viewport.rooms[homeId]?.apples).not.toEqual({ x: 9, y: 9 });
+    unsubscribe();
+  });
+
   it('tracks published revisions per player so debug snapshots do not consume the local stream', () => {
     const { game, session } = setup();
     const homeId = game.getCurrentRoom().id;
