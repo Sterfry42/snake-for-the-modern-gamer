@@ -576,7 +576,7 @@ export class WorldMapOverlay {
       ...(room?.bank ? ['First National Snake'] : []),
       ...(room?.terrainFormation ? [room.terrainFormation.kind.replace(/-/g, ' ')] : []),
       ...(room?.town ? [room.town.name, ...townPublicPointsOfInterest(room)] : []),
-      ...(room?.ruinedTown ? ['Ruins of ' + (room.ruinedTown.name ?? 'a town')] : []),
+      ...(room?.ruinedTown && !room.town ? ['Ruins of ' + (room.ruinedTown.name ?? 'a town')] : []),
       ...(room?.ruins ?? []).filter((site) => site.condition !== 'cleared').map(ruinSiteLabel),
       ...(room?.garage && !room.town?.modularPlan ? ['Garage'] : []),
       ...(room?.townRoad ? ['Regional road'] : []),

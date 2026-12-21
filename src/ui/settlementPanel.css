@@ -1,0 +1,75 @@
+.town-bench {
+  --accent: #ffce70;
+  background: #14252a;
+  color: #edf7eb;
+  border: 1px solid #66807a;
+  border-radius: 14px;
+  width: min(93vw, 650px);
+  max-height: 87dvh;
+  padding: clamp(12px, 3vw, 28px);
+  font: 15px/1.45 system-ui;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+}
+.town-bench::backdrop {
+  background: #031015ba;
+}
+.town-bench header,
+.town-bench div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.town-bench div {
+  padding: 7px 0;
+  border-bottom: 1px solid #ffffff22;
+}
+.town-bench small,
+.town-bench p {
+  color: #b6ccc8;
+}
+.town-bench h2,
+.town-bench h3 {
+  color: var(--accent);
+  margin: 14px 0 8px;
+}
+.town-bench section {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  margin-bottom: 12px;
+}
+.town-bench :is(button, input, select) {
+  background: #223c40;
+  border: 1px solid #486567;
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+  padding: 9px;
+  margin: 3px;
+  cursor: pointer;
+  min-height: 42px;
+  max-width: 100%;
+}
+.town-bench button:is(:hover, :focus-visible) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.town-bench button:disabled {
+  opacity: 0.45;
+}
+.town-bench canvas {
+  width: auto;
+  max-width: 100%;
+  max-height: 43dvh;
+  display: block;
+  margin: auto;
+  cursor: crosshair;
+  image-rendering: pixelated;
+}
+.town-bench output {
+  display: block;
+  color: #ffb4a7;
+  padding: 8px;
+}

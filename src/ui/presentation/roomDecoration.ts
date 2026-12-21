@@ -48,6 +48,8 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  const bench = room.ruinedTown?.bench;
+  if (bench?.x === x && bench.y === y) return prop('workbench', 0xc79450);
   const ruin = tile === '.' ? room.ruinDecorations?.[`${x},${y}`] : undefined;
   if (ruin) {
     const floor =

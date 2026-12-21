@@ -2051,7 +2051,7 @@ function stampNpc(
   setTile(layout, x, y, 'G');
 }
 
-function createTownLayerEntrance(args: {
+export function createTownLayerEntrance(args: {
   townId: string;
   parentRoomId: string;
   templateId: LayerTemplateId;
@@ -2109,7 +2109,7 @@ export function townBuildingLayerId(building: TownBuilding): string | undefined 
   return createTownLayerId(
     building.townId,
     building.templateId,
-    building.kind === 'residentialHome' ? building.id : undefined,
+    building.kind === 'residentialHome' || building.id.startsWith('lot-') ? building.id : undefined,
   );
 }
 
@@ -2230,7 +2230,7 @@ function townBuildingFor(
   );
 }
 
-function drawBuildingShell(
+export function drawBuildingShell(
   layout: string[][],
   left: number,
   top: number,

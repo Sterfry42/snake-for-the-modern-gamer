@@ -86,6 +86,8 @@ export function executeSceneGameplayAction(
           return game.propertyAction(command.optionId ?? '');
         case 'bank':
           return game.bankAction(command.optionId ?? '');
+        case 'settle':
+          return game.settle(command.optionId ?? '');
         case 'church':
           return game.churchAction(command.optionId ?? '');
         case 'arcane-shrine':

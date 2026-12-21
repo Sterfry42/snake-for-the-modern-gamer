@@ -47,6 +47,21 @@ import {
 } from '../bank/bank.js';
 import { inChurch } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
+import { clearRuinSite } from '../world/ruins.js';
+import {
+  advance,
+  blocked,
+  building,
+  invitation,
+  news,
+  paint,
+  plans,
+  readOrder,
+  specialty,
+  training,
+  type Lot,
+  type Settlement,
+} from '../world/settlement.js';
 import { createBaseActor } from '../actors/actorFactory.js';
 import {
   copy,
@@ -58,6 +73,7 @@ import {
   destination,
   founding,
   validChurchAction,
+  acceptsCultInvite,
   restoreChurch,
   altar,
   type Churches,
@@ -2894,6 +2910,9 @@ export class SnakeGame implements QuestRuntime {
         this.farming.projection(roomIds ?? [this.snake.currentRoomId], this.localPlayerId),
       ),
       flags: measure('flags', () => ({
+        'settlements.view': structuredClone(
+          this.world.settlements.filter((t) => t.owner === this.localPlayerId),
+        ),
         'church.view': structuredClone(this.world.churches),
         ...(roomIds
           ? Object.fromEntries(
@@ -11653,6 +11672,12 @@ export class SnakeGame implements QuestRuntime {
     if (!profileId) {
       return [];
     }
+    const tenant = actor.flags.settled
+      ? this.world.settlements
+          .find((t) => t.id === actor.flags.settled)
+          ?.lots.find((l) => l.tenant?.id === actor.id)?.tenant
+      : undefined;
+    const level = tenant ? training(tenant, this.getAtmosphereState().worldDay) : undefined;
     return resolveShopProfileTabs(profileId, {
       biomeId: room.biomeId,
       townId: actor.townId ?? room.town?.id,
@@ -11662,10 +11687,14 @@ export class SnakeGame implements QuestRuntime {
       stockPeriod: this.getAtmosphereState().worldDay,
       season: this.getAtmosphereState().season,
       priceScalar: this.getActorShopPriceScalar(),
-      stockCountBonus: this.getActorShopStockCountBonus(),
+      stockCountBonus: this.getActorShopStockCountBonus() + (level === undefined ? 0 : level - 2),
       hasAlchemyStation: this.getAlchemyStationCount() > 0,
     })
-      .flatMap((tab) => tab.offers)
+      .flatMap((tab) =>
+        level === undefined || tab.id === 'services'
+          ? tab.offers
+          : tab.offers.slice(0, 2 + level + this.getActorShopStockCountBonus()),
+      )
       .flatMap((offer) => this.applyActorShopOfferStock(actor.id, offer));
   }
 
@@ -12103,8 +12132,28 @@ export class SnakeGame implements QuestRuntime {
           tags: ['church', 'devotion'],
         }
       : undefined;
+    const project =
+      currentActor.flags.settled && channel === 'spoken' && bucket === 'talk' && talkCount % 2 === 0
+        ? this.getSettlements().find((t) => t.request?.actorId === actorId)?.request
+        : undefined;
+    const requestLine: ActorConversationResult | undefined = project
+      ? {
+          id: 'settlement-request-' + project.plan,
+          bucket: 'talk',
+          topic: 'talk.generic',
+          source: 'memory',
+          line:
+            'Think you could build a ' +
+            plans[project.plan][0] +
+            ' here? I can put ' +
+            project.grant +
+            ' score toward it at the workbench.',
+          tags: ['settlement'],
+        }
+      : undefined;
     const result =
       emergencyResult ??
+      requestLine ??
       (localGreeting
         ? {
             id: 'neighbor',
@@ -20590,6 +20639,7 @@ export class SnakeGame implements QuestRuntime {
       this.actors.markSchedulesDirty();
       this.handleWorldTimeTransition(before, after);
     }
+    if (after.worldDay !== before.worldDay) this.advanceSettlements(after.worldDay);
     this.fulfillPhoneOrders(after);
     this.tickPhoneSocial(after);
     return after;
@@ -30295,6 +30345,307 @@ export class SnakeGame implements QuestRuntime {
 
   private sermon?: { state: Sermon; deadline: number };
 
+  getSettlements() {
+    const list =
+      this.runtimeMode === 'client-replica'
+        ? (this.getFlag<Settlement[]>('settlements.view') ?? [])
+        : this.world.settlements;
+    return list.filter((t) => t.owner === this.localPlayerId);
+  }
+  isNearWorkbench() {
+    const room = this.getCurrentRoom(),
+      p = room.ruinedTown?.bench;
+    return !!p && manhattanDistance(this.worldToLocal(room.id, this.snake.head), p) <= 1;
+  }
+  private postSettler(t: Settlement, l: Lot) {
+    const a = l.tenant;
+    if (!a) return;
+    const outer = this.world.getRoom(l.building.roomId);
+    const door = outer.layerEntrances?.find((d) => d.townBuildingId === l.building.id);
+    if (!door) return;
+    const instance = this.world.ensureLayerInstance(door);
+    const interior = this.world.getRoom(instance.id);
+    const role = plans[l.plan][2];
+    const previous = this.actors.getActor(a.id);
+    const actor =
+      previous ??
+      createBaseActor({
+        id: a.id,
+        displayName: a.name,
+        kind: 'civilian',
+        role,
+        species: 'human',
+        thickness: 'medium',
+        currentRoomId: instance.id,
+        health: { current: 3, max: 3, state: 'healthy' },
+        hostility: 'neutral',
+      });
+    this.removeNpcBody(a.id);
+    const position = this.resolveActorMaterializationPosition(interior, {
+      x: Math.floor(this.config.grid.cols / 2),
+      y: Math.floor(this.config.grid.rows / 2),
+    });
+    this.actors.registry.upsert({
+      ...actor,
+      role,
+      shopProfileId: defaultShopProfileIdForRole(role),
+      townId: t.id,
+      homeRoomId: instance.id,
+      workRoomId: instance.id,
+      currentRoomId: instance.id,
+      schedule: undefined,
+      scheduleGoal: undefined,
+      goal: undefined,
+      goalStack: [],
+      activity: undefined,
+      flags: { ...actor.flags, settled: t.id },
+    });
+    this.actors.setPresence(
+      a.id,
+      createActorPresence({ roomId: instance.id, position, stationary: true, wanderRadius: 0 }),
+      'settlement',
+    );
+    this.actorMaterializationDirtyRooms.add(instance.id);
+  }
+  private vacateLot(t: Settlement, l: Lot) {
+    const former = l.tenant;
+    if (former) {
+      if (t.request?.actorId === former.id) t.request = undefined;
+      l.tenant = undefined;
+      l.opens = t.day + plans[l.plan][3];
+      const outside = this.world.getRoom(l.building.roomId);
+      const position = this.resolveActorMaterializationPosition(
+        outside,
+        returnPositionForBuildingDoor(l.building),
+      );
+      this.removeNpcBody(former.id);
+      this.actors.registry.update(former.id, (a) => ({
+        ...a,
+        role: 'resident',
+        shopProfileId: undefined,
+        workRoomId: undefined,
+        homeRoomId: outside.id,
+        schedule: undefined,
+        goal: undefined,
+        scheduleGoal: undefined,
+        flags: {
+          ...a.flags,
+          settled: undefined,
+          formerTrade: l.plan,
+          formerTraining: training(former, t.day),
+        },
+      }));
+      this.actors.setPresence(
+        former.id,
+        createActorPresence({ roomId: outside.id, position }),
+        'relieved',
+      );
+      this.actorMaterializationDirtyRooms.add(outside.id);
+    }
+  }
+  private advanceSettlements(day: number) {
+    for (const t of this.world.settlements) {
+      if (day <= t.day) continue;
+      let changed = false;
+      for (const l of t.lots) {
+        if (l.tenant && this.actors.getActor(l.tenant.id)?.health?.state === 'dead') {
+          if (t.request?.actorId === l.tenant.id) t.request = undefined;
+          l.tenant = undefined;
+          l.opens = day + plans[l.plan][3];
+          changed = true;
+        }
+      }
+      if (t.lots.some((l) => l.tenant && training(l.tenant, t.day) !== training(l.tenant, day)))
+        changed = true;
+      const arrivals = advance(t, day);
+      if (changed || arrivals.length) {
+        this.world.refreshSettlement(t);
+        for (const l of arrivals) this.postSettler(t, l);
+      }
+    }
+  }
+  settle(raw: string) {
+    const fail = (reason = 'Return to your town workbench.') => ({ ok: false, reason });
+    const ok = (message: string) => ({ ok: true, message });
+    const o = readOrder(raw);
+    if (
+      !o ||
+      this.runtimeMode !== 'authority' ||
+      !this.isLocalPlayerInWorld() ||
+      this.isAirborne() ||
+      this.getPlayerHealth().current <= 0
+    )
+      return fail();
+    const day = this.getAtmosphereState().worldDay;
+    if (o.op === 'invite') {
+      const t = this.getSettlements().find((s) => s.id === o.town);
+      const actor = this.actors.getActor(o.actor);
+      if (
+        !t ||
+        !actor ||
+        !this.canInteractWithActor(o.actor) ||
+        actor.flags.settled ||
+        actor.health?.state === 'dead' ||
+        actor.hostility === 'hostile' ||
+        actor.playerHostility?.state === 'hostile'
+      )
+        return fail('They cannot relocate right now.');
+      const l = invitation(t, actor).find((p) => p.building.id === o.lot);
+      if (!l || l.tenant?.id !== o.replace) return fail('That position has changed. Ask again.');
+      this.vacateLot(t, l);
+      l.tenant = {
+        id: actor.id,
+        name: actor.displayName,
+        portrait: actor.portraitId,
+        since: day,
+        experience:
+          actor.flags.formerTrade === l.plan && typeof actor.flags.formerTraining === 'number'
+            ? actor.flags.formerTraining
+            : specialty(actor)
+              ? 4
+              : 0,
+      };
+      this.world.refreshSettlement(t);
+      this.postSettler(t, l);
+      news(t, actor.displayName + ' joined ' + t.name + '.');
+      return ok(t.news[0]!);
+    }
+    const room = this.getCurrentRoom(),
+      ruin = room.ruinedTown;
+    if (!ruin || ruin.role !== 'inside' || !this.isNearWorkbench()) return fail();
+    const claim = this.getRoomClaim();
+    if (claim && claim.ownerId !== this.localPlayerId) return fail('This district is claimed.');
+    const t = this.world.settlements.find((s) => s.id === ruin.id);
+    if (t && t.owner !== this.localPlayerId) return fail('Another player owns this town.');
+    this.enemies.ensureRuinOccupants(room.id, room, this.snake.bodySegments);
+    if (
+      this.enemies.getEnemiesInRoom(room.id).length ||
+      this.bosses.getBossesInRoom(room.id).length ||
+      this.isCurrentRoomRaidActive() ||
+      this.actors
+        .getActorsInRoom(room.id)
+        .some(
+          (a) =>
+            a.health?.state !== 'dead' &&
+            (a.hostility === 'hostile' || a.playerHostility?.state === 'hostile'),
+        )
+    )
+      return fail('Clear this district of hostiles first.');
+    if (o.op === 'found') {
+      if (t) return fail('Already restored.');
+      const founded: Settlement = {
+        id: ruin.id,
+        owner: this.localPlayerId,
+        root: room.id,
+        day,
+        name: o.name,
+        emblem: o.emblem,
+        color: o.color,
+        treasury: 0,
+        tax: 10,
+        serial: 0,
+        lots: [],
+        cleared: [],
+        news: [],
+      };
+      this.world.settlements.push(founded);
+      this.claimRoom();
+      this.world.refreshSettlement(founded);
+      return ok('Welcome to ' + o.name + '!');
+    }
+    if (!t) return fail();
+    if (o.op === 'tax') {
+      if (o.amount > 100) return fail('Invalid tax rate.');
+      t.tax = o.amount;
+      return ok('Tax rate updated.');
+    }
+    if (o.op === 'deposit' || o.op === 'withdraw') {
+      const amount = o.op === 'deposit' ? o.amount : -o.amount;
+      if (amount > this.getScore() || t.treasury + amount < 0) return fail('Insufficient funds.');
+      this.addScore(-amount);
+      t.treasury += amount;
+      return ok('Balance updated.');
+    }
+    if (o.op === 'vacate') {
+      const lot = t.lots.find((l) => l.building.id === o.id && l.building.roomId === room.id);
+      if (!lot || lot.tenant?.id !== o.actor)
+        return fail('Occupancy changed. Check the roster again.');
+      news(t, lot.tenant.name + ' left the ' + plans[lot.plan][0] + '.');
+      this.vacateLot(t, lot);
+    } else if (o.op === 'remove') {
+      const l = t.lots.find(
+        (entry) => entry.building.id === o.id && entry.building.roomId === room.id,
+      );
+      if (!l || l.tenant) return fail('Only vacant buildings can be removed.');
+      const layer = townBuildingLayerId(l.building)!;
+      if (
+        this.getPlayers().some((p) => p.snake.currentRoomId === layer) ||
+        this.actors.getActorsInRoom(layer).length
+      )
+        return fail('Someone is inside.');
+      paint(room, l.building.bounds, l.ground);
+      this.world.retireLot(layer);
+      t.lots = t.lots.filter((entry) => entry !== l);
+    } else if (o.op === 'build' || o.op === 'clear') {
+      const id = o.op === 'clear' ? o.id : o.site;
+      const site = id
+        ? room.ruins?.find(
+            (r) =>
+              r.id === id &&
+              r.condition !== 'cleared' &&
+              (r.kind === 'townBuilding' || r.kind === 'townOutdoorFeature'),
+          )
+        : undefined;
+      if (id && !site) return fail('Those ruins are gone.');
+      if (o.op === 'build') {
+        if (site && site.originalKind !== o.plan) return fail('Use the original building plan.');
+        const bounds = site?.bounds ?? {
+          left: o.x,
+          top: o.y,
+          width: o.r % 2 ? 4 : 5,
+          height: o.r % 2 ? 5 : 4,
+        };
+        const b = building(t, room, o.plan, bounds, o.r);
+        const bodies = this.getPlayers()
+          .filter((p) => p.snake.currentRoomId === room.id)
+          .flatMap((p) => p.snake.bodySegments.map((s) => this.worldToLocal(room.id, s)));
+        if (
+          blocked(
+            room,
+            b,
+            site,
+            (p) =>
+              !!this.construction.getStructureAt(room.id, p.x, p.y) ||
+              bodies.some((s) => s.x === p.x && s.y === p.y) ||
+              this.actors
+                .getActorsInRoom(room.id)
+                .some((a) => a.presence?.position.x === p.x && a.presence.position.y === p.y),
+          )
+        )
+          return fail('Keep the footprint and doorstep clear.');
+        const price = Math.floor(plans[o.plan][1] * (site ? 0.5 : 1));
+        const grant = t.request?.plan === o.plan ? t.request.grant : 0;
+        const cost = Math.max(0, price - grant);
+        const score = Math.max(0, cost - t.treasury);
+        if (this.getScore() < score)
+          return fail('Need ' + cost + ' score from the treasury and your wallet.');
+        if (site && !clearRuinSite(room, site.id)) return fail();
+        t.treasury -= cost - score;
+        if (score) this.addScore(-score);
+        if (grant) t.request = undefined;
+        const ground = room.layout
+          .slice(bounds.top, bounds.top + bounds.height)
+          .map((row) => row.slice(bounds.left, bounds.left + bounds.width));
+        t.lots.push({ building: b, plan: o.plan, ground, opens: day + plans[o.plan][3] });
+        t.serial++;
+        news(t, b.displayName + ' built. Looking for an occupant.');
+      } else if (!site || !clearRuinSite(room, site.id)) return fail();
+      if (site) t.cleared.push({ room: room.id, site: site.id });
+    }
+    this.claimRoom();
+    this.world.refreshSettlement(t);
+    return ok('District updated.');
+  }
   private churchState() {
     return this.runtimeMode === 'client-replica'
       ? (this.getFlag<Churches>('church.view') ?? emptyChurches())
@@ -30404,6 +30755,15 @@ export class SnakeGame implements QuestRuntime {
         this.questController.completeQuestById(questId, this);
         return { ok: true, message: copy('joined', { room: cult.roomId }) };
       }
+      const recruit = this.actors.getActor(id);
+      if (!recruit) return fail();
+      const key = 'npc:' + id;
+      if ((cult.declined?.[key] ?? -1) > day) return fail('later');
+      if (!acceptsCultInvite(this.worldSeed, recruit, cult, day)) {
+        (cult.declined ??= {})[key] = day + 3;
+        return fail('decline');
+      }
+      if (cult.declined) delete cult.declined[key];
       cult.members.push(id);
       cult.popularity += 1;
       return {
@@ -33025,6 +33385,7 @@ export class SnakeGame implements QuestRuntime {
       flags: characterFlags,
       worldGeneration: this.worldGenerationIdentity,
       roadTraffic: this.world.getRoadTrafficSaveData(),
+      settlements: structuredClone(this.world.settlements),
       churches: structuredClone(this.world.churches),
       arcaneShrines: this.world.getArcaneShrineSaveData(),
       atmosphere: this.atmosphere.getState(),
@@ -33327,6 +33688,11 @@ export class SnakeGame implements QuestRuntime {
         logRunSeed(data.worldGeneration.seed, 'load');
       }
       if (data.hosted) this.world.restoreAuthoritativeRooms(data.hosted.rooms);
+      this.world.settlements = structuredClone(data.settlements ?? []);
+      for (const town of this.world.settlements) {
+        this.world.getRoom(town.root);
+        this.world.refreshSettlement(town);
+      }
       this.world.churches = structuredClone(data.churches ?? emptyChurches());
       this.world.restoreArcaneShrines(data.arcaneShrines);
       this.roadVehicleMotion.clear();

@@ -352,6 +352,7 @@ export class ActorRegistry {
     const id = args.actorId ?? actorIdForTownResident(args.townId, args.residentId, args.role);
     const existing = this.actors.get(id);
     if (!existing) return this.upsert(createActorFromTownResident(args));
+    if (existing.flags.settled) return existing;
     // A visit can refresh duties but never rerolls an existing resident's identity.
     const incoming = {
       homeRoomId: args.homeRoomId,

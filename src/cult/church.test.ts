@@ -109,6 +109,7 @@ describe('church', () => {
       displayName: 'Bea',
       kind: 'civilian',
       role: 'resident',
+      personality: ['religious'],
       species: 'human',
       thickness: 'medium',
       currentRoomId: id,
@@ -124,6 +125,30 @@ describe('church', () => {
     expect(after.churchAction('invite:visitor').ok).toBe(true);
     expect(after.churchAction('invite:visitor').ok).toBe(false);
     expect(after.getNearbyChurch()?.home?.popularity).toBeCloseTo(5.2);
+    const skeptic = createBaseActor({
+      id: 'skeptic',
+      displayName: 'Lou',
+      kind: 'civilian',
+      role: 'resident',
+      species: 'human',
+      thickness: 'medium',
+      personality: ['paranoid'],
+      currentRoomId: id,
+    });
+    after.getActorSystem().registry.upsert(skeptic);
+    after
+      .getActorSystem()
+      .setPresence(
+        skeptic.id,
+        createActorPresence({ roomId: id, position: { x: p.x - 1, y: p.y } }),
+        'visit',
+      );
+    expect(after.churchAction('invite:skeptic').ok).toBe(false);
+    expect(after.getNearbyChurch()!.home!.declined?.['npc:skeptic']).toBe(
+      after.getAtmosphereState().worldDay + 3,
+    );
+    expect(after.churchAction('invite:skeptic').ok).toBe(false);
+    expect(after.getNearbyChurch()!.home!.popularity).toBeCloseTo(5.2);
     const home = after.getNearbyChurch()!.home!;
     home.popularity = 16;
     delete home.sermonDay;
@@ -146,6 +171,7 @@ describe('church', () => {
     const health = game.getPlayerHealth().current;
     const start = game.getSnakeBody()[0].y;
     for (let dy = 1; dy <= site.bounds.top + site.bounds.height - p.y; dy++) {
+      if (dy % 3 === 0) await new Promise((resolve) => setTimeout(resolve, 380));
       expect(
         await session.executeCommand({ type: 'manualStep', playerId, direction: { x: 0, y: 1 } }),
       ).toMatchObject({ ok: true });

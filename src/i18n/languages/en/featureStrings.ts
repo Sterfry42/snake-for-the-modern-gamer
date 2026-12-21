@@ -68,6 +68,8 @@ export const FEATURE_STRINGS_EN: FeatureStringsType = {
   cult_preach: 'Give a sermon',
   cult_preachHint: 'Read the crowd. Stay on theme for ten lines. One sermon per day.',
   cult_tomorrow: 'Return tomorrow.',
+  cult_later: 'Give me a few days to think it over.',
+  cult_decline: 'Thanks, but I’m not joining today.',
   cult_invite: 'Invite to Cult',
   cult_disciple: 'Left Behind',
   cult_inviteHint: 'Invite this person to join {name}.',

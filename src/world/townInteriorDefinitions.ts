@@ -12,6 +12,7 @@ export interface TownInteriorDefinition {
 }
 
 export const TOWN_INTERIORS = {
+  inn: { buildingKind: 'inn', templateId: 'inn', district: 'tavernInterior', publicAccess: true },
   tavern: {
     buildingKind: 'tavern',
     templateId: 'tavern',

@@ -6,7 +6,9 @@ import { doors, roomName } from '../realty/property.js';
 import { BankPanel } from '../bank/panel.js';
 import { bankDigest, bankFlag, type Account, type Channel } from '../bank/bank.js';
 import { loadDynamicLighting, saveDynamicLighting } from '../ui/lightingSettings.js';
+import { ManualHold, StepBudget } from '../input/manualPace.js';
 import { copy, founders } from '../cult/church.js';
+import { SettlementPanel } from '../ui/settlementPanel.js';
 import { ChurchPanel } from '../ui/churchPanel.js';
 import { frontierPropRecipe, frontierProps } from '../ui/spriteRecipes/frontierPropRecipe.js';
 import { PhoneOverlay } from '../phone/phoneOverlay.js';
@@ -2694,7 +2696,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private setupInputHandlers(): void {
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-      if (this.churchPanel || this.bankPanel) return;
+      if (this.settlementPanel || this.churchPanel || this.bankPanel) return;
       if (this.closeComputerTerminal || this.serverConnectionMenu?.visible) return;
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
@@ -2861,7 +2863,10 @@ export default class SnakeScene extends Phaser.Scene {
       // R is ability.context, and F is the fishing rod. Keys Minecraft does not
       // claim (pause, inventory, tabs) fall through to the shared handlers.
       if (this.minecraftMode && !this.deathCutscene && !this.skillTree?.isOverlayVisible()) {
+        if (controlDirection && event.repeat) return;
         if (this.handleMinecraftKey(key, event.shiftKey, controlDirection)) {
+          if (controlDirection)
+            this.manualHold.press(event.code, controlDirection, performance.now());
           // Minecraft actions run outside the action-step outcome pipeline, so
           // present the feedback they flag right away instead of waiting for
           // the player's next move.
@@ -3029,6 +3034,8 @@ export default class SnakeScene extends Phaser.Scene {
           return;
         }
         if (controlDirection) {
+          if (event.repeat) return;
+          this.manualHold.press(event.code, controlDirection, performance.now());
           this.takeManualTurn(controlDirection);
           return;
         }
@@ -3131,6 +3138,7 @@ export default class SnakeScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keyup', (event: KeyboardEvent) => {
+      this.manualHold.release(event.code);
       if (this.closeComputerTerminal) return;
       this.emitRawKeyboardDebug(event, 'up');
       if (this.drivingCar) {
@@ -4365,7 +4373,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.openDance();
       return;
     }
-    if (this.closeComputerTerminal || this.churchPanel || this.bankPanel) return;
+    if (this.settlementPanel || this.closeComputerTerminal || this.churchPanel || this.bankPanel)
+      return;
     if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
     if (await this.interactFarmTarget()) return;
@@ -4395,6 +4404,15 @@ export default class SnakeScene extends Phaser.Scene {
     const bank = this.snakeGame.getNearbyBank();
     if (bank && !this.paused && !this.choicePopupVisible && !this.offeredQuest) {
       this.openBank(bank);
+      return;
+    }
+    if (
+      !this.paused &&
+      !this.choicePopupVisible &&
+      !this.offeredQuest &&
+      this.snakeGame.isNearWorkbench()
+    ) {
+      this.openWorkbench();
       return;
     }
     if (this.tryChurch()) return;
@@ -8924,13 +8942,20 @@ export default class SnakeScene extends Phaser.Scene {
     return this.pendingFlags[key] as T | undefined;
   }
 
+  private readonly manualHold = new ManualHold();
+  private readonly stepBudget = new StepBudget();
+  private pendingSteps = 0;
   private takeManualTurn(direction: Vector2Like): void {
+    if (this.pendingSteps >= 2 || !this.stepBudget.take(performance.now())) return;
     if (this.sceneClient) {
       this.syncRemoteMovementHold();
+      this.pendingSteps++;
       void this.submitRemote({
         type: 'manualStep',
         playerId: this.snakeGame.getLocalPlayerId(),
         direction,
+      }).finally(() => {
+        this.pendingSteps--;
       });
       return;
     }
@@ -12448,6 +12473,22 @@ export default class SnakeScene extends Phaser.Scene {
     ) {
       return;
     }
+    if (
+      this.titleVisible ||
+      this.paused ||
+      this.choicePopupVisible ||
+      this.booth ||
+      this.phone?.isOpen() ||
+      !this.game.hasFocus
+    )
+      this.manualHold.release();
+    else {
+      const held = this.manualHold.poll(performance.now());
+      if (held) {
+        if (this.isManualHouseMovementActive() || this.minecraftMode) this.takeManualTurn(held);
+        else this.manualHold.release();
+      }
+    }
     if (this.booth) {
       this.booth.update();
       this.updateVillageResidentSprites();
@@ -12788,6 +12829,10 @@ export default class SnakeScene extends Phaser.Scene {
 
   private pollControllerInput(): void {
     const snapshot = this.controllerInput.poll();
+    if (this.settlementPanel) {
+      for (const e of snapshot.events) if (e.command) this.settlementPanel?.navigate(e.command);
+      return;
+    }
     if (this.bankPanel) {
       for (const e of snapshot.events) if (e.command) this.bankPanel?.navigate(e.command);
       return;
@@ -17793,6 +17838,7 @@ export default class SnakeScene extends Phaser.Scene {
           interact +
           ')',
       };
+    if (this.snakeGame.isNearWorkbench()) return { text: 'Town workbench (' + interact + ')' };
     if (this.snakeGame.getNearbyChurch()) return { text: copy('pedestal') + ' (' + interact + ')' };
     if (this.snakeGame.getNearbyArcaneShrine()) return { text: `Arcane Shrine (${interact})` };
     const alchemyStation = this.snakeGame.getNearbyAlchemyStationInteraction();
@@ -18213,8 +18259,39 @@ export default class SnakeScene extends Phaser.Scene {
       },
     );
   }
+  private settlementPanel?: SettlementPanel;
+  private openWorkbench(actorId?: string) {
+    this.paused = true;
+    this.setChoicePopupVisible(true);
+    this.settlementPanel = new SettlementPanel(
+      this.snakeGame,
+      async (order) => {
+        const result = await this.gameConnection.send({
+          type: 'worldInteraction',
+          action: 'settle',
+          optionId: JSON.stringify(order),
+          playerId: this.snakeGame.getLocalPlayerId(),
+        });
+        this.isDirty = true;
+        this.markStaticRoomsDirty(new Set([this.snakeGame.getCurrentRoom().id]));
+        return result;
+      },
+      () => {
+        this.settlementPanel?.destroy();
+        this.settlementPanel = undefined;
+        this.setChoicePopupVisible(false);
+        this.resumeGameplayAfterModal();
+      },
+      actorId,
+    );
+  }
   private churchPanel?: ChurchPanel;
   private closeChurchPanel() {
+    if (this.settlementPanel) {
+      this.settlementPanel.destroy();
+      this.settlementPanel = undefined;
+      this.setChoicePopupVisible(false);
+    }
     if (!this.churchPanel) return;
     this.churchPanel.destroy();
     this.churchPanel = undefined;
@@ -24375,6 +24452,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.actorInteractionTitle(profile),
       this.actorInteractionOptions(profile, canPickpocket),
       async (id) => {
+        if (id === 'town-invite' && profile.actorId) {
+          this.openWorkbench(profile.actorId);
+          return;
+        }
         if (id === 'cult-invite' && profile.actorId) {
           const action = 'invite:' + profile.actorId;
           if (this.snakeGame.getChurchInvite(profile.actorId) === 'disciple') {
@@ -24744,6 +24825,16 @@ export default class SnakeScene extends Phaser.Scene {
       actorRole === 'thief' ||
       /Guild\b/.test(profile.displayName);
     const options: Array<{ id: string; title: string; description: string }> = [];
+    if (
+      profile.actorId &&
+      this.snakeGame.getSettlements().length &&
+      !this.snakeGame.getActorSystem().getActor(profile.actorId)?.flags.settled
+    )
+      options.push({
+        id: 'town-invite',
+        title: 'Invite to town',
+        description: 'Offer a home or a shop in your settlement.',
+      });
     const invitation = profile.actorId && this.snakeGame.getChurchInvite(profile.actorId);
     if (invitation)
       options.push({

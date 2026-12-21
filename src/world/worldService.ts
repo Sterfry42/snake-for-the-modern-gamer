@@ -1,5 +1,6 @@
 import { interiorFrame, doorSide, shopBounds } from '../layers/interiorFrame.js';
 import { branch, furnish } from '../bank/branch.js';
+import { projectTown, type Settlement } from './settlement.js';
 import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
@@ -113,6 +114,39 @@ export class WorldService {
   }
   private readonly rooms = new RoomSnapshotCache();
   churches = emptyChurches();
+  settlements: Settlement[] = [];
+  refreshSettlement(t: Settlement) {
+    const ids = this.townRoomIdsByTownId.get(t.id) ?? new Set([t.root]);
+    for (const id of ids) {
+      const room = this.rooms.peek(id);
+      if (room?.ruinedTown?.id === t.id && room.ruinedTown.role === 'inside')
+        this.applySettlement(t, room);
+    }
+    const town = this.townsById.get(t.id);
+    if (!town) return;
+    for (const id of ids) {
+      const room = this.rooms.peek(id);
+      if (room?.layer?.townId !== t.id || !room.town) continue;
+      room.town.buildings = town.buildings;
+      room.town.residents = town.residents;
+      room.town.residentPresences = [];
+    }
+  }
+  private applySettlement(t: Settlement, room: RoomSnapshot) {
+    for (const door of room.layerEntrances ?? [])
+      if (door.townBuildingId?.startsWith('lot-')) this.layerEntrances.delete(door.id);
+    const town = projectTown(t, room);
+    this.townsById.set(t.id, town);
+    this.registerTownRoomIndex(t.id, room.id);
+    for (const door of room.layerEntrances ?? []) this.registerLayerEntrance(door);
+  }
+  retireLot(id: string) {
+    const instance = this.layerInstances.get(id);
+    if (instance) this.layerEntrances.delete(instance.entranceId);
+    this.unregisterRoomIndexes(id);
+    this.layerInstances.delete(id);
+    this.rooms.delete(id);
+  }
   private readonly visitedArcaneShrines = new Map<string, ArcaneShrine>();
 
   rememberArcaneShrine(roomId: string, shrine: ArcaneShrine): void {
@@ -638,6 +672,10 @@ export class WorldService {
       this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
     }
     const result = this.rooms.get(roomId)!;
+    if (!this.replicaOnly && result.ruinedTown?.role === 'inside' && !result.town) {
+      const t = this.settlements.find((s) => s.id === result.ruinedTown?.id);
+      if (t) this.applySettlement(t, result);
+    }
     if (this.churches.cult?.roomId === roomId) restoreChurch(result, this.churches.cult);
     return result;
   }
@@ -739,6 +777,7 @@ export class WorldService {
   clear(): void {
     this.replicationEpoch = ++WorldService.nextReplicationId;
     this.churches = emptyChurches();
+    this.settlements = [];
     this.townsById.clear();
     this.rooms.clear();
     this.visitedArcaneShrines.clear();
@@ -1169,6 +1208,7 @@ export class WorldService {
   }
 
   private registerRoomIndexes(room: RoomSnapshot): void {
+    if (room.ruinedTown?.role === 'inside') this.registerTownRoomIndex(room.ruinedTown.id, room.id);
     for (const [a, b] of collectRoadLinks([room])) {
       if (!this.connectedRoadTowns.has(a)) this.connectedRoadTowns.set(a, new Set());
       if (!this.connectedRoadTowns.has(b)) this.connectedRoadTowns.set(b, new Set());
@@ -1921,6 +1961,7 @@ function townInteriorResidentsForBuilding(
   instance: LayerInstance,
   building: TownBuilding | undefined,
 ): TownStructure['residents'] {
+  if (building?.id.startsWith('lot-')) return [];
   const byId = building?.ownerResidentId
     ? town.residents.find((resident) => resident.id === building.ownerResidentId)
     : undefined;
