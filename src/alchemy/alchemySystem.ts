@@ -174,6 +174,7 @@ export interface StationPlacementContext {
   target: { x: number; y: number };
   snakeTiles: readonly { x: number; y: number }[];
   occupiedTiles?: readonly { x: number; y: number }[];
+  ownedInterior?: boolean;
   prohibitedRoom?: boolean;
 }
 
@@ -188,7 +189,12 @@ export function deployAlchemyStation(
   if (state.placedStation) {
     return { ok: false, reason: 'already-deployed' };
   }
-  if (context.prohibitedRoom || context.room.layer || context.room.cave) {
+  if (
+    context.prohibitedRoom ||
+    (context.room.layer &&
+      !(context.ownedInterior && context.room.layer.templateId === 'homestead')) ||
+    context.room.cave
+  ) {
     return { ok: false, reason: 'prohibited-room' };
   }
   const { x, y } = context.target;

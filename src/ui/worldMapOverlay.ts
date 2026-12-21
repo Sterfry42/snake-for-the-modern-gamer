@@ -1,3 +1,4 @@
+import { part } from '../realty/property.js';
 import { summarizeAtlasTerrain, type AtlasTerrain } from './worldMapTerrain.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { roomRoads } from '../world/townRoads.js';
@@ -337,7 +338,10 @@ export class WorldMapOverlay {
   }
 
   private current(): RoomCoordinate {
-    const room = parseCoordinateRoomId(this.scene.currentRoomId);
+    const d = this.scene.snakeGame.getDeed?.();
+    const room = parseCoordinateRoomId(
+      d && part(this.scene.currentRoomId, d) ? d.street : this.scene.currentRoomId,
+    );
     return room ?? { x: 0, y: 0, z: 0 };
   }
 
@@ -379,6 +383,9 @@ export class WorldMapOverlay {
     ];
     if (this.floor === 0) {
       points.push({ x: 0, y: 0, z: 0 }, { x: 0, y: -1, z: 0 });
+      const home = this.scene.snakeGame.getDeed?.();
+      const street = home && parseCoordinateRoomId(home.street);
+      if (street) points.push(street);
     }
     const current = this.current();
     if (current.z === this.floor) points.push(current);
@@ -506,10 +513,15 @@ export class WorldMapOverlay {
       graphics.lineStyle(2, COLOR.origin, 1);
       graphics.lineBetween(origin.x - 6, origin.y, origin.x + 6, origin.y);
       graphics.lineBetween(origin.x, origin.y - 6, origin.x, origin.y + 6);
-      const home = markerPosition({ x: 0, y: -1, z: 0 });
-      graphics.fillStyle(COLOR.home, 1);
-      graphics.fillTriangle(home.x - 7, home.y - 2, home.x + 7, home.y - 2, home.x, home.y - 10);
-      graphics.fillRect(home.x - 5, home.y - 2, 10, 9);
+      const deed = this.scene.snakeGame.getDeed?.();
+      const homes = [{ x: 0, y: -1, z: 0 }, deed && parseCoordinateRoomId(deed.street)];
+      for (const location of homes) {
+        if (!location) continue;
+        const home = markerPosition(location);
+        graphics.fillStyle(location === homes[0] ? COLOR.home : 0x99ef94, 1);
+        graphics.fillTriangle(home.x - 7, home.y - 2, home.x + 7, home.y - 2, home.x, home.y - 10);
+        graphics.fillRect(home.x - 5, home.y - 2, 10, 9);
+      }
     }
 
     for (const marker of markers) {
@@ -560,6 +572,8 @@ export class WorldMapOverlay {
       ? room.biomeId.replace(/-/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
       : 'Unknown region';
     const points = [
+      ...(this.scene.snakeGame.getDeed?.()?.street === id ? ['Your home · 14 Acorn Lane'] : []),
+      ...(room?.bank ? ['First National Snake'] : []),
       ...(room?.terrainFormation ? [room.terrainFormation.kind.replace(/-/g, ' ')] : []),
       ...(room?.town ? [room.town.name, ...townPublicPointsOfInterest(room)] : []),
       ...(room?.ruinedTown ? ['Ruins of ' + (room.ruinedTown.name ?? 'a town')] : []),

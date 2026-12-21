@@ -114,6 +114,7 @@ describe('modular settlement planning', () => {
       for (const [kind, role] of [
         ['mapper', 'mapper'],
         ['wizardShop', 'wizard'],
+        ['gym', 'physicalTrainer'],
         ['potionMaker', 'potionMaker'],
         ['butcherShop', 'butcher'],
       ] as const) {

@@ -279,9 +279,13 @@ export type TownBuildingKind =
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'gym'
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'realty'
+  | 'homestead'
+  | 'bank'
   | 'jail'
   | 'residentialHome'
   | 'guildAccess';
@@ -658,10 +662,17 @@ export function getTownRoom(town: TownStructure, roomId: string): TownRoomNode |
   return town.rooms.find((room) => room.id === roomId);
 }
 
+export function plannedTownName(
+  biomeId: BiomeId,
+  seed: number,
+  rng = createRng(`human-town:${biomeId}:${seed}`),
+) {
+  return pick(TOWN_NAMES[biomeId], rng);
+}
 export function generateHumanTown(options: TownGenOptions): TownStructure {
   const rng = createRng(`human-town:${options.biomeId}:${options.seed}`);
   const townId = `town-${options.seed.toString(36)}`;
-  const name = pick(TOWN_NAMES[options.biomeId], rng);
+  const name = plannedTownName(options.biomeId, options.seed, rng);
   const mood = pick<TownMood>(
     ['normal', 'marketDay', 'festival', 'curfew', 'weddingSeason', 'foodShortage', 'crimeWave'],
     rng,
@@ -960,6 +971,8 @@ export function createPhysicalHumanTown(args: {
     workRoomId: roomFor(spot.workDistrict),
     id: `${town.id}:resident:${spot.role}:${index}`,
   }));
+  if (!args.modularGrid)
+    town.residents = town.residents.filter((r) => r.role !== 'physicalTrainer');
   assignTownGateGuards(town, rng);
   town.buildings = createTownBuildings(town, roomFor, args.reserveMarketNorthRunup ?? false);
   if (args.modularGrid) {
@@ -971,7 +984,7 @@ export function createPhysicalHumanTown(args: {
         building.ownerResidentId ? [[building.ownerResidentId, building] as const] : [],
       ),
     );
-    const removedRoles = new Set(['butcher', 'potionMaker', 'mapper', 'wizard']);
+    const removedRoles = new Set(['physicalTrainer', 'butcher', 'potionMaker', 'mapper', 'wizard']);
     town.residents = town.residents
       .filter((resident) => !removedRoles.has(resident.role) || owners.has(resident.id))
       .map((resident) => {

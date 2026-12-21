@@ -102,6 +102,7 @@ export interface RoomGenerationContext {
   molemanDigSite?: RoomSnapshot['molemanDigSite'];
   lavenderFarm?: RoomSnapshot['lavenderFarm'];
   cheeseShop?: RoomSnapshot['cheeseShop'];
+  bank?: RoomSnapshot['bank'];
   garage?: RoomSnapshot['garage'];
   temperatureReliefs?: RoomSnapshot['temperatureReliefs'];
   bulletTrainStation?: BulletTrainStation;

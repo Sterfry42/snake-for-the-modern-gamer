@@ -1,0 +1,344 @@
+.snek-bank {
+  width: min(94vw, 670px);
+  max-height: 90dvh;
+  box-sizing: border-box;
+  border: 2px solid #d6ba74;
+  border-radius: 14px;
+  padding: clamp(12px, 3vw, 25px);
+  background: linear-gradient(145deg, #133a34, #081b1d);
+  color: #f5f3dd;
+  font: 15px/1.45 system-ui;
+  font-variant-numeric: tabular-nums;
+}
+.snek-bank::backdrop {
+  background: #031112ce;
+}
+.snek-bank :is(header, nav, section) {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.snek-bank header {
+  justify-content: space-between;
+  color: #ffdc90;
+  letter-spacing: 0.08em;
+}
+.snek-bank :is(button, input) {
+  font: inherit;
+  background: #1a443e;
+  color: #e5fff2;
+  border: 1px solid #598679;
+  border-radius: 6px;
+  padding: 8px;
+  cursor: pointer;
+  margin: 2px;
+}
+.snek-bank input {
+  width: 7em;
+  background: #071c1b;
+}
+.snek-bank button:is(:hover, :focus-visible, .active) {
+  color: #062c21;
+  background: #a6eccc;
+}
+.snek-bank button:disabled {
+  opacity: 0.45;
+}
+.snek-bank .listing {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: pre-wrap;
+  font: 14px/1.5 monospace;
+}
+.snek-bank h2 {
+  font: 600 1.55em Georgia;
+  color: #ffdfa1;
+}
+.snek-bank canvas {
+  display: block;
+  width: 100%;
+  background: #061f1b;
+  margin: 10px 0;
+}
+.snek-bank .entry {
+  border-bottom: 1px solid #41645b;
+  padding-bottom: 6px;
+}
+.snek-bank .receipt {
+  color: #ffdc90;
+}
+.snek-bank small {
+  color: #a6eccc;
+  font-size: 14px;
+}
+.snek-bank {
+  overscroll-behavior: contain;
+  color-scheme: dark;
+  box-shadow: 0 22px 90px #0008;
+}
+.snek-bank header small,
+.snek-bank .card small {
+  display: block;
+  margin: 5px 0;
+}
+.snek-bank nav {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  gap: 2px;
+}
+.snek-bank nav button {
+  padding: 10px 2px;
+  margin: 0;
+  font-size: 14px;
+}
+.snek-bank .hero {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 24px;
+  background: #082724;
+  border: 1px solid #376059;
+  border-radius: 10px;
+  padding: 14px;
+}
+.snek-bank .hero strong {
+  display: block;
+  font-size: 1.18em;
+  overflow-wrap: anywhere;
+}
+.snek-bank .hero div:first-child:nth-last-child(5) {
+  flex-basis: 100%;
+  color: #ffdf9b;
+  font-size: 1.5em;
+  border-bottom: 1px solid #41645b;
+  padding-bottom: 6px;
+}
+.snek-bank .caption {
+  color: #bde5d5;
+  font-size: 14px;
+}
+.snek-bank .card {
+  padding: 14px;
+  background: #0a2524;
+  border: 1px solid #41645b;
+  border-radius: 10px;
+  margin: 14px 0;
+}
+.snek-bank .card h3 {
+  margin: 0;
+  color: #ffdc90;
+}
+.snek-bank label {
+  font-size: 13px;
+  color: #b8e8d7;
+}
+.snek-bank input {
+  display: block;
+  font-size: 16px;
+  width: 6em;
+}
+.snek-bank section {
+  align-items: end;
+}
+.snek-bank section h2 {
+  margin: 0 auto 0 0;
+}
+.snek-bank .primary {
+  background: #ffdb89;
+  color: #122e23;
+}
+.snek-bank .up {
+  color: #91efb8;
+}
+.snek-bank .down {
+  color: #ffab9a;
+}
+.snek-bank :is(.listing, .entry, .position) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1fr 1fr 1fr 1.2fr;
+  text-align: right;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid #32534d;
+  border-radius: 0;
+  padding: 8px 5px;
+  background: transparent;
+}
+.snek-bank :is(.listing, .entry, .position) > :first-child {
+  text-align: left;
+}
+.snek-bank .listing canvas {
+  margin: 0;
+  background: transparent;
+  max-width: 96px;
+}
+.snek-bank .legend {
+  color: #a6eccc;
+  font: 13px system-ui;
+}
+.snek-bank .entry {
+  grid-template-columns: auto 1fr auto;
+  text-align: left;
+  gap: 12px;
+  padding: 12px 4px;
+}
+.snek-bank .position {
+  grid-template-columns: 1fr 1fr 1fr;
+}
+.snek-bank .position i {
+  grid-column: 1/-1;
+  display: block;
+  height: 3px;
+  background: #ffd177;
+}
+.snek-bank button:is(:hover, :focus-visible) * {
+  color: #062c21;
+}
+.snek-bank .receipt {
+  border-left: 3px solid #ffdc90;
+  padding-left: 10px;
+}
+@media (max-width: 480px) {
+  .snek-bank {
+    font-size: 14px;
+    padding: 12px;
+    max-width: 97vw;
+  }
+  .snek-bank button {
+    padding: 7px 6px;
+    font-size: 13px;
+  }
+  .snek-bank input {
+    width: 5.5em;
+  }
+  .snek-bank nav button {
+    font-size: 12px;
+  }
+  .snek-bank .listing {
+    font-size: 12px;
+    grid-template-columns: 1.1fr 1fr 0.8fr 1.1fr;
+  }
+  .snek-bank .hero {
+    gap: 6px 14px;
+  }
+  .snek-bank header {
+    font-size: 12px;
+  }
+}
+
+.snek-bank * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.snek-bank .card > strong {
+  display: block;
+  margin: 8px 0;
+}
+.snek-bank :is(.listing, .position, .entry, .hero) :is(strong, span) {
+  overflow-wrap: anywhere;
+}
+.snek-bank nav {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.snek-bank nav:has(:last-child:nth-child(2)) {
+  grid-template-columns: 1fr 1fr;
+}
+
+.snek-bank .legend {
+  white-space: normal;
+}
+.snek-bank .hero + section {
+  margin-top: 12px;
+}
+.snek-bank .receipt {
+  overflow-wrap: anywhere;
+}
+.snek-bank > button + strong {
+  margin-left: 8px;
+}
+.snek-bank nav:has(:last-child:nth-child(5)) {
+  grid-template-columns: 1fr 0.7fr 1fr 1.2fr 1.1fr;
+}
+.snek-bank nav:has(:last-child:nth-child(3)) {
+  grid-template-columns: repeat(3, 1fr);
+}
+.snek-bank.acorn {
+  background: linear-gradient(135deg, #432923, #1d191b);
+  border-color: #efaf6e;
+}
+.snek-bank.acorn .entry {
+  justify-content: space-between;
+  border-color: #926043;
+}
+.snek-bank.acorn .card {
+  background: #281915;
+  border-color: #915b42;
+}
+.snek-bank.acorn nav:empty {
+  display: none;
+}
+@media (max-width: 420px) {
+  .snek-bank nav:has(:last-child:nth-child(5)) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.snek-bank nav:has(:last-child:nth-child(6)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.snek-bank .warning,
+.snek-bank .danger {
+  background: #502622;
+  border: 1px solid #da856a;
+  color: #ffe0c7;
+  padding: 10px;
+  border-radius: 8px;
+}
+.snek-bank .floorplan {
+  display: grid;
+  gap: 1px;
+  width: min(100%, 450px);
+  margin: 10px auto;
+  background: #241913;
+  padding: 4px;
+  border-radius: 6px;
+}
+.snek-bank .floorplan button {
+  display: grid;
+  place-content: center;
+  aspect-ratio: 1;
+  line-height: 1;
+  font-size: clamp(10px, 3.5vw, 17px);
+  border: 0;
+  padding: 0;
+  margin: 0;
+  border-radius: 2px;
+  background: #71452e;
+  color: #ffd475;
+}
+.snek-bank .floorplan button.blocked {
+  background: #351e1b;
+  opacity: 1;
+}
+.snek-bank .floorplan button.placed {
+  background: #ad7145;
+}
+.snek-bank .floorplan button:is(:focus-visible, :hover):enabled {
+  background: #83c098;
+  outline: 2px solid #cce5b2;
+}
+.snek-bank .floorplan .free:is(:focus-visible, :hover)::before {
+  content: attr(data-ghost);
+  transform: rotate(var(--turn));
+}
+.snek-bank .room-name {
+  width: min(65%, 17em);
+}
+.snek-bank.acorn > small {
+  display: block;
+  margin: 4px 0;
+}

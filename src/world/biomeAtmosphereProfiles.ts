@@ -65,6 +65,7 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
   },
   'sable-depths': {
     biomeId: 'sable-depths',
+    lightProfile: { ambientFloor: 0.92 },
     baseJuice: ['cave-echo', 'falling-dust'],
     defaultLocalVisual: 'mist',
     preserveCoreNote: 'Dark cold cave. Surface rain becomes drips and echoes.',
@@ -331,6 +332,7 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
   },
   'ember-caverns': {
     biomeId: 'ember-caverns',
+    lightProfile: { ambientFloor: 0.51 },
     baseJuice: ['steam-vents', 'heat-haze', 'cave-echo'],
     preserveCoreNote: 'Molten cave. Rain becomes steam and vent pressure.',
     weatherResponses: {
@@ -351,6 +353,7 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
   },
   'fungal-grotto': {
     biomeId: 'fungal-grotto',
+    lightProfile: { ambientFloor: 0.56 },
     baseJuice: ['spore-motes', 'bioluminescent-pulse', 'cave-echo'],
     defaultLocalVisual: 'sporeCloud',
     preserveCoreNote: 'Wet magical mushroom cave. Weather becomes spores and drips.',
@@ -371,6 +374,7 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
   },
   'root-buried-tunnels': {
     biomeId: 'root-buried-tunnels',
+    lightProfile: { ambientFloor: 0.86 },
     baseJuice: ['root-creak', 'leaf-drips', 'cave-echo'],
     preserveCoreNote: 'Root-packed tunnels. Weather is felt as creaks, drips, and soil breath.',
     weatherResponses: {
@@ -406,6 +410,7 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
   },
   'neon-underpass': {
     biomeId: 'neon-underpass',
+    lightProfile: { ambientFloor: 0.36 },
     baseJuice: ['neon-reflections', 'sign-flicker'],
     preserveCoreNote: 'Civilized weird underpass. Rain is neon asphalt and vapor.',
     dayPhaseResponses: {

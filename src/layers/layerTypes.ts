@@ -14,9 +14,13 @@ export type LayerTemplateId =
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'gym'
   | 'wizardShop'
   | 'inn'
   | 'townHall'
+  | 'realty'
+  | 'homestead'
+  | 'bank'
   | 'jail'
   | 'residentialHome'
   | 'wizardTowerServants'
@@ -74,6 +78,7 @@ export interface LayerInstance extends SubworldInstanceIdentity<
   string
 > {
   kind: LayerKind;
+  doorSide?: import('./interiorFrame.js').DoorSide;
   entranceId: string;
   spawn: Vector2Like;
   exit: Vector2Like;

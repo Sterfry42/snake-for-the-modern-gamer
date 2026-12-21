@@ -356,6 +356,74 @@ export function planModularTown(
   ] as const) {
     if (inventoryRng() < chances[tier]) placeFeature(kind, district);
   }
+  if (createRng(town.id + ':bank:v1')() < [0.18, 0.42, 0.7][tier]!)
+    takeLot({
+      ...jail,
+      id: town.id + ':building:bank',
+      district: 'marketStreet',
+      kind: 'bank',
+      templateId: 'bank',
+      displayName: 'First National Snake',
+      shortLabel: 'Bank',
+      interiorTitle: 'First National Snake',
+      doorLabel: 'Enter Bank',
+    });
+  // Reserve both parcels before committing either. Do not evict an existing household.
+  if (
+    lots.filter((l) => l.bounds.width >= 7 && l.bounds.height >= 4).length >= 2 &&
+    createRng(town.id + ':realty:1')() < [0.24, 0.48, 0.72][tier]!
+  ) {
+    takeLot({
+      ...jail,
+      id: town.id + ':building:acorn',
+      kind: 'homestead',
+      templateId: 'homestead',
+      district: 'residentialStreet',
+      displayName: 'For sale · 14 Acorn Lane',
+      shortLabel: '14 Acorn',
+      interiorTitle: '14 Acorn Lane',
+      doorLabel: '14 Acorn Lane',
+      doorKind: 'homeDoorClosed',
+      publicAccess: false,
+    });
+    takeLot({
+      ...jail,
+      id: town.id + ':building:realty',
+      kind: 'realty',
+      templateId: 'realty',
+      district: 'marketStreet',
+      displayName: 'Rummage & Co. Realty',
+      shortLabel: 'Realty',
+      interiorTitle: 'Rummage & Co. Realty',
+      doorLabel: 'Enter Rummage & Co.',
+    });
+  }
+  const coach = town.residents.find((r) => r.role === 'physicalTrainer');
+  const gymRoll = createRng(town.id + ':gym:v1');
+  if (coach && gymRoll() < 0.6) {
+    const name = [
+      'The Rep Tile',
+      'No Legs, No Excuses',
+      'Planet Hissness',
+      'The Swole Serpent',
+      'Core Strength',
+      'Anytime Slitherness',
+    ][Math.floor(gymRoll() * 6)]!;
+    takeLot({
+      ...jail,
+      id: town.id + ':building:gym',
+      district: 'marketStreet',
+      kind: 'gym',
+      templateId: 'gym',
+      displayName: name,
+      shortLabel: 'Gym',
+      interiorTitle: name,
+      doorLabel: 'Enter ' + name,
+      doorKind: 'shopDoorClosed',
+      ownerResidentId: coach.id,
+      ownerResidentRole: coach.role,
+    });
+  }
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

@@ -813,6 +813,7 @@ function withPriceScalar(offer: ShopOfferView, priceScalar: number): ShopOfferVi
 
 function defaultSupplyQuantity(offer: VillageShopSupplyOffer, category: ShopTabId): number {
   if (
+    offer.itemId === 'life-tonic' ||
     category === 'items' ||
     category === 'locators' ||
     offer.id.startsWith('spell-tome-') ||

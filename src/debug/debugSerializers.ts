@@ -219,6 +219,7 @@ export function describeDebugRoomPurpose(room: RoomSnapshot): string {
   if (room.shrine) return 'shrine';
   if (room.koiPond) return 'koi-pond';
   if (room.molemanDigSite) return 'archaeology:dig-site';
+  if (room.bank) return 'bank';
   if (room.garage) return 'shop:garage';
   if (room.rollercoasterStation) return 'transit:rollercoaster-station';
   if (room.bulletTrainStation) return 'transit:bullet-train-station';
@@ -233,7 +234,7 @@ export function describeDebugRoomRewardTier(room: RoomSnapshot): string {
   if (room.powerup) return `powerup:${room.powerup.kind}`;
   if (room.molemanDigSite) return 'minigame-entry';
   if (room.garage) return 'vehicle-shop';
-  if (room.shrine) return 'service';
+  if (room.bank || room.shrine) return 'service';
   if (room.snakeMcDonalds || room.snakeCanes || room.ramenStand || room.allNiteDiner) {
     return 'shop-or-service';
   }

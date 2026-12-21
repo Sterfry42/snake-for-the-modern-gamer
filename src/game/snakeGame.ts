@@ -1,3 +1,50 @@
+import { realtor, isRealtor } from '../realty/realtor.js';
+import {
+  alarmKey,
+  physicalOrder,
+  transferBox,
+  tillLoot,
+  vaultLoot,
+  type Alarms,
+} from '../bank/vault.js';
+import {
+  homeTarget,
+  fixtures,
+  deliverMail,
+  deedKey,
+  packKey,
+  part,
+  annexId,
+  nextRoom,
+  doors,
+  doorway,
+  roomName,
+  finishes,
+  validRoomName,
+  near,
+  neighbor,
+  furnishings,
+  notify,
+  service,
+  pay,
+  logPayment,
+  directions,
+  validPropertyAction,
+  purchasePrice,
+  mortgage,
+  type Pack,
+  type Deed,
+} from '../realty/property.js';
+import { branchStaff, bankFrame } from '../bank/branch.js';
+import {
+  bankFlag,
+  newsFlag,
+  settle,
+  transact,
+  type News,
+  type Account,
+  type Market,
+} from '../bank/bank.js';
 import { inChurch } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { createBaseActor } from '../actors/actorFactory.js';
@@ -159,7 +206,6 @@ import {
   type ModernSynergyState,
 } from '../systems/modernSynergy.js';
 import {
-  MANEUVER_PRICE_SCORE,
   getManeuverDefinition,
   getManeuverTrainerAssignment,
   validateManeuverCatalog,
@@ -389,6 +435,7 @@ import {
   getTownDistrictForRoom,
   isTownBuildingExterior,
   isTownGuildLocation,
+  townBuildingLayerId,
   townBuildingForLayer,
   returnPositionForBuildingDoor,
   reduceWantedViaGuild,
@@ -2266,6 +2313,10 @@ export class SnakeGame implements QuestRuntime {
         saved.roomId,
         saved.body.length,
       );
+    const news = this.getFlag<News[]>(newsFlag);
+    if (news) snake.flags[newsFlag] = news;
+    const alarms = this.getFlag<Alarms>(alarmKey);
+    if (alarms) snake.flags[alarmKey] = alarms;
     const questController = new QuestController(this.registry, {
       ...this.config.quests,
       rng: this._rng,
@@ -5042,6 +5093,7 @@ export class SnakeGame implements QuestRuntime {
 
   private isLayerStepBoundary(room: RoomSnapshot, x: number, y: number): boolean {
     return (
+      (room.layer?.templateId === 'homestead' && !!doorway(this.getDeed(), room.id, x, y)) ||
       isChasmTile(room, x, y) ||
       Boolean(connectionAt(room, { x, y })) ||
       isTownBuildingExterior(room, x, y)
@@ -5072,6 +5124,35 @@ export class SnakeGame implements QuestRuntime {
     if (connectionAt(room, { x, y }, 'layer-exit')?.kind === 'layer-exit') {
       return this.exitCurrentLayer(roomsChanged, 'movement').ok ? 'transitioned' : 'blocked';
     }
+    if (room.layer?.templateId === 'homestead') {
+      const d = this.getDeed();
+      const door = doorway(d, room.id, x, y);
+      if (door && d) {
+        const layerId = annexId(d, door.id);
+        const outcome = this.enterLayer(
+          {
+            kind: 'townInterior',
+            id: layerId + ':door',
+            layerId,
+            parentRoomId: room.id,
+            templateId: 'homestead',
+            displayName: roomName(d, door.id),
+            x,
+            y,
+            returnPosition: { x, y: y + 1 },
+            doorKind: 'civicDoor',
+            publicAccess: false,
+          },
+          roomsChanged,
+          'movement',
+        );
+        if (outcome.ok)
+          this.setFlag('ui.questInteraction', {
+            message: 'You enter ' + roomName(d, door.id) + '.',
+          });
+        return outcome.ok ? 'transitioned' : 'blocked';
+      }
+    }
     const link = connectionAt(room, { x, y }, 'layer-entry');
     const entrance = link?.kind === 'layer-entry' ? link.entrance : undefined;
     if (!entrance) {
@@ -5079,7 +5160,7 @@ export class SnakeGame implements QuestRuntime {
       return isTownBuildingExterior(room, x, y) ? 'blocked' : undefined;
     }
     const access = this.resolveTownDoorAccess(entrance);
-    if (!access.autoEnter || entrance.locked) {
+    if (!access.autoEnter || (entrance.locked && entrance.templateId !== 'homestead')) {
       this.recordLayerTraversal(
         'enter',
         'movement',
@@ -5162,7 +5243,12 @@ export class SnakeGame implements QuestRuntime {
     const instance = this.world.ensureLayerInstance(entrance);
     const layerRoom = this.world.getRoom(instance.id);
     const { spawn, exit } = layerRoom.layer ?? instance;
-    const arrival = this.resolvePlayerTraversalArrival(layerRoom, spawn, { x: 0, y: -1 }, exit);
+    const arrival = this.resolvePlayerTraversalArrival(
+      layerRoom,
+      spawn,
+      { x: spawn.x - exit.x, y: spawn.y - exit.y },
+      exit,
+    );
     if (!arrival) {
       const message = 'The entrance is blocked. Wait for a clear path.';
       this.recordLayerTraversal('enter', source, 'rejected', instance.id, entrance.id, 'crowded');
@@ -5171,9 +5257,17 @@ export class SnakeGame implements QuestRuntime {
     }
     const { position, direction } = arrival;
     this.lastBlockedTraversal.delete(this.localPlayerId);
-    if (forcedEntry || entrance.crimeOnEntry || entrance.doorKind === 'homeDoorClosed')
+    if (
+      forcedEntry ||
+      entrance.crimeOnEntry ||
+      (entrance.doorKind === 'homeDoorClosed' && entrance.templateId !== 'homestead')
+    )
       this.applyCurrentTownCrime('theft', true, 1);
     this.snake.teleportTo(instance.id, position, direction);
+    if (instance.templateId === 'gym' && instance.townId) {
+      this.maneuvers.ensureTrainerDiscovered(`town:${instance.townId}:physical-trainer`);
+      this.persistManeuverState();
+    }
     this.visitedRooms.add(instance.id);
     const runtime: LayerRuntimeState = {
       layerId: instance.id,
@@ -5236,7 +5330,9 @@ export class SnakeGame implements QuestRuntime {
     const arrival = this.resolvePlayerTraversalArrival(
       parent,
       runtime.returnPosition,
-      { x: 0, y: 1 },
+      door && (runtime.returnPosition.x !== door.x || runtime.returnPosition.y !== door.y)
+        ? { x: runtime.returnPosition.x - door.x, y: runtime.returnPosition.y - door.y }
+        : { x: 0, y: 1 },
       door,
       true,
     );
@@ -5260,7 +5356,12 @@ export class SnakeGame implements QuestRuntime {
     );
     this.setFlag('traversal.manualResumePending', true);
     this.setFlag('traversal.exitDirectionLockTicks', undefined);
-    this.setFlag('ui.questInteraction', { message: 'You step back outside.' });
+    const deed = this.getDeed(),
+      returned = deed && part(parent.id, deed);
+    this.setFlag('ui.questInteraction', {
+      message:
+        deed && returned ? 'Back in ' + roomName(deed, returned) + '.' : 'You step back outside.',
+    });
     roomsChanged.add(runtime.layerId);
     roomsChanged.add(runtime.parentRoomId);
     if (source === 'interaction')
@@ -7659,6 +7760,7 @@ export class SnakeGame implements QuestRuntime {
     this.ensureActorsFromRoomContent(transitionedRoom, true);
     this.actorMaterializationDirtyRooms.add(transitionedRoom.id);
     this.materializeActorsForRoom(transitionedRoom);
+    this.visitProperty(transitionedRoom, previousRoomId);
     this.updateRegionalLawOnEntry(transitionedRoom, previousRoomId, localPosition);
     this.applyModernRunEvent({ kind: 'room', roomId: newRoomId });
     this.emitRoomReadyDebug(newRoomId, 'room-entry-population');
@@ -7926,6 +8028,18 @@ export class SnakeGame implements QuestRuntime {
   private resolveTownDoorAccess(entrance: LayerEntrance): DoorAccessResolution {
     const displayName = entrance.displayName ?? entrance.label ?? 'Town Interior';
     const buildingId = entrance.townBuildingId;
+    if (entrance.templateId === 'homestead') {
+      const owned = !!buildingId && this.getDeed()?.building === buildingId;
+      return {
+        access: owned ? 'open' : 'locked',
+        autoEnter: owned,
+        buildingId,
+        entranceId: entrance.id,
+        displayName,
+        closureReason: owned ? undefined : 'For sale at Rummage & Co.',
+        actions: owned ? ['enter', 'leave'] : ['leave'],
+      };
+    }
     const closureFlag = buildingId && this.getFlag<string>(`town.doorClosure.${buildingId}`);
     if (closureFlag) {
       return {
@@ -8026,13 +8140,19 @@ export class SnakeGame implements QuestRuntime {
     }
     const access = this.resolveTownDoorAccess(entrance);
     // Legacy residence confirmations used only an entrance ID.
-    const legacyBreakIn = confirmedEntranceId && entrance.doorKind === 'homeDoorClosed';
+    const legacyBreakIn =
+      confirmedEntranceId &&
+      entrance.templateId !== 'homestead' &&
+      entrance.doorKind === 'homeDoorClosed';
     const chosen = action ?? (legacyBreakIn ? 'break-in' : 'enter');
     if (chosen === 'break-in') {
       if (confirmedEntranceId !== entrance.id || !access.actions.includes('break-in')) {
         return { ok: false, message: 'This door no longer permits that action.' };
       }
-    } else if (!access.actions.includes('enter') || entrance.locked) {
+    } else if (
+      !access.actions.includes('enter') ||
+      (entrance.locked && entrance.templateId !== 'homestead')
+    ) {
       return {
         ok: false,
         message: access.closureReason
@@ -9035,7 +9155,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private applyTownRuntimeState(town: TownStructure): TownStructure {
-    const baseTown = this.getPersonalLawBase(this.ensurePhysicalTrainerInTown(town));
+    const baseTown = this.getPersonalLawBase(town);
     const next = this.createTownRuntimeStore().applyToTown(baseTown);
     // Without a runtime record applyToTown returns the original room town.
     // Do not assign gates to it: the room is revision-tracked and a selector
@@ -9082,64 +9202,6 @@ export class SnakeGame implements QuestRuntime {
     return this.createTownRuntimeStore().update(town.id, (state) => ({ ...state, civic }));
   }
 
-  private ensurePhysicalTrainerInTown(town: TownStructure): TownStructure {
-    if (
-      !(town.townTags ?? []).includes('human') ||
-      town.residents.some((resident) => resident.role === 'physicalTrainer')
-    ) {
-      return town;
-    }
-
-    const next = cloneTown(town);
-    const roomId = this.getPhysicalTrainerRoomId(next);
-    const x = Math.max(
-      2,
-      Math.min(this.config.grid.cols - 3, Math.floor(this.config.grid.cols / 2)),
-    );
-    const y = Math.max(
-      2,
-      Math.min(this.config.grid.rows - 3, Math.floor(this.config.grid.rows / 2)),
-    );
-    const name = 'Coach Marco';
-    const id = `${next.id}:physical-trainer`;
-    const profile = createHumanoidIdentity(name);
-    const resident: TownStructure['residents'][number] = {
-      ...profile,
-      id,
-      name,
-      actorId: `town:${next.id}:physicalTrainer:${id}`,
-      x,
-      y,
-      role: 'physicalTrainer',
-      homeRoomId: roomId,
-      workRoomId: roomId,
-      townId: next.id,
-      factionId: next.factionId,
-    };
-
-    next.residents = [...next.residents, resident];
-    next.residentPresences = [
-      ...(next.residentPresences ?? []),
-      {
-        residentId: id,
-        roomId,
-        x,
-        y,
-        source: 'district',
-        role: 'physicalTrainer',
-      },
-    ];
-    return next;
-  }
-
-  private getPhysicalTrainerRoomId(town: TownStructure): string {
-    const preferredDistricts = new Set(['residentialStreet', 'residential']);
-    const preferred = Object.entries(town.districtByRoomId).find(([, district]) =>
-      preferredDistricts.has(district),
-    );
-    return preferred?.[0] ?? town.entranceRoomId;
-  }
-
   private saveTownRuntimeState(town: TownStructure): void {
     const previous = this.getTownRuntimeState(town);
     this.createTownRuntimeStore().update(town.id, (runtime) => ({
@@ -9174,12 +9236,12 @@ export class SnakeGame implements QuestRuntime {
 
   private findBaseTownById(townId: string): TownStructure | undefined {
     const current = this.world.peekCachedRoom(this.snake.currentRoomId)?.town;
-    if (current?.id === townId) return this.ensurePhysicalTrainerInTown(current);
+    if (current?.id === townId) return current;
     const indexed = this.world.getTownById(townId);
-    if (indexed) return this.ensurePhysicalTrainerInTown(indexed);
+    if (indexed) return indexed;
     for (const room of this.world.snapshot().values()) {
       if (room.town?.id === townId) {
-        return this.ensurePhysicalTrainerInTown(room.town);
+        return room.town;
       }
     }
     return undefined;
@@ -9422,7 +9484,8 @@ export class SnakeGame implements QuestRuntime {
     if (action.action !== 'inspect')
       this.farming.flush((roomId, cell) => ({
         greenhouse:
-          (roomId === HOUSE_ROOM_ID && cell.substrate === 'artificial') ||
+          ((roomId === HOUSE_ROOM_ID || (roomId.endsWith(':homestead') && !!cell.annexOwnerId)) &&
+            cell.substrate === 'artificial') ||
           farmShelter(this.construction, roomId, cell).greenhouse,
       }));
     const room = this.getCurrentRoom();
@@ -9529,6 +9592,7 @@ export class SnakeGame implements QuestRuntime {
       !villageTheft &&
       crop?.plantedBy === this.localPlayerId
     ) {
+      this.financialNews('APPL', 'Independent farms report a fresh harvest', 5);
       recordLivingEvent(this, 'farm:harvest');
       this.setFlag(
         'farm.quest.ownHarvests',
@@ -11577,6 +11641,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private buildActorShopOffers(actor: Actor): ActorShopOfferView[] {
+    if (isRealtor(actor.id)) return [];
     const room = this.world.getRoom(this.snake.currentRoomId);
     const profileId = this.isGuildMarketContact(actor)
       ? 'black-market'
@@ -11633,6 +11698,9 @@ export class SnakeGame implements QuestRuntime {
   private getActorShopOfferRemaining(actorId: string, offer: ActorShopOfferView): number {
     const key = this.getActorShopOfferStockFlagKey(actorId, offer.id);
     const stock = this.actors.getActor(actorId)?.flags[key];
+    // Old saves only recorded remaining stock after a successful sale.
+    // Any recorded tonic count means this merchant already sold today's bottle.
+    if (offer.itemId === 'life-tonic' && stock !== undefined) return 0;
     return Math.max(0, Math.floor(Number(stock ?? offer.quantity ?? 0)));
   }
 
@@ -12005,6 +12073,18 @@ export class SnakeGame implements QuestRuntime {
           tags: ['combat', 'reaction'],
         }
       : undefined;
+    const localGreeting =
+      channel === 'spoken' &&
+      bucket === 'talk' &&
+      !actorIsHostileToPlayer(currentActor, playerId) &&
+      currentActor.townId === room.town?.id
+        ? neighbor(
+            this.getDeed(),
+            room.town?.id,
+            this.getAtmosphereState().worldDay,
+            parseInt(this.hashText(actorId + ':' + talkCount), 36),
+          )
+        : undefined;
     const devotion =
       channel === 'spoken' && bucket === 'talk' && !actorIsHostileToPlayer(currentActor, playerId)
         ? churchLine(this.churchState().cult, actorId, 'talk', talkCount)
@@ -12021,6 +12101,16 @@ export class SnakeGame implements QuestRuntime {
       : undefined;
     const result =
       emergencyResult ??
+      (localGreeting
+        ? {
+            id: 'neighbor',
+            bucket,
+            topic: 'talk.generic' as const,
+            source: 'memory' as const,
+            line: localGreeting,
+            tags: ['neighbor'],
+          }
+        : undefined) ??
       driverConversation ??
       acknowledgment ??
       reunionResult ??
@@ -15567,6 +15657,37 @@ export class SnakeGame implements QuestRuntime {
         position: { x: room.questGiver.x, y: room.questGiver.y },
         stationary: true,
       });
+    }
+    if (room.layer?.templateId === 'realty') {
+      const agent = realtor(room);
+      addCandidate({
+        profile: {
+          id: agent.townId,
+          actorId: agent.actorId,
+          displayName: agent.name,
+          species: 'human',
+          homeRoomId: room.id,
+          factionId: 'hearthbound-remnant',
+        },
+        position: { x: agent.x, y: agent.y },
+        stationary: true,
+      });
+    }
+    if (room.bank) {
+      for (const staff of branchStaff(room.bank)) {
+        addCandidate({
+          profile: {
+            id: 'bank:' + room.id + ':' + staff.id,
+            actorId: actorIdForTownResident('bank:' + room.id, staff.id, staff.role),
+            displayName: staff.name,
+            species: 'human',
+            homeRoomId: room.id,
+            factionId: 'hearthbound-remnant',
+          },
+          position: { x: staff.x, y: staff.y },
+          stationary: true,
+        });
+      }
     }
     if (room.garage) {
       addCandidate({
@@ -20199,13 +20320,25 @@ export class SnakeGame implements QuestRuntime {
   }
 
   getManeuverOfferForCurrentTown(): { id: ManeuverId; trainerId: string } | null {
-    const town = this.getCurrentRoom().town;
-    if (!town) {
+    const room = this.getCurrentRoom();
+    const town = room.town;
+    if (
+      !town ||
+      room.layer?.templateId !== 'gym' ||
+      !this.actors
+        .getActorsInRoom(room.id)
+        .some(
+          (a) =>
+            a.role === 'physicalTrainer' &&
+            this.canInteractWithActor(a.id) &&
+            this.getActorShopView(a.id)?.open,
+        )
+    )
       return null;
-    }
     const trainerId = `town:${town.id}:physical-trainer`;
-    const discoveryIndex = this.maneuvers.ensureTrainerDiscovered(trainerId);
-    this.persistManeuverState();
+    const trainers = this.maneuvers.getState().discoveredTrainerIds;
+    const index = trainers.indexOf(trainerId);
+    const discoveryIndex = index < 0 ? trainers.length : index;
     return {
       id: getManeuverTrainerAssignment(town.id, discoveryIndex),
       trainerId,
@@ -20222,7 +20355,7 @@ export class SnakeGame implements QuestRuntime {
     if (!offer) {
       return {
         ok: false,
-        message: 'Physical Trainers teach only in human towns.',
+        message: 'Speak to the personal trainer inside a gym.',
         color: '#ff6b6b',
       };
     }
@@ -20250,16 +20383,16 @@ export class SnakeGame implements QuestRuntime {
         color: '#9ad1ff',
       };
     }
-    if (this.getScore() < MANEUVER_PRICE_SCORE) {
+    if (this.getScore() < definition.priceScore) {
       return {
         ok: false,
         id: offer.id,
-        message: `${definition.name} training costs ${MANEUVER_PRICE_SCORE} score.`,
+        message: `${definition.name} training costs ${definition.priceScore} score.`,
         color: '#ff6b6b',
       };
     }
-    this.addScore(-MANEUVER_PRICE_SCORE);
-    this.maneuvers.markTrainerDiscovered(offer.trainerId);
+    this.addScore(-definition.priceScore);
+    this.maneuvers.ensureTrainerDiscovered(offer.trainerId);
     const learned = this.maneuvers.learn(offer.id);
     if (!learned.autoEquipped && equipAfterPurchase) {
       this.maneuvers.equip(offer.id);
@@ -20275,7 +20408,7 @@ export class SnakeGame implements QuestRuntime {
         itemId: offer.id,
         itemName: definition.name,
         trainerId: offer.trainerId,
-        costScore: MANEUVER_PRICE_SCORE,
+        costScore: definition.priceScore,
         equipped: learned.autoEquipped || equipAfterPurchase,
         autoEquipped: learned.autoEquipped,
       },
@@ -20438,7 +20571,8 @@ export class SnakeGame implements QuestRuntime {
       if (climate.dayPhase === 'dawn') this.tickFarmDawn(climate.worldDay);
       this.farming.advance(duration, climate, (roomId, cell) => ({
         greenhouse:
-          (roomId === HOUSE_ROOM_ID && cell.substrate === 'artificial') ||
+          ((roomId === HOUSE_ROOM_ID || (roomId.endsWith(':homestead') && !!cell.annexOwnerId)) &&
+            cell.substrate === 'artificial') ||
           farmShelter(this.construction, roomId, cell).greenhouse,
       }));
     });
@@ -20457,6 +20591,682 @@ export class SnakeGame implements QuestRuntime {
     return after;
   }
 
+  getDeed() {
+    return this.getFlag<Deed>(deedKey);
+  }
+  getPropertyView() {
+    const room = this.getCurrentRoom(),
+      d = this.getDeed(),
+      town = room.town;
+    const head = this.worldToLocal(room.id, this.snake.head);
+    const listing = town?.buildings.find((b) => b.kind === 'homestead');
+    const office = town?.buildings.find((b) => b.kind === 'realty');
+    const inside = d && part(room.id, d);
+    const shop =
+      room.layer?.templateId === 'realty' &&
+      !!office &&
+      !!listing &&
+      this.canInteractWithActor(realtor(room).actorId) &&
+      !this.isCurrentRoomRaidActive();
+    const target =
+      inside && room.layer
+        ? homeTarget(d, room.id, room.layer, head, this.getDirection())
+        : undefined;
+    const sign =
+      !room.layer &&
+      listing?.roomId === room.id &&
+      manhattanDistance(head, listing.door) <= 1 &&
+      listing.id !== d?.building;
+    const collection =
+      !!d?.collectors?.length &&
+      room.id === d.huntRoom &&
+      d.loan.misses >= 2 &&
+      this.getEnemies(room.id).some((e) => d.collectors?.includes(e.id));
+    return {
+      target,
+      nearCollector:
+        collection &&
+        this.getEnemies(room.id).some(
+          (e) => d.collectors?.includes(e.id) && manhattanDistance(head, e.position) <= 2,
+        ),
+      inside,
+      shop,
+      sign,
+      listing,
+      office,
+      head,
+      collection,
+      roomId: room.id,
+      day: this.getAtmosphereState().worldDay,
+      pack: this.getFlag<Pack>(packKey) ?? {},
+    };
+  }
+  private recallCollectors(d: Deed) {
+    for (const id of d.collectors ?? []) {
+      this.enemies.removeEnemy(id);
+      const actorId = actorIdForEnemy(d.huntRoom ?? '', id);
+      this.removeNpcBody(actorId);
+      this.actors.registry.remove(actorId);
+    }
+    d.collectors = [];
+    d.huntRoom = undefined;
+  }
+  private visitProperty(room: RoomSnapshot, previous: string) {
+    const d = this.getDeed();
+    if (!d) return;
+    const day = this.getAtmosphereState().worldDay;
+    if (room.id === d.layer) deliverMail(d, day);
+    if (room.town?.id === d.townId) {
+      if (this.world.peekCachedRoom(previous)?.town?.id !== d.townId)
+        d.returning = day - d.visited >= 3;
+      d.visited = day;
+    }
+    if (d.loan.misses < 2) return;
+    const ambush = room.id === d.layer && d.loan.misses >= 3;
+    if (
+      !ambush &&
+      (room.layer || room.town || getSpawnPolicy(room).enemies !== 'allow' || ++d.trips % 5 !== 0)
+    )
+      return;
+    if (d.lastHunt !== undefined && day - d.lastHunt < (ambush ? 1 : 2)) return;
+    const head = this.worldToLocal(room.id, this.snake.head);
+    const spots: Vector2Like[] = [];
+    for (let y = 2; y < room.layout.length - 2; y++)
+      for (let x = 2; x < room.layout[y].length - 2; x++) {
+        if (
+          !['W', '.', 'E'].includes(room.layout[y][x]) ||
+          manhattanDistance(head, { x, y }) < 5 ||
+          !this.isWalkableUnoccupiedActorTile(room, { x, y })
+        )
+          continue;
+        spots.push({ x, y });
+      }
+    if (!spots.length) return;
+    this.recallCollectors(d);
+    d.lastHunt = day;
+    d.huntRoom = room.id;
+    d.collectors = [];
+    const count = Math.min(spots.length, d.loan.misses - 1, 3);
+    for (let i = 0; i < count; i++) {
+      const pos = spots[Math.floor(((i + 0.5) * spots.length) / count)];
+      const name = ['Vincent · Collections', 'Penny · Asset Recovery', 'Sal · Branch Manager'][i];
+      const hearts = Math.min(6, d.loan.misses + i);
+      const shell = this.enemies.spawnHostileNpc(
+        room.id,
+        pos,
+        name,
+        hearts,
+        'bandit-collector-' + this.localPlayerId + '-' + day + '-' + i,
+      );
+      d.collectors.push(shell.id);
+      const actorId = actorIdForEnemy(room.id, shell.id);
+      this.actors.registry.ensureEnemyActor({
+        actorId,
+        enemyId: shell.id,
+        roomId: room.id,
+        name,
+        encounterKind: 'npc-hostile',
+        currentHearts: hearts,
+        maxHearts: hearts,
+        createdAtRoomNumber: this.getRoomsVisitedCount(),
+      });
+      this.actors.setPresence(
+        actorId,
+        createActorPresence({ roomId: room.id, position: pos }),
+        'collections',
+      );
+      this.actors.setPlayerHostility(
+        actorId,
+        'hostile',
+        'collections',
+        this.getRoomsVisitedCount(),
+      );
+    }
+    this.setFlag('ui.questInteraction', {
+      message: ambush
+        ? 'Vincent: Nice place. Pay your arrears or fight!'
+        : 'Rummage & Co. sent collectors. Interact to settle your arrears!',
+    });
+  }
+  async sleepAtHome() {
+    const { inside, roomId, target, day } = this.getPropertyView(),
+      d = this.getDeed(),
+      room = this.getCurrentRoom();
+    if (
+      !inside ||
+      !d ||
+      this.replicaSnapshot ||
+      !this.isLocalPlayerInWorld() ||
+      this.getPlayerHealth().current <= 0 ||
+      target?.kind !== 'bed' ||
+      this.hasImmediateRestDanger(room) ||
+      this.getEnemies(roomId).length
+    )
+      return { ok: false, message: 'Rest beside your bed when safe.' };
+    if (this.getPlayers().some((p) => p.id !== this.localPlayerId && isPlayerInWorld(p)))
+      return { ok: false, message: 'Wait until other players leave before skipping the night.' };
+    for (let i = 0; i < 80 && this.getAtmosphereState().worldDay === day; i++) {
+      this.updateAtmosphere(5000);
+      await this.actorClockStep(5000);
+      if (
+        this.getPlayerHealth().current <= 0 ||
+        this.snake.currentRoomId !== roomId ||
+        this.getEnemies(roomId).length
+      )
+        return { ok: false, message: 'Sleep interrupted.' };
+    }
+    if (this.getAtmosphereState().worldDay === day)
+      return { ok: false, message: 'Dawn has not arrived.' };
+    const healed = this.healPlayer(1);
+    this.setFlag('inn.wellRestedUntilRoom', this.getRoomsVisitedCount() + 6);
+    return {
+      ok: true,
+      message: 'Day ' + (day + 1) + ' · Well rested' + (healed ? ' · +1 heart' : '') + '.',
+    };
+  }
+  private trackUpgrade() {
+    this.setFlag('house.itemsPurchased', (this.getFlag<number>('house.itemsPurchased') ?? 0) + 1);
+  }
+  propertyAction(input: string) {
+    const fail = (message: string) => ({ ok: false, message });
+    const ok = (message: string) => ({ ok: true, message });
+    if (!validPropertyAction(input) || this.replicaSnapshot || this.getPlayerHealth().current <= 0)
+      return fail('Unavailable.');
+    const {
+      listing,
+      office,
+      inside,
+      shop: atCounter,
+      head,
+      collection,
+      day,
+      pack,
+      target: focus,
+    } = this.getPropertyView();
+    const room = this.getCurrentRoom(),
+      d = this.getDeed(),
+      a = this.getFlag<Account>(bankFlag);
+    const shop = atCounter && this.getActorShopView(realtor(room).actorId)?.open;
+    const [action, key, amount, turn] = input.split(':');
+    if (action === 'sign') {
+      if (
+        !shop ||
+        d ||
+        !listing ||
+        !office ||
+        !room.town ||
+        this.getPlayers().some(
+          (p) => (p.snake.flags[deedKey] as Deed | undefined)?.building === listing.id,
+        )
+      )
+        return fail('This property is unavailable.');
+      const layer = townBuildingLayerId(listing);
+      if (!layer) return fail('Listing withdrawn.');
+      const deed: Deed = {
+        townId: room.town.id,
+        townName: room.town.name,
+        building: listing.id,
+        layer,
+        street: listing.roomId,
+        office: office.roomId,
+        bought: day,
+        visited: day,
+        returning: false,
+        loan: mortgage(purchasePrice, day),
+        additions: [],
+        trips: 0,
+        storage: {},
+        notices: ['Welcome to Acorn Lane. Your first installment is due on day ' + (day + 6) + '.'],
+        furniture: [
+          { kind: 'bed', x: 10, y: 8, room: layer, rotation: 0 },
+          { kind: 'chest', x: this.config.grid.cols - 11, y: 8, room: layer, rotation: 0 },
+        ],
+      };
+      if (!a)
+        this.setFlag(bankFlag, {
+          day,
+          savings: 0,
+          hundredths: 0,
+          interest: 0,
+          alerts: true,
+          positions: {},
+          entries: [{ day, label: 'Rummage & Co. · opening fee waived', amount: 0 }],
+        } satisfies Account);
+      deliverMail(deed, day);
+      this.setFlag(deedKey, deed);
+      return ok('Keys delivered. Home · ' + listing.roomId + '. Check the mailbox by the door.');
+    }
+    if (action === 'buy') {
+      const f = furnishings.find((f) => f.id === key);
+      if (!shop || !f || this.getScore() < f.price)
+        return fail('Visit the showroom with enough carried score.');
+      if (key === ALCHEMY_STATION_ITEM_ID && this.getAlchemyStationCount())
+        return fail('You already own an alchemy station.');
+      if (
+        key === PERSONAL_COMPUTER_ITEM_ID &&
+        (this.inventory.getItemCount(key) || this.getFlag(HOME_COMPUTER_FLAG))
+      )
+        return fail('You already own a computer.');
+      this.setScore(this.getScore() - f.price);
+      if (key === PERSONAL_COMPUTER_ITEM_ID || key === ALCHEMY_STATION_ITEM_ID)
+        this.inventory.addItem(key);
+      else this.setFlag(packKey, { ...pack, [key]: (pack[key] ?? 0) + 1 });
+      this.trackUpgrade();
+      return ok(f.name + ' purchased. Place it at home.');
+    }
+    if (!d || !a) return fail('No deed on file.');
+    const l = d.loan;
+    if (action === 'pay') {
+      if (
+        !shop &&
+        !inside &&
+        !collection &&
+        (this.getNearbyBank() !== 'branch' || !!this.branchAlarm()) &&
+        this.getEquippedAccessoryAction() !== 'snakephone'
+      )
+        return fail('Visit a branch or equip SnakePhone.');
+      const n = Number(amount);
+      if (n > (key === 'cash' ? this.getScore() : a.savings) || !pay(l, n))
+        return fail('Check your balance and remaining debt.');
+      if (key === 'cash') this.setScore(this.getScore() - n);
+      else a.savings -= n;
+      logPayment(a, day, n, 'Mortgage · ' + key);
+      if (l.misses < 2) this.recallCollectors(d);
+      const message = l.balance
+        ? 'Paid ' + n + '. Balance ' + l.balance + '.'
+        : 'Paid in full. Reginald would like to discuss your next expansion.';
+      deliverMail(d, day);
+      notify(d, 'Day ' + day + ' · ' + message);
+      return ok(message);
+    }
+    if (action === 'expand') {
+      const item = nextRoom(d);
+      if (
+        !shop ||
+        !item ||
+        item.id !== key ||
+        l.balance ||
+        !(amount === 'living' || d.additions.includes(amount))
+      )
+        return fail('Choose a built room and pay off your previous loan.');
+      const doorIndex = doors(d, amount).length;
+      const parent = amount === 'living' ? d.layer : annexId(d, amount);
+      const computer = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.location;
+      const station = this.getAlchemyState().placedStation;
+      const blocked = (p: Vector2Like) => p.x === 9 + 2 * doorIndex && [6, 7].includes(p.y);
+      if (
+        (d.benches?.[parent] && blocked(d.benches[parent])) ||
+        d.furniture.some((f) => f.room === parent && blocked(f)) ||
+        (station?.roomId === parent && blocked(station.position)) ||
+        (computer?.roomId === parent && blocked(computer))
+      )
+        return fail(
+          'Clear the north doorway in ' +
+            roomName(d, amount) +
+            ' at column ' +
+            (9 + 2 * doorIndex) +
+            ', rows 6–7.',
+        );
+      (d.parents ??= {})[key] = amount;
+      d.additions.push(key);
+      d.loan = mortgage(item.price, day);
+      this.trackUpgrade();
+      const note =
+        roomName(d, key) +
+        ' added off ' +
+        roomName(d, amount) +
+        '. First installment ' +
+        d.loan.minimum +
+        ' due day ' +
+        d.loan.due +
+        '.';
+      notify(d, 'Day ' + day + ' · ' + note);
+      deliverMail(d, day);
+      return ok(note);
+    }
+    if (!inside) return fail('Return to your house first.');
+    if (action === 'read' && focus?.kind === 'mailbox') {
+      deliverMail(d, day);
+      const letter = d.letters?.find((l) => l.id === key);
+      if (!letter || letter.read) return fail('Already opened.');
+      letter.read = true;
+      if (letter.gift) {
+        this.setFlag(packKey, { ...pack, [letter.gift]: (pack[letter.gift] ?? 0) + 1 });
+        return ok('Potted fern unpacked. Place it at the workbench.');
+      }
+      return ok('Letter opened.');
+    }
+    if (action === 'switch' && focus?.kind === 'lamp') {
+      const lamp = d.furniture.find(
+        (f) => f.room === room.id && f.x === focus.x && f.y === focus.y,
+      )!;
+      lamp.off = !lamp.off;
+      return ok(lamp.off ? 'Lights out.' : 'Lamp on.');
+    }
+    if (action !== 'store' && action !== 'take' && focus?.kind !== 'bench')
+      return fail('Use this room’s workbench.');
+    if (action === 'rename' && validRoomName(key)) {
+      if (
+        ['living', ...d.additions].some(
+          (id) => id !== inside && roomName(d, id).toLowerCase() === key.toLowerCase(),
+        )
+      )
+        return fail('Another room has that name.');
+      (d.names ??= {})[inside] = key;
+      return ok('Room named ' + key + '.');
+    }
+    if (action === 'finish' && Object.prototype.hasOwnProperty.call(finishes, key)) {
+      (d.finishes ??= {})[inside] = key;
+      return ok('Finish updated.');
+    }
+    if (action === 'store' || action === 'take') {
+      const item = getItem(key);
+      if (
+        !item ||
+        item.kind !== 'consumable' ||
+        this.inventory.farmOrigin(key) ||
+        [ALCHEMY_STATION_ITEM_ID, PERSONAL_COMPUTER_ITEM_ID].includes(key) ||
+        (focus?.kind !== 'chest' && focus?.kind !== 'fridge')
+      )
+        return fail('Use a nearby chest for ordinary supplies.');
+      if (action === 'store') {
+        if (!this.inventory.removeItem(key, 1)) return fail('Item missing.');
+        d.storage[key] = (d.storage[key] ?? 0) + 1;
+      } else {
+        if (!(d.storage[key] > 0)) return fail('Not stored.');
+        d.storage[key]--;
+        this.inventory.addItem(key);
+      }
+      return ok(item.name + ' moved.');
+    }
+    if (action === 'pickup') {
+      const index = Number(key),
+        f = d.furniture[index];
+      if (!f || f.room !== room.id) return fail('Move closer.');
+      if (
+        f.kind === 'planter' &&
+        !this.farming.removeEmptyPlanter(room.id, f.x, f.y, this.localPlayerId)
+      )
+        return fail('Harvest or clear the crop before packing your planter.');
+      d.furniture.splice(index, 1);
+      this.setFlag(packKey, { ...pack, [f.kind]: (pack[f.kind] ?? 0) + 1 });
+      return ok('Packed. Contents stay with your home.');
+    }
+    if (action === 'bench' || action === 'place' || action === 'arrange' || action === 'relocate') {
+      const dir = directions[Number(amount)],
+        x =
+          action === 'bench' ? Number(key) : action !== 'arrange' ? head.x + dir.x : Number(amount),
+        y =
+          action === 'bench'
+            ? Number(amount)
+            : action !== 'arrange'
+              ? head.y + dir.y
+              : Number(turn);
+      const target = { x, y };
+      const computer = this.getComputerInRoom(room.id);
+      if (
+        (action === 'arrange' &&
+          [PERSONAL_COMPUTER_ITEM_ID, ALCHEMY_STATION_ITEM_ID].includes(key)) ||
+        doors(d, inside).some((link) => link.x === x && y <= 7) ||
+        (action !== 'bench' && !furnishings.some((f) => f.id === key)) ||
+        this.homeDoorTiles(room).some((p) => manhattanDistance(p, target) === 0) ||
+        room.layout[y]?.[x] !== 'W' ||
+        !room.layer ||
+        manhattanDistance(room.layer.exit, target) < 3 ||
+        d.furniture.some((f) => f.room === room.id && f.x === x && f.y === y) ||
+        this.snake.bodySegments.some(
+          (v) => manhattanDistance(this.worldToLocal(room.id, v), target) === 0,
+        ) ||
+        (computer && manhattanDistance(computer, target) === 0) ||
+        this.getEnemies(room.id).some((e) => manhattanDistance(e.position, target) === 0)
+      )
+        return fail('Choose empty floor away from the doorway.');
+      const station = this.getAlchemyState().placedStation;
+      if (station?.roomId === room.id && manhattanDistance(station.position, target) === 0)
+        return fail('Station in the way.');
+      if (action === 'bench') {
+        (d.benches ??= {})[room.id] = target;
+        return ok('Workbench moved.');
+      }
+      if (action === 'relocate') {
+        const pc = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG);
+        if (key !== PERSONAL_COMPUTER_ITEM_ID || !pc || !part(pc.location.roomId, d))
+          return fail('Install a computer in this home first.');
+        this.setFlag(HOME_COMPUTER_FLAG, { ...pc, location: homeComputerLocation(room.id, x, y) });
+        return ok('Your computer moved with all its files.');
+      }
+      if (key === PERSONAL_COMPUTER_ITEM_ID) return this.placeHomeComputer(target);
+      if (key === ALCHEMY_STATION_ITEM_ID)
+        return this.deployAlchemyStation(target).ok
+          ? ok('Station installed.')
+          : fail('Cannot place the station.');
+      if (!pack[key]) return fail('No furniture of that kind.');
+      if (key === 'planter') {
+        const cell = this.farming.till(room.id, room.biomeId, x, y, 'artificial');
+        if (!cell) return fail('No room for another planter.');
+        cell.annexOwnerId = this.localPlayerId;
+      }
+      d.furniture.push({
+        kind: key,
+        x,
+        y,
+        room: room.id,
+        rotation: Number(action === 'place' ? turn : input.split(':')[4]),
+      });
+      this.setFlag(packKey, { ...pack, [key]: pack[key] - 1 });
+      return ok(
+        key === 'planter'
+          ? 'Planter ready. Face it with seeds or a watering can.'
+          : 'Furniture placed.',
+      );
+    }
+    return fail('Unavailable.');
+  }
+
+  atBankVault(room = this.getCurrentRoom(), h = this.worldToLocal(room.id, this.snake.head)) {
+    const b = room.bank;
+    if (!b) return false;
+    const { vault, sideways } = bankFrame(b);
+    const along = sideways ? h.y - vault.y : h.x - vault.x;
+    const depth = sideways ? h.x - vault.x : h.y - vault.y;
+    return (
+      Math.abs(along) <= 1 &&
+      (depth === 0 || depth === (b.side === 'north' || b.side === 'west' ? -1 : 1))
+    );
+  }
+  branchAlarm() {
+    const room = this.getCurrentRoom();
+    const alarm = this.getFlag<Alarms>(alarmKey)?.[room.id];
+    if (!alarm || this.getAtmosphereState().worldDay >= alarm.day + 3) return;
+    return {
+      reopens: alarm.day + 3,
+      canRaid:
+        !alarm.emptied &&
+        alarm.robber === this.localPlayerId &&
+        alarm.day === this.getAtmosphereState().worldDay,
+    };
+  }
+  private reopenBanks(day: number) {
+    const alarms = this.getFlag<Alarms>(alarmKey);
+    if (!alarms) return;
+    for (const [roomId, alarm] of Object.entries(alarms)) {
+      if (day < alarm.day + 3) continue;
+      for (const id of alarm.response ?? []) {
+        if (!id.startsWith('npc-hostile:bank-response-' + roomId + '-')) continue;
+        const actorId = actorIdForEnemy(roomId, id);
+        this.enemies.removeEnemy(id);
+        this.removeNpcBody(actorId);
+        this.actors.registry.remove(actorId);
+      }
+      const guard = actorIdForTownResident('bank:' + roomId, 'security', 'guard');
+      if (this.actors.getActor(guard)?.playerHostility?.reason === 'bank robbery')
+        this.actors.setPlayerHostility(
+          guard,
+          'neutral',
+          'branch reopened',
+          this.getRoomsVisitedCount(),
+        );
+      delete alarms[roomId];
+    }
+    for (const p of this.getPlayers()) p.snake.flags[alarmKey] = alarms;
+  }
+  private physicalBankAction(input: string) {
+    const [, action, key] = input.split(':'),
+      room = this.getCurrentRoom(),
+      bank = room.bank,
+      day = this.getAtmosphereState().worldDay;
+    const fail = (message: string) => ({ ok: false, message });
+    if (!bank || this.getNearbyBank() !== 'branch' || this.getPlayerHealth().current <= 0)
+      return fail('Visit a branch in person.');
+    const alarm = this.branchAlarm();
+    if (action === 'secure' || action === 'retrieve') {
+      const a = this.getFlag<Account>(bankFlag);
+      if (alarm) return fail('Branch locked down. Try another branch.');
+      return a
+        ? transferBox(a, this.inventory, key, action === 'secure')
+        : fail('Open an account first.');
+    }
+    const raid = action === 'raid';
+    if (raid ? !this.atBankVault() || !alarm?.canRaid : this.atBankVault() || alarm)
+      return fail('That cash is unavailable.');
+    const ledger: Alarms = Object.fromEntries(
+      Object.entries(this.getFlag<Alarms>(alarmKey) ?? {}).filter(
+        ([, entry]) => entry.day + 3 > day,
+      ),
+    );
+    const response = [...(ledger[room.id]?.response ?? [])];
+    ledger[room.id] = { day, robber: this.localPlayerId, emptied: raid, response };
+    for (const p of this.getPlayers()) p.snake.flags[alarmKey] = ledger;
+    this.setFlag(alarmKey, ledger);
+    const loot = raid ? vaultLoot : tillLoot;
+    this.setScore(this.getScore() + loot);
+    this.financialNews('FANG', 'First National Snake reports a branch robbery', -14);
+    const law = this.applyCurrentTownCrime('shopRobbery', true, raid ? 4 : 3);
+    const guard = actorIdForTownResident('bank:' + room.id, 'security', 'guard');
+    if (this.actors.getActor(guard))
+      this.actors.setPlayerHostility(guard, 'hostile', 'bank robbery', this.getRoomsVisitedCount());
+    const head = this.worldToLocal(room.id, this.snake.head);
+    for (const side of raid ? [-1, 1] : [1]) {
+      const spot = [3, 4, 2, 5]
+        .map((offset) => bankFrame(bank).fromCounter(side * 2, offset))
+        .find(
+          (position) =>
+            this.isWalkableUnoccupiedActorTile(room, position) &&
+            manhattanDistance(head, position) > 1 &&
+            !this.getEnemies(room.id).some((e) => manhattanDistance(e.position, position) === 0),
+        );
+      if (!spot) continue;
+      const name = raid ? 'First National · Vault response' : 'First National · Security';
+      const shell = this.enemies.spawnHostileNpc(
+        room.id,
+        spot,
+        name,
+        4,
+        'bank-response-' + room.id + '-' + day + '-' + side + '-' + action,
+      );
+      response.push(shell.id);
+      const actorId = actorIdForEnemy(room.id, shell.id);
+      this.actors.registry.ensureEnemyActor({
+        actorId,
+        enemyId: shell.id,
+        roomId: room.id,
+        name,
+        encounterKind: 'npc-hostile',
+        currentHearts: 4,
+        maxHearts: 4,
+        createdAtRoomNumber: this.getRoomsVisitedCount(),
+      });
+      this.actors.setPresence(
+        actorId,
+        createActorPresence({ roomId: room.id, position: spot }),
+        'bank robbery',
+      );
+      this.actors.setPlayerHostility(
+        actorId,
+        'hostile',
+        'bank robbery',
+        this.getRoomsVisitedCount(),
+      );
+    }
+    const message =
+      'Alarm! +' +
+      loot +
+      ' score. ' +
+      (raid ? 'Get out!' : 'Escape or hit the vault at the back right before dawn.') +
+      (law.ok ? ' ' + law.message : '');
+    this.setFlag('ui.questInteraction', { message });
+    return { ok: true, message };
+  }
+  getNearbyBank() {
+    const room = this.getCurrentRoom(),
+      bank = room.bank;
+    if (!bank) return;
+    const head = this.worldToLocal(room.id, this.snake.head);
+    if (manhattanDistance(head, bank.atm) <= 1) return 'atm';
+    if (this.atBankVault(room, head)) return 'branch';
+    const across = bank.side === 'east' || bank.side === 'west';
+    if (
+      Math.abs(head.y - bank.teller.y) <= (across ? 3 : 1) &&
+      Math.abs(head.x - bank.teller.x) <= (across ? 1 : 3)
+    )
+      return 'branch';
+    return;
+  }
+  getBankMarket(): Market {
+    return {
+      seed: this.worldSeed,
+      tick: Math.floor(phoneWorldHour(this.getAtmosphereState()) / 6),
+      events: this.getFlag<News[]>(newsFlag) ?? [],
+    };
+  }
+  private financialNews(symbol: string, headline: string, impact: number) {
+    const { tick, events } = this.getBankMarket();
+    if (events.some((e) => e.symbol === symbol && tick - e.tick < 8)) return;
+    const updated = [
+      ...events.filter((e) => tick - e.tick < 128),
+      { symbol, headline, impact, tick: tick + 1 },
+    ];
+    for (const player of this.getPlayers()) player.snake.flags[newsFlag] = updated;
+    this.setFlag(newsFlag, updated);
+  }
+  bankAction(input: string) {
+    const [channel] = input.split(':');
+    if (
+      this.replicaSnapshot ||
+      !channel ||
+      (channel === 'phone'
+        ? this.getEquippedAccessoryAction() !== 'snakephone'
+        : channel !== this.getNearbyBank())
+    )
+      return { ok: false, message: 'Bank unavailable here.' };
+    if (physicalOrder(input)) return this.physicalBankAction(input);
+    if (channel === 'branch' && this.branchAlarm())
+      return { ok: false, message: 'Branch locked down. Use SnakePhone or an ATM.' };
+    const result = transact(
+      this.getBankMarket(),
+      this.getFlag<Account>(bankFlag),
+      this.getScore(),
+      input,
+    );
+    if (typeof result === 'string') return { ok: false, message: result };
+    this.setScore(result.cash);
+    this.setFlag(bankFlag, result.account);
+    const [, action, symbol] = input.split(':');
+    const latest = result.account.entries[0];
+    const message =
+      action === 'watch'
+        ? symbol +
+          (result.account.watch?.includes(symbol)
+            ? ' added to watchlist.'
+            : ' removed from watchlist.')
+        : action === 'alerts'
+          ? 'Dawn alerts ' + (result.account.alerts ? 'enabled.' : 'disabled.')
+          : latest.label +
+            (latest.amount
+              ? ' · ' + Math.abs(latest.amount).toLocaleString('en-US') + ' score'
+              : '');
+    return { ok: true, message };
+  }
   getPhoneState(): PhoneState {
     return normalizePhoneState(this.getFlag<PhoneState>(PHONE_STATE_FLAG));
   }
@@ -20720,6 +21530,29 @@ export class SnakeGame implements QuestRuntime {
   private handleWorldTimeTransition(before: AtmosphereState, after: AtmosphereState): void {
     if (before.dayPhase === after.dayPhase && before.worldDay === after.worldDay) {
       return;
+    }
+    if (before.worldDay !== after.worldDay) this.reopenBanks(after.worldDay);
+    const tick = Math.floor(phoneWorldHour(after) / 6);
+    for (const player of this.getPlayers()) {
+      const account = player.snake.flags[bankFlag] as Account | undefined;
+      const deed = player.snake.flags[deedKey] as Deed | undefined;
+      if (account && deed?.loan.balance && deed.loan.day < after.worldDay) {
+        player.snake.flags[bankFlag] = service(deed, account, {
+          tick,
+          seed: this.worldSeed,
+          events: (player.snake.flags[newsFlag] as News[] | undefined) ?? [],
+        });
+        const message = deed.notices[0];
+        if (account.alerts && message?.startsWith('Day ' + after.worldDay + ' ·'))
+          this.runForPlayer(player.id, () => this.setFlag('ui.questInteraction', { message }));
+        if (deed.loan.misses < 2 && deed.collectors?.length) this.recallCollectors(deed);
+      } else if (account && (account.day < after.worldDay || account.orders?.length))
+        player.snake.flags[bankFlag] = settle(account, {
+          tick,
+          seed: this.worldSeed,
+          events: (player.snake.flags[newsFlag] as News[] | undefined) ?? [],
+        });
+      if (deed && before.worldDay !== after.worldDay) deliverMail(deed, after.worldDay);
     }
     this.resolveDueMayoralElections(after);
   }
@@ -21057,16 +21890,16 @@ export class SnakeGame implements QuestRuntime {
         shelterMode === 'interior' ? false : this.atmosphereConfig.dayNightTintEnabled,
     };
     const atmosphere = resolveBiomeAtmosphere(biome, this.atmosphere.getState(), shelteredConfig);
-    if (room.cave?.templateId === 'pitchBlackTreasure') {
+    if (room.cave?.templateId === 'pitchBlackTreasure' || room.cave?.templateId === 'deepPassage') {
       return {
         ...atmosphere,
         darkness: {
           ...atmosphere.darkness,
           level: 'pitchBlack',
-          darknessAlpha: 0.92,
+          darknessAlpha: room.cave.templateId === 'deepPassage' ? 0.935 : 0.98,
           visibleRadiusTiles: 3,
           lanternRecommended: true,
-          debugReason: [...atmosphere.darkness.debugReason, 'pitch-black cave override +2.00'],
+          debugReason: [...atmosphere.darkness.debugReason, 'cave template darkness'],
         },
         playerSummary: {
           ...atmosphere.playerSummary,
@@ -21987,6 +22820,7 @@ export class SnakeGame implements QuestRuntime {
     const state = normalizePhoneState(
       owner.snake.flags[PHONE_STATE_FLAG] as PhoneState | undefined,
     );
+    this.financialNews('GAS', 'Local wreck dents fuel demand', -5);
     const wreck = { ...detachedCar(car), health: 0 };
     owner.snake.flags[PHONE_STATE_FLAG] = {
       ...state,
@@ -22183,8 +23017,10 @@ export class SnakeGame implements QuestRuntime {
         this.getCurrentTown()?.wantedLevel ?? 0,
         this.getRegionalPursuit()?.wantedLevel ?? 0,
       ) === 5
-    )
+    ) {
+      this.financialNews('AMMO', 'Police expand security budget after cruiser theft', 9);
       recordLivingEvent(this, 'vehicle:fiveStarTheft');
+    }
     const fleetOfficer = driver ?? stoppedOfficer;
     if (car.roadTraffic || stoppedOfficer?.flags.roadDriverState === 'deployed') {
       this.queuePoliceReplacement(car, fleetOfficer);
@@ -29442,6 +30278,7 @@ export class SnakeGame implements QuestRuntime {
     );
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
+      this.financialNews('POTN', 'Homemade potions undercut suppliers', -6);
       recordLivingEvent(this, 'alchemy:brew');
       this.setFlag(
         'potionsCrafted',
@@ -29627,7 +30464,10 @@ export class SnakeGame implements QuestRuntime {
       }
       this.sermon = undefined;
       const factor = growth(state);
-      if (factor > 1 && state.attendance >= 10) recordLivingEvent(this, 'cult:flock');
+      if (factor > 1 && state.attendance >= 10) {
+        this.financialNews('RAIL', 'Pilgrims pack trains after a rousing sermon', 7);
+        recordLivingEvent(this, 'cult:flock');
+      }
       home.popularity *= factor;
       return {
         ok: true,
@@ -29862,10 +30702,14 @@ export class SnakeGame implements QuestRuntime {
     const localSnakeTiles = this.snake.bodySegments.map((segment) =>
       this.worldToLocal(this.snake.currentRoomId, segment),
     );
+    const computer = this.getComputerInRoom(room.id);
     const occupiedTiles = [
+      ...this.homeDoorTiles(room),
+      ...(computer ? [computer] : []),
       ...this.getActorsInCurrentRoom()
         .map((actor) => actor.presence?.position)
         .filter((position): position is { x: number; y: number } => Boolean(position)),
+      ...(this.getDeed()?.furniture.filter((f) => f.room === room.id) ?? []),
       ...this.enemies.getEnemiesInRoom(room.id).map((enemy) => enemy.position),
       ...this.animals.getAnimalsInRoom(room.id).map((animal) => animal.position),
     ];
@@ -29875,6 +30719,7 @@ export class SnakeGame implements QuestRuntime {
       {
         room,
         target,
+        ownedInterior: !!this.getPropertyView().inside,
         snakeTiles: localSnakeTiles,
         occupiedTiles,
       },
@@ -30036,12 +30881,31 @@ export class SnakeGame implements QuestRuntime {
     return false;
   }
 
+  private homeDoorTiles(room: RoomSnapshot) {
+    const d = this.getDeed(),
+      here = d && part(room.id, d);
+    if (!d || !here || !room.layer) return [];
+    const { bench, mailbox } = fixtures(d, room.id, room.layer);
+    return [
+      bench,
+      ...(mailbox ? [mailbox] : []),
+      ...doors(d, here).flatMap((p) => [p, { x: p.x, y: p.y + 1 }]),
+    ];
+  }
+  canMoveDeedComputer() {
+    const d = this.getDeed(),
+      pc = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG);
+    return !!(pc && d && part(pc.location.roomId, d));
+  }
   /** The local scene owns this action until the hosted computer protocol exists. */
-  placeHomeComputer(): { ok: boolean; message: string } {
+  placeHomeComputer(chosen?: Vector2Like): { ok: boolean; message: string } {
     if (this.runtimeMode === 'client-replica' || !this.isLocalPlayerInWorld()) {
       return { ok: false, message: 'Cannot deploy a computer here.' };
     }
-    if (this.getPlayerHealth().current <= 0 || this.snake.currentRoomId !== HOUSE_ROOM_ID) {
+    if (
+      this.getPlayerHealth().current <= 0 ||
+      (this.snake.currentRoomId !== HOUSE_ROOM_ID && !this.getPropertyView().inside)
+    ) {
       return { ok: false, message: 'Bring your computer home before placing it.' };
     }
     if (this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)) {
@@ -30051,13 +30915,23 @@ export class SnakeGame implements QuestRuntime {
     if (!head || this.inventory.getItemCount(PERSONAL_COMPUTER_ITEM_ID) < 1) {
       return { ok: false, message: 'No computer in your inventory.' };
     }
-    const local = this.worldToLocal(HOUSE_ROOM_ID, head);
+    const local = this.worldToLocal(this.snake.currentRoomId, head);
     const direction = this.getDirection();
-    const target = { x: local.x + direction.x, y: local.y + direction.y };
+    const target = chosen ?? { x: local.x + direction.x, y: local.y + direction.y };
+    if (
+      manhattanDistance(local, target) !== 1 ||
+      this.getDeed()?.furniture.some(
+        (f) => f.room === this.snake.currentRoomId && manhattanDistance(f, target) === 0,
+      )
+    )
+      return { ok: false, message: 'Choose an empty adjacent tile.' };
     const room = this.getCurrentRoom();
+    const station = this.getAlchemyState().placedStation;
     if (
       Math.abs(direction.x) + Math.abs(direction.y) !== 1 ||
+      this.homeDoorTiles(room).some((p) => manhattanDistance(p, target) === 0) ||
       !isHomeComputerSurface(room.layout[target.y]?.[target.x]) ||
+      (station?.roomId === room.id && manhattanDistance(station.position, target) === 0) ||
       this.construction.getStructureAt(room.id, target.x, target.y) ||
       this.farming.get(room.id, target.x, target.y) ||
       this.snake.bodySegments.some((segment) => {
@@ -30078,9 +30952,8 @@ export class SnakeGame implements QuestRuntime {
 
   getComputerInRoom(roomId: string): ComputerLocation | undefined {
     const room = this.world.getRoom(roomId);
-    if (roomId === HOUSE_ROOM_ID) {
-      return this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.location;
-    }
+    const home = this.getFlag<HomeComputerRecord>(HOME_COMPUTER_FLAG)?.location;
+    if (home?.roomId === roomId) return home;
     return townComputerLocation(room, room.layer?.templateId);
   }
 
@@ -30642,6 +31515,13 @@ export class SnakeGame implements QuestRuntime {
     | 'cookpot'
     | null {
     const room = this.getCurrentRoom();
+    const d = this.getDeed();
+    if (
+      d &&
+      (part(room.id, d) === 'kitchen' ||
+        near(d, room.id, this.worldToLocal(room.id, this.snake.head), 'stove'))
+    )
+      return 'house-kitchen';
     if (room.id === '0,-1,0') {
       return 'house-kitchen';
     }
@@ -32082,6 +32962,8 @@ export class SnakeGame implements QuestRuntime {
       'highlightReel.state',
       'expeditionBoard.state',
       'modernSynergy.state',
+      bankFlag,
+      newsFlag,
       PHONE_STATE_FLAG,
       ALCHEMY_STATE_FLAG,
     ]) {
@@ -34012,8 +34894,7 @@ export class SnakeGame implements QuestRuntime {
     this.addScore(-cost);
     this.setFlag('house.purchases', purchases);
     if (kind === 'garden') this.migrateHouseGreenhouse();
-    const purchaseCount = Number(this.getFlag<number>('house.itemsPurchased') ?? 0);
-    this.setFlag('house.itemsPurchased', purchaseCount + 1);
+    this.trackUpgrade();
     return true;
   }
 

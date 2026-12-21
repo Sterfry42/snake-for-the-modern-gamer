@@ -11,7 +11,7 @@ export interface ManeuverDefinition {
   name: string;
   shortLabel: string;
   description: string;
-  priceScore: 1000;
+  priceScore: number;
   cooldownSteps: number;
   activationMode: ManeuverActivationMode;
   distanceTiles?: number;

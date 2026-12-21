@@ -58,6 +58,13 @@ export const TOWN_INTERIORS = {
     crimeTarget: true,
     servicePolicyId: 'ordinary-shop',
   },
+  gym: {
+    buildingKind: 'gym',
+    templateId: 'gym',
+    district: 'marketStreet',
+    publicAccess: true,
+    servicePolicyId: 'ordinary-shop',
+  },
   wizardShop: {
     buildingKind: 'wizardShop',
     templateId: 'wizardShop',
@@ -66,6 +73,19 @@ export const TOWN_INTERIORS = {
     crimeTarget: true,
     servicePolicyId: 'ordinary-shop',
   },
+  realty: {
+    buildingKind: 'realty',
+    templateId: 'realty',
+    district: 'marketStreet',
+    publicAccess: true,
+  },
+  homestead: {
+    buildingKind: 'homestead',
+    templateId: 'homestead',
+    district: 'residentialStreet',
+    publicAccess: false,
+  },
+  bank: { buildingKind: 'bank', templateId: 'bank', district: 'marketStreet', publicAccess: true },
   jail: {
     buildingKind: 'jail',
     templateId: 'jail',

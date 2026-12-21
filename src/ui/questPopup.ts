@@ -1,3 +1,5 @@
+import { realtorTexture } from '../realty/art.js';
+import { isRealtor } from '../realty/realtor.js';
 /**
  * Quest Popup UI
  */
@@ -172,8 +174,10 @@ export class QuestPopup {
     this.title?.setText(title);
     this.activeDlss5PortraitRequestKey = null;
     const corporate = speaker.actorId?.startsWith('customer-service:');
-    const texture =
-      corporate && speaker.actorId
+    const agent = isRealtor(speaker.actorId);
+    const texture = agent
+      ? realtorTexture(this.scene, 44, true)
+      : corporate && speaker.actorId
         ? ensureActorWorldTextures(
             this.spriteFactory,
             { id: speaker.actorId, species: 'human' },
@@ -181,7 +185,7 @@ export class QuestPopup {
           ).idle
         : this.resolvePortraitKey(speaker.portraitId, speaker.species);
     this.portrait?.setTexture(texture).setDisplaySize(88, 88).setVisible(true);
-    if (!corporate) this.startDlss5PortraitLoad(speaker.portraitId, title, speaker);
+    if (!agent && !corporate) this.startDlss5PortraitLoad(speaker.portraitId, title, speaker);
     this.acceptButton?.setText(labels.acceptLabel ?? (i18n.getCommon('quest.accept') as string));
     this.rejectButton?.setText(labels.rejectLabel ?? (i18n.getCommon('quest.refuse') as string));
     this.nextButton?.setText(

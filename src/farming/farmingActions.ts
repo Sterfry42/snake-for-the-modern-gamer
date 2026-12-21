@@ -75,10 +75,15 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
   const harvest = action.action === 'harvest';
   if (claim && !ctx.construction.can(ctx.room.id, ctx.playerId, harvest ? 'harvest' : 'farm'))
     return fail(`Foreign claim: ${harvest ? 'harvest' : 'farm'} permission required.`);
-  const municipal = Boolean(ctx.room.town || ctx.room.townPerimeter);
+  const cell = ctx.farms.get(ctx.room.id, x, y);
+  const planter =
+    ctx.room.layer?.templateId === 'homestead' &&
+    cell?.substrate === 'artificial' &&
+    cell.annexOwnerId === ctx.playerId;
+  const municipal = !planter && Boolean(ctx.room.town || ctx.room.townPerimeter);
   if (municipal && !ctx.canFarmMunicipal(x, y, harvest))
     return fail('Cannot farm: this is town land; mayor or community-bed permission required.');
-  const cell = ctx.farms.get(ctx.room.id, x, y);
+
   const villagePlot = isVillageFarmPlot(ctx.room, x, y);
   if (ctx.room.goblinCamp || (ctx.room.village && !villagePlot))
     return fail('Settlement permission required.');
@@ -110,10 +115,11 @@ export function executeFarmAction(ctx: FarmActionContext, action: FarmAction): F
     revision: 0,
   }).greenhouse;
   const annex =
-    ctx.room.id === '0,-1,0' &&
-    ctx.farms.hasAnnex(ctx.playerId) &&
-    cell?.substrate === 'artificial' &&
-    cell.annexOwnerId === ctx.playerId;
+    planter ||
+    (ctx.room.id === '0,-1,0' &&
+      ctx.farms.hasAnnex(ctx.playerId) &&
+      cell?.substrate === 'artificial' &&
+      cell.annexOwnerId === ctx.playerId);
   if (!isWildernessRoom(ctx.room) && !municipal && !annex && !villagePlot)
     return fail('This special room is not farmland.');
   if (structure && !greenhouse) return fail('Cannot farm through a structure.');

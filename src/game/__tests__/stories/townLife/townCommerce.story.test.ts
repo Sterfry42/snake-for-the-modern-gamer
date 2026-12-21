@@ -15,6 +15,50 @@ import { isSolidTile } from '../../../../world/tiles.js';
 import type { RoomSnapshot } from '../../../../world/types.js';
 
 describe('Town life commerce hardening stories', () => {
+  it('preserves heading at a gym and charges the first trainer’s price once', async () => {
+    const scenario = createHeadlessScenario({ seed: 'rep-tile' });
+    scenario.setDayPhase('day');
+    const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'gym' });
+    const { game } = scenario;
+    expect(game.getManeuverOfferForCurrentTown()).toBeNull();
+    moveSnakeIntoDoor(scenario, room, entrance);
+    expect(scenario.currentRoom().layer?.templateId).toBe('gym');
+    expect(game.getDirection().y).toBe(entrance.y - entrance.returnPosition.y);
+    await scenario.advanceActorTicks(3);
+    currentRoomActorWithRole(scenario, 'physicalTrainer');
+    expect(game.getManeuverOfferForCurrentTown()?.id).toBe('dash');
+    game.setScore(499);
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(false);
+    game.setScore(500);
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(true);
+    expect(game.getScore()).toBe(0);
+    expect(game.getManeuverState().equippedId).toBe('dash');
+    expect(game.buyManeuverFromCurrentTrainer().ok).toBe(true);
+    expect(game.getScore()).toBe(0);
+    exitCurrentLayerThroughDoor(scenario);
+    expect(game.getCurrentRoom().id).toBe(room.id);
+    expect(game.getDirection().y).toBe(entrance.returnPosition.y - entrance.y);
+  });
+  it('sells one Life Tonic per stocked merchant and rejects repeat purchases without charging', async () => {
+    const scenario = createHeadlessScenario({ seed: 'tonic-0' });
+    scenario.setDayPhase('day');
+    const { room, entrance } = findGeneratedTownDoor(scenario, { templateId: 'generalStore' });
+    moveSnakeIntoDoor(scenario, room, entrance);
+    await scenario.advanceActorTicks(3);
+    const { game } = scenario;
+    const { id } = currentRoomActorWithRole(scenario, 'equipmentMerchant');
+    game.setScore(3000);
+    const tonic = () => game.getActorShopView(id)?.offers.find((o) => o.itemId === 'life-tonic');
+    expect(tonic()?.quantity).toBe(1);
+    expect(game.purchaseActorShopOffer(id, 'life-tonic').ok).toBe(true);
+    const paid = game.getScore();
+    expect(tonic()).toBeUndefined();
+    expect(game.purchaseActorShopOffer(id, 'life-tonic').ok).toBe(false);
+    expect(game.getScore()).toBe(paid);
+    const key = 'shop.stock.' + game.getAtmosphereState().worldDay + '.' + id + '.life-tonic';
+    game.getActorSystem().registry.update(id, (a) => ({ ...a, flags: { ...a.flags, [key]: 4 } }));
+    expect(tonic()).toBeUndefined();
+  });
   it('TOWN-HARDEN-034 - player layer exits retain the actors and their interior positions', async () => {
     const scenario = createHeadlessScenario({ seed: 'town-harden-034-layer-exit-presence' });
 

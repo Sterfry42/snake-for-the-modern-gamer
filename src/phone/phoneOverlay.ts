@@ -38,6 +38,7 @@ type Screen =
   | 'youtube'
   | 'autocare';
 interface PhoneOptions {
+  flashlight?: (toggle: boolean) => boolean;
   read: () => {
     weather: ResolvedAtmosphereView;
     score: number;
@@ -51,6 +52,8 @@ interface PhoneOptions {
   sendText: (actorId: string, intent: TextIntent) => string;
   markRead: (actorId?: string) => void;
   setPreviews: (enabled: boolean) => void;
+  openBank: () => void;
+  bankNotice: () => string;
   openTerminal: () => ComputerRuntime | undefined;
   saveTerminal: (runtime: ComputerRuntime) => void;
   youtube: () => YouTubeEmbedManager | undefined;
@@ -141,6 +144,7 @@ export class PhoneOverlay {
   private seen = new Set<string>();
   private previewUntil = 0;
   private nextRefresh = 0;
+  private lastBankDay?: number;
   private pendingPreviews: Notice[] = [];
   private buttons: HTMLButtonElement[] = [];
   private terminal: ComputerRuntime | undefined;
@@ -217,6 +221,19 @@ export class PhoneOverlay {
       if (!notice.read && !this.open && data.state.previewsEnabled)
         this.pendingPreviews.push(notice);
     }
+    const day = data.weather.state.worldDay;
+    if (this.lastBankDay !== day) {
+      this.lastBankDay = day;
+      const digest = this.options.bankNotice();
+      if (digest && !this.open && data.state.previewsEnabled)
+        this.pendingPreviews.push({
+          id: 'bank:' + day,
+          title: 'First National Snake',
+          text: digest,
+          read: false,
+          sort: day,
+        });
+    }
     if (!data.state.previewsEnabled) {
       this.pendingPreviews = [];
       this.preview.classList.remove('open');
@@ -226,7 +243,15 @@ export class PhoneOverlay {
       const next = !this.open ? this.pendingPreviews.shift() : undefined;
       if (next) {
         this.preview.replaceChildren();
-        this.text(this.preview, 'small', next.actorId ? 'MESSAGES · NOW' : 'SNAKEMART · NOW');
+        this.text(
+          this.preview,
+          'small',
+          next.id.startsWith('bank:')
+            ? 'BANK · NOW'
+            : next.actorId
+              ? 'MESSAGES · NOW'
+              : 'SNAKEMART · NOW',
+        );
         this.text(this.preview, 'strong', next.title);
         this.text(this.preview, 'span', next.text);
         this.preview.classList.add('open');
@@ -978,8 +1003,19 @@ export class PhoneOverlay {
       this.button(grid, '👤\nContacts', () => this.go('contacts'), 'contacts');
       this.button(grid, '☀\nWeather', () => this.go('weather'), 'weather');
       this.button(grid, '🛒\nMarketplace', () => this.go('market'), 'market');
+      this.button(grid, '🏦\nBank', this.options.openBank, 'bank');
       this.button(grid, '⌨\nTerminal', () => this.go('terminal'), 'terminal');
       this.button(grid, '▶\nYouTube', () => this.go('youtube'), 'youtube');
+      if (this.options.flashlight)
+        this.button(
+          grid,
+          '🔦\nLight ' + (this.options.flashlight(false) ? 'on' : 'off'),
+          () => {
+            this.options.flashlight?.(true);
+            this.render();
+          },
+          'flashlight',
+        );
       if (data.vehicles.length)
         this.button(grid, '🚗\nAutoCare', () => this.go('autocare'), 'autocare');
       this.button(grid, '⚙\nSettings', () => this.go('settings'), 'settings');

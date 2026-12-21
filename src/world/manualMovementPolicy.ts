@@ -44,6 +44,7 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
   }
   const bounds =
     room.ruins?.find((site) => site.kind === 'church' && site.condition !== 'cleared')?.bounds ??
+    room.bank?.bounds ??
     room.village?.safeArea ??
     room.goblinCamp?.safeArea ??
     room.snakeMcDonalds?.bounds ??

@@ -1,5 +1,9 @@
+import { bankFrame } from '../bank/branch.js';
+import { drawRealty } from '../realty/art.js';
+import type { Deed } from '../realty/property.js';
 import { altar } from '../cult/church.js';
-import { RoomLighting, SAMPLES, objectShadows } from './roomLighting.js';
+import { fixturePower, roomFixtures } from './worldLights.js';
+import { RoomLighting, SAMPLES, objectShadows, type LightNeighbor } from './roomLighting.js';
 import {
   roomDecorationAt,
   roomDecorationSignature,
@@ -138,6 +142,11 @@ const TOWN_SIGN_STYLES: Partial<
     ink: 0x855e31,
     icon: ['XX.XX.X', 'XXXXXXX', 'X.X.X.X', 'X.XXX.X', 'X.X.X.X', 'XXXXXXX', 'X.XX.XX'],
   },
+  gym: {
+    palette: [0x244254, 0x91e7da],
+    ink: 0x214858,
+    icon: ['.......', '.X...X.', 'XX...XX', 'XXXXXXX', 'XX...XX', '.X...X.', '.......'],
+  },
   wizardShop: {
     palette: [0x4c628b, 0xb3bdd2],
     ink: 0x5e478b,
@@ -258,6 +267,7 @@ interface RoomScenerySprite {
 }
 
 interface StaticRoomLayer {
+  lightField?: RoomLighting;
   lighting?: {
     field: RoomLighting;
     texture: Phaser.Textures.CanvasTexture;
@@ -299,6 +309,7 @@ export class SnakeRenderer {
   private readonly playerNameplates = new Map<string, Phaser.GameObjects.Text>();
   private readonly spriteFactory: RuntimeSpriteFactory;
   private readonly overlayGraphics: Phaser.GameObjects.Graphics;
+  private localShadowField?: RoomLighting;
   private readonly lightGlowGraphics: Phaser.GameObjects.Graphics;
   private dlss5LightGlowFx: Phaser.FX.Glow | null = null;
   private readonly otherSnakeSprites = new Map<
@@ -318,6 +329,7 @@ export class SnakeRenderer {
   private readonly hatSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponSprite: Phaser.GameObjects.Image;
   private readonly heldWeaponTextureKeys: Record<HeldWeaponVariant, string>;
+  deed?: Deed;
   private wallGraphics: Phaser.GameObjects.Graphics;
   private readonly shadowGraphics: Phaser.GameObjects.Graphics;
   private readonly baseTintGraphics: Phaser.GameObjects.Graphics;
@@ -564,6 +576,7 @@ export class SnakeRenderer {
 
     this.drawTownDoorBanner(opts.townDoorBanner);
     const lighting = opts.dynamicLighting === false ? undefined : opts.atmosphere;
+    this.localShadowField = undefined;
     this.shadows = lighting ? objectShadows(room, lighting) : undefined;
     this.shadowCount = 0;
     this.drawAtmosphereBaseTint(opts.atmosphere);
@@ -580,10 +593,30 @@ export class SnakeRenderer {
     let animalIndex = 0;
     let footballIndex = 0;
     let bombIndex = 0;
+    // Prepare every visible field before either side of a seam samples it.
+    if (lighting && renderRooms.length > 1)
+      for (const entry of renderRooms) {
+        const layer = this.drawCachedRoom(entry.room, entry.offset);
+        layer.lightField ??= new RoomLighting(entry.room);
+      }
     for (const entry of renderRooms) {
-      const layer = this.drawCachedRoom(entry.room, entry.offset);
+      const layer =
+        lighting && renderRooms.length > 1
+          ? (this.staticRoomLayers.get(entry.roomId) ??
+            this.drawCachedRoom(entry.room, entry.offset))
+          : this.drawCachedRoom(entry.room, entry.offset);
       this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
+      if (
+        lighting &&
+        renderRooms.length === 1 &&
+        this.shadows?.snake.alpha === 0.1 &&
+        lighting.darkness.darknessAlpha > 0.08
+      )
+        this.localShadowField = layer.lightField;
       this.withRoomOffset(entry.offset, () => {
+        if (entry.room.bank) this.drawBank(entry.room.bank);
+        if (entry.room.town || entry.room.layer)
+          drawRealty(entry.room, this.deed, this.wallGraphics, this.grid.cell);
         this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -873,7 +906,7 @@ export class SnakeRenderer {
       return;
     }
     if (!layer.lighting) {
-      const field = new RoomLighting(room);
+      const field = (layer.lightField ??= new RoomLighting(room));
       const key = 'sun-' + Phaser.Utils.String.UUID();
       const manager = this.scene.textures;
       const texture = manager.createCanvas(key, field.width, field.height);
@@ -894,7 +927,19 @@ export class SnakeRenderer {
       };
     }
     const { field, texture, image, buffer } = layer.lighting;
-    if (field.update(view, ms)) {
+    const peers: LightNeighbor[] = [];
+    const origin = this.roomPlacements.get(room.id)?.offset;
+    if (origin && !room.layer && !room.cave && this.roomPlacements.size > 1) {
+      for (const [id, p] of this.roomPlacements) {
+        if (id === room.id || p.room.layer || p.room.cave) continue;
+        const other = this.staticRoomLayers.get(id)?.lightField;
+        const x = p.offset.x - origin.x,
+          y = p.offset.y - origin.y;
+        if (other && Math.abs(x) <= this.grid.cols && Math.abs(y) <= this.grid.rows)
+          peers.push({ field: other, x, y });
+      }
+    }
+    if (field.update(view, ms, peers)) {
       buffer.data.set(field.rgba);
       texture.getContext().putImageData(buffer, 0, 0);
       texture.refresh();
@@ -903,6 +948,38 @@ export class SnakeRenderer {
       .setPosition(layer.floors.x, layer.floors.y)
       .setScale((this.grid.cell * this.renderScale) / SAMPLES)
       .setVisible(true);
+    const c = this.grid.cell,
+      g = this.lightGlowGraphics;
+    for (const f of field.fixtures) {
+      const strength = fixturePower(f, view);
+      const x = Math.round((f.x + 0.5) * c + layer.floors.x / this.renderScale);
+      const y = Math.round((f.y + 0.5) * c + layer.floors.y / this.renderScale);
+      const u = Math.max(1, Math.round(c / 12));
+      if (strength <= 0) continue;
+      if (f.art === 'window') {
+        for (const dx of [-3, 1])
+          for (const dy of [-2, 1])
+            g.fillStyle(f.color, 0.65 * strength).fillRect(x + dx * u, y + dy * u, u * 2, u * 2);
+      } else if (f.art === 'sign' || f.art === 'ember') {
+        g.fillStyle(f.color, 0.85)
+          .fillRect(x - u * 4, y, u * 6, u)
+          .fillRect(x + u, y - u * 2, u * 3, u * 2);
+      } else if (f.art === 'crystal') {
+        g.fillStyle(f.color, 0.9).fillTriangle(
+          x,
+          y - u * 4,
+          x - u * 2,
+          y + u * 2,
+          x + u * 2,
+          y + u * 2,
+        );
+      } else if (f.art) g.fillStyle(f.color, 0.82 * strength).fillRect(x - u, y - u, u * 2, u * 2);
+      if (view.darkness.darknessAlpha > 0.06)
+        g.fillStyle(f.color, 0.09 * strength)
+          .fillCircle(x, y, c * 0.43)
+          .fillStyle(f.color, 0.14 * strength)
+          .fillCircle(x, y, c * 0.22);
+    }
     for (const light of view.darkness.lightSources) {
       if (light.roomId === room.id && view.darkness.darknessAlpha > 0)
         this.drawWarmLightCore(
@@ -1005,17 +1082,10 @@ export class SnakeRenderer {
       return;
     }
     const visual = view.localVisual;
-    const foregroundVisuals = new Set([
-      'fog',
-      'mist',
-      'steam',
-      'heatHaze',
-      'whiteout',
-      'dryLightning',
-    ]);
-    if (foreground !== foregroundVisuals.has(visual)) {
+    // Atmospheric scattering is part of the light field in both views.
+    if (visual === 'fog' || visual === 'mist' || visual === 'steam' || visual === 'whiteout')
       return;
-    }
+    if (foreground !== (visual === 'heatHaze' || visual === 'dryLightning')) return;
     const width = this.grid.cols * this.grid.cell;
     const height = this.grid.rows * this.grid.cell;
     const count = Math.floor(18 + view.particles.density * 150);
@@ -1023,26 +1093,6 @@ export class SnakeRenderer {
     const time = Math.max(0, renderTimeMs) * 0.001 * view.particles.speed;
     this.graphics.lineStyle(1, view.particles.color, view.particles.alpha);
     this.graphics.fillStyle(view.particles.color, view.particles.alpha);
-
-    if (visual === 'fog' || visual === 'mist' || visual === 'steam' || visual === 'whiteout') {
-      const bands = visual === 'whiteout' ? 8 : 5;
-      for (let i = 0; i < bands; i++) {
-        const drift = Math.sin(time * 0.9 + i * 1.7) * this.grid.cell * 1.4;
-        const y =
-          positiveMod(seed + i * 47 + Math.floor(time * this.grid.cell * 1.5), height) -
-          this.grid.cell;
-        const alpha = Math.min(0.16, view.particles.alpha * (visual === 'whiteout' ? 0.7 : 0.28));
-        this.graphics
-          .fillStyle(view.particles.color, alpha)
-          .fillRect(
-            drift - this.grid.cell * 2,
-            y,
-            width + this.grid.cell * 4,
-            this.grid.cell * 1.8,
-          );
-      }
-      return;
-    }
 
     if (visual === 'heatHaze') {
       const lines = 11;
@@ -1309,7 +1359,18 @@ export class SnakeRenderer {
       '|' +
       JSON.stringify(room.portals) +
       '|' +
-      (room.town ? '1' : '0') +
+      (room.town
+        ? room.town.buildings
+            .filter((b) => b.roomId === room.id)
+            .map((b) => b.id + Number(b.hidden ?? false) + b.kind)
+            .join(',')
+        : '0') +
+      JSON.stringify([
+        room.goblinCamp?.fires,
+        room.ruins?.map((r) => r.condition),
+        room.village?.lanterns,
+        room.town?.lanterns,
+      ]) +
       '|' +
       (room.village?.archetype ?? '') +
       '|' +
@@ -1382,6 +1443,64 @@ export class SnakeRenderer {
         this.drawManualMovementBoundary(room);
         this.drawRoomWalls(room);
         this.drawTownBuildingSigns(room);
+        if (room.signpost) {
+          const { x, y, lit } = room.signpost,
+            c = this.grid.cell;
+          const rect = (a: number, b: number, w: number, h: number, color: number) =>
+            wallCommands
+              .fillStyle(color, 1)
+              .fillRect((x + a / 12) * c, (y + b / 12) * c, (c * w) / 12, (c * h) / 12);
+          rect(4, 1, 3, 11, 0x392a27);
+          rect(5, 1, 1, 10, 0xac7342);
+          for (const [row, side] of [
+            [2, 1],
+            [6, 0],
+          ]) {
+            rect(1 + side, row, 9, 3, 0x633b25);
+            rect(1 + side, row, 9, 2, 0xd69c56);
+            rect(side ? 11 : 0, row + 1, 1, 1, 0xffcf81);
+            rect(5, row + 1, 1, 1, 0x4a3122);
+          }
+          if (lit) {
+            rect(4, -1, 4, 3, 0x50372e);
+            rect(5, 0, 2, 2, 0xffe5a4);
+          }
+        }
+        if (room.layer?.templateId === 'gym') {
+          const c = this.grid.cell;
+          room.layout.forEach((row, y) => {
+            for (let x = 0; x < row.length; x++)
+              if (row[x] === 'M') {
+                const rect = (dx: number, dy: number, w: number, h: number, color: number) =>
+                  wallCommands
+                    .fillStyle(color, 1)
+                    .fillRect((x + dx / 12) * c, (y + dy / 12) * c, (w * c) / 12, (h * c) / 12);
+                rect(0, 0, 12, 12, 0x243141);
+                rect(0, 5, 12, 2, 0xb9cdd5);
+                for (const side of [1, 9]) {
+                  rect(side, 2, 2, 8, 0x0f1827);
+                  rect(side, 2, 1, 7, 0x65c8bd);
+                }
+              }
+          });
+        }
+        if (room.town || room.village || roomRoads(room).length) {
+          const c = this.grid.cell,
+            u = Math.max(1, Math.round(c / 12));
+          const fixtures = roomFixtures(room);
+          for (const f of fixtures)
+            if (f.art === 'post') {
+              const x = (f.x + 0.5) * c,
+                y = (f.y + 0.5) * c;
+              wallCommands
+                .fillStyle(0x292539)
+                .fillRect(x - u, y, u * 2, u * 5)
+                .fillRect(x - u * 2, y + 4 * u, 4 * u, u)
+                .fillRect(x - 2 * u, y - 2 * u, 4 * u, 4 * u)
+                .fillRect(x - 3 * u, y - 3 * u, 6 * u, u);
+              wallCommands.fillStyle(0xc59965).fillRect(x - u, y - u, 2 * u, 2 * u);
+            }
+        }
         floors.draw(floorCommands);
         walls.draw(wallCommands);
       } finally {
@@ -1837,6 +1956,73 @@ export class SnakeRenderer {
     }
   }
 
+  private drawBank(bank: NonNullable<RoomSnapshot['bank']>) {
+    const {
+      teller: { x, y },
+      atm,
+    } = bank;
+    const frame = bankFrame(bank);
+    const c = this.grid.cell,
+      g = this.wallGraphics;
+    const gold = 0xffcf70,
+      green = 0x0c433a,
+      marble = 0xe1e4cc;
+    const box = (left: number, top: number, w: number, h: number, color: number) =>
+      g.fillStyle(color, 1).fillRect(left * c, top * c, w * c, h * c);
+    for (let i = -3; i <= 3; i++) {
+      const tile = frame.fromCounter(i, 0);
+      box(tile.x, tile.y, 1, 1, green);
+      for (const d of [0, 0.85])
+        box(
+          tile.x + (frame.sideways ? d : 0),
+          tile.y + (frame.sideways ? 0 : d),
+          frame.sideways ? 0.15 : 1,
+          frame.sideways ? 1 : 0.15,
+          gold,
+        );
+    }
+    for (const side of [-1, 1])
+      for (const offset of [2, 4]) {
+        const { x: col, y: row } = frame.fromCounter(side * 5, offset);
+        box(col + 0.15, row, 0.7, 1, marble);
+        box(col + 0.6, row, 0.18, 1, 0x96aea7);
+        for (const d of [0, 0.8]) box(col, row + d, 1, 0.2, gold);
+      }
+    const vault = frame.vault.x - 0.5,
+      back = frame.vault.y - 0.4;
+    box(vault, back, 2, 1.8, 0x546563);
+    g.lineStyle(c * 0.09, gold).strokeCircle((vault + 1) * c, (back + 0.9) * c, c * 0.66);
+    box(vault + 0.9, back + 0.4, 0.2, 1, gold);
+    box(vault + 0.5, back + 0.8, 1, 0.2, gold);
+    const label = (text: string, cx: number, top: number) => {
+      const size = 0.105;
+      box(cx - text.length * 3 * size - 0.15, top, text.length * 6 * size + 0.3, 1, green);
+      const glyphs: Record<string, number[]> = {
+        B: [30, 17, 17, 30, 17, 17, 30],
+        A: [14, 17, 17, 31, 17, 17, 17],
+        N: [17, 25, 25, 21, 19, 19, 17],
+        K: [17, 18, 20, 24, 20, 18, 17],
+        T: [31, 4, 4, 4, 4, 4, 4],
+        M: [17, 27, 21, 21, 17, 17, 17],
+      };
+      [...text].forEach((ch, i) =>
+        glyphs[ch].forEach((row, j) => {
+          for (let k = 0; k < 5; k++)
+            if (row & (16 >> k))
+              box(
+                cx + (i * 6 - text.length * 3 + k) * size,
+                top + 0.13 + j * size,
+                size,
+                size,
+                gold,
+              );
+        }),
+      );
+    };
+    label('BANK', x + 0.5, y);
+    label('ATM', atm.x + 0.5, atm.y - 0.4);
+    box(atm.x + 0.15, atm.y + 0.6, 0.7, 0.25, 0x70fac2);
+  }
   private drawChurch(room: RoomSnapshot, ms: number) {
     const site = room.ruins?.find((s) => s.kind === 'church' && s.condition !== 'cleared');
     if (!site) return;
@@ -3592,7 +3778,12 @@ export class SnakeRenderer {
     presentationId?: string,
   ): void {
     if (!this.shadows || !source.visible) return;
-    const projection = this.shadows[kind];
+    const projection =
+      this.localShadowField?.localShadow(
+        source.x / (this.grid.cell * this.renderScale),
+        source.y / (this.grid.cell * this.renderScale),
+        kind === 'actor' ? 0.23 : kind === 'snake' ? 0.11 : 0.075,
+      ) ?? this.shadows[kind];
     const index = this.shadowCount++;
     let shadow = this.shadowSprites[index];
     if (!shadow) {

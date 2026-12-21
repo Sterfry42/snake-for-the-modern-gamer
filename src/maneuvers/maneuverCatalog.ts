@@ -1,7 +1,6 @@
 import type { ManeuverDefinition, ManeuverId } from './maneuverTypes.js';
 
 export const MANEUVER_SHARED_COOLDOWN_STEPS = 24;
-export const MANEUVER_PRICE_SCORE = 1000;
 
 export const MANEUVER_DEFINITIONS: readonly ManeuverDefinition[] = [
   {
@@ -9,7 +8,7 @@ export const MANEUVER_DEFINITIONS: readonly ManeuverDefinition[] = [
     name: 'Dash',
     shortLabel: 'DASH',
     description: 'Burst seven validated tiles straight ahead.',
-    priceScore: MANEUVER_PRICE_SCORE,
+    priceScore: 500,
     cooldownSteps: MANEUVER_SHARED_COOLDOWN_STEPS,
     activationMode: 'press',
     distanceTiles: 7,
@@ -19,7 +18,7 @@ export const MANEUVER_DEFINITIONS: readonly ManeuverDefinition[] = [
     name: 'Ghost',
     shortLabel: 'GHOST',
     description: 'Phase with revival-style protection for eight normal steps.',
-    priceScore: MANEUVER_PRICE_SCORE,
+    priceScore: 800,
     cooldownSteps: MANEUVER_SHARED_COOLDOWN_STEPS,
     activationMode: 'press',
     durationSteps: 8,
@@ -29,7 +28,7 @@ export const MANEUVER_DEFINITIONS: readonly ManeuverDefinition[] = [
     name: 'Sidewinder',
     shortLabel: 'SIDE',
     description: 'Shift three tiles to a relative side while preserving facing.',
-    priceScore: MANEUVER_PRICE_SCORE,
+    priceScore: 600,
     cooldownSteps: MANEUVER_SHARED_COOLDOWN_STEPS,
     activationMode: 'modifier-direction',
     distanceTiles: 3,
@@ -39,7 +38,7 @@ export const MANEUVER_DEFINITIONS: readonly ManeuverDefinition[] = [
     name: 'Rewind',
     shortLabel: 'REW',
     description: 'Restore snake position, facing, and hearts from ten tiles back.',
-    priceScore: MANEUVER_PRICE_SCORE,
+    priceScore: 900,
     cooldownSteps: MANEUVER_SHARED_COOLDOWN_STEPS,
     activationMode: 'press',
     historySteps: 10,
@@ -83,8 +82,8 @@ export function validateManeuverCatalog(): void {
   for (const definition of MANEUVER_DEFINITIONS) {
     if (seen.has(definition.id)) throw new Error(`Duplicate maneuver id: ${definition.id}`);
     seen.add(definition.id);
-    if (definition.priceScore !== MANEUVER_PRICE_SCORE) {
-      throw new Error(`${definition.id} must cost ${MANEUVER_PRICE_SCORE}`);
+    if (!Number.isSafeInteger(definition.priceScore) || definition.priceScore <= 0) {
+      throw new Error(`${definition.id} must have a positive price`);
     }
     if (definition.cooldownSteps !== MANEUVER_SHARED_COOLDOWN_STEPS) {
       throw new Error(`${definition.id} must use the shared cooldown`);

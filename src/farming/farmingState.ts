@@ -110,6 +110,22 @@ export class FarmingState {
     room.revision++;
     return cell;
   }
+  removeEmptyPlanter(roomId: string, x: number, y: number, owner: string) {
+    const room = this.rooms.get(roomId),
+      cell = this.get(roomId, x, y);
+    if (
+      !room ||
+      !cell ||
+      cell.annexOwnerId !== owner ||
+      cell.crop ||
+      cell.substrate !== 'artificial'
+    )
+      return false;
+    room.cells.delete(x + ',' + y);
+    room.revision++;
+    if (!room.cells.size) this.rooms.delete(roomId);
+    return true;
+  }
   touch(roomId: string, cell: FarmCell): void {
     cell.revision++;
     const room = this.rooms.get(roomId);
@@ -459,7 +475,9 @@ export class FarmingState {
     for (const room of (Array.isArray(save.rooms) ? save.rooms : []).slice(0, 10000)) {
       if (!room || typeof room.roomId !== 'string' || !Array.isArray(room.cells)) continue;
       const address = parseCoordinateRoomId(room.roomId);
-      if (!address || address.z !== 0) continue;
+      const home =
+        room.roomId.startsWith('layer:townInterior:') && room.roomId.endsWith(':homestead');
+      if (!home && (!address || address.z !== 0)) continue;
       const biome = getBiomeDefinition(room.biomeId);
       if (!biome) continue;
       for (const raw of room.cells.slice(0, 200)) {
@@ -494,7 +512,7 @@ export class FarmingState {
           cell.tutorialPlot = true;
           if (typeof raw.tutorialOwnerId === 'string') cell.tutorialOwnerId = raw.tutorialOwnerId;
         }
-        if (room.roomId === '0,-1,0' && typeof raw.annexOwnerId === 'string')
+        if ((home || room.roomId === '0,-1,0') && typeof raw.annexOwnerId === 'string')
           cell.annexOwnerId = raw.annexOwnerId;
         const plant = raw.crop;
         if (

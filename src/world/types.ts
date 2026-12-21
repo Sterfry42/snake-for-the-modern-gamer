@@ -117,6 +117,7 @@ export interface MosaicCoastMetadata {
 }
 
 export interface RoomSnapshot {
+  signpost?: import('./wayfinding.js').Signpost;
   id: string;
   layout: string[];
   archetypeId?: string;
@@ -285,6 +286,7 @@ export interface RoomSnapshot {
     safeArea: { left: number; top: number; width: number; height: number };
     shopkeeper: WorldHumanoidSpawn;
   };
+  bank?: ReturnType<typeof import('../bank/branch.js').branch>;
   garage?: GarageStructure;
   cars?: ParkedCar[];
   bulletTrainStation?: BulletTrainStation;
