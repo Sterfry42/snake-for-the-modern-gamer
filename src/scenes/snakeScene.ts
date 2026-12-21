@@ -1,3 +1,6 @@
+import { activeConditions, sip, words } from '../status/statusView.js';
+import { hydration, tier, cooldown } from '../status/conditions.js';
+import { drawStatus } from '../status/statusArt.js';
 import { readSign, type Destination } from '../world/wayfinding.js';
 import { vehicleLights } from '../ui/worldLights.js';
 import { realtorTexture } from '../realty/art.js';
@@ -1497,6 +1500,60 @@ export default class SnakeScene extends Phaser.Scene {
   private bulletTrainPromptText: Phaser.GameObjects.Text | null = null;
   private rollercoasterPromptText: Phaser.GameObjects.Text | null = null;
   private raccoonHungerTimerBar!: Phaser.GameObjects.Graphics;
+  private conditionIcons!: Phaser.GameObjects.Graphics;
+  private conditionOverflow!: Phaser.GameObjects.Text;
+  private lastSip?: number;
+  private previousTier?: string;
+  private nextConditionDraw = 0;
+  private readonly boonUntil = new Map<string, number>();
+  private drawConditions(): void {
+    const visible = this.heartsHud.visible;
+    this.conditionIcons.setVisible(visible);
+    this.conditionOverflow.setVisible(visible && !!this.conditionOverflow.text);
+    if (!visible || this.time.now < this.nextConditionDraw) return;
+    this.nextConditionDraw = this.time.now + 90;
+    const lang = i18n.getCurrentLanguage();
+    const sips = Number(this.getFlag('status.sips') ?? 0);
+    const level = tier(hydration(this));
+    if (this.lastSip !== undefined && sips > this.lastSip)
+      this.showQuestHintPopup(sip(lang), '#92e7ff');
+    else if (this.previousTier && this.previousTier !== level && level === 'thirsty')
+      this.showQuestHintPopup(
+        words(
+          lang,
+          'Thirsty · water restores hydration',
+          'Sed · bebe agua',
+          'Soif · bois de l’eau',
+        ),
+        '#ffcb80',
+      );
+    this.lastSip = sips;
+    this.previousTier = level;
+    const icons = this.conditionIcons.clear();
+    const all = activeConditions(this, lang);
+    for (const id of ['rest', 'hydrated', 'fed']) {
+      if (!all.some((e) => e.id === id)) this.boonUntil.delete(id);
+      else if (!this.boonUntil.has(id)) this.boonUntil.set(id, this.time.now + 2200);
+    }
+    const conditions = all.filter(
+      (e) => e.priority > 0 || (this.boonUntil.get(e.id) ?? 0) > this.time.now,
+    );
+    const left = Math.ceil(this.heartsHud.getBounds().right) + 6;
+    const slots = Math.max(0, Math.floor((this.scale.width / 2 - left) / 19));
+    const count = Math.min(
+      3,
+      conditions.length,
+      Math.max(0, slots - (conditions.length > slots ? 1 : 0)),
+    );
+    conditions
+      .slice(0, count)
+      .forEach((e, i) => drawStatus(icons, e, left + 19 * i, 10, this.time.now));
+    const extra = conditions.length - count;
+    this.conditionOverflow
+      .setText(extra > 0 && slots > count ? '+' + extra : '')
+      .setPosition(left + count * 19, 12)
+      .setVisible(extra > 0 && slots > count);
+  }
   private heartsHud!: Phaser.GameObjects.Text;
   private carHud!: Phaser.GameObjects.Text;
   private livesHud!: Phaser.GameObjects.Text;
@@ -1984,6 +2041,11 @@ export default class SnakeScene extends Phaser.Scene {
       .setVisible(false)
       .setStrokeStyle(1, 0x6fd9b7, 0.6);
     this.raccoonHungerTimerBar = this.add.graphics().setDepth(28).setVisible(false);
+    this.conditionIcons = this.add.graphics().setDepth(28).setVisible(false);
+    this.conditionOverflow = this.add
+      .text(0, 0, '', { fontFamily: 'monospace', fontSize: '12px', color: '#acf2ff' })
+      .setDepth(28)
+      .setVisible(false);
     this.heartsHud = this.add
       .text(10, 10, '', {
         fontFamily: 'monospace',
@@ -12520,6 +12582,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.questHint?.setVisible(false);
       this.questHintPanel?.setVisible(false);
       this.heartsHud?.setVisible(false);
+      this.conditionIcons?.setVisible(false);
+      this.conditionOverflow?.setVisible(false);
       this.carHud?.setVisible(false);
       this.livesHud?.setVisible(false);
       this.maneuverHud?.setVisible(false);
@@ -14904,6 +14968,7 @@ export default class SnakeScene extends Phaser.Scene {
     }
     this.heartsHud.setPosition(10, 10);
     this.heartsHud.setVisible(!this.isInHouse());
+    this.drawConditions();
     const raceHud = raceHudText(
       this.getFlag<UndergroundRace>(UNDERGROUND_RACE_FLAG),
       room.id,
@@ -19386,7 +19451,7 @@ export default class SnakeScene extends Phaser.Scene {
       'maneuver.activate',
       this.inputModeManager.getMode(),
     );
-    const baseDescription = `${definition.description} ${control} activates it. Cooldown: ${definition.cooldownSteps} steps.`;
+    const baseDescription = `${definition.description} ${control} activates it. Cooldown: ${cooldown(this)} steps.`;
     const options: NormalizedChoiceOption[] = [];
     if (learned) {
       options.push({

@@ -26,7 +26,10 @@ export function normalizeManeuverState(value: unknown): ManeuverSaveState {
     isManeuverId(raw.equippedId) && learnedIds.includes(raw.equippedId) ? raw.equippedId : null;
   const rawCooldown = Number(raw.cooldownRemaining ?? 0);
   const cooldownRemaining = Number.isFinite(rawCooldown)
-    ? Math.max(0, Math.min(MANEUVER_SHARED_COOLDOWN_STEPS, Math.floor(rawCooldown)))
+    ? Math.max(
+        0,
+        Math.min(rawCooldown <= 26 ? 26 : MANEUVER_SHARED_COOLDOWN_STEPS, Math.floor(rawCooldown)),
+      )
     : 0;
   const discoveredTrainerIds = Array.from(
     new Set(
@@ -127,8 +130,8 @@ export class ManeuverController {
     return this.state.cooldownRemaining === 0;
   }
 
-  startCooldown(): void {
-    this.state.cooldownRemaining = MANEUVER_SHARED_COOLDOWN_STEPS;
+  startCooldown(steps: number = MANEUVER_SHARED_COOLDOWN_STEPS): void {
+    this.state.cooldownRemaining = steps;
   }
 
   recordSnapshot(snapshot: ManeuverSnapshot): void {

@@ -1,3 +1,4 @@
+import { townWell } from '../status/townWell.js';
 import { drawVenue } from '../disco/venue.js';
 import { danceOffset, type DanceFrame } from '../disco/performance.js';
 import { bankFrame } from '../bank/branch.js';
@@ -2156,6 +2157,25 @@ export class SnakeRenderer {
   private drawTownBuildingSigns(room: RoomSnapshot): void {
     if (room.layer || !room.town) return;
     const cell = this.grid.cell;
+    const well = townWell(room);
+    if (well) {
+      const block = (x: number, y: number, w: number, h: number, color: number) =>
+        this.wallGraphics
+          .fillStyle(color, 1)
+          .fillRect(
+            (well.x + x / 12) * cell,
+            (well.y + y / 12) * cell,
+            (w * cell) / 12,
+            (h * cell) / 12,
+          );
+      block(1, 5, 10, 6, 0x343c50);
+      block(0, 5, 12, 4, 0xb4b8af);
+      block(2, 5, 8, 3, 0x198ac8);
+      block(5, 1, 2, 6, 0x95f3ff);
+      block(3, 2, 6, 1, 0xc8faff);
+      block(2, 3, 1, 2, 0x77d9ff);
+      block(9, 3, 1, 2, 0x77d9ff);
+    }
     for (const building of room.town.buildings) {
       const style = TOWN_SIGN_STYLES[building.kind];
       if (!style || building.roomId !== room.id || !building.enterable || building.hidden) {

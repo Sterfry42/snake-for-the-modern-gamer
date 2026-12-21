@@ -25,6 +25,8 @@ export const furnishings = [
   { id: 'shelf', name: 'Bookshelf', price: 120, icon: '📚' },
   { id: 'rug', name: 'Woven rug', price: 150, icon: '▧' },
   { id: 'sofa', name: 'Velvet sofa', price: 225, icon: '🛋' },
+  { id: 'sink', name: 'Kitchen sink · drinking water', price: 175, icon: '🚰' },
+  { id: 'luxury-bed', name: 'Luxury bed · +20% XP', price: 1550, icon: '🛌' },
   { id: 'bed', name: 'Bed · rest until dawn', price: 300, icon: '🛏' },
   { id: 'chest', name: 'Chest · shared home storage', price: 350, icon: '📦' },
   { id: 'fridge', name: 'Fridge · shared home storage', price: 450, icon: '❄' },

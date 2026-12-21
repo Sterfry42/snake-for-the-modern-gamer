@@ -590,6 +590,21 @@ export const ITEMS: readonly Item[] = [
   },
   ...RESTAURANT_FOOD_ITEMS,
   {
+    id: 'water-bottle',
+    name: 'Water bottle',
+    description: 'Restores 60 hydration and relieves heat.',
+    kind: 'consumable',
+    category: 'consumable',
+  },
+  {
+    id: 'vault-34-canteen',
+    name: 'Trusty Vault 34 Canteen',
+    description:
+      'Endless water. Sip manually or carry it to automatically drink below 70% hydration. No equipment slot required.',
+    kind: 'consumable',
+    category: 'consumable',
+  },
+  {
     id: 'orange-juice',
     name: 'Orange Juice',
     description: 'A bright, tangy drink. Grants speed, a citrus shield, and doubled fortune.',

@@ -398,6 +398,7 @@ const DEFAULT_SHOP_OFFER_POOL_LIST: ShopOfferPool[] = [
         'animal-bait',
         'beer',
         'wine',
+        'water-bottle',
         'orange-juice',
         'bomb',
       ].includes(offer.id),
@@ -686,6 +687,13 @@ export function resolveShopProfileTabs(
       .map((offerId) => eligible.find((offer) => offer.id === offerId))
       .filter((offer): offer is ShopOfferView => Boolean(offer));
     const anchoredIds = new Set(anchored.map((offer) => offer.id));
+    // Keep water out of the seeded lottery. It fills an ordinary slot after the roll,
+    // preserving finite stock and the same pool size for existing worlds.
+    const staple =
+      rule.poolId === 'generic-consumables' && !context.profiles
+        ? eligible.find((o) => o.id === 'water-bottle')
+        : undefined;
+    if (staple) anchoredIds.add(staple.id);
     const randomEligible = rule.anchoredConsumeSlots
       ? eligible
       : eligible.filter((offer) => !anchoredIds.has(offer.id));
@@ -713,6 +721,10 @@ export function resolveShopProfileTabs(
       offers = uniqueById(
         [...offers, ...eligible].filter((o) => o.id !== 'beer' && o.id !== 'wine'),
       ).slice(0, offers.length);
+    }
+    if (staple && !offers.includes(staple)) {
+      const slot = offers.findIndex((o) => o.itemId !== 'life-tonic' && !anchoredIds.has(o.id));
+      if (slot >= 0) offers[slot] = staple;
     }
     if (offers.length > 0) {
       tabs.push({ id: tabId, offers });

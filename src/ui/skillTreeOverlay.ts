@@ -1,3 +1,6 @@
+import { activeConditions, statusLabel, words, type Condition } from '../status/statusView.js';
+import { BOTTLE, CANTEEN, cooldown, hydration } from '../status/conditions.js';
+import { drawFlask } from '../status/statusArt.js';
 import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import type {
@@ -100,11 +103,7 @@ import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import { TreeViewportController, type TreePoint } from './core/TreeViewportController.js';
 import { buildSkillTreeWorldLayout, getSkillTreeFoundationPoint } from './skillTreeWorldLayout.js';
-import {
-  MANEUVER_DEFINITIONS,
-  MANEUVER_SHARED_COOLDOWN_STEPS,
-  getManeuverDefinition,
-} from '../maneuvers/maneuverCatalog.js';
+import { MANEUVER_DEFINITIONS, getManeuverDefinition } from '../maneuvers/maneuverCatalog.js';
 import type { ManeuverId, ManeuverSaveState } from '../maneuvers/maneuverTypes.js';
 import { SpotifyPanel } from './spotify/spotifyPanel.js';
 import { YouTubePanel } from './youtube/youtubePanel.js';
@@ -205,6 +204,7 @@ export type TabId =
   | 'skills'
   | 'special'
   | 'spells'
+  | 'status'
   | 'maneuvers'
   | 'equipment'
   | 'items'
@@ -240,6 +240,7 @@ interface TabDefinition {
 const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { id: 'skills', i18nKey: 'tabSkills', group: 'growth' },
   { id: 'special', i18nKey: 'tabSpecial', group: 'growth' },
+  { id: 'status', i18nKey: 'tabInfo', group: 'growth' },
   { id: 'spells', i18nKey: 'tabSpells', group: 'growth' },
   { id: 'maneuvers', i18nKey: 'tabInfo', label: 'Maneuvers', group: 'growth' },
   { id: 'equipment', i18nKey: 'tabInventory', label: 'Equipment', group: 'gear' },
@@ -297,6 +298,7 @@ const TAB_ICON_KEYS: Record<TabId, string> = {
   skills: uiTabIconKeys.skills,
   special: uiTabIconKeys.special,
   spells: uiTabIconKeys.spells,
+  status: uiTabIconKeys.info,
   maneuvers: uiTabIconKeys.info,
   equipment: uiTabIconKeys.equipment,
   items: uiTabIconKeys.items,
@@ -323,6 +325,7 @@ const TAB_ICON_KEYS: Record<TabId, string> = {
 };
 
 function resolveTabLabel(tab: TabDefinition): string {
+  if (tab.id === 'status') return statusLabel(i18n.getCurrentLanguage());
   if (tab.label) {
     return tab.label;
   }
@@ -2960,6 +2963,7 @@ export class SkillTreeOverlay {
   }
 
   private clearStructuredContent(): void {
+    this.clearDetailButton();
     for (const child of [...this.structuredContainer.list]) {
       if (child !== this.structuredGraphics && child !== this.controllerFocusGraphics) {
         child.destroy();
@@ -3012,6 +3016,9 @@ export class SkillTreeOverlay {
         break;
       case 'spells':
         this.buildSpellCards(renderRect);
+        break;
+      case 'status':
+        this.buildConditions(renderRect);
         break;
       case 'maneuvers':
         this.buildManeuverCards(renderRect);
@@ -3801,7 +3808,7 @@ export class SkillTreeOverlay {
         { color: uiColors.textMuted, fontSize: '13px' },
       );
     }
-    for (const [itemId, count] of items.slice(0, 12)) {
+    for (const [itemId, count] of items) {
       const item = getItem(itemId) as Item | undefined;
       const card: UiRect = { x: content.x, y, width: content.width, height: 48 };
       const visible = this.isStructuredRectVisible(card, rect);
@@ -3816,7 +3823,7 @@ export class SkillTreeOverlay {
         addUiText(
           this.scene,
           this.structuredContainer,
-          card.x + 10,
+          card.x + (itemId === CANTEEN ? 48 : 10),
           card.y + 8,
           item?.name ?? itemId,
           {
@@ -3828,7 +3835,7 @@ export class SkillTreeOverlay {
         addUiText(
           this.scene,
           this.structuredContainer,
-          card.x + 10,
+          card.x + (itemId === CANTEEN ? 48 : 10),
           card.y + 27,
           `${item?.category ?? item?.kind ?? 'misc'} // x${count}`,
           { color: uiColors.textMuted, fontSize: '10px' },
@@ -3847,6 +3854,7 @@ export class SkillTreeOverlay {
           uiColors.accentGear,
           uiColors.accentGear,
         );
+        if (itemId === CANTEEN) drawFlask(this.structuredGraphics, card.x + 8, card.y + 8);
         this.addStructuredZone(card, () => {
           this.selectedInventoryItemId = itemId;
           this.showInventoryItemDetails();
@@ -3946,6 +3954,85 @@ export class SkillTreeOverlay {
       .setVisible(true);
   }
 
+  private selectedCondition = '';
+  private buildConditions(rect: UiRect): void {
+    const lang = i18n.getCurrentLanguage();
+    const t = (en: string, es: string, fr: string) => words(lang, en, es, fr);
+    const content = insetRect(rect, 14);
+    const { x, y, width } = content;
+    const val = hydration(this.scene);
+    const num = (key: string, fallback = 3) => Number(this.scene.getFlag(key) ?? fallback);
+    const label = (dx: number, dy: number, value: string, color: string, size = 12) =>
+      addUiText(this.scene, this.structuredContainer, x + dx, y + dy, value, {
+        color,
+        fontSize: size + 'px',
+      });
+    label(0, 0, '♥ ' + num('player.health') + '/' + num('player.maxHealth'), '#ff9999');
+    label(
+      75,
+      0,
+      t('Hydration', 'Hidratación', 'Hydratation') + '  ' + Math.floor(val) + '%',
+      '#85dfff',
+    );
+    const g = this.structuredGraphics;
+    g.fillStyle(0x233a50, 1).fillRoundedRect(x, y + 20, width, 5, 2);
+    if (val > 0)
+      g.fillStyle(val < 10 ? 0xff865e : 0x51d6fa, 1).fillRoundedRect(
+        x,
+        y + 20,
+        (width * val) / 100,
+        5,
+        2,
+      );
+    const rows = activeConditions(this.scene, lang);
+    label(
+      0,
+      36,
+      t('Active effects', 'Efectos activos', 'Effets actifs') + '  ·  ' + rows.length,
+      uiColors.textMuted,
+      11,
+    );
+    const show = (e: Condition) => {
+      this.selectedCondition = e.id;
+      this.detailTitle.setText(e.title).setVisible(true);
+      this.detailSubtitle.setText(e.source).setVisible(true);
+      this.detailRankText.setText(e.duration).setVisible(true);
+      const tip = ['hydrated', 'parched', 'thirsty'].includes(e.id)
+        ? '\n\n' +
+          t(
+            'Pass a town well, visit a coastal fountain, use a sink or stay at an inn.',
+            'Bebe en un pozo, una fuente, un fregadero o al dormir en una posada.',
+            'Bois à un puits, à une fontaine, à un évier ou après une nuit à l’auberge.',
+          )
+        : '';
+      this.detailBody.setText(e.detail + tip).setVisible(true);
+    };
+    rows.forEach((e, i) => {
+      const top = 56 + 44 * i;
+      const card = { x, y: y + top, width, height: 38 };
+      drawUiCard(g, { rect: card, fill: uiColors.panelBgInset, stroke: uiColors.panelBorderMuted });
+      label(9, top + 4, e.title, e.id === 'parched' || e.id === 'drunk' ? '#ffbf89' : '#97efdb');
+      label(9, top + 20, e.source + '  ·  ' + e.duration, uiColors.textSecondary, 10);
+      this.addStructuredZone(card, () => show(e));
+    });
+    const selected = rows.find((e) => e.id === this.selectedCondition) ?? rows[0];
+    if (selected) show(selected);
+    else {
+      this.detailTitle.setText(statusLabel(lang)).setVisible(true);
+      this.detailSubtitle.setText(t('Comfortable', 'Cómodo', 'À l’aise')).setVisible(true);
+      this.detailRankText.setVisible(false);
+      this.detailBody
+        .setText(
+          t(
+            'You are in remarkably good health, considering everything.',
+            'Estás muy bien, considerando las circunstancias.',
+            'Tu es en pleine forme, vu les circonstances.',
+          ),
+        )
+        .setVisible(true);
+    }
+    this.setStructuredContentHeight(content, y + 56 + rows.length * 44);
+  }
   private buildManeuverCards(rect: UiRect): void {
     const state = this.handlers.getManeuverState?.();
     const learnedIds = new Set<ManeuverId>(state?.learnedIds ?? []);
@@ -3977,7 +4064,7 @@ export class SkillTreeOverlay {
       activeGhostSteps > 0
         ? `Ghost active: ${activeGhostSteps} steps`
         : cooldownRemaining > 0
-          ? `Shared cooldown: ${cooldownRemaining}/${MANEUVER_SHARED_COOLDOWN_STEPS} steps`
+          ? `Shared cooldown: ${cooldownRemaining}/${cooldown(this.scene)} steps`
           : equippedId
             ? 'Ready'
             : 'No maneuver equipped';
@@ -4048,7 +4135,7 @@ export class SkillTreeOverlay {
         this.structuredContainer,
         this.structuredGraphics,
         { x: card.x + card.width - 86, y: card.y + 39, width: 74, height: 18 },
-        `${definition.cooldownSteps} STEP`,
+        `${cooldown(this.scene)} STEP`,
         uiColors.panelBorderMuted,
         uiColors.panelBorderMuted,
         uiColors.textSecondary,
@@ -4062,10 +4149,7 @@ export class SkillTreeOverlay {
       this.addStructuredZone(actionRect, async () => {
         if (!learned) {
           this.populateManeuverDetails(definition.id, learned, equipped, control);
-          this.announce(
-            'Find a Physical Trainer in a human town to learn this maneuver.',
-            '#ffd166',
-          );
+          this.announce('Find a gym in a human town to learn this maneuver.', '#ffd166');
           return;
         }
         const result = (await this.handlers.onEquipManeuver?.(definition.id)) ?? {
@@ -4090,10 +4174,10 @@ export class SkillTreeOverlay {
     this.detailBody
       .setText(
         [
-          'Learn maneuvers from Physical Trainers in human towns.',
+          'Learn maneuvers from gyms in human towns.',
           'Click a maneuver for detailed controls and rules.',
           `Only one can be equipped. Use ${control} to activate the equipped maneuver.`,
-          `All maneuvers share a ${MANEUVER_SHARED_COOLDOWN_STEPS}-ordinary-step cooldown that survives equipment swaps.`,
+          `All maneuvers share a ${cooldown(this.scene)}-ordinary-step cooldown that survives equipment swaps.`,
         ].join('\n\n'),
       )
       .setVisible(true);
@@ -4111,15 +4195,13 @@ export class SkillTreeOverlay {
       .setText(equipped ? 'Equipped maneuver' : learned ? 'Learned maneuver' : 'Locked maneuver')
       .setVisible(true);
     this.detailRankText
-      .setText(
-        `${definition.priceScore} SCORE TRAINING / ${definition.cooldownSteps} STEP COOLDOWN`,
-      )
+      .setText(`${definition.priceScore} SCORE TRAINING / ${cooldown(this.scene)} STEP COOLDOWN`)
       .setVisible(true);
     this.detailBody.setText(this.buildManeuverDetailText(id, control)).setVisible(true);
   }
 
   private buildManeuverDetailText(id: ManeuverId, control: string): string {
-    const shared = `All maneuvers share a ${MANEUVER_SHARED_COOLDOWN_STEPS}-ordinary-step cooldown.`;
+    const shared = `All maneuvers share a ${cooldown(this.scene)}-ordinary-step cooldown.`;
     switch (id) {
       case 'dash':
         return [
@@ -5731,13 +5813,36 @@ export class SkillTreeOverlay {
       this.clearDetailButton();
       return true;
     }
-    const title = item.name ?? this.selectedInventoryItemId;
-    const subtitle =
-      (item as unknown as EquipableItem | undefined)?.kind === 'equipment'
-        ? `Equipment · Slot: ${(item as unknown as EquipableItem).slot}`
+    const lang = i18n.getCurrentLanguage();
+    const flask = item.id === CANTEEN;
+    const bottle = item.id === BOTTLE;
+    const title = flask
+      ? words(lang, 'Vault 34 Canteen', 'Cantimplora 34', 'Gourde 34')
+      : bottle
+        ? words(lang, 'Water bottle', 'Botella de agua', 'Bouteille d’eau')
+        : item.name;
+    const subtitle = flask
+      ? words(lang, 'Legendary · Utility', 'Legendaria · Útil', 'Légendaire · Outil')
+      : bottle
+        ? words(lang, 'Drink', 'Bebida', 'Boisson')
         : 'Item';
-    const actionHints = this.getInventoryActionHints(this.selectedInventoryItemId);
-    const body = [item.description ?? '', actionHints].filter(Boolean).join('\n\n');
+    const body = flask
+      ? words(
+          lang,
+          'Endless water. Carry it to sip below 70% hydration, or drink now for +30. No slot required.',
+          'Agua infinita. Bebe automáticamente por debajo del 70% o toma +30 ahora. No ocupa ranura.',
+          'Eau infinie. Boit sous 70 % ou rends 30 points maintenant. Aucun emplacement requis.',
+        )
+      : bottle
+        ? words(
+            lang,
+            'Restores 60 hydration and relieves heat.',
+            'Recupera 60 de hidratación y alivia el calor.',
+            'Rend 60 points d’hydratation et apaise la chaleur.',
+          )
+        : [item.description ?? '', this.getInventoryActionHints(this.selectedInventoryItemId)]
+            .filter(Boolean)
+            .join('\n\n');
 
     this.detailTitle.setText(title).setVisible(true);
     this.detailSubtitle.setText(subtitle).setVisible(true);
@@ -5757,6 +5862,8 @@ export class SkillTreeOverlay {
     if (!item || item.kind === 'equipment') return;
     // Tools and seeds are actively usable; do not hide them behind the old J menu.
     if (
+      item.id !== CANTEEN &&
+      item.id !== BOTTLE &&
       !isLocatorItemId(item.id) &&
       !FARM_TOOLS.some((tool) => tool.id === item.id) &&
       !CROPS.some((crop) => crop.seedItemId === item.id)
@@ -5771,17 +5878,18 @@ export class SkillTreeOverlay {
     const buttonWidth = 160;
     const buttonHeight = 28;
 
-    // Draw button background.
-    this.structuredGraphics
-      .fillStyle(uiColors.accentCore, 0.88)
+    // The left list is clipped to its viewport. Keep the detail control beside the detail text.
+    const background = this.scene.add.graphics();
+    background
+      .fillStyle(uiColors.accentCore, 0.94)
       .fillRoundedRect(buttonX, buttonY, buttonWidth, buttonHeight, 6);
-    this.structuredGraphics
-      .lineStyle(2, uiColors.accentCore, 0.92)
-      .strokeRoundedRect(buttonX + 1, buttonY + 1, buttonWidth - 2, buttonHeight - 2, 5);
-
+    const action =
+      item.id === CANTEEN || item.id === BOTTLE
+        ? words(i18n.getCurrentLanguage(), 'DRINK', 'BEBER', 'BOIRE')
+        : 'USE';
     // Draw button label.
     const useLabel = this.scene.add
-      .text(buttonX + buttonWidth / 2, buttonY + buttonHeight / 2, 'USE', {
+      .text(buttonX + buttonWidth / 2, buttonY + buttonHeight / 2, action, {
         fontFamily: 'monospace',
         fontSize: '13px',
         fontStyle: 'bold',
@@ -5790,16 +5898,12 @@ export class SkillTreeOverlay {
       })
       .setOrigin(0.5, 0.5)
       .setDepth(35);
-    this.structuredContainer.add(useLabel);
-
-    // Add clickable zone — must be in structuredContainer so it shares the
-    // display list with the button background drawn on structuredGraphics.
     const zone = this.scene.add
       .zone(buttonX, buttonY, buttonWidth, buttonHeight)
       .setOrigin(0, 0)
       .setInteractive({ useHandCursor: true })
       .setDepth(36);
-    this.structuredContainer.add(zone);
+    this.container.add([background, useLabel, zone]);
     zone.on('pointerdown', async () => {
       if (!this.selectedInventoryItemId) return;
       const result = await this.scene.useInventoryItem(this.selectedInventoryItemId);
@@ -5809,7 +5913,7 @@ export class SkillTreeOverlay {
       this.refresh();
       this.showInventoryItemDetails();
     });
-    this.detailButtonObjects = [useLabel, zone];
+    this.detailButtonObjects = [background, useLabel, zone];
   }
 
   /** Remove the detail panel use button and its label. */
@@ -6513,6 +6617,7 @@ export class SkillTreeOverlay {
       tab === 'equipment' ||
       tab === 'items' ||
       tab === 'spells' ||
+      tab === 'status' ||
       tab === 'maneuvers' ||
       tab === 'cards' ||
       tab === 'quests' ||
@@ -7331,7 +7436,7 @@ export class SkillTreeOverlay {
     const cosmeticsActive = this.activeTab === 'cosmetics';
     const cardsActive = this.activeTab === 'cards';
     const spellsActive = this.activeTab === 'spells';
-    const maneuversActive = this.activeTab === 'maneuvers';
+    const maneuversActive = this.activeTab === 'maneuvers' || this.activeTab === 'status';
     const cheatsActive = this.activeTab === 'cheats';
     const peopleActive = this.activeTab === 'people';
     const companionsActive = this.activeTab === 'companions';
@@ -7792,6 +7897,7 @@ export class SkillTreeOverlay {
         this.hintText.setColor('#9ad1ff');
       }
     } else if (
+      !structuredActive &&
       this.activeTab !== 'equipment' &&
       this.activeTab !== 'items' &&
       this.activeTab !== 'skills' &&
@@ -8297,11 +8403,17 @@ export class SkillTreeOverlay {
         .setOrigin(0.5)
         .setDisplaySize(16, 16)
         .setInteractive({ useHandCursor: showHand });
-      const resolvedLabel = resolveTabLabel(tab).toUpperCase();
+      const resolvedLabel =
+        resolveTabLabel(tab).toUpperCase() +
+        (tab.id === 'status' && hydration(this.scene) < 10 ? ' !' : '');
       const label = this.scene.add
         .text(currentX + 26, secondaryY, resolvedLabel, {
           fontFamily: 'monospace',
-          fontSize: '13px',
+          fontSize:
+            Math.max(
+              9,
+              Math.min(13, Math.floor((secondaryTabWidth - 38) / (resolvedLabel.length * 0.61))),
+            ) + 'px',
           color: '#7895b4',
           backgroundColor: 'rgba(0,0,0,0)',
           fixedWidth: secondaryTabWidth - 26,
