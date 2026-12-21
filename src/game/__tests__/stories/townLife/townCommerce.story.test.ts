@@ -15,6 +15,23 @@ import { isSolidTile } from '../../../../world/tiles.js';
 import type { RoomSnapshot } from '../../../../world/types.js';
 
 describe('Town life commerce hardening stories', () => {
+  for (const [templateId, role, category] of [
+    ['weaponShop', 'gunsmith', 'equipment'],
+    ['barberShop', 'barber', 'styles'],
+    ['gardenCenter', 'gardener', 'items'],
+  ] as const) {
+    it('staffs and opens the ' + templateId, async () => {
+      const scenario = createHeadlessScenario({ seed: 'rep-tile' });
+      scenario.setDayPhase('day');
+      const { room, entrance } = findGeneratedTownDoor(scenario, { templateId });
+      moveSnakeIntoDoor(scenario, room, entrance);
+      await scenario.advanceActorTicks(3);
+      const actor = currentRoomActorWithRole(scenario, role);
+      const shop = scenario.game.getActorShopView(actor.id);
+      expect(shop?.categories).toContain(category);
+      expect(shop?.offers.length).toBeGreaterThan(2);
+    });
+  }
   it('preserves heading at a gym and charges the first trainer’s price once', async () => {
     const scenario = createHeadlessScenario({ seed: 'rep-tile' });
     scenario.setDayPhase('day');

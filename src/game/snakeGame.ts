@@ -576,6 +576,7 @@ import {
   type RestaurantId,
 } from '../shops/restaurants.js';
 import {
+  weaponStock,
   defaultShopProfileIdForRole,
   resolveShopProfileTabs,
   referenceRetailPrice,
@@ -10146,23 +10147,27 @@ export class SnakeGame implements QuestRuntime {
         referenceRetailPrice(itemId) ??
         (produce ? Math.max(produce.crop.value * 2, 4) : item.category === 'material' ? 12 : 24);
       const specialty =
-        market === 'black-market'
-          ? Boolean(produce?.crop.contraband)
-          : market === 'butcher'
-            ? itemId.includes('meat') || itemId.includes('fish') || itemId.includes('chicken')
-            : market === 'bartender'
-              ? ['beer', 'wine', 'ramen', 'mead'].some((drink) => itemId.includes(drink))
-              : market === 'potion-maker'
-                ? itemId.includes('potion') || itemId.includes('alchemy')
-                : market === 'wizard'
-                  ? itemId.includes('spell') ||
-                    itemId.includes('magic') ||
-                    itemId.includes('luminous')
-                  : market === 'mapper'
-                    ? itemId.includes('locator') || itemId.includes('map')
-                    : market === 'general-merchant'
-                      ? item.category === 'material'
-                      : false;
+        market === 'gardener'
+          ? Boolean(produce && !produce.crop.contraband)
+          : market === 'gunsmith'
+            ? weaponStock.some((o) => o.itemId === itemId) || itemId === 'bomb'
+            : market === 'black-market'
+              ? Boolean(produce?.crop.contraband)
+              : market === 'butcher'
+                ? itemId.includes('meat') || itemId.includes('fish') || itemId.includes('chicken')
+                : market === 'bartender'
+                  ? ['beer', 'wine', 'ramen', 'mead'].some((drink) => itemId.includes(drink))
+                  : market === 'potion-maker'
+                    ? itemId.includes('potion') || itemId.includes('alchemy')
+                    : market === 'wizard'
+                      ? itemId.includes('spell') ||
+                        itemId.includes('magic') ||
+                        itemId.includes('luminous')
+                      : market === 'mapper'
+                        ? itemId.includes('locator') || itemId.includes('map')
+                        : market === 'general-merchant'
+                          ? item.category === 'material'
+                          : false;
       const base = produce
         ? Math.floor(produce.crop.value * QUALITY_MULTIPLIERS[produce.quality])
         : Math.max(1, Math.floor(retail * 0.18));
@@ -11568,6 +11573,21 @@ export class SnakeGame implements QuestRuntime {
       (offer.quantity !== undefined && count > offer.quantity)
     )
       return closed('missing-offer', 'That quantity is not in stock.', offer);
+    if (offer.id === 'trim' && view.role === 'barber') {
+      const result = this.trimSnakeLengthAtVillageShop(
+        actorId + ':' + this.getAtmosphereState().worldDay,
+      );
+      if (!result.ok) return closed('missing-offer', result.message, offer);
+      return {
+        ok: true,
+        message: result.message,
+        actorId,
+        offerId,
+        scoreBefore,
+        scoreAfter: this.getScore(),
+        offer,
+      };
+    }
     if (!offer.itemId && !offer.cardId) {
       return closed('missing-offer', 'That offer is not available.', offer);
     }
@@ -11681,6 +11701,7 @@ export class SnakeGame implements QuestRuntime {
     return resolveShopProfileTabs(profileId, {
       biomeId: room.biomeId,
       townId: actor.townId ?? room.town?.id,
+      localShops: room.town?.buildings.map((b) => b.kind),
       isTown: room.town ? true : room.village ? false : undefined,
       roomId: room.id,
       worldSeed: this.worldSeed,

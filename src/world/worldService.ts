@@ -1933,6 +1933,9 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'tavern':
       return 'tavernInterior';
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
@@ -1974,6 +1977,9 @@ function townInteriorResidentsForBuilding(
     case 'wizardTowerSanctum':
       return [];
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
@@ -2056,6 +2062,27 @@ function townInteriorPalette(
         backgroundColor: 0x182018,
         wallColor: 0x3f6540,
         wallOutlineColor: 0xb7d68a,
+      };
+    case 'weaponShop':
+      return {
+        title: titleOverride ?? 'Weapons Store',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x794338,
+        wallOutlineColor: 0xffefce,
+      };
+    case 'gardenCenter':
+      return {
+        title: titleOverride ?? 'Garden Center',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x387248,
+        wallOutlineColor: 0xffefce,
+      };
+    case 'barberShop':
+      return {
+        title: titleOverride ?? 'Barbershop',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x497692,
+        wallOutlineColor: 0xffefce,
       };
     case 'butcherShop':
       return {
@@ -2176,6 +2203,9 @@ function townInteriorBounds(
     case 'jail':
       return full;
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
@@ -2231,6 +2261,9 @@ function stampTownInteriorTemplate(
       }
       setTile(right - 3, top + 5, 'F');
       break;
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'generalStore':
       fillTile(left + 2, top + 3, bounds.width - 4, 1, 'A');
       setTile(left + 3, top + 2, 'S');
@@ -2359,6 +2392,9 @@ function townInteriorResidentPositions(
         { x: centerX - 5, y: centerY + 3 },
       ];
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':

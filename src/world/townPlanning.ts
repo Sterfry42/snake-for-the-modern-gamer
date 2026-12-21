@@ -446,6 +446,39 @@ export function planModularTown(
       crimeTarget: !club,
     });
   }
+  // Independent rolls preserve existing landmarks. Rank successes before claiming scarce lots.
+  const store = available.find((b) => b.kind === 'generalStore');
+  const shops = (
+    [
+      ['weaponShop', 'gunsmith', 'Weapons Store', 'marketStreet', [0.35, 0.6, 0.85]],
+      ['gardenCenter', 'gardener', 'Garden Center', 'residentialStreet', [0.35, 0.65, 0.85]],
+      ['barberShop', 'barber', 'Barbershop', 'marketStreet', [0.3, 0.55, 0.8]],
+    ] as const
+  )
+    .map(([kind, role, label, district, chance]) => {
+      const draw = createRng(town.id + ':' + kind + ':v1');
+      return { kind, role, label, district, eligible: draw() < chance[tier]!, priority: draw() };
+    })
+    .sort((a, b) => a.priority - b.priority);
+  if (store)
+    for (const { kind, role, label, district, eligible } of shops) {
+      if (!eligible) continue;
+      const owner = town.residents.find((a) => a.role === role);
+      if (owner)
+        takeLot({
+          ...store,
+          id: town.id + ':building:' + kind,
+          kind,
+          templateId: kind,
+          district,
+          displayName: town.name + ' ' + label,
+          shortLabel: label,
+          interiorTitle: label,
+          doorLabel: 'Enter ' + label,
+          ownerResidentRole: role,
+          ownerResidentId: owner.id,
+        });
+    }
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

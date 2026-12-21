@@ -16691,12 +16691,14 @@ export default class SnakeScene extends Phaser.Scene {
     return { ok: true, message: `${item.name} bought. Use it from your pack.`, color: '#5dd6a2' };
   }
 
-  purchaseVillageStyle(styleId: VillageShopStyleId): {
+  purchaseVillageStyle(
+    styleId: VillageShopStyleId,
+    shop = this.getCurrentVillageShop(),
+  ): {
     ok: boolean;
     message: string;
     color: string;
   } {
-    const shop = this.getCurrentVillageShop();
     if (!shop) {
       return {
         ok: false,
@@ -16729,12 +16731,14 @@ export default class SnakeScene extends Phaser.Scene {
     };
   }
 
-  purchaseOrToggleVillageHat(hatId: VillageShopHatId): {
+  purchaseOrToggleVillageHat(
+    hatId: VillageShopHatId,
+    shop = this.getCurrentVillageShop(),
+  ): {
     ok: boolean;
     message: string;
     color: string;
   } {
-    const shop = this.getCurrentVillageShop();
     const offer = shop?.hats.find((entry) => entry.id === hatId);
     if (!offer && hatId !== LEGACY_COWBOY_HAT_ID) {
       return { ok: false, message: 'That hat is not sold here.', color: '#ff6b6b' };
@@ -16952,12 +16956,14 @@ export default class SnakeScene extends Phaser.Scene {
     return active;
   }
 
-  private handleEmoticonPurchase(emoticonId: string): {
+  private handleEmoticonPurchase(
+    emoticonId: string,
+    shop = this.getCurrentVillageShop(),
+  ): {
     ok: boolean;
     message: string;
     color: string;
   } {
-    const shop = this.getCurrentVillageShop();
     if (!shop) {
       return { ok: false, message: 'No shop available.', color: '#ff6b6b' };
     }
@@ -19674,7 +19680,11 @@ export default class SnakeScene extends Phaser.Scene {
     this.paused = true;
     const options: NormalizedChoiceOption[] = shop.categories.map((category) => ({
       id: `actor-category:${category}`,
-      title: actorShopCategoryTitle(category),
+      title:
+        actorShopCategoryTitle(category) +
+        ' (' +
+        shop.offers.filter((o) => o.category === category).length +
+        ')',
       description: actorShopCategoryDescription(category),
     }));
     const saleOffers = this.snakeGame.getMerchantSellOffers(shop.actorId);
@@ -19819,9 +19829,17 @@ export default class SnakeScene extends Phaser.Scene {
     const pageCount = Math.max(1, Math.ceil(offers.length / pageSize));
     const safePage = Math.max(0, Math.min(page, pageCount - 1));
     const pageOffers = offers.slice(safePage * pageSize, safePage * pageSize + pageSize);
+    const ownedCosmetics = new Set([
+      ...this.snakeCosmetics.unlockedThemes.map((id) => 'styles:' + id),
+      ...this.snakeCosmetics.unlockedHats.map((id) => 'hats:' + id),
+      ...this.snakeGame.getEmoticonState().owned.map((id) => 'emoticons:' + id),
+      ...(this.snakeCosmetics.cowbellUnlocked ? ['cowbells:cowbell'] : []),
+    ]);
     const options: NormalizedChoiceOption[] = pageOffers.map((offer) => ({
       id: `actor-offer:${offer.id}`,
-      title: `${offer.label} - ${offer.price} score${offer.itemId ? actorOfferOwnedText(this.snakeGame.getInventory().getItemCount(offer.itemId)) : ''}`,
+      title: ownedCosmetics.has(offer.id)
+        ? offer.label + ' - owned'
+        : `${offer.label} - ${offer.price} score${offer.itemId ? actorOfferOwnedText(this.snakeGame.getInventory().getItemCount(offer.itemId)) : ''}`,
       description:
         offer.quantity === undefined ? offer.note : `${offer.quantity} in stock · ${offer.note}`,
     }));
@@ -19855,6 +19873,29 @@ export default class SnakeScene extends Phaser.Scene {
       }
       const offerId = id.slice('actor-offer:'.length);
       const chosenOffer = offers.find((entry) => entry.id === offerId);
+      if (chosenOffer && ['styles', 'hats', 'emoticons', 'cowbells'].includes(category)) {
+        const fresh = this.snakeGame.getActorShopView(actorId);
+        if (
+          !fresh?.open ||
+          !fresh.offers.some((o) => o.id === offerId && o.category === category)
+        ) {
+          this.closeVillageShop();
+          return;
+        }
+        const catalog = getVillageShopDefinition(this.snakeGame.getCurrentRoom().biomeId);
+        const value = offerId.slice(category.length + 1);
+        const purchase =
+          category === 'styles'
+            ? this.purchaseVillageStyle(value as VillageShopStyleId, catalog)
+            : category === 'hats'
+              ? this.purchaseOrToggleVillageHat(value as VillageShopHatId, catalog)
+              : category === 'cowbells'
+                ? this.toggleCowbell()
+                : this.handleEmoticonPurchase(value, catalog);
+        this.showQuestHintPopup(purchase.message, purchase.color);
+        this.showActorShopCategory(actorId, category, safePage, guildTownId);
+        return;
+      }
       if (
         chosenOffer?.itemId?.startsWith('seed-') &&
         !guildTownId &&

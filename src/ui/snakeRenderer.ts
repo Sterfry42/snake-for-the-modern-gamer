@@ -129,6 +129,21 @@ const TOWN_SIGN_STYLES: Partial<
     ink: 0x79502e,
     icon: ['..XXX..', '.XXXXX.', 'XX.X.XX', 'XXXXXXX', 'XX.X.XX', '.XXXXX.', '..XXX..'],
   },
+  weaponShop: {
+    palette: [0x794338, 0xffefce],
+    ink: 0x29253a,
+    icon: ['......X', '.....XX', 'X...XX.', '.X.XX..', '..XX...', '.X..X..', 'X......'],
+  },
+  gardenCenter: {
+    palette: [0x387248, 0xffefce],
+    ink: 0x29253a,
+    icon: ['....XXX', '...XXXX', '...XXX.', 'XX.X...', 'XXX....', '..XX...', '...X...'],
+  },
+  barberShop: {
+    palette: [0x497692, 0xffefce],
+    ink: 0x29253a,
+    icon: ['XX...XX', '.X...X.', '..X.X..', '...X...', '.XX.XX.', 'X.X.X.X', '.X...X.'],
+  },
   butcherShop: {
     palette: [0xa84c42, 0xf0d5ae],
     ink: 0x555e62,

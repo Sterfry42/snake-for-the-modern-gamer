@@ -51,105 +51,109 @@ it('validates orders, distance, town ownership and replica visibility', async ()
     expect(game.settle(JSON.stringify(found)).ok).toBe(false);
   });
 }, 20000);
-it('restores, builds, staffs, trains and replaces by identity across checkpoint reloads', () => {
-  const g = make(),
-    room = atBench(g);
-  const send = (o: Order) => g.settle(JSON.stringify(o));
-  expect(send(found)).toMatchObject({ ok: true });
-  g.addScore(2000);
-  const t = g.getSettlements()[0]!;
-  const hall = room.ruins!.find((r) => r.originalKind === 'townHall')!;
-  const before = g.getScore();
-  expect(
-    send({
-      op: 'build',
-      plan: 'tavern',
-      r: 0,
-      x: 0,
-      y: 0,
-      site: room.ruins!.find((r) => r.originalKind === 'tavern')!.id,
-    }).ok,
-  ).toBe(false);
-  expect(send({ op: 'build', plan: 'townHall', x: 0, y: 0, r: 0, site: hall.id })).toMatchObject({
-    ok: true,
-  });
-  expect(g.getScore()).toBe(before - 90);
-  expect(send({ op: 'build', plan: 'wizardShop', x: 5, y: 5, r: 0 }).ok).toBe(false);
-  for (let n = 0; n < 2; n++) {
-    let built = false;
-    for (let y = 1; y < 20 && !built; y++)
-      for (let x = 1; x < 27 && !built; x++) {
-        if (
-          blocked(
-            room,
-            building(t, room, 'wizardShop', { left: x, top: y, width: 5, height: 4 }, 0),
-          )
-        )
-          continue;
-        built = send({ op: 'build', plan: 'wizardShop', x, y, r: 0 }).ok;
-      }
-    expect(built).toBe(true);
-  }
-  const l = t.lots[1]!,
-    layer = townBuildingLayerId(l.building)!;
-  expect(layer).not.toBe(townBuildingLayerId(t.lots[2]!.building));
-  expect(room.layerEntrances?.some((e) => e.layerId === layer)).toBe(true);
-  expect(send({ op: 'remove', id: t.lots[2]!.building.id }).ok).toBe(true);
-  g.placeSnakeBodyAtLocal('0,0,0', { x: 10, y: 10 }, { x: 1, y: 0 });
-  for (let i = 0; i < 900 && t.day < l.opens + 3; i++) g.updateAtmosphere(5000);
-  expect(l.tenant).toBeDefined();
-  expect(training(l.tenant!, t.day)).toBe(1);
-  expect(t.treasury).toBeGreaterThan(0);
-  expect(t.request).toBeDefined();
-  expect(g.getActorSystem().getActor(l.tenant!.id)?.presence?.roomId).toBe(layer);
-  g.placeSnakeBodyAtLocal(roomId, returnPositionForBuildingDoor(l.building), { x: 0, y: -1 });
-  expect(g.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
-  expect(g.getCurrentRoom().id).toBe(layer);
-  for (let i = 0; i < 100 && g.getAtmosphereState().dayPhase !== 'day'; i++)
-    g.updateAtmosphere(5000);
-  const amateur = g.getActorShopView(l.tenant!.id);
-  expect(amateur?.open).toBe(true);
-  expect(amateur!.offers.length).toBeGreaterThan(0);
-  const actor = createBaseActor({
-    id: 'expert',
-    displayName: 'Merlin',
-    kind: 'civilian',
-    role: 'wizard',
-    species: 'human',
-    thickness: 'medium',
-    currentRoomId: roomId,
-  });
-  atBench(g);
-  g.getActorSystem().registry.upsert(actor);
-  g.getActorSystem().setPresence(
-    actor.id,
-    createActorPresence({ roomId, position: { x: 17, y: 12 } }),
-    'visit',
-  );
-  expect(invitation(t, actor)).toEqual([l]);
-  const invite = { op: 'invite', actor: actor.id, town: t.id, lot: l.building.id } as const;
-  const old = l.tenant!.id;
-  expect(send(invite).ok).toBe(false);
-  expect(send({ ...invite, replace: 'stale' }).ok).toBe(false);
-  expect(send({ ...invite, replace: old })).toMatchObject({ ok: true });
-  expect(g.getActorSystem().getActor(old)?.role).toBe('resident');
-  expect(g.getActorSystem().getActor(actor.id)?.presence?.roomId).toBe(layer);
-  expect(training(l.tenant!, t.day)).toBe(4);
-  const next = make();
-  expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
-  expect(next.getSettlements()[0]?.lots[1]?.tenant?.id).toBe('expert');
-  expect(next.getRoom(roomId).town?.name).toBe(found.name);
-  next.placeSnakeBodyAtLocal(roomId, returnPositionForBuildingDoor(l.building), { x: 0, y: -1 });
-  expect(next.getNearbyTownBuildingDoor()?.buildingId).toBe(l.building.id);
-  expect(next.getRoom(layer).layer?.templateId).toBe('wizardShop');
-  expect(next.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
-  expect(next.getActorsInCurrentRoom().some((a) => a.id === actor.id)).toBe(true);
-  expect(next.getActorShopView(actor.id)!.offers.length).toBeGreaterThan(amateur!.offers.length);
-  atBench(next);
-  const vacate = { op: 'vacate', id: l.building.id, actor: actor.id } as const;
-  expect(next.settle(JSON.stringify({ ...vacate, actor: old })).ok).toBe(false);
-  expect(next.settle(JSON.stringify(vacate)).ok).toBe(true);
-  expect(next.getActorSystem().getActor(actor.id)?.presence?.roomId).toBe(roomId);
-  expect(next.settle(JSON.stringify({ op: 'remove', id: l.building.id })).ok).toBe(true);
-  expect(next.getRoom(roomId).layerEntrances?.some((e) => e.layerId === layer)).toBe(false);
-}, 30000);
+it.each([
+  ['wizardShop', 'wizard'],
+  ['gardenCenter', 'gardener'],
+  ['weaponShop', 'gunsmith'],
+  ['barberShop', 'barber'],
+] as const)(
+  'restores, builds, staffs, trains and replaces %s by identity across checkpoint reloads',
+  (plan, role) => {
+    const g = make(),
+      room = atBench(g);
+    const send = (o: Order) => g.settle(JSON.stringify(o));
+    expect(send(found)).toMatchObject({ ok: true });
+    g.addScore(2000);
+    const t = g.getSettlements()[0]!;
+    const hall = room.ruins!.find((r) => r.originalKind === 'townHall')!;
+    const before = g.getScore();
+    expect(
+      send({
+        op: 'build',
+        plan: 'tavern',
+        r: 0,
+        x: 0,
+        y: 0,
+        site: room.ruins!.find((r) => r.originalKind === 'tavern')!.id,
+      }).ok,
+    ).toBe(false);
+    expect(send({ op: 'build', plan: 'townHall', x: 0, y: 0, r: 0, site: hall.id })).toMatchObject({
+      ok: true,
+    });
+    expect(g.getScore()).toBe(before - 90);
+    expect(send({ op: 'build', plan, x: 5, y: 5, r: 0 }).ok).toBe(false);
+    for (let n = 0; n < 2; n++) {
+      let built = false;
+      for (let y = 1; y < 20 && !built; y++)
+        for (let x = 1; x < 27 && !built; x++) {
+          if (blocked(room, building(t, room, plan, { left: x, top: y, width: 5, height: 4 }, 0)))
+            continue;
+          built = send({ op: 'build', plan, x, y, r: 0 }).ok;
+        }
+      expect(built).toBe(true);
+    }
+    const l = t.lots[1]!,
+      layer = townBuildingLayerId(l.building)!;
+    expect(layer).not.toBe(townBuildingLayerId(t.lots[2]!.building));
+    expect(room.layerEntrances?.some((e) => e.layerId === layer)).toBe(true);
+    expect(send({ op: 'remove', id: t.lots[2]!.building.id }).ok).toBe(true);
+    g.placeSnakeBodyAtLocal('0,0,0', { x: 10, y: 10 }, { x: 1, y: 0 });
+    for (let i = 0; i < 900 && t.day < l.opens + 3; i++) g.updateAtmosphere(5000);
+    expect(l.tenant).toBeDefined();
+    expect(training(l.tenant!, t.day)).toBe(1);
+    expect(t.treasury).toBeGreaterThan(0);
+    expect(t.request).toBeDefined();
+    expect(g.getActorSystem().getActor(l.tenant!.id)?.presence?.roomId).toBe(layer);
+    g.placeSnakeBodyAtLocal(roomId, returnPositionForBuildingDoor(l.building), { x: 0, y: -1 });
+    expect(g.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
+    expect(g.getCurrentRoom().id).toBe(layer);
+    for (let i = 0; i < 100 && g.getAtmosphereState().dayPhase !== 'day'; i++)
+      g.updateAtmosphere(5000);
+    const amateur = g.getActorShopView(l.tenant!.id);
+    expect(amateur?.open).toBe(true);
+    expect(amateur!.offers.length).toBeGreaterThan(0);
+    const actor = createBaseActor({
+      id: 'expert',
+      displayName: 'Merlin',
+      kind: 'civilian',
+      role,
+      species: 'human',
+      thickness: 'medium',
+      currentRoomId: roomId,
+    });
+    atBench(g);
+    g.getActorSystem().registry.upsert(actor);
+    g.getActorSystem().setPresence(
+      actor.id,
+      createActorPresence({ roomId, position: { x: 17, y: 12 } }),
+      'visit',
+    );
+    expect(invitation(t, actor)).toEqual([l]);
+    const invite = { op: 'invite', actor: actor.id, town: t.id, lot: l.building.id } as const;
+    const old = l.tenant!.id;
+    expect(send(invite).ok).toBe(false);
+    expect(send({ ...invite, replace: 'stale' }).ok).toBe(false);
+    expect(send({ ...invite, replace: old })).toMatchObject({ ok: true });
+    expect(g.getActorSystem().getActor(old)?.role).toBe('resident');
+    expect(g.getActorSystem().getActor(actor.id)?.presence?.roomId).toBe(layer);
+    expect(training(l.tenant!, t.day)).toBe(4);
+    const next = make();
+    expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
+    expect(next.getSettlements()[0]?.lots[1]?.tenant?.id).toBe('expert');
+    expect(next.getRoom(roomId).town?.name).toBe(found.name);
+    next.placeSnakeBodyAtLocal(roomId, returnPositionForBuildingDoor(l.building), { x: 0, y: -1 });
+    expect(next.getNearbyTownBuildingDoor()?.buildingId).toBe(l.building.id);
+    expect(next.getRoom(layer).layer?.templateId).toBe(plan);
+    expect(next.enterNearbyTownBuildingDoor()).toMatchObject({ ok: true });
+    expect(next.getActorsInCurrentRoom().some((a) => a.id === actor.id)).toBe(true);
+    expect(next.getActorShopView(actor.id)!.offers.length).toBeGreaterThan(amateur!.offers.length);
+    atBench(next);
+    const vacate = { op: 'vacate', id: l.building.id, actor: actor.id } as const;
+    expect(next.settle(JSON.stringify({ ...vacate, actor: old })).ok).toBe(false);
+    expect(next.settle(JSON.stringify(vacate)).ok).toBe(true);
+    expect(next.getActorSystem().getActor(actor.id)?.presence?.roomId).toBe(roomId);
+    expect(next.settle(JSON.stringify({ op: 'remove', id: l.building.id })).ok).toBe(true);
+    expect(next.getRoom(roomId).layerEntrances?.some((e) => e.layerId === layer)).toBe(false);
+  },
+  30000,
+);

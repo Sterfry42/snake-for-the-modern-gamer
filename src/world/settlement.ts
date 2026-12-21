@@ -20,6 +20,9 @@ import { createHumanoidIdentity } from './humanoidSpawn.js';
 export const plans = {
   residentialHome: ['House', 60, 'resident', 1],
   generalStore: ['General store', 110, 'shopkeeper', 2],
+  weaponShop: ['Weapons Store', 180, 'gunsmith', 3],
+  gardenCenter: ['Garden Center', 130, 'gardener', 3],
+  barberShop: ['Barbershop', 125, 'barber', 3],
   butcherShop: ['Butcher', 130, 'butcher', 3],
   potionMaker: ['Apothecary', 160, 'potionMaker', 4],
   mapper: ['Map shop', 140, 'mapper', 3],

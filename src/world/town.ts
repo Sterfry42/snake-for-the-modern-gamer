@@ -128,6 +128,9 @@ export type TownShopKind =
   | 'equipment'
   | 'potion'
   | 'butcher'
+  | 'gunsmith'
+  | 'gardener'
+  | 'barber'
   | 'cards'
   | 'food'
   | 'florist'
@@ -276,6 +279,9 @@ export type TownBuildingKind =
   | 'gatehouse'
   | 'tavern'
   | 'generalStore'
+  | 'weaponShop'
+  | 'gardenCenter'
+  | 'barberShop'
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
@@ -926,6 +932,13 @@ export function createPhysicalHumanTown(args: {
       workDistrict: 'backAlley' as const,
     },
     { role: 'thief' as const, name: pickNpcName('thief', rng), workDistrict: 'backAlley' as const },
+    ...(args.modularGrid
+      ? (['gunsmith', 'gardener', 'barber'] as const).map((role) => ({
+          role,
+          name: pickNpcName('merchant', rng),
+          workDistrict: 'marketStreet' as const,
+        }))
+      : []),
   ];
   const usedNames = new Map<string, number>();
   const uniqueResidentSpots = residentSpots.map((spot) => {
@@ -986,7 +999,16 @@ export function createPhysicalHumanTown(args: {
         building.ownerResidentId ? [[building.ownerResidentId, building] as const] : [],
       ),
     );
-    const removedRoles = new Set(['physicalTrainer', 'butcher', 'potionMaker', 'mapper', 'wizard']);
+    const removedRoles = new Set([
+      'gunsmith',
+      'gardener',
+      'barber',
+      'physicalTrainer',
+      'butcher',
+      'potionMaker',
+      'mapper',
+      'wizard',
+    ]);
     town.residents = town.residents
       .filter((resident) => !removedRoles.has(resident.role) || owners.has(resident.id))
       .map((resident) => {

@@ -8,6 +8,10 @@ import { buildMapperStock } from './mapperShop.js';
 import {
   BLACK_MARKET_EQUIPMENT,
   BLACK_MARKET_SUPPLIES,
+  VILLAGE_SHOP_STYLES,
+  VILLAGE_SHOP_SOLD_HATS,
+  VILLAGE_SHOP_COWBELLS,
+  VILLAGE_SHOP_EMOTICONS,
   VILLAGE_SHOP_EQUIPMENT,
   SNAKEPHONE_SHOP_OFFER,
   VILLAGE_SHOP_SUPPLIES,
@@ -33,6 +37,9 @@ export type ShopProfileId =
   | 'potion-maker'
   | 'wizard'
   | 'butcher'
+  | 'gunsmith'
+  | 'gardener'
+  | 'barber'
   | 'bartender'
   | 'card-dealer'
   | 'mapper'
@@ -70,6 +77,7 @@ export interface ResolveShopProfileContext {
   biomeId: BiomeId;
   townId?: string;
   isTown?: boolean;
+  localShops?: readonly string[];
   roomId?: string;
   worldSeed: string;
   stockPeriod: number;
@@ -297,8 +305,40 @@ const TAVERN_SUPPLIES = VILLAGE_SHOP_SUPPLIES.filter((offer) =>
   ['beer', 'wine', 'ramen'].includes(offer.id),
 );
 
+export const weaponStock = VILLAGE_SHOP_EQUIPMENT.filter(
+  (o) => o.slot === 'weapon' || o.itemId.startsWith('baseball-bat'),
+);
+function cosmeticPool(
+  tab: ShopTabId,
+  entries: readonly { id: string; label: string; price: number; description?: string }[],
+): ShopOfferPool {
+  return {
+    id: tab,
+    tab,
+    resolve: () =>
+      entries.map((o) => ({
+        category: tab,
+        id: tab + ':' + o.id,
+        label: o.label,
+        price: o.price,
+        note: o.description ?? 'Buy and equip, or wear an owned style for free.',
+      })),
+  };
+}
 export const DEFAULT_SHOP_PROFILES: ReadonlyMap<string, ShopProfile> = new Map(
   [
+    profile('gunsmith', {
+      equipment: { poolId: 'weapons', randomCount: 6 },
+      consumables: { poolId: 'explosives', randomCount: 'all' },
+    }),
+    profile('gardener', {}),
+    profile('barber', {
+      styles: { poolId: 'styles', randomCount: 3 },
+      hats: { poolId: 'hats', randomCount: 4 },
+      cowbells: { poolId: 'cowbells', randomCount: 'all' },
+      emoticons: { poolId: 'emoticons', randomCount: 6 },
+      services: { poolId: 'trim', randomCount: 'all' },
+    }),
     profile('general-merchant', {
       equipment: { poolId: 'generic-equipment', randomCount: 2 },
       consumables: { poolId: 'generic-consumables', randomCount: 4 },
@@ -382,6 +422,29 @@ const DEFAULT_SHOP_OFFER_POOL_LIST: ShopOfferPool[] = [
     ],
     { 'alchemy-station': 1, 'personal-computer': 1 },
   ),
+  equipmentPool('weapons', weaponStock),
+  supplyPool(
+    'explosives',
+    'consumables',
+    VILLAGE_SHOP_SUPPLIES.filter((o) => o.id === 'bomb'),
+  ),
+  cosmeticPool('styles', VILLAGE_SHOP_STYLES),
+  cosmeticPool('hats', VILLAGE_SHOP_SOLD_HATS),
+  cosmeticPool('cowbells', VILLAGE_SHOP_COWBELLS),
+  cosmeticPool('emoticons', VILLAGE_SHOP_EMOTICONS),
+  {
+    id: 'trim',
+    tab: 'services',
+    resolve: () => [
+      {
+        id: 'trim',
+        category: 'services',
+        label: 'Tail trim',
+        price: 0,
+        note: 'Remove six segments if safe. Two trims per day.',
+      },
+    ],
+  },
   equipmentPool('generic-equipment', VILLAGE_SHOP_EQUIPMENT),
   supplyPool(
     'potion-maker-consumables',
@@ -558,6 +621,10 @@ export function defaultShopProfileIdForRole(role: ActorRole): ShopProfileId | un
       return 'potion-maker';
     case 'wizard':
       return 'wizard';
+    case 'gunsmith':
+    case 'gardener':
+    case 'barber':
+      return role;
     case 'butcher':
     case 'cook':
       return 'butcher';
@@ -578,19 +645,42 @@ export function resolveShopProfileTabs(
   profileId: string,
   context: ResolveShopProfileContext,
 ): ShopResolvedTab[] {
+  const fallback =
+    profileId === 'general-merchant' &&
+    !context.profiles &&
+    context.isTown !== undefined &&
+    !context.localShops?.includes('barberShop');
   const profile = (context.profiles ?? DEFAULT_SHOP_PROFILES).get(profileId);
   if (!profile) {
     return [];
   }
   const pools = context.pools ?? DEFAULT_SHOP_OFFER_POOLS;
   const tabs: ShopResolvedTab[] = [];
-  for (const [tabId, rule] of Object.entries(profile.tabs) as Array<[ShopTabId, ShopStockRule]>) {
+  for (const [tabId, rule] of Object.entries(
+    fallback
+      ? {
+          ...profile.tabs,
+          styles: { poolId: 'styles', randomCount: 1 },
+          hats: { poolId: 'hats', randomCount: 1 },
+        }
+      : profile.tabs,
+  ) as Array<[ShopTabId, ShopStockRule]>) {
     const pool = pools.get(rule.poolId);
     if (!pool) {
       continue;
     }
     const eligible = pool
       .resolve(context)
+      .filter((o) => {
+        if (profileId !== 'general-merchant' || !context.isTown || context.profiles) return true;
+
+        if (!weaponStock.some((w) => w.itemId === o.itemId)) return true;
+        return (
+          o.id === 'half-price-revolver' ||
+          (!context.localShops?.includes('weaponShop') &&
+            ['baseball-bat', 'bomb-slingshot', 'weapon-iron-sabre'].includes(o.id))
+        );
+      })
       .filter((offer) => offer.itemId !== 'alchemy-station' || !context.hasAlchemyStation);
     const anchored = (rule.anchored ?? [])
       .map((offerId) => eligible.find((offer) => offer.id === offerId))
@@ -611,10 +701,19 @@ export function resolveShopProfileTabs(
             poolId: rule.poolId,
             profileId,
             stockPeriod: context.stockPeriod,
-            worldSeed: context.worldSeed,
+            worldSeed:
+              context.townId && ['gunsmith', 'barber'].includes(profileId)
+                ? context.worldSeed + ':' + context.townId
+                : context.worldSeed,
             weights: pool.weights,
           });
-    const offers = uniqueById([...anchored, ...randomOffers]);
+    let offers = uniqueById([...anchored, ...randomOffers]);
+    // Preserve existing daily rolls (especially finite tonics) and replace only the inn's drinks.
+    if (context.isTown && rule.poolId === 'generic-consumables' && !context.profiles) {
+      offers = uniqueById(
+        [...offers, ...eligible].filter((o) => o.id !== 'beer' && o.id !== 'wine'),
+      ).slice(0, offers.length);
+    }
     if (offers.length > 0) {
       tabs.push({ id: tabId, offers });
     }
@@ -640,7 +739,8 @@ export function resolveShopProfileTabs(
       else tabs.push({ id: 'equipment', offers: [phone] });
     }
   }
-  if (!context.profiles && (profileId === 'general-merchant' || profileId === 'black-market')) {
+  if (!context.profiles && ['general-merchant', 'black-market', 'gardener'].includes(profileId)) {
+    const basic = profileId === 'general-merchant' && context.localShops?.includes('gardenCenter');
     const eligible = CROPS.filter((crop) =>
       profileId === 'black-market'
         ? crop.contraband
@@ -656,7 +756,7 @@ export function resolveShopProfileTabs(
             `${context.worldSeed}:${context.townId ?? profileId}:${context.stockPeriod}:${b.id}`,
           ),
       )
-      .slice(0, profileId === 'black-market' ? 1 : 4);
+      .slice(0, profileId === 'black-market' ? 1 : profileId === 'gardener' ? 8 : basic ? 2 : 4);
     const offers: ShopOfferView[] = crops.map((crop) => ({
       id: crop.seedItemId,
       itemId: crop.seedItemId,
@@ -673,9 +773,11 @@ export function resolveShopProfileTabs(
               8),
       note: `${crop.growDays} world days; ${crop.seasons.join('/')}. Yield ${crop.yield}; produce sells for ${crop.value} each.`,
     }));
-    if (profileId === 'general-merchant')
-      offers.push(
-        ...FARM_TOOLS.map((tool) => ({
+    if (profileId !== 'black-market')
+      offers.unshift(
+        ...FARM_TOOLS.filter(
+          (t) => !basic || ['farm-hoe', 'watering-can', 'farm-water-refill'].includes(t.id),
+        ).map((tool) => ({
           id: tool.id,
           itemId: tool.id,
           category: 'items' as const,
@@ -685,6 +787,11 @@ export function resolveShopProfileTabs(
           note: 'Use from inventory to work the land one step at a time.',
         })),
       );
+    // A trainee with just two slots should still have seeds to sell.
+    if (profileId === 'gardener' && offers.length > FARM_TOOLS.length) {
+      const seeds = offers.splice(FARM_TOOLS.length);
+      for (const [i, seed] of seeds.entries()) offers.splice(i * 2, 0, seed);
+    }
     const items = tabs.find((tab) => tab.id === 'items');
     if (items) items.offers.push(...offers);
     else tabs.push({ id: 'items', offers });
