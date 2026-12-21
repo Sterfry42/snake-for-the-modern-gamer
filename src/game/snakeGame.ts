@@ -8053,7 +8053,10 @@ export class SnakeGame implements QuestRuntime {
         actions: entrance.doorKind === 'shopDoorClosed' ? ['leave', 'break-in'] : ['leave'],
       };
     }
-    if (entrance.doorKind === 'homeDoorClosed' || entrance.templateId === 'abandonedArcade') {
+    if (
+      entrance.doorKind === 'homeDoorClosed' ||
+      (entrance.locked && entrance.templateId === 'abandonedArcade')
+    ) {
       return {
         access: 'locked',
         autoEnter: false,
