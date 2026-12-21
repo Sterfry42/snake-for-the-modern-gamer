@@ -4,7 +4,11 @@ import { vectorKey } from '../core/math.js';
 import type { DrivingCarState, ParkedCar } from '../vehicles/car.js';
 
 export const TOWN_ROAD_WIDTH = 5;
-export { getTownRoadTraffic, TOWN_ROAD_TRAFFIC_SPEED } from './roadTrafficSchedule.js';
+export {
+  BICYCLE_ROAD_TRAFFIC_SPEED,
+  getTownRoadTraffic,
+  TOWN_ROAD_TRAFFIC_SPEED,
+} from './roadTrafficSchedule.js';
 
 export interface RoadPoliceStop {
   roomId: string;

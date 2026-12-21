@@ -5,8 +5,12 @@ import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import type { TransitionContract } from '../world/generation/transitionContracts.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { roadPathLength, roomRoads, sampleRoad, type TownRoadSegment } from '../world/townRoads.js';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES, type DrivingCarState } from './car.js';
-import { CAR_MAX_FORWARD_SPEED, getCarCollisionCells, type CarControlInput } from './carPhysics.js';
+import { vehicleHeight, vehicleWidth, type DrivingCarState } from './car.js';
+import {
+  getCarCollisionCells,
+  vehicleMaxForwardSpeed,
+  type CarControlInput,
+} from './carPhysics.js';
 import { isVehicleTerrainBlocked, VehicleSimulation } from './vehicleSimulation.js';
 
 export function steerVehicleTo(
@@ -27,7 +31,8 @@ export function steerVehicleTo(
     (1 - Math.abs(rotation) / Math.PI);
   const error = desired - car.speed;
   return {
-    throttle: Math.abs(car.speed) > CAR_MAX_FORWARD_SPEED ? 0 : clamp(error * 0.75, -1, 1),
+    throttle:
+      Math.abs(car.speed) > vehicleMaxForwardSpeed(car.kind) ? 0 : clamp(error * 0.75, -1, 1),
     steering: clamp(rotation * (reversing ? -1 : 1) * 2, -1, 1),
   };
 }
@@ -67,7 +72,7 @@ export function roadDrivingTarget(
   const sample = sampleRoad(road.points, clamp(targetDistance, 0, length));
   if (!sample) return { position: center, destination: road.townIds[direction === 1 ? 1 : 0] };
   const overflow = targetDistance - clamp(targetDistance, 0, length);
-  const lane = 1.3 * direction;
+  const lane = (car.kind === 'bicycle' ? 0.9 : 1.3) * direction;
   return {
     position: {
       x: sample.x + overflow * sample.dx - lane * sample.dy,
@@ -235,8 +240,8 @@ export function findPoliceRoadblock(
       const angle = Math.atan2(sample.dx, -sample.dy) + Math.PI / 2;
       const pose = {
         ...cruiser,
-        x: sample.x - CAR_WIDTH_TILES / 2,
-        y: sample.y - CAR_HEIGHT_TILES / 2,
+        x: sample.x - vehicleWidth(cruiser.kind) / 2,
+        y: sample.y - vehicleHeight(cruiser.kind) / 2,
         angle,
       };
       if (getCarCollisionCells(pose).some(blocked)) continue;

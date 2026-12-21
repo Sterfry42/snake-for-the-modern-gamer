@@ -1,6 +1,6 @@
 import type { ComputerRuntime } from '../computers/computerRuntime.js';
 import type { YouTubeEmbedManager } from '../ui/youtube/youtubeEmbedManager.js';
-import { CAR_MAX_HEARTS } from '../vehicles/car.js';
+import { vehicleMaxHearts } from '../vehicles/car.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import { DAY_PHASE_ORDER, type ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import {
@@ -896,7 +896,7 @@ export class PhoneOverlay {
             ? 'Wrecked'
             : car.busy
               ? 'In use'
-              : car.health + '/' + CAR_MAX_HEARTS + ' hearts'),
+              : car.health + '/' + vehicleMaxHearts(car.kind) + ' hearts'),
         () => {
           this.selectedCar = car.id;
           this.vehicleFeedback = '';
@@ -911,11 +911,11 @@ export class PhoneOverlay {
       'strong',
       selected.wrecked
         ? 'Recovery required'
-        : 'Condition: ' + selected.health + '/' + CAR_MAX_HEARTS,
+        : 'Condition: ' + selected.health + '/' + vehicleMaxHearts(selected.kind),
     );
     const bar = this.box(panel, 'phone-car-health');
     this.box(bar, 'phone-car-health-fill').style.width =
-      (selected.health / CAR_MAX_HEARTS) * 100 + '%';
+      (selected.health / vehicleMaxHearts(selected.kind)) * 100 + '%';
     const repair = selected.wrecked || this.repairCar;
     this.button(
       content,
@@ -927,7 +927,7 @@ export class PhoneOverlay {
       '',
       selected.wrecked,
     );
-    const price = autoCareQuote(selected.health, CAR_MAX_HEARTS, repair);
+    const price = autoCareQuote(selected.health, vehicleMaxHearts(selected.kind), repair);
     this.text(content, 'p', 'Instant delivery · ' + price + ' score');
     this.text(content, 'small', 'Available balance: ' + data.score + ' score');
     this.button(

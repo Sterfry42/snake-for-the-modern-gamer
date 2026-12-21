@@ -3,7 +3,14 @@ import { actorIdForTownResident } from '../../actors/actorFactory.js';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import type { Vector2Like } from '../../core/math.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from '../../vehicles/car.js';
+import {
+  BICYCLE_MAX_HEARTS,
+  CAR_HEIGHT_TILES,
+  CAR_WIDTH_TILES,
+  GARAGE_BICYCLE_PRICE_SCORE,
+  GARAGE_CAR_PRICE_SCORE,
+  vehicleCenter,
+} from '../../vehicles/car.js';
 import { getTownRoadTraffic, type TownRoadSegment } from '../../world/townRoads.js';
 import { roadDriverId } from '../../actors/roadDriver.js';
 import { AuthoritativeVehicles } from '../../session/AuthoritativeVehicles.js';
@@ -152,6 +159,41 @@ describe('vehicle runtime', () => {
     expect(game.getActorRole(actorId)).toBe('shopkeeper');
     expect(menu?.options.some((option) => option.id === 'talk')).toBe(true);
     expect(menu?.options.some((option) => option.id === 'shop')).toBe(true);
+  });
+
+  it('sells a cheaper bicycle at a garage that the player can then ride', () => {
+    expect(GARAGE_BICYCLE_PRICE_SCORE).toBeLessThan(GARAGE_CAR_PRICE_SCORE);
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    game.reset();
+    const startRoom = game.getCurrentRoom();
+    startRoom.layout = startRoom.layout.map((row) => '.'.repeat(row.length));
+    expect(game.spawnGarage()).toBe(true);
+    game.addScore(GARAGE_BICYCLE_PRICE_SCORE);
+    const result = game.buyGarageVehicle('bicycle');
+    expect(result.ok).toBe(true);
+    expect(result.car).toMatchObject({ kind: 'bicycle', health: BICYCLE_MAX_HEARTS });
+    expect(game.getScore()).toBe(0);
+    expect(game.getCars(game.getCurrentRoom().id)).toContainEqual(
+      expect.objectContaining({
+        id: `${game.getCurrentRoom().garage!.id}:bicycle`,
+        kind: 'bicycle',
+      }),
+    );
+    // A second purchase is refused while the bicycle is parked there.
+    expect(game.buyGarageVehicle('bicycle').ok).toBe(false);
+    // A car remains affordable separately at its higher price.
+    game.addScore(GARAGE_CAR_PRICE_SCORE);
+    expect(game.buyGarageVehicle('car').ok).toBe(true);
+    // Board the bicycle through the authoritative vehicle lifecycle.
+    game.placeSnakeBodyAtLocal(
+      game.getCurrentRoom().id,
+      { x: Math.floor(result.car!.x), y: Math.floor(result.car!.y) },
+      { x: 1, y: 0 },
+    );
+    const vehicles = new AuthoritativeVehicles(game);
+    expect(vehicles.enter(result.car!.id)).toMatchObject({ ok: true });
+    expect(game.getFlag('vehicle.active')).toMatchObject({ kind: 'bicycle' });
+    expect(vehicles.exit()).toMatchObject({ ok: true });
   });
 
   it('damages a boss once per car impact even when several body cells overlap', () => {
@@ -542,7 +584,7 @@ describe('shared road vehicles', () => {
     const game = new SnakeGame(vehicleTestConfig, new QuestRegistry(), {});
     game.reset();
     const { room, car, time } = setupRoad(game);
-    const center = { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 };
+    const center = vehicleCenter(car);
     const forward = carForwardVector(car.angle);
     const pedestrian = {
       x: Math.floor(center.x + forward.x * 3),

@@ -241,11 +241,13 @@ import {
   hasSnakeSceneButcherSegmentSale,
 } from './snakeSceneActorInteractionSupport.js';
 import {
-  CAR_HEIGHT_TILES,
-  CAR_MAX_HEARTS,
-  CAR_WIDTH_TILES,
+  GARAGE_BICYCLE_PRICE_SCORE,
   GARAGE_CAR_PRICE_SCORE,
   GARAGE_HELICOPTER_PRICE_SCORE,
+  vehicleCenter,
+  vehicleHeight,
+  vehicleMaxHearts,
+  vehicleWidth,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -13053,7 +13055,7 @@ export default class SnakeScene extends Phaser.Scene {
             ? [
                 {
                   id: car.id,
-                  position: { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 },
+                  position: vehicleCenter(car),
                   range: 17,
                   volume: 0.19,
                   createSource: createPoliceSiren,
@@ -14771,13 +14773,14 @@ export default class SnakeScene extends Phaser.Scene {
     );
     const carHudVisible = Boolean((this.drivingCar || raceHud) && !this.isInHouse());
     if (this.drivingCar) {
+      const maxHearts = vehicleMaxHearts(this.drivingCar.kind);
       const carHearts = `${'♥'.repeat(Math.max(0, this.drivingCar.health))}${'♡'.repeat(
-        Math.max(0, CAR_MAX_HEARTS - this.drivingCar.health),
+        Math.max(0, maxHearts - this.drivingCar.health),
       )}`;
       setHudTextColor(this.carHud, this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df');
       this.carHud
         .setText(
-          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}${raceHud ? '\n' + raceHud : ''}`,
+          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : this.drivingCar.kind === 'bicycle' ? 'Bicycle' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}${raceHud ? '\n' + raceHud : ''}`,
         )
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
@@ -15149,8 +15152,8 @@ export default class SnakeScene extends Phaser.Scene {
     const targetFocus =
       aircraft && aircraft.roomId === centerRoomId
         ? {
-            x: center.x * cols + aircraft.x + CAR_WIDTH_TILES / 2,
-            y: center.y * rows + aircraft.y + CAR_HEIGHT_TILES / 2,
+            x: center.x * cols + vehicleWidth(aircraft.kind) / 2 + aircraft.x,
+            y: center.y * rows + vehicleHeight(aircraft.kind) / 2 + aircraft.y,
           }
         : surveying && head
           ? { x: head.x + 0.5, y: head.y + 0.5 }
@@ -17140,6 +17143,9 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const hasCar = this.snakeGame.getCars(room.id).some((car) => car.id === `${garage.id}:car`);
+    const hasBicycle = this.snakeGame
+      .getCars(room.id)
+      .some((car) => car.id === `${garage.id}:bicycle`);
     const option: NormalizedChoiceOption = {
       id: 'buy-car',
       title: hasCar
@@ -17149,6 +17155,15 @@ export default class SnakeScene extends Phaser.Scene {
         ? 'Your car is parked in the garage bay.'
         : 'A fast 2x3 top-down ride with five hearts.',
     };
+    const bicycleOption: NormalizedChoiceOption = {
+      id: 'buy-bicycle',
+      title: hasBicycle
+        ? 'Bicycle already purchased'
+        : `Buy Bicycle - ${GARAGE_BICYCLE_PRICE_SCORE} score`,
+      description: hasBicycle
+        ? 'Your bicycle is parked in the garage bay.'
+        : 'A slim 1x2 ride. Slower than a car, cheaper, and easier to squeeze through.',
+    };
     this.paused = true;
     this.setChoicePopupVisible(true);
     const helicopterOption: NormalizedChoiceOption = {
@@ -17156,41 +17171,49 @@ export default class SnakeScene extends Phaser.Scene {
       title: `Buy Helicopter - ${GARAGE_HELICOPTER_PRICE_SCORE} score`,
       description: 'Fly over surface terrain. Interact again over clear ground to land.',
     };
-    this.villageShopPopup.show(`${garage.name} SHOP`, [option, helicopterOption], async (id) => {
-      this.villageShopPopup.hide();
-      this.setChoicePopupVisible(false);
-      this.paused = false;
-      this.syncRemoteMovementHold();
-      try {
-        if (id === 'buy-car' || id === 'buy-helicopter') {
-          const result = await this.gameConnection.send({
-            type: 'vehicleAction',
-            action: id === 'buy-helicopter' ? 'buyGarageHelicopter' : 'buyGarageCar',
-            playerId: this.snakeGame.getLocalPlayerId(),
-          });
-          const car = this.snakeGame
-            .getCars(room.id)
-            .find(
-              (entry) =>
-                entry.id === `${garage.id}:${id === 'buy-helicopter' ? 'helicopter' : 'car'}`,
-            );
-          this.showQuestHintPopup(
-            result.message ?? 'Unavailable.',
-            result.ok ? '#5dd6a2' : '#ff6b6b',
-          );
-          if (result.ok && car) {
-            const world = this.carCenterToWorld(car);
-            this.cameras.main.shake(120, 0.0025);
-            this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
-          }
-        }
-      } finally {
+    this.villageShopPopup.show(
+      `${garage.name} SHOP`,
+      [option, bicycleOption, helicopterOption],
+      async (id) => {
+        this.villageShopPopup.hide();
         this.setChoicePopupVisible(false);
         this.paused = false;
         this.syncRemoteMovementHold();
-        this.isDirty = true;
-      }
-    });
+        try {
+          if (id === 'buy-car' || id === 'buy-helicopter' || id === 'buy-bicycle') {
+            const purchase =
+              id === 'buy-helicopter' ? 'helicopter' : id === 'buy-bicycle' ? 'bicycle' : 'car';
+            const result = await this.gameConnection.send({
+              type: 'vehicleAction',
+              action:
+                purchase === 'helicopter'
+                  ? 'buyGarageHelicopter'
+                  : purchase === 'bicycle'
+                    ? 'buyGarageBicycle'
+                    : 'buyGarageCar',
+              playerId: this.snakeGame.getLocalPlayerId(),
+            });
+            const car = this.snakeGame
+              .getCars(room.id)
+              .find((entry) => entry.id === `${garage.id}:${purchase}`);
+            this.showQuestHintPopup(
+              result.message ?? 'Unavailable.',
+              result.ok ? '#5dd6a2' : '#ff6b6b',
+            );
+            if (result.ok && car) {
+              const world = this.carCenterToWorld(car);
+              this.cameras.main.shake(120, 0.0025);
+              this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
+            }
+          }
+        } finally {
+          this.setChoicePopupVisible(false);
+          this.paused = false;
+          this.syncRemoteMovementHold();
+          this.isDirty = true;
+        }
+      },
+    );
   }
 
   private tryEnterCar(): boolean {
@@ -17380,11 +17403,9 @@ export default class SnakeScene extends Phaser.Scene {
     return distanceToCarHull(position, car);
   }
 
-  private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y'>): Vector2Like {
-    return {
-      x: (car.x + CAR_WIDTH_TILES / 2) * this.grid.cell,
-      y: (car.y + CAR_HEIGHT_TILES / 2) * this.grid.cell,
-    };
+  private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y' | 'kind'>): Vector2Like {
+    const center = vehicleCenter(car);
+    return { x: center.x * this.grid.cell, y: center.y * this.grid.cell };
   }
 
   private spawnCarSpark(worldX: number, worldY: number, color: number): void {
@@ -17461,8 +17482,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.drawHelicopter(car, occupied || Boolean(car.policeAirborne), center, scale);
       return;
     }
-    const width = CAR_WIDTH_TILES * cell * scale;
-    const height = CAR_HEIGHT_TILES * cell * scale;
+    if (car.kind === 'bicycle') {
+      this.drawBicycle(car, occupied, center, scale);
+      return;
+    }
+    const width = vehicleWidth(car.kind) * cell * scale;
+    const height = vehicleHeight(car.kind) * cell * scale;
     const g =
       this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
     const impactPulse =
@@ -17480,8 +17505,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.snakeRenderer.drawCarShadow(
       center,
       car.angle,
-      CAR_WIDTH_TILES * cell * impactPulse,
-      CAR_HEIGHT_TILES * cell,
+      vehicleWidth(car.kind) * cell * impactPulse,
+      vehicleHeight(car.kind) * cell,
     );
     g.fillStyle(bodyColor, 1);
     g.fillRoundedRect((-width / 2) * impactPulse, -height / 2, width * impactPulse, height, 5);
@@ -17545,6 +17570,44 @@ export default class SnakeScene extends Phaser.Scene {
         new Phaser.Geom.Line(width * 0.28, -height * 0.5, width * 0.34, -height * 0.72),
       );
     }
+    g.restore();
+  }
+
+  /** Top-down bicycle: a slim frame with two wheels along the heading. */
+  private drawBicycle(car: ParkedCar, occupied: boolean, center: Vector2Like, scale: number): void {
+    const cell = this.grid.cell * scale;
+    const g =
+      this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
+    g.save();
+    g.translateCanvas(center.x * scale, center.y * scale);
+    g.rotateCanvas(car.angle);
+    this.snakeRenderer.drawCarShadow(
+      center,
+      car.angle,
+      vehicleWidth(car.kind) * this.grid.cell,
+      vehicleHeight(car.kind) * this.grid.cell,
+    );
+    const frameColor = car.health <= 1 ? 0xa93a3a : 0xd94f4f;
+    // Wheels run along the local Y axis (the heading direction).
+    g.fillStyle(0x10141c, 1);
+    g.fillCircle(0, -cell * 0.78, cell * 0.24);
+    g.fillCircle(0, cell * 0.78, cell * 0.24);
+    g.lineStyle(Math.max(1, cell * 0.1), 0xd8dee3, 0.9);
+    g.lineBetween(0, -cell * 0.78, 0, cell * 0.78);
+    g.lineStyle(Math.max(1, cell * 0.09), frameColor, 1);
+    g.lineBetween(-cell * 0.22, -cell * 0.62, cell * 0.22, cell * 0.45);
+    g.lineBetween(cell * 0.22, cell * 0.45, -cell * 0.22, cell * 0.62);
+    g.lineBetween(-cell * 0.22, -cell * 0.62, cell * 0.22, -cell * 0.62);
+    if (occupied || car.driverActorId) {
+      g.fillStyle(0xe7c19a, 1);
+      g.fillCircle(0, -cell * 0.08, cell * 0.19);
+      g.fillStyle(0x2f6f9e, 1);
+      g.fillRoundedRect(-cell * 0.2, cell * 0.1, cell * 0.4, cell * 0.42, 2);
+    }
+    g.fillStyle(0xfff3a8, occupied ? 0.9 : 0.45);
+    g.fillCircle(0, -cell * 0.92, cell * 0.07);
+    g.fillStyle(0xff6b6b, occupied ? 0.8 : 0.4);
+    g.fillCircle(0, cell * 0.92, cell * 0.07);
     g.restore();
   }
 
@@ -17667,7 +17730,10 @@ export default class SnakeScene extends Phaser.Scene {
       const driver = car.driverActorId
         ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
         : undefined;
-      const civilianLabel = driver ? `Steal ${driver.displayName}'s car` : 'Steal occupied car';
+      const vehicleNoun = car.kind === 'bicycle' ? 'bicycle' : 'car';
+      const civilianLabel = driver
+        ? `Steal ${driver.displayName}'s ${vehicleNoun}`
+        : `Steal occupied ${vehicleNoun}`;
       const label =
         car.kind === 'police'
           ? car.roadTraffic
@@ -17675,7 +17741,7 @@ export default class SnakeScene extends Phaser.Scene {
             : 'Enter police cruiser'
           : car.roadTraffic
             ? civilianLabel
-            : 'Drive car';
+            : `Drive ${vehicleNoun}`;
       return { text: `${label} (${interact})` };
     }
     const garage = room.garage;

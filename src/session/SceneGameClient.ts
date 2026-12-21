@@ -158,6 +158,10 @@ export class SceneGameClient {
     return this.action({ type: 'vehicleAction', action: 'buyGarageCar' });
   }
 
+  buyGarageBicycle(): Promise<CommandResult> {
+    return this.action({ type: 'vehicleAction', action: 'buyGarageBicycle' });
+  }
+
   saveGame(): Promise<CommandResult> {
     return this.send({ type: 'saveGame', playerId: this.getLocalPlayerId() });
   }

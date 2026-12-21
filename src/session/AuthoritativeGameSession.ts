@@ -1242,7 +1242,13 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
           if (command.action === 'exit') return this.vehicles.exit();
           if (command.action === 'input')
             return this.vehicles.input(command.throttle, command.steering);
-          const result = this.game.buyGarageCar(command.action === 'buyGarageHelicopter');
+          const result = this.game.buyGarageVehicle(
+            command.action === 'buyGarageHelicopter'
+              ? 'helicopter'
+              : command.action === 'buyGarageBicycle'
+                ? 'bicycle'
+                : 'car',
+          );
           return { ok: result.ok, message: result.message };
         }
         if (command.type === 'archaeologyAction') {

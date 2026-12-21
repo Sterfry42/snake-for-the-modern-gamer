@@ -4,7 +4,7 @@ import { biomeCountsAs } from '../world/biomes.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { roomRoads, townRoadCells } from '../world/townRoads.js';
 import type { RoomSnapshot } from '../world/types.js';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from './car.js';
+import { vehicleHeight, vehicleWidth, type VehicleKind } from './car.js';
 
 export interface VehicleTraction {
   speed: number;
@@ -16,7 +16,7 @@ const roadFootprints = new WeakMap<RoomSnapshot, ReadonlySet<string>>();
 export function getVehicleTraction(
   room: RoomSnapshot,
   grid: GridConfig,
-  car: { x: number; y: number },
+  car: { x: number; y: number; kind?: VehicleKind },
   atmosphere: Pick<ResolvedAtmosphereView, 'localVisual' | 'effects'>,
 ): VehicleTraction {
   let roads = roadFootprints.get(room);
@@ -25,8 +25,8 @@ export function getVehicleTraction(
     roadFootprints.set(room, roads);
   }
   const center = {
-    x: Math.floor(car.x + CAR_WIDTH_TILES / 2),
-    y: Math.floor(car.y + CAR_HEIGHT_TILES / 2),
+    x: Math.floor(car.x + vehicleWidth(car.kind) / 2),
+    y: Math.floor(car.y + vehicleHeight(car.kind) / 2),
   };
   const paved = roads.has(vectorKey(center));
   const ice = room.biomeId === 'frozen-sea';

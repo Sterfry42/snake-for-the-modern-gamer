@@ -4,13 +4,14 @@ import { parseCoordinateRoomId } from '../world/roomAddress.js';
 import { racetrackAddress } from '../world/subworldAddress.js';
 import { physicalRoomNeighbor } from '../world/roomTileMovement.js';
 import type { VehicleTraction } from './vehicleTerrain.js';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from './car.js';
+import { vehicleDimensions, vehicleHeight, vehicleWidth, type VehicleKind } from './car.js';
 
 export interface CarPhysicsState {
   roomId: string;
   x: number;
   y: number;
   angle: number;
+  kind?: VehicleKind;
 }
 
 export type CarBoundarySide = 'west' | 'east' | 'north' | 'south';
@@ -41,6 +42,21 @@ export interface ArcadeCarMotionResult<T extends CarPhysicsState & { speed: numb
 export const CAR_MAX_FORWARD_SPEED = 10.5;
 export const CAR_MAX_REVERSE_SPEED = 3.6;
 export const CAR_WALL_DAMAGE_SPEED = CAR_MAX_FORWARD_SPEED * 0.23;
+export const BICYCLE_MAX_FORWARD_SPEED = 6.5;
+export const BICYCLE_MAX_REVERSE_SPEED = 2.0;
+export const BICYCLE_WALL_DAMAGE_SPEED = BICYCLE_MAX_FORWARD_SPEED * 0.23;
+
+export function vehicleMaxForwardSpeed(kind?: VehicleKind): number {
+  return kind === 'bicycle' ? BICYCLE_MAX_FORWARD_SPEED : CAR_MAX_FORWARD_SPEED;
+}
+
+export function vehicleMaxReverseSpeed(kind?: VehicleKind): number {
+  return kind === 'bicycle' ? BICYCLE_MAX_REVERSE_SPEED : CAR_MAX_REVERSE_SPEED;
+}
+
+export function vehicleWallDamageSpeed(kind?: VehicleKind): number {
+  return kind === 'bicycle' ? BICYCLE_WALL_DAMAGE_SPEED : CAR_WALL_DAMAGE_SPEED;
+}
 export const CAR_WALL_DAMAGE_COOLDOWN_MS = 650;
 const CAR_EDGE_EPSILON = 0.001;
 const CAR_INTERSECTION_EPSILON = 0.000001;
@@ -66,15 +82,17 @@ export function carRightVector(angle: number): Vector2Like {
 /** Distance from a tile center to the rotated vehicle hull, for interaction prompts and authority. */
 export function distanceToCarHull(
   point: Vector2Like,
-  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>,
+  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle' | 'kind'>,
 ): number {
-  const dx = point.x + 0.5 - (car.x + CAR_WIDTH_TILES / 2);
-  const dy = point.y + 0.5 - (car.y + CAR_HEIGHT_TILES / 2);
+  const width = vehicleWidth(car.kind);
+  const height = vehicleHeight(car.kind);
+  const dx = point.x + 0.5 - (car.x + width / 2);
+  const dy = point.y + 0.5 - (car.y + height / 2);
   const forward = carForwardVector(car.angle);
   const right = carRightVector(car.angle);
   return Math.hypot(
-    Math.max(0, Math.abs(dx * right.x + dy * right.y) - CAR_WIDTH_TILES / 2),
-    Math.max(0, Math.abs(dx * forward.x + dy * forward.y) - CAR_HEIGHT_TILES / 2),
+    Math.max(0, Math.abs(dx * right.x + dy * right.y) - width / 2),
+    Math.max(0, Math.abs(dx * forward.x + dy * forward.y) - height / 2),
   );
 }
 
@@ -99,8 +117,8 @@ export function resolveCarRoomPosition<T extends CarPhysicsState>(
   let roomY = parsed.y;
   let x = next.x;
   let y = next.y;
-  const centerX = next.x + CAR_WIDTH_TILES / 2;
-  const centerY = next.y + CAR_HEIGHT_TILES / 2;
+  const centerX = next.x + vehicleWidth(next.kind) / 2;
+  const centerY = next.y + vehicleHeight(next.kind) / 2;
   const boundarySides: CarBoundarySide[] = [];
   if (centerX < 0) {
     roomX -= 1;
@@ -179,16 +197,17 @@ export function getCarCollisionRooms(
 }
 
 export function getCarCollisionCells(
-  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>,
+  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle' | 'kind'>,
 ): Vector2Like[] {
+  const { width, height } = vehicleDimensions(car.kind);
   const center = {
-    x: car.x + CAR_WIDTH_TILES / 2,
-    y: car.y + CAR_HEIGHT_TILES / 2,
+    x: car.x + width / 2,
+    y: car.y + height / 2,
   };
   const forward = carForwardVector(car.angle);
   const right = carRightVector(car.angle);
-  const halfWidth = CAR_WIDTH_TILES / 2;
-  const halfHeight = CAR_HEIGHT_TILES / 2;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
   const halfX = halfWidth * Math.abs(right.x) + halfHeight * Math.abs(forward.x);
   const halfY = halfWidth * Math.abs(right.y) + halfHeight * Math.abs(forward.y);
   const minX = Math.floor(center.x - halfX);
@@ -206,20 +225,21 @@ export function getCarCollisionCells(
   return cells;
 }
 
-export function getCarBounds(car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>): {
+export function getCarBounds(car: Pick<CarPhysicsState, 'x' | 'y' | 'angle' | 'kind'>): {
   minX: number;
   maxX: number;
   minY: number;
   maxY: number;
 } {
+  const { width, height } = vehicleDimensions(car.kind);
   const center = {
-    x: car.x + CAR_WIDTH_TILES / 2,
-    y: car.y + CAR_HEIGHT_TILES / 2,
+    x: car.x + width / 2,
+    y: car.y + height / 2,
   };
   const forward = carForwardVector(car.angle);
   const right = carRightVector(car.angle);
-  const halfWidth = CAR_WIDTH_TILES / 2;
-  const halfHeight = CAR_HEIGHT_TILES / 2;
+  const halfWidth = width / 2;
+  const halfHeight = height / 2;
   const halfX = halfWidth * Math.abs(right.x) + halfHeight * Math.abs(forward.x);
   const halfY = halfWidth * Math.abs(right.y) + halfHeight * Math.abs(forward.y);
   return {
@@ -249,16 +269,19 @@ export function updateArcadeCarMotion<T extends CarPhysicsState & { speed: numbe
     speed = approach(speed, 0, drag * traction.grip * dt);
   }
   if (input.brake) speed = approach(car.speed, 0, 13 * traction.grip * dt);
+  const maxForward = vehicleMaxForwardSpeed(car.kind);
   const speedLimit = clamp(
     speed,
-    -CAR_MAX_REVERSE_SPEED * traction.speed,
-    CAR_MAX_FORWARD_SPEED * traction.speed,
+    -vehicleMaxReverseSpeed(car.kind) * traction.speed,
+    maxForward * traction.speed,
   );
   speed = approach(speed, speedLimit, 12 * dt);
-  const speedRatio = Math.min(1, Math.abs(speed) / CAR_MAX_FORWARD_SPEED);
+  const speedRatio = Math.min(1, Math.abs(speed) / maxForward);
   const lowSpeedAuthority = smoothstep(0.08, 0.32, speedRatio);
   const highSpeedEase = 1 - Math.max(0, speedRatio - 0.72) * 0.42;
-  const turnRate = 2.25 * lowSpeedAuthority * highSpeedEase * traction.grip;
+  // A bicycle is lighter and turns sharper than a car, though it caps out sooner.
+  const turnRate =
+    2.25 * (car.kind === 'bicycle' ? 1.3 : 1) * lowSpeedAuthority * highSpeedEase * traction.grip;
   const reverseFactor = speed >= 0 ? 1 : -1;
   const angle = car.angle + nextSteering * turnRate * dt * reverseFactor;
   return {
@@ -275,14 +298,16 @@ export function shouldDamageCarWallImpact(
   impactSpeed: number,
   nowMs: number,
   lastWallImpactAtMs: number,
+  kind?: VehicleKind,
 ): boolean {
   return (
-    impactSpeed >= CAR_WALL_DAMAGE_SPEED && nowMs - lastWallImpactAtMs > CAR_WALL_DAMAGE_COOLDOWN_MS
+    impactSpeed >= vehicleWallDamageSpeed(kind) &&
+    nowMs - lastWallImpactAtMs > CAR_WALL_DAMAGE_COOLDOWN_MS
   );
 }
 
 export function getInvalidCarCollisionCells(
-  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>,
+  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle' | 'kind'>,
   grid: Pick<GridConfig, 'cols' | 'rows'>,
 ): Vector2Like[] {
   return getCarCollisionCells(car).filter(
@@ -291,7 +316,7 @@ export function getInvalidCarCollisionCells(
 }
 
 export function isCarPoseInsideGrid(
-  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle'>,
+  car: Pick<CarPhysicsState, 'x' | 'y' | 'angle' | 'kind'>,
   grid: Pick<GridConfig, 'cols' | 'rows'>,
 ): boolean {
   return getInvalidCarCollisionCells(car, grid).length === 0;
