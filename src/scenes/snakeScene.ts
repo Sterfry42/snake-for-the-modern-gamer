@@ -2893,7 +2893,10 @@ export default class SnakeScene extends Phaser.Scene {
           return;
         }
         if (controlDirection) {
-          this.moveFarmTool(controlDirection);
+          if (!event.repeat) {
+            this.manualHold.press(event.code, controlDirection, performance.now());
+            this.moveFarmTool(controlDirection);
+          }
           event.preventDefault();
           return;
         }
@@ -4529,14 +4532,17 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private moveFarmTool(direction: Vector2Like): boolean {
+    if (this.pendingSteps >= 2 || !this.stepBudget.take(performance.now())) return true;
     if (this.sceneClient) {
+      this.pendingSteps++;
       void this.submitRemote({
         type: 'farmToolAction',
         action: 'step',
         direction,
         playerId: this.snakeGame.getLocalPlayerId(),
       }).then((result) => {
-        if (!result.ok)
+        this.pendingSteps--;
+        if (!result.ok && (result.message || result.reason))
           this.showQuestHintPopup(result.message ?? result.reason ?? 'Blocked.', '#ffd166');
         this.isDirty = true;
       });
@@ -4550,6 +4556,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private exitFarmTool(): void {
+    this.manualHold.release();
     if (this.sceneClient) {
       void this.submitRemote({
         type: 'farmToolAction',
@@ -12485,7 +12492,9 @@ export default class SnakeScene extends Phaser.Scene {
     else {
       const held = this.manualHold.poll(performance.now());
       if (held) {
-        if (this.isManualHouseMovementActive() || this.minecraftMode) this.takeManualTurn(held);
+        if (this.snakeGame.getFarmTool()) this.moveFarmTool(held);
+        else if (this.isManualHouseMovementActive() || this.minecraftMode)
+          this.takeManualTurn(held);
         else this.manualHold.release();
       }
     }

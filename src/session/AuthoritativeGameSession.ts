@@ -1088,7 +1088,11 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
 
   private readonly stepBudgets = new Map<string, StepBudget>();
   private allowStep(command: ClientCommand) {
-    if (command.type === 'manualStep' && this.game.getPlayer(command.playerId)) {
+    if (
+      (command.type === 'manualStep' ||
+        (command.type === 'farmToolAction' && command.action === 'step')) &&
+      this.game.getPlayer(command.playerId)
+    ) {
       const budget = this.stepBudgets.get(command.playerId) ?? new StepBudget();
       this.stepBudgets.set(command.playerId, budget);
       return budget.take(performance.now());

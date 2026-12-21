@@ -108,6 +108,27 @@ describe('normal scene commands on the headless authority', () => {
       ok: false,
     });
   });
+  it('bounds held farm steps before the command queue and never throttles putting the tool away', async () => {
+    const { game, session, alice } = setup();
+    game.getInventory().addItem('farm-hoe', 1);
+    game.setFlag('farm.selectedTool', 'farm-hoe');
+    const step = {
+      type: 'farmToolAction',
+      action: 'step',
+      direction: { x: 1, y: 0 },
+      playerId: alice,
+    } as const;
+    const results = await Promise.all(
+      Array.from({ length: 100 }, () => session.executeCommand(step)),
+    );
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(game.getSnakeBody()[0]).toEqual({ x: 8, y: 12 });
+    expect(
+      (await session.executeCommand({ type: 'farmToolAction', action: 'exit', playerId: alice }))
+        .ok,
+    ).toBe(true);
+    expect(game.getFarmTool()).toBeUndefined();
+  });
   it('steps one snake manually in a turn area while peers and the environment advance', async () => {
     const { game, room, session, alice, bob } = setup();
     room.garage = {
