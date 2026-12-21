@@ -24525,6 +24525,7 @@ export default class SnakeScene extends Phaser.Scene {
     actorId: string,
     dev: keyof typeof studioLines,
     mode: 'greet' | 'talk' | 'flirt' | 'menu' | 'shop',
+    introduction?: string,
   ): void {
     const script = studioLines[dev];
     const back = () => this.showDeveloper(profile, actorId, dev, 'menu');
@@ -24533,7 +24534,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.setChoicePopupVisible(false);
       this.showQuestDialogue(
         profile.displayName,
-        [pool[Math.floor(Math.random() * pool.length)]!],
+        [introduction ?? pool[Math.floor(Math.random() * pool.length)]!],
         {
           onClose: () => {
             this.closeQuestPopup();
@@ -24627,7 +24628,18 @@ export default class SnakeScene extends Phaser.Scene {
     if (dev && profile.actorId) {
       if (!this.snakeGame.canInteractWithActor(profile.actorId)) return;
       this.paused = true;
-      this.showDeveloper(profile, profile.actorId, dev, skipBark ? 'menu' : 'greet');
+      const begun = await this.beginActorInteraction(profile.actorId, !skipBark);
+      if (!begun.ok) {
+        this.paused = false;
+        return;
+      }
+      this.showDeveloper(
+        profile,
+        profile.actorId,
+        dev,
+        skipBark ? 'menu' : 'greet',
+        begun.actorOutcome?.bark?.text,
+      );
       return;
     }
     this.paused = true;
