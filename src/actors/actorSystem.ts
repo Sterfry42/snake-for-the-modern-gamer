@@ -1,3 +1,4 @@
+import { studioStaff } from '../dlc/staff.js';
 import { realtor } from '../realty/realtor.js';
 import { branchStaff } from '../bank/branch.js';
 import { AnimalRegistry } from '../animals/animalRegistry.js';
@@ -217,6 +218,16 @@ export class ActorSystem {
         );
       actors.push(this.registry.get(actorId) ?? actor);
     }
+    if (room.layer?.templateId === 'dlcStore')
+      actors.push(
+        ...this.syncLooseHumanoids(
+          'dlc:' + room.id,
+          room.id,
+          studioStaff(room),
+          'hearthbound-remnant',
+          roomNumber,
+        ),
+      );
     if (room.layer?.templateId === 'realty') {
       const agent = realtor(room);
       actors.push(

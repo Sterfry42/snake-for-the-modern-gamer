@@ -1,3 +1,5 @@
+import { developer, horseLicense, donation } from '../dlc/store.js';
+import { lines as studioLines } from '../dlc/dialogue.js';
 import { activeConditions, sip, words } from '../status/statusView.js';
 import { hydration, tier, cooldown } from '../status/conditions.js';
 import { drawStatus } from '../status/statusArt.js';
@@ -24498,7 +24500,8 @@ export default class SnakeScene extends Phaser.Scene {
       .filter(
         (entry) =>
           entry.distance <= 1 ||
-          (entry.distance <= 2 && isRealtor(entry.candidate.actorId)) ||
+          (entry.distance <= 2 &&
+            (isRealtor(entry.candidate.actorId) || developer(entry.candidate.actorId))) ||
           (entry.distance <= 2 &&
             entry.candidate.actorId === founders[0] &&
             this.snakeGame.getChurchInvite(founders[0]) === 'disciple'),
@@ -24517,10 +24520,116 @@ export default class SnakeScene extends Phaser.Scene {
     return profile;
   }
 
+  private showDeveloper(
+    profile: RelationshipCandidateProfile,
+    actorId: string,
+    dev: keyof typeof studioLines,
+    mode: 'greet' | 'talk' | 'flirt' | 'menu' | 'shop',
+  ): void {
+    const script = studioLines[dev];
+    const back = () => this.showDeveloper(profile, actorId, dev, 'menu');
+    if (mode === 'greet' || mode === 'talk' || mode === 'flirt') {
+      const pool = mode === 'flirt' ? [script.flirt] : script[mode];
+      this.setChoicePopupVisible(false);
+      this.showQuestDialogue(
+        profile.displayName,
+        [pool[Math.floor(Math.random() * pool.length)]!],
+        {
+          onClose: () => {
+            this.closeQuestPopup();
+            back();
+          },
+        },
+        { closeLabel: 'Back', nextLabel: 'Listen' },
+        this.speakerForRelationshipProfile(profile, profile.portraitId),
+      );
+      return;
+    }
+    this.paused = true;
+    this.setChoicePopupVisible(true);
+    const shop = this.snakeGame.getActorShopView(actorId);
+    const license = shop?.offers.find((o) => o.id === horseLicense);
+    const tip = shop?.offers.find((o) => o.id === donation);
+    const options: NormalizedChoiceOption[] =
+      mode === 'shop'
+        ? [
+            {
+              id: horseLicense,
+              title: license
+                ? license.label + ' — ' + license.price + ' Score'
+                : 'Horse Armor DLC — Owned',
+              description:
+                license?.note ??
+                'Available now at village and general stores. You still need a horse.',
+              disabled: !license,
+            },
+            { id: 'back', title: 'Back', description: 'Return to the developers.' },
+          ]
+        : [
+            { id: 'talk', title: 'Talk', description: 'Ask about development.' },
+            {
+              id: 'shop',
+              title: 'Shop',
+              description: shop?.open
+                ? 'Official Snake downloadable content.'
+                : 'Closed during the raid.',
+              disabled: !shop?.open,
+            },
+            { id: 'flirt', title: 'Flirt', description: 'Try your luck.' },
+            {
+              id: donation,
+              title: 'Give 100 Score',
+              description: tip?.note ?? 'Closed.',
+              disabled: !tip,
+            },
+            { id: 'leave', title: 'Leave', description: 'Keep your remaining Score.' },
+          ];
+    this.villageShopPopup.show(
+      profile.displayName + ' · ' + this.snakeGame.getScore() + ' Score',
+      options,
+      async (id) => {
+        if (id === 'leave') {
+          this.setChoicePopupVisible(false);
+          this.closeVillageShop();
+          return;
+        }
+        if (id === 'back') {
+          back();
+          return;
+        }
+        if (id === 'talk' || id === 'flirt' || id === 'shop') {
+          this.showDeveloper(profile, actorId, dev, id);
+          return;
+        }
+        if (id !== horseLicense && id !== donation) return;
+        const result = await this.gameConnection.send({
+          type: 'purchase',
+          actorId,
+          offerId: id,
+          playerId: this.snakeGame.getLocalPlayerId(),
+        });
+        this.isDirty = true;
+        this.skillTree.getOverlay().refresh();
+        this.showQuestHintPopup(
+          result.message ?? result.reason ?? 'Thanks!',
+          result.ok ? '#5dd6a2' : '#ff6b6b',
+        );
+        back();
+      },
+    );
+  }
+
   private async showRelationshipRoot(
     profile: RelationshipCandidateProfile,
     skipBark = false,
   ): Promise<void> {
+    const dev = developer(profile.actorId);
+    if (dev && profile.actorId) {
+      if (!this.snakeGame.canInteractWithActor(profile.actorId)) return;
+      this.paused = true;
+      this.showDeveloper(profile, profile.actorId, dev, skipBark ? 'menu' : 'greet');
+      return;
+    }
     this.paused = true;
     this.setChoicePopupVisible(true);
     const currentTown = this.snakeGame.getCurrentTown();

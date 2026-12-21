@@ -285,6 +285,7 @@ export type TownBuildingKind =
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'dlcStore'
   | 'disco'
   | 'abandonedArcade'
   | 'gym'

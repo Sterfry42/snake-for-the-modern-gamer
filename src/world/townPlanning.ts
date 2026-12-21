@@ -328,6 +328,18 @@ export function planModularTown(
     publicAccess: true,
   };
   if (!takeLot(jail)) throw new Error(`No jail lot in ${town.id}`);
+  if (createRng(town.id + ':dlcStore:v1')() < 0.15)
+    takeLot({
+      ...jail,
+      id: town.id + ':building:dlcStore',
+      kind: 'dlcStore',
+      templateId: 'dlcStore',
+      district: 'marketStreet',
+      displayName: 'Snake for the Modern Gamer DLC Store',
+      shortLabel: 'DLC Store',
+      interiorTitle: 'Official Snake DLC Store',
+      doorLabel: 'Enter DLC Store',
+    });
   const inventoryRng = createRng(`${town.id}:inventory:v1`);
   const garageChance = [0.2, 0.45, 0.75][tier]!;
   if (createRng(`${town.id}:garage:v1`)() < garageChance) placeFeature('garage', 'marketStreet');

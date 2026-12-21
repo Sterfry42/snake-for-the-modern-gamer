@@ -967,3 +967,9 @@ Some modular towns reserve a pair of lots for the raccoon realtor and a locked, 
 - Town nightlife uses independent seeded draws in `src/world/townPlanning.ts` after essential services. The abandoned arcade uses a chained storefront with explicit break-in and one live Z cabinet. Use the existing arcade menu and save data in `src/scenes/snakeScene.ts`.
 - For new tracks, edit `src/disco/songs.ts`. Each form letter spans four bars. Chords use MIDI roots, hooks and bass use hexadecimal semitone offsets, and step strings use eighth notes. The film has absolute cues for its specific print. `Band` schedules audio on the shared Juice graph. `Booth` owns local input, records, playback and disposal.
 - Reuse `PerformanceRun` for judgment and `danceOffset` for presentation-only poses in `src/disco/performance.ts`. Keep simulation coordinates intact. The venue renderer and interact prompt share the floor radius. The player can use arrows or WASD and Space, D-pad and A, or the touch pad.
+
+### Official Snake DLC Store
+
+Each modular town rolls once at 15% after essential buildings. A gold-trimmed studio houses both Sterling Fisher and Ryan Brue. Speak to either across a counter. Flirting always gets a refusal. Give Score transfers 100 Score each time and grants nothing.
+
+The Horse Armor DLC costs 499 Score once per player per run. The purchase sets `dlc.horseArmor` in the player's saved flags. Both developers share the entitlement. General stores and village shopkeepers immediately list leather, steel, golden and royal horse armor under Equipment. Each piece costs extra and stays in inventory when used. No horses are included.

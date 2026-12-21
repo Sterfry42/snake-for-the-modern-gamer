@@ -1,3 +1,6 @@
+import { studioStaff } from '../dlc/staff.js';
+import { armor, developer, developerOffers, horseLicense, donation } from '../dlc/store.js';
+import { lines as studioLines } from '../dlc/dialogue.js';
 import { townWell } from '../status/townWell.js';
 import { realtor, isRealtor } from '../realty/realtor.js';
 import {
@@ -10157,6 +10160,7 @@ export class SnakeGame implements QuestRuntime {
     price: number;
     specialty: boolean;
   }> {
+    if (developer(actorId)) return [];
     const shop = this.getActorShopView(actorId);
     const actor = this.actors.getActor(actorId);
     if (!shop?.open || !actor) return [];
@@ -10566,6 +10570,20 @@ export class SnakeGame implements QuestRuntime {
       };
     }
     if (actorIsHostileToPlayer(actor, this.localPlayerId)) return null;
+    if (developer(actorId))
+      return {
+        actorId,
+        title: actor.displayName,
+        subtitle: actor.role,
+        moodSummary: 'Interested in your Score.',
+        indicators: [],
+        size: 'small',
+        options: [
+          { id: 'talk', label: 'Talk', enabled: true, priority: 30 },
+          { id: 'shop', label: 'Shop', enabled: !this.isCurrentRoomRaidActive(), priority: 20 },
+          { id: 'leave', label: 'Leave', enabled: true, priority: 0 },
+        ],
+      };
     if (actor.hostility === 'surrendering')
       return buildActorInteractionMenu(actor, { playerId: this.localPlayerId });
     const room = this.world.getRoom(this.snake.currentRoomId);
@@ -10843,6 +10861,14 @@ export class SnakeGame implements QuestRuntime {
         reason: 'unsupported-action',
       };
     }
+    if (developer(actorId) && actionId !== 'shop')
+      return {
+        ok: false,
+        action: actionId,
+        actorId,
+        message: 'We’re only here for the Score.',
+        reason: 'unsupported-action',
+      };
     if (actionId === 'eat' || actionId === 'spare') {
       if (
         actor.hostility !== 'surrendering' ||
@@ -11597,6 +11623,31 @@ export class SnakeGame implements QuestRuntime {
       (offer.quantity !== undefined && count > offer.quantity)
     )
       return closed('missing-offer', 'That quantity is not in stock.', offer);
+    const dev = developer(actorId);
+    if (dev || offer.id.startsWith('horse-armor-')) {
+      if (!this.canInteractWithActor(actorId))
+        return closed('closed', 'Move closer to the counter.', offer);
+      if (dev) {
+        if (this.getCurrentRoom().layer?.templateId !== 'dlcStore')
+          return closed('closed', 'Visit the DLC Store.', offer);
+        if (scoreBefore < offer.price)
+          return closed('insufficient-score', 'Come back with ' + offer.price + ' Score.', offer);
+        this.addScore(-offer.price);
+        if (offer.id === horseLicense) this.setFlag(horseLicense, true);
+        return {
+          ok: true,
+          actorId,
+          offerId,
+          scoreBefore,
+          scoreAfter: this.getScore(),
+          offer,
+          message:
+            offer.id === donation
+              ? studioLines[dev].tip
+              : 'Horse Armor DLC activated. ' + studioLines[dev].sold,
+        };
+      }
+    }
     if (offer.id === 'trim' && view.role === 'barber') {
       const result = this.trimSnakeLengthAtVillageShop(
         actorId + ':' + this.getAtmosphereState().worldDay,
@@ -11708,6 +11759,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private buildActorShopOffers(actor: Actor): ActorShopOfferView[] {
+    if (developer(actor.id)) return developerOffers(this.getFlag(horseLicense) === true);
     if (isRealtor(actor.id)) return [];
     const room = this.world.getRoom(this.snake.currentRoomId);
     const profileId = this.isGuildMarketContact(actor)
@@ -11722,7 +11774,7 @@ export class SnakeGame implements QuestRuntime {
           ?.lots.find((l) => l.tenant?.id === actor.id)?.tenant
       : undefined;
     const level = tenant ? training(tenant, this.getAtmosphereState().worldDay) : undefined;
-    return resolveShopProfileTabs(profileId, {
+    const offers = resolveShopProfileTabs(profileId, {
       biomeId: room.biomeId,
       townId: actor.townId ?? room.town?.id,
       localShops: room.town?.buildings.map((b) => b.kind),
@@ -11741,6 +11793,15 @@ export class SnakeGame implements QuestRuntime {
           : tab.offers.slice(0, 2 + level + this.getActorShopStockCountBonus()),
       )
       .flatMap((offer) => this.applyActorShopOfferStock(actor.id, offer));
+    if (
+      profileId === 'general-merchant' &&
+      (actor.role === 'shopkeeper' || actor.role === 'equipmentMerchant') &&
+      (room.village || room.layer?.templateId === 'generalStore' || tenant) &&
+      this.getFlag(horseLicense) === true
+    ) {
+      offers.push(...armor.map((offer) => ({ ...offer })));
+    }
+    return offers;
   }
 
   private applyActorShopOfferStock(
@@ -15755,6 +15816,21 @@ export class SnakeGame implements QuestRuntime {
         position: { x: room.questGiver.x, y: room.questGiver.y },
         stationary: true,
       });
+    }
+    if (room.layer?.templateId === 'dlcStore') {
+      for (const dev of studioStaff(room))
+        addCandidate({
+          profile: {
+            id: dev.actorId,
+            actorId: dev.actorId,
+            displayName: dev.name,
+            species: 'human',
+            homeRoomId: room.id,
+            factionId: 'hearthbound-remnant',
+          },
+          position: { x: dev.x, y: dev.y },
+          stationary: true,
+        });
     }
     if (room.layer?.templateId === 'realty') {
       const agent = realtor(room);
@@ -30758,6 +30834,7 @@ export class SnakeGame implements QuestRuntime {
     return this.churchState().cult?.name ?? '';
   }
   getChurchInvite(actorId: string) {
+    if (developer(actorId)) return null;
     const cult = this.churchState().cult;
     if (!cult || cult.owner !== this.localPlayerId || cult.members.includes(actorId)) return null;
     if (!cult.members.length) return actorId === founders[0] ? 'disciple' : null;
@@ -31578,6 +31655,8 @@ export class SnakeGame implements QuestRuntime {
     if (!item || this.inventory.getItemCount(itemId) <= 0) {
       return { ok: false, message: 'That item is not in your pack.', color: '#ff6b6b' };
     }
+    if (armor.some((offer) => offer.id === itemId))
+      return { ok: false, consume: false, message: 'You are not a horse.' };
 
     if (
       itemId === 'farm-hoe' ||
@@ -32549,6 +32628,7 @@ export class SnakeGame implements QuestRuntime {
   getRelationshipActions(
     profile: RelationshipCandidateProfile,
   ): Array<RelationshipChoice | 'gift'> {
+    if (developer(profile.actorId)) return [];
     if (this.replicaSnapshot?.clientState)
       return [...(this.replicaSnapshot.clientState.relationshipActions[profile.id] ?? [])];
     this.relationshipController.ensureCandidate(profile, this.getRoomsVisitedCount());

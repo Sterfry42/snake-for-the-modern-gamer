@@ -15,6 +15,41 @@ import { isSolidTile } from '../../../../world/tiles.js';
 import type { RoomSnapshot } from '../../../../world/types.js';
 
 describe('Town life commerce hardening stories', () => {
+  it('staffs both DLC desks and charges only once across developers', async () => {
+    const scenario = createHeadlessScenario({ seed: 'rep-tile' });
+    scenario.setDayPhase('day');
+    const { room, entrance } = findGeneratedTownDoor(scenario, {
+      templateId: 'dlcStore',
+      radius: 96,
+    });
+    moveSnakeIntoDoor(scenario, room, entrance);
+    await scenario.advanceActorTicks(3);
+    const { game } = scenario;
+    const staff = game.getActorsInCurrentRoom().filter((a) => a.id.startsWith('town:dlc:'));
+    expect(staff.map((a) => a.displayName).sort()).toEqual(['Ryan Brue', 'Sterling Fisher']);
+    game.setScore(498);
+    for (const [i, actor] of staff.entries()) {
+      const at = adjacentWalkableTile(scenario.currentRoom(), actor.presence!.position);
+      game.placeSnakeBodyAtLocal(scenario.currentRoom().id, at, { x: 1, y: 0 });
+      expect(game.canInteractWithActor(actor.id)).toBe(true);
+      expect(game.purchaseActorShopOffer(actor.id, 'dlc.horseArmor').ok).toBe(false);
+      if (i === 0) {
+        expect(game.getScore()).toBe(498);
+        game.setScore(1499);
+        expect(game.purchaseActorShopOffer(actor.id, 'dlc.horseArmor').ok).toBe(true);
+      }
+      expect(game.getScore()).toBe(1000);
+      expect(game.getInventory().getItemCount('horse-armor-leather')).toBe(0);
+    }
+    const store = findGeneratedTownDoor(scenario, { templateId: 'generalStore' });
+    moveSnakeIntoDoor(scenario, store.room, store.entrance);
+    await scenario.advanceActorTicks(3);
+    const merchant = currentRoomActorWithRole(scenario, 'equipmentMerchant');
+    expect(game.purchaseActorShopOffer(merchant.id, 'horse-armor-leather').ok).toBe(true);
+    expect(game.getScore()).toBe(650);
+    expect(game.useInventoryItem('horse-armor-leather').message).toBe('You are not a horse.');
+    expect(game.getInventory().getItemCount('horse-armor-leather')).toBe(1);
+  });
   for (const [templateId, role, category] of [
     ['weaponShop', 'gunsmith', 'equipment'],
     ['barberShop', 'barber', 'styles'],

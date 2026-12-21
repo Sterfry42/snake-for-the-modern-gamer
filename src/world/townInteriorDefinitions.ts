@@ -83,6 +83,13 @@ export const TOWN_INTERIORS = {
     crimeTarget: true,
     servicePolicyId: 'ordinary-shop',
   },
+  dlcStore: {
+    buildingKind: 'dlcStore',
+    templateId: 'dlcStore',
+    district: 'marketStreet',
+    publicAccess: true,
+    servicePolicyId: 'always-open-service',
+  },
   disco: {
     buildingKind: 'disco',
     templateId: 'disco',

@@ -1,3 +1,4 @@
+import { armorItems } from '../dlc/store.js';
 import type { Item } from './item.js';
 import { FARM_ITEMS } from '../farming/cropCatalog.js';
 import { generateBiomeLocatorItems } from '../world/biomeLocators.js';
@@ -16,6 +17,7 @@ const RESTAURANT_FOOD_ITEMS: readonly Item[] = getRestaurantFoods().map((food) =
 }));
 
 export const ITEMS: readonly Item[] = [
+  ...armorItems,
   {
     id: 'personal-computer',
     name: 'Personal Computer',

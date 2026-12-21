@@ -1939,6 +1939,7 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'dlcStore':
     case 'realty':
     case 'bank':
     case 'disco':
@@ -2002,6 +2003,7 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':
@@ -2133,6 +2135,13 @@ function townInteriorPalette(
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
       };
+    case 'dlcStore':
+      return {
+        title: 'Official Snake DLC Store',
+        backgroundColor: 0x152138,
+        wallColor: 0x3d4687,
+        wallOutlineColor: 0xffcc54,
+      };
     case 'realty':
     case 'homestead':
       return {
@@ -2211,6 +2220,7 @@ function townInteriorBounds(
     case 'mapper':
     case 'gym':
     case 'wizardShop':
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':
@@ -2309,6 +2319,12 @@ function stampTownInteriorTemplate(
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
       break;
+    case 'dlcStore':
+      for (const offset of [-2, 2]) {
+        fillTile(centerX + offset - 1, top + 4, 3, 1, '#');
+        setTile(centerX + offset, top + 1, 'P');
+      }
+      break;
     case 'realty':
       fillTile(centerX - 3, top + 4, 7, 1, '#');
       setTile(left + 3, bottom - 4, 'R');
@@ -2402,6 +2418,7 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':
