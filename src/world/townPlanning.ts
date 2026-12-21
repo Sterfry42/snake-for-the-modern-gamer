@@ -424,6 +424,28 @@ export function planModularTown(
       ownerResidentRole: coach.role,
     });
   }
+  // Independent draws keep the existing service rolls stable.
+  for (const [kind, chances, name] of [
+    ['disco', [0.1, 0.35, 0.65], 'Saturday Night Slither'],
+    ['abandonedArcade', [0.15, 0.22, 0.3], 'Abandoned Arcade'],
+  ] as const) {
+    if (createRng(town.id + ':' + kind + ':v1')() >= chances[tier]!) continue;
+    const club = kind === 'disco';
+    takeLot({
+      ...jail,
+      kind,
+      templateId: kind,
+      id: town.id + ':building:' + kind,
+      district: 'marketStreet',
+      displayName: name,
+      shortLabel: club ? 'Disco' : 'Arcade',
+      interiorTitle: name,
+      doorLabel: club ? 'Enter Disco' : 'Enter Abandoned Arcade',
+      doorKind: club ? 'civicDoor' : 'shopDoorClosed',
+      publicAccess: club,
+      crimeTarget: !club,
+    });
+  }
   // Account for every buildable lot without forcing identical shops in every town.
   // A deliberately vacant parcel still receives visible ground treatment.
   const infillRng = createRng(`${town.id}:infill:v1`);

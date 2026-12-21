@@ -14,6 +14,8 @@ export type LayerTemplateId =
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'disco'
+  | 'abandonedArcade'
   | 'gym'
   | 'wizardShop'
   | 'inn'

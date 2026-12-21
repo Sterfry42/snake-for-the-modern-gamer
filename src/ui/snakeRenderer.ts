@@ -1,3 +1,5 @@
+import { drawVenue } from '../disco/venue.js';
+import { danceOffset, type DanceFrame } from '../disco/performance.js';
 import { bankFrame } from '../bank/branch.js';
 import { drawRealty } from '../realty/art.js';
 import type { Deed } from '../realty/property.js';
@@ -142,6 +144,16 @@ const TOWN_SIGN_STYLES: Partial<
     ink: 0x855e31,
     icon: ['XX.XX.X', 'XXXXXXX', 'X.X.X.X', 'X.XXX.X', 'X.X.X.X', 'XXXXXXX', 'X.XX.XX'],
   },
+  disco: {
+    palette: [0x4a215c, 0xff65cd],
+    ink: 0x411356,
+    icon: ['....X..', '....XX.', '....X.X', '....X..', '.XXXX..', 'XXXXX..', '.XXX...'],
+  },
+  abandonedArcade: {
+    palette: [0x24293a, 0x61e9cb],
+    ink: 0x134654,
+    icon: ['..X.X..', '...X...', '.XXXXX.', 'XX.X.XX', 'XXXXXXX', 'X.....X', '.X...X.'],
+  },
   gym: {
     palette: [0x244254, 0x91e7da],
     ink: 0x214858,
@@ -170,6 +182,7 @@ const TOWN_SIGN_STYLES: Partial<
 };
 
 interface SnakeRenderOptions {
+  dance?: DanceFrame;
   wallSenseRadius?: number;
   snakeColor?: number;
   poweredUp?: boolean;
@@ -617,6 +630,13 @@ export class SnakeRenderer {
         if (entry.room.bank) this.drawBank(entry.room.bank);
         if (entry.room.town || entry.room.layer)
           drawRealty(entry.room, this.deed, this.wallGraphics, this.grid.cell);
+        drawVenue(
+          this.wallGraphics,
+          entry.room,
+          this.grid.cell,
+          opts.renderTimeMs ?? 0,
+          opts.dance,
+        );
         this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -689,10 +709,17 @@ export class SnakeRenderer {
     this.hideUnusedSprites(this.animalSprites, animalIndex);
     this.hideUnusedSprites(this.powerupSprites, powerupIndex);
     this.highlightWalls(room, snakeBody, currentRoomId, opts.wallSenseRadius ?? 0, roomPlacements);
+    const dancing = opts.dance;
+    const posed = dancing
+      ? snakeBody.map((v, i) => {
+          const offset = danceOffset(dancing, i);
+          return { x: v.x + offset.x, y: v.y + offset.y };
+        })
+      : snakeBody;
     if (opts.characterMode === 'raccoon') {
       this.drawRaccoonPlayer(
         room,
-        snakeBody,
+        posed,
         currentRoomId,
         opts.direction ?? { x: 1, y: 0 },
         opts.poweredUp ?? false,
@@ -702,7 +729,7 @@ export class SnakeRenderer {
     } else if (opts.snakeRenderStyle === 'retro-grid') {
       this.drawRetroGridSnake(
         room,
-        snakeBody,
+        posed,
         currentRoomId,
         opts.direction ?? { x: 1, y: 0 },
         opts.poweredUp ?? false,
@@ -724,6 +751,9 @@ export class SnakeRenderer {
         opts.thermalBody,
         opts.ghostly ?? false,
         roomPlacements,
+        undefined,
+        'snake',
+        dancing ? posed : undefined,
       );
     }
     const action = opts.arcaneAction;

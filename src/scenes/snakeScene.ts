@@ -275,6 +275,8 @@ import type { EquipmentModifiers, EquipmentSlot } from '../inventory/item.js';
 import type { McDonaldsData } from '../world/snakeMcDonalds.js';
 import type { SnakeCanesData } from '../world/snakeCanes.js';
 import { ComboSpinner } from '../ui/comboSpinner.js';
+import { Booth } from '../disco/booth.js';
+import { onFloor } from '../disco/performance.js';
 import { ArcadeSnakeRenderer } from '../arcade/arcadeSnakeRenderer.js';
 import {
   createDefaultArcadeSnakeSaveData,
@@ -1715,6 +1717,10 @@ export default class SnakeScene extends Phaser.Scene {
   }> = [];
   private cardControllerIndex = 0;
   private cardKeyboardFocus = false;
+  private booth?: Booth;
+  private projection?: Phaser.GameObjects.Image;
+  private filmTexture?: Phaser.Textures.CanvasTexture;
+  private lastProjection = -1;
   private arcadeSnakeRenderer: ArcadeSnakeRenderer | null = null;
   private comboSpinner: ComboSpinner | null = null;
   private arcadeSnakeSaveData: ArcadeSnakeSaveData = createDefaultArcadeSnakeSaveData();
@@ -3890,7 +3896,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private isFirstPersonPresentationRequested(): boolean {
-    return Boolean(this.getFlag<boolean>('equipment.firstPersonView'));
+    return !this.booth && Boolean(this.getFlag<boolean>('equipment.firstPersonView'));
   }
 
   private isFirstPersonControlsActive(): boolean {
@@ -4291,7 +4297,74 @@ export default class SnakeScene extends Phaser.Scene {
     return true;
   }
 
+  private projectFilm() {
+    const video = this.booth?.video;
+    if (!video) {
+      if (this.projection) {
+        this.projection.destroy();
+        this.projection = undefined;
+        this.textures.remove('disco-screen');
+        this.filmTexture = undefined;
+        this.lastProjection = -1;
+      }
+      return;
+    }
+    if (video.readyState < 2 || Math.abs(video.currentTime - this.lastProjection) < 1 / 30) return;
+    if (!this.filmTexture) {
+      this.filmTexture = this.textures.createCanvas('disco-screen', 640, 480) ?? undefined;
+      if (!this.filmTexture) return;
+      const c = this.grid.cell;
+      this.projection = this.add
+        .image(
+          (Math.floor(this.grid.cols / 2) + 0.5) * c,
+          (Math.floor(this.grid.rows / 2) + 0.5) * c,
+          'disco-screen',
+        )
+        .setDisplaySize(12 * c, 9 * c)
+        .setDepth(16)
+        .setAlpha(0.88);
+    }
+    this.lastProjection = video.currentTime;
+    this.filmTexture.context.drawImage(video, 0, 0, 640, 480);
+    this.filmTexture.refresh();
+  }
+  private danceFloor() {
+    return (
+      this.snakeGame.getCurrentRoom().layer?.templateId === 'disco' &&
+      onFloor(this.getHeadLocalPosition(), this.grid)
+    );
+  }
+  private openDance() {
+    if (this.sceneClient) {
+      this.showQuestHintPopup('Dancing is available in local games.', '#ffcf70');
+      return;
+    }
+    this.paused = true;
+    const { context, output } = this.juice.danceAudio;
+    this.booth = new Booth(
+      context,
+      output,
+      (score, film) => {
+        if (score) this.addScoreDirect(score, 'encounter');
+        if (film) this.recordAchievementEvent({ type: 'disco:screening' });
+        this.persistSessionProgress();
+      },
+      () => {
+        this.booth = undefined;
+        this.projectFilm();
+        this.paused = false;
+        this.isDirty = true;
+        this.updateTownMusic();
+      },
+    );
+    this.updateTownMusic();
+  }
   private async performInteractAction(): Promise<void> {
+    if (this.booth) return;
+    if (!this.paused && !this.choicePopupVisible && !this.offeredQuest && this.danceFloor()) {
+      this.openDance();
+      return;
+    }
     if (this.closeComputerTerminal || this.churchPanel || this.bankPanel) return;
     if (this.tryMinecraftUseAction()) return;
     if (this.tryPlaceAlchemyStation()) return;
@@ -7870,6 +7943,9 @@ export default class SnakeScene extends Phaser.Scene {
     this.minimapRenderer = null;
     this.levelUpDirectionUnlockTimer?.remove(false);
     this.levelUpDirectionUnlockTimer = null;
+    this.booth?.destroy();
+    this.booth = undefined;
+    this.projectFilm();
     this.arcadeSnakeRenderer?.destroy();
     this.arcadeSnakeRenderer = null;
     this.autosaveTimer?.remove();
@@ -12372,6 +12448,15 @@ export default class SnakeScene extends Phaser.Scene {
     ) {
       return;
     }
+    if (this.booth) {
+      this.booth.update();
+      this.updateVillageResidentSprites();
+      this.updateResidentFramePresentation(true);
+      this.draw();
+      this.projectFilm();
+      return;
+    }
+    if (!this.titleVisible && this.currentRoomId?.endsWith(':disco')) this.isDirty = true;
     this.ambientFrameMs = Math.max(0, Math.min(delta, 250));
     this.pollControllerInput();
     if (this.titleVisible) {
@@ -12530,7 +12615,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private isDlss5PresentationEnabled(): boolean {
-    return isDlss5Supported() && loadDlss5Settings().enabled;
+    return !this.booth && isDlss5Supported() && loadDlss5Settings().enabled;
   }
 
   getDlss5PortraitService(): Dlss5PortraitService {
@@ -14318,7 +14403,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.isInHouse() ||
         this.deathCutscene !== null ||
         this.choicePopupVisible ||
-        Boolean(this.arcadeSnakeRenderer?.isOpen()),
+        Boolean(this.booth || this.arcadeSnakeRenderer?.isOpen()),
     );
     const session = this.gameSession;
     // Local commands can mutate the live game between publications. Use the
@@ -14604,6 +14689,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         dynamicLighting: this.dynamicLighting,
         townDoorBanner,
+        dance: this.booth?.frame,
         arcaneAction: this.getFlag<{
           sequence: number;
           kind: 'firebolt' | 'drink';
@@ -17057,7 +17143,11 @@ export default class SnakeScene extends Phaser.Scene {
     const room = this.snakeGame.getCurrentRoom();
     const district = room.town ? getTownDistrictForRoom(room.town, room.id) : undefined;
     const insideTownInterior = Boolean(
-      district && district !== 'outskirts' && district !== 'gate' && district !== 'townExit',
+      !this.booth &&
+      district &&
+      district !== 'outskirts' &&
+      district !== 'gate' &&
+      district !== 'townExit',
     );
     if (insideTownInterior && !this.townMusicActive) {
       this.juice.startTownMusic();
@@ -17599,6 +17689,7 @@ export default class SnakeScene extends Phaser.Scene {
 
   private getQuestGiverHint(): { text: string } | null {
     if (this.paused || this.offeredQuest) return null;
+    if (this.danceFloor()) return { text: 'Dance (' + this.getInteractPromptText() + ')' };
     const estate = this.snakeGame.getPropertyView();
     if (estate.target?.direct)
       return { text: estate.target.label + ' (' + this.getInteractPromptText() + ')' };
@@ -17643,7 +17734,10 @@ export default class SnakeScene extends Phaser.Scene {
       };
     }
     const mc = room.snakeMcDonalds;
-    if (mc && this.distanceFromHeadToLocal(mc.arcade) <= 1) {
+    if (
+      (room.layer?.templateId === 'abandonedArcade' && this.isNearTile('Z')) ||
+      (mc && this.distanceFromHeadToLocal(mc.arcade) <= 1)
+    ) {
       return { text: `Play Snake for the Modern Snake (${interact})` };
     }
     if (mc && this.distanceFromHeadToLocal(mc.toilet) <= 1) {
@@ -22082,6 +22176,10 @@ export default class SnakeScene extends Phaser.Scene {
       this.openArcadeSnakeMenu('mcdonalds');
       return true;
     }
+    if (room.layer?.templateId === 'abandonedArcade' && this.isNearTile('Z')) {
+      this.openArcadeSnakeMenu('abandoned');
+      return true;
+    }
     if (this.isInHouse() && this.arcadeSnakeSaveData.hasHomeCabinet && this.isNearTile('Z')) {
       this.openArcadeSnakeMenu('home');
       return true;
@@ -22089,7 +22187,7 @@ export default class SnakeScene extends Phaser.Scene {
     return false;
   }
 
-  private openArcadeSnakeMenu(context: 'mcdonalds' | 'home'): void {
+  private openArcadeSnakeMenu(context: 'mcdonalds' | 'home' | 'abandoned'): void {
     if (this.sceneClient) {
       this.showQuestHintPopup('Home arcade play is unavailable on this server.', '#ffcf70');
       return;
@@ -22152,7 +22250,7 @@ export default class SnakeScene extends Phaser.Scene {
     });
   }
 
-  private showArcadeSnakeStats(context: 'mcdonalds' | 'home'): void {
+  private showArcadeSnakeStats(context: 'mcdonalds' | 'home' | 'abandoned'): void {
     const stats = this.arcadeSnakeSaveData.stats;
     this.villageShopPopup.show(
       'Snake for the Modern Snake - Stats',
@@ -26385,6 +26483,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private updateResidentFramePresentation(updatePositions: boolean): void {
+    const club = this.currentRoomId?.endsWith(':disco');
+    const dance = this.booth?.frame;
     for (const target of this.villageResidentRetainedTargets.values()) {
       const actor = this.snakeGame.getActorSystem().getActor(target.actorId);
       if (!target.sprite.visible) continue;
@@ -26427,7 +26527,16 @@ export default class SnakeScene extends Phaser.Scene {
         y: (local.y + (entry?.offset.y ?? 0) * this.grid.cell) * scale,
       };
       if (updatePositions || actor.flags.source === 'church') {
-        const bob = Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
+        const phase = (dance?.beat ?? this.time.now / 550) * Math.PI + target.index * 1.8;
+        const bob = club
+          ? dance?.attention
+            ? 0
+            : -Math.abs(Math.sin(phase)) * 5
+          : Math.sin(this.time.now / (220 + target.index * 17)) * 1.8 * scale;
+        if (club) {
+          target.sprite.setAngle(dance?.attention ? 0 : Math.cos(phase) * 12);
+          if (!dance?.attention) world.x += Math.cos(phase) * 4;
+        }
         const agent = isRealtor(actor.id);
         target.sprite.setPosition(
           world.x,

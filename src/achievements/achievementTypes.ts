@@ -144,6 +144,7 @@ export type LivingWorldEvent =
   | { type: 'combat:ownMagic' }
   | { type: 'vehicle:fiveStarTheft' };
 export type AchievementEvent =
+  | { type: 'disco:screening' }
   | LivingWorldEvent
   | { type: 'apple:eaten'; appleTypeId: string }
   | { type: 'mutation:discovered'; mutationId: string; mutationName: string }

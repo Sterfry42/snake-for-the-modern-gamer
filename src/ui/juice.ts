@@ -74,6 +74,9 @@ export class JuiceManager {
     this.overlayLayer = this.scene.add.layer().setDepth(30);
   }
 
+  get danceAudio() {
+    return { context: this.ctx, output: this.masterGain };
+  }
   private get rng(): () => number {
     return () => this.scene.random();
   }

@@ -1898,6 +1898,8 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'mapper':
     case 'realty':
     case 'bank':
+    case 'disco':
+    case 'abandonedArcade':
     case 'gym':
     case 'wizardShop':
       return 'marketStreet';
@@ -1942,6 +1944,10 @@ function townInteriorResidentsForBuilding(
       // Modular households use the actor schedule/presence system, not a
       // fabricated interior work post for the owner.
       return town.modularPlan ? [] : owner ? [owner] : [];
+    case 'abandonedArcade':
+      return [];
+    case 'disco':
+      return town.residents.filter((r) => r.workRoomId === instance.id);
     case 'tavern': {
       const roles = new Set(['bartender', 'cardDealer', 'questGiver']);
       const social = town.residents.filter((resident) => roles.has(resident.role));
@@ -2031,6 +2037,20 @@ function townInteriorPalette(
         wallColor: 0x5f6d42,
         wallOutlineColor: 0xd7e09b,
       };
+    case 'disco':
+      return {
+        title: titleOverride ?? 'Disco',
+        backgroundColor: 0x100b25,
+        wallColor: 0x321452,
+        wallOutlineColor: 0xff53c8,
+      };
+    case 'abandonedArcade':
+      return {
+        title: titleOverride ?? 'Abandoned Arcade',
+        backgroundColor: 0x0c111a,
+        wallColor: 0x292c38,
+        wallOutlineColor: 0x546466,
+      };
     case 'gym':
       return {
         title: titleOverride ?? 'Gym',
@@ -2110,6 +2130,8 @@ function townInteriorBounds(
     case 'wizardTowerSanctum':
     case 'tavern':
     case 'thievesGuild':
+    case 'disco':
+    case 'abandonedArcade':
     case 'jail':
       return full;
     case 'generalStore':
@@ -2143,6 +2165,16 @@ function stampTownInteriorTemplate(
   const right = bounds.left + bounds.width - 1;
   const bottom = bounds.top + bounds.height - 1;
   switch (templateId) {
+    case 'disco':
+      for (const x of [left + 2, right - 2])
+        for (const y of [top + 2, bottom - 3]) setTile(x, y, 'L');
+      fillTile(centerX - 3, top + 2, 7, 1, 'A');
+      break;
+    case 'abandonedArcade':
+      for (const x of [left + 3, right - 3])
+        for (const y of [top + 3, top + 6, bottom - 4]) setTile(x, y, 'M');
+      setTile(centerX, top + 4, 'Z');
+      break;
     case 'tavern':
       fillTile(left + 2, top + 2, bounds.width - 4, 2, 'A');
       fillTile(left + 2, top + 1, bounds.width - 4, 1, 'S');
@@ -2273,6 +2305,12 @@ function townInteriorResidentPositions(
     case 'wizardTowerServants':
     case 'wizardTowerSanctum':
       return [];
+    case 'abandonedArcade':
+      return [];
+    case 'disco':
+      return [-1, 1].flatMap((side) =>
+        [-2, 2].map((dy) => ({ x: centerX + side * 4, y: centerY + dy })),
+      );
     case 'tavern':
       return [
         { x: centerX - 8, y: bounds.top + 4 },

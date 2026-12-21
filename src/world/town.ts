@@ -279,6 +279,8 @@ export type TownBuildingKind =
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'disco'
+  | 'abandonedArcade'
   | 'gym'
   | 'wizardShop'
   | 'inn'
@@ -1052,6 +1054,7 @@ export function createPhysicalHumanTown(args: {
     const garden = town.modularPlan.features.find((feature) => feature.kind === 'garden');
     const stalls = town.modularPlan.features.find((feature) => feature.kind === 'stalls');
     let nextHome = 0;
+    const disco = town.buildings.find((b) => b.kind === 'disco');
     let nextCivilian = 0;
     town.residents = town.residents.map((resident) => {
       if (gateGuards.has(resident.id) || resident.role === 'beggar') return resident;
@@ -1081,7 +1084,11 @@ export function createPhysicalHumanTown(args: {
           market?.roomId,
           ...homes.map((entry) => entry.roomId),
         ].filter((id): id is string => Boolean(id));
-        workRoomId = workSites[nextCivilian++ % workSites.length] ?? workRoomId;
+        workRoomId =
+          (disco && nextCivilian < 4
+            ? townBuildingLayerId(disco)
+            : workSites[nextCivilian % workSites.length]) ?? workRoomId;
+        nextCivilian++;
       }
       return { ...resident, homeRoomId, workRoomId };
     });
@@ -2079,7 +2086,7 @@ function createTownLayerEntrance(args: {
     doorKind: building?.doorKind,
     publicAccess: building?.publicAccess,
     crimeOnEntry: Boolean(building?.crimeTarget && !building.publicAccess),
-    locked: building?.doorKind === 'homeDoorClosed',
+    locked: building?.doorKind === 'homeDoorClosed' || building?.kind === 'abandonedArcade',
     discovered: args.discovered ?? true,
     returnPosition,
     tile: townDoorTile(building?.doorKind),

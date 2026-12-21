@@ -955,3 +955,9 @@ Some modular towns reserve a pair of lots for the raccoon realtor and a locked, 
 - `src/layers/interiorFrame.ts` maps authored room tiles, spawn, exit and resident locations to the building's door side. Keep text and sprites upright. Existing interiors without side metadata retain their original orientation.
 - `planModularTown` gives a gym a 60% roll on remaining compatible lots. Its trainer owns that business. Each player's first four distinct gym visits assign Dash (500), Ghost (800), Sidewinder (600) and Rewind (900) in order. The cooldown is 24 steps. Empty maneuver input stays silent.
 - `src/world/wayfinding.ts` uses regional town plans for signpost destinations and checks cached nearby services on interaction. Distances count cardinal room steps and exclude detours. A signpost pin is independent of tracked quests and leaves unexplored terrain hidden.
+
+## Saturday Night Slither
+
+- Town nightlife uses independent seeded draws in `src/world/townPlanning.ts` after essential services. The abandoned arcade uses a chained storefront with explicit break-in and one live Z cabinet. Use the existing arcade menu and save data in `src/scenes/snakeScene.ts`.
+- For new tracks, edit `src/disco/songs.ts`. Each form letter spans four bars. Chords use MIDI roots, hooks and bass use hexadecimal semitone offsets, and step strings use eighth notes. The film has absolute cues for its specific print. `Band` schedules audio on the shared Juice graph. `Booth` owns local input, records, playback and disposal.
+- Reuse `PerformanceRun` for judgment and `danceOffset` for presentation-only poses in `src/disco/performance.ts`. Keep simulation coordinates intact. The venue renderer and interact prompt share the floor radius. The player can use arrows or WASD and Space, D-pad and A, or the touch pad.
