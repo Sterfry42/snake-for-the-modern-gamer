@@ -319,6 +319,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       garage: townRoom && !context.town?.modularPlan ? undefined : context.garage,
       bulletTrainStation: context.bulletTrainStation,
       rollercoasterStation: context.rollercoasterStation,
+      subway: context.subway,
       temperatureReliefs: townRoom ? undefined : context.temperatureReliefs,
       mosaicCoast: townRoom ? undefined : context.mosaicCoast,
       biomeId: context.palette.biomeId,

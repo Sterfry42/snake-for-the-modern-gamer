@@ -272,6 +272,8 @@ import type { BulletTrainStation } from '../world/bulletTrainTypes.js';
 import { runBulletTrainRide } from '../world/bulletTrainScene.js';
 import type { RollercoasterStation, RollercoasterTheme } from '../world/rollercoasterTypes.js';
 import { runRollercoasterRide } from '../world/rollercoasterScene.js';
+import type { SubwayStation } from '../world/subwayTypes.js';
+import { runSubwayRide } from '../world/subwayScene.js';
 import { RollercoasterRenderer } from '../world/rollercoasterRenderer.js';
 import type { EquipmentModifiers, EquipmentSlot } from '../inventory/item.js';
 import type { McDonaldsData } from '../world/snakeMcDonalds.js';
@@ -1433,6 +1435,9 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly baseHazardStepIntervalMs = 100;
   private townBannerEntranceId?: string;
   private bulletTrainPromptVisible = false;
+  private subwayPromptVisible = false;
+  private subwayStationActive = false;
+  private subwayPromptText: Phaser.GameObjects.Text | null = null;
   private bulletTrainStationActive = false;
   private rollercoasterPromptVisible = false;
   private rollercoasterStationActive = false;
@@ -4354,6 +4359,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (await this.tryInteractQuestGiver()) return;
     if (this.tryInteractBulletTrain()) return;
     if (this.tryInteractRollercoaster()) return;
+    if (this.tryInteractSubway()) return;
     if (this.isInHouse()) this.openHouseUpgradeMenu();
   }
 
@@ -15029,6 +15035,10 @@ export default class SnakeScene extends Phaser.Scene {
         this.drawRollercoasterStation(room.rollercoasterStation);
       }
 
+      if (room.subway) {
+        this.drawSubwayStation(room.subway);
+      }
+
       this.drawQuestRoomActors(this.snakeGame.getQuestRoomActors(room.id));
     }
 
@@ -23183,6 +23193,204 @@ export default class SnakeScene extends Phaser.Scene {
       // Juice effects failed - continue without them
     }
 
+    this.paused = false;
+    this.isDirty = true;
+  }
+
+  // === SUBWAY ===
+
+  private drawSubwayStation(station: SubwayStation): void {
+    const cell = this.grid.cell;
+    const { entranceX, entranceY } = station;
+    // Grate on the S tile.
+    this.graphics.fillStyle(0x1a1a22, 0.9).fillRect(entranceX * cell, entranceY * cell, cell, cell);
+    this.graphics.lineStyle(2, 0x7ec8ff, 0.8);
+    for (let i = 0; i <= 4; i++) {
+      const x = entranceX * cell + (i / 4) * cell;
+      this.graphics.lineBetween(x, entranceY * cell + 3, x, (entranceY + 1) * cell - 3);
+    }
+    // Yellow edge ring.
+    this.graphics.lineStyle(3, 0xd4a017, 0.9);
+    this.graphics.strokeRect(entranceX * cell + 2, entranceY * cell + 2, cell - 4, cell - 4);
+    // Line-color pylon on the tile north of the entrance.
+    const colors: Record<SubwayStation['line'], number> = {
+      red: 0xff4444,
+      blue: 0x4488ff,
+      green: 0x44cc66,
+      purple: 0xaa66ff,
+    };
+    const px = entranceX * cell + cell / 2;
+    const py = entranceY * cell - cell / 2;
+    if (py >= 0)
+      this.graphics.fillStyle(colors[station.line], 0.9).fillRect(px - 6, py - 6, 12, 12);
+  }
+
+  private tryInteractSubway(): boolean {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
+    const room = this.snakeGame.getCurrentRoom();
+    const station = room.subway;
+    if (!station) {
+      if (this.subwayStationActive) {
+        this.subwayStationActive = false;
+        this.paused = false;
+        this.hideSubwayPrompt();
+      }
+      return false;
+    }
+    const local = this.getHeadLocalPosition();
+    if (!local) {
+      this.subwayPromptVisible = false;
+      return false;
+    }
+    const dist = Math.abs(local.x - station.entranceX) + Math.abs(local.y - station.entranceY);
+    if (dist <= 1) {
+      if (this.sceneClient) {
+        this.showQuestHintPopup('Transit rides are unavailable on this server.', '#ffcf70');
+        return true;
+      }
+      this.subwayStationActive = true;
+      this.paused = true;
+      if (!this.subwayPromptVisible) {
+        this.subwayPromptVisible = true;
+        this.showSubwayPrompt(station);
+      }
+      this.openSubwayDestinationMenu(station);
+      return true;
+    }
+    if (this.subwayStationActive) {
+      this.subwayStationActive = false;
+      this.subwayPromptVisible = false;
+      this.hideSubwayPrompt();
+      this.paused = false;
+    }
+    return false;
+  }
+
+  private showSubwayPrompt(station: SubwayStation): void {
+    const cell = this.grid.cell;
+    const worldX = (station.entranceX + 0.5) * cell;
+    const worldY = (station.entranceY - 0.5) * cell;
+    this.subwayPromptText = this.add
+      .text(worldX, worldY, '🚇 TAKE SUBWAY', {
+        fontFamily: 'monospace',
+        fontSize: `${cell * 0.4}px`,
+        color: '#7ec8ff',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(100)
+      .setScrollFactor(0);
+    this.tweens.add({
+      targets: this.subwayPromptText,
+      alpha: 0.5,
+      duration: 400,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  private hideSubwayPrompt(): void {
+    if (this.subwayPromptText) {
+      this.tweens.add({
+        targets: this.subwayPromptText,
+        alpha: 0,
+        duration: 200,
+        onComplete: () => {
+          this.subwayPromptText?.destroy();
+          this.subwayPromptText = null;
+        },
+      });
+    }
+    this.subwayPromptVisible = false;
+  }
+
+  private openSubwayDestinationMenu(station: SubwayStation): void {
+    const destinations = this.snakeGame.getSubwayDestinations(station.stationId);
+    if (destinations.length === 0) {
+      this.showQuestHintPopup('No destinations available.', '#ff6b6b');
+      this.hideSubwayPrompt();
+      return;
+    }
+    const options: NormalizedChoiceOption[] = destinations.map((dest, index) => ({
+      id: `dest-${index}`,
+      title: `${dest.displayName} [${dest.coordinates ?? '???'}]`,
+      description: dest.arrivalFlavor,
+    }));
+    options.push({ id: 'cancel', title: 'Go Back', description: 'Stay at this station.' });
+    this.paused = true;
+    this.skillTree.hideOverlay();
+    this.villageShopPopup.show(station.stationName, options, (selectedId) => {
+      if (selectedId === 'cancel') {
+        this.paused = false;
+        this.hideSubwayPrompt();
+        return;
+      }
+      const destIndex = parseInt(selectedId.replace('dest-', ''), 10);
+      const chosen = destinations[destIndex];
+      if (!chosen) {
+        this.showQuestHintPopup('Invalid destination.', '#ff6b6b');
+        this.paused = false;
+        return;
+      }
+      this.hideSubwayPrompt();
+      this.startSubwayRide(station, chosen);
+    });
+  }
+
+  private startSubwayRide(
+    station: SubwayStation,
+    chosen: {
+      roomId: string;
+      exitX: number;
+      exitY: number;
+      arrivalFlavor: string;
+      displayName: string;
+      weight: number;
+      coordinates?: string;
+    },
+  ): void {
+    const journey = this.snakeGame.createSubwayJourney(
+      this.snakeGame.getCurrentRoom().id,
+      chosen.roomId,
+    );
+    if (!journey) {
+      this.showQuestHintPopup('The train is not ready.', '#ff6b6b');
+      this.paused = false;
+      return;
+    }
+    this.setFlag('subway.journey', journey);
+    this.paused = true;
+    this.showQuestHintPopup(
+      `🚇 The ${station.stationName} departs for ${chosen.displayName}!`,
+      '#7ec8ff',
+    );
+    runSubwayRide(this, {
+      journey,
+      arrivalFlavor: chosen.arrivalFlavor,
+      destinationRoomId: chosen.roomId,
+      destinationExitX: journey.destinationExitX,
+      destinationExitY: journey.destinationExitY,
+      stationRoomId: journey.stationRoomId,
+      destinationCoordinates: chosen.coordinates,
+      onArrival: (arrivalData) => this.handleSubwayArrival(arrivalData),
+    });
+  }
+
+  private handleSubwayArrival(arrivalData: {
+    destinationRoomId: string;
+    destinationExitX: number;
+    destinationExitY: number;
+    arrivalFlavor: string;
+    displayName?: string;
+  }): void {
+    this.snakeGame.moveToRoom(arrivalData.destinationRoomId, {
+      x: arrivalData.destinationExitX,
+      y: arrivalData.destinationExitY,
+    });
+    this.setFlag('fortitude.invulnerabilityTicks', 120);
+    this.setFlag('subway.journey', undefined);
+    this.showQuestHintPopup(arrivalData.arrivalFlavor, '#7ec8ff');
     this.paused = false;
     this.isDirty = true;
   }

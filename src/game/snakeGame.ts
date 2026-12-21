@@ -7901,6 +7901,33 @@ export class SnakeGame implements QuestRuntime {
     return this.world.createRollercoasterJourney(stationRoomId, destinationRoomId);
   }
 
+  // === SUBWAY ===
+  getSubwayDestinations(stationId: string): Array<{
+    roomId: string;
+    exitX: number;
+    exitY: number;
+    arrivalFlavor: string;
+    displayName: string;
+    weight: number;
+    coordinates?: string;
+  }> {
+    for (const room of this.world.snapshot().values()) {
+      if (room.subway?.stationId === stationId) return this.world.getSubwayDestinations(room.id);
+    }
+    return [];
+  }
+  markSubwayUsed(stationId: string): void {
+    for (const room of this.world.snapshot().values()) {
+      if (room.subway?.stationId === stationId) {
+        this.world.markSubwayUsed(room.id);
+        return;
+      }
+    }
+  }
+  createSubwayJourney(stationRoomId: string, destinationRoomId: string) {
+    return this.world.createSubwayJourney(stationRoomId, destinationRoomId);
+  }
+
   private isHeadOnWaterTile(): boolean {
     const head = this.snake.bodySegments[0];
     if (!head) {
