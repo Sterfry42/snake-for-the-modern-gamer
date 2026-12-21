@@ -1,0 +1,1 @@
+import{Q as o,u as e}from"./index-j83FWVW7.js";const r=26,t=1500;class a extends o{constructor(){super("room-dasher","Room Dasher","Cross a room in under 1.5s")}isCompleted(s){return this.progressSinceAccept(s,"roomsVisited")>=1&&e(s,r,t)}baselineKeys(){return["roomsVisited"]}onReward(s){s.addScore(35)}}const d=new a;export{d as default};
