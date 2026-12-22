@@ -4063,11 +4063,13 @@ export class SkillTreeOverlay {
     const statusLine =
       activeGhostSteps > 0
         ? `Ghost active: ${activeGhostSteps} steps`
-        : cooldownRemaining > 0
-          ? `Shared cooldown: ${cooldownRemaining}/${cooldown(this.scene)} steps`
-          : equippedId
-            ? 'Ready'
-            : 'No maneuver equipped';
+        : equippedId && this.scene.getFlag('build.gear')
+          ? `${state?.queuedCooldown ? 0 : cooldownRemaining ? 1 : 2}/2 charges ready${cooldownRemaining ? ' · Recharging' : ''}`
+          : cooldownRemaining > 0
+            ? `Shared cooldown: ${cooldownRemaining}/${cooldown(this.scene)} steps`
+            : equippedId
+              ? 'Ready'
+              : 'No maneuver equipped';
     addUiText(this.scene, this.structuredContainer, content.x, content.y + 24, statusLine, {
       color: cooldownRemaining > 0 ? '#fff3a8' : '#9ad1ff',
       fontSize: '11px',
@@ -7390,8 +7392,6 @@ export class SkillTreeOverlay {
       'fortitude.bloodBank',
     );
     const vitalityCapacity = this.system.getDerivedStat('storedVitalityCapacity');
-    const fastProgress = Number(this.scene.getFlag<number>('faith.islam.fastProgress') ?? 0);
-    const iftarReady = Boolean(this.scene.getFlag<boolean>('faith.islam.iftarReady'));
     const resourceSuffix = [
       digestive
         ? `Digest ${digestive.mode === 'reserve' ? 'STORE' : digestive.mode === 'recovery' ? 'HEAL' : 'GROW'}`
@@ -7404,7 +7404,6 @@ export class SkillTreeOverlay {
           ? 'Vitality READY'
           : `Vitality ${Math.max(0, Number(vitality?.stored ?? 0))}/${vitalityCapacity}`
         : '',
-      iftarReady ? 'IFTAR READY' : fastProgress > 0 ? `Fast ${fastProgress}/3` : '',
       stats.extraLives > 0 ? `Lives ${stats.extraLives}` : '',
     ]
       .filter(Boolean)

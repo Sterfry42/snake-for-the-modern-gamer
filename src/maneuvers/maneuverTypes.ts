@@ -24,6 +24,7 @@ export interface ManeuverSaveState {
   learnedIds: ManeuverId[];
   equippedId: ManeuverId | null;
   cooldownRemaining: number;
+  queuedCooldown?: number;
   discoveredTrainerIds: string[];
 }
 

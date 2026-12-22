@@ -1,3 +1,4 @@
+import { getCharacterCreationOption } from '../features/characterCreationDefinitions.js';
 import { studioStaff } from '../dlc/staff.js';
 import { armor, developer, developerOffers, horseLicense, donation } from '../dlc/store.js';
 import { lines as studioLines } from '../dlc/dialogue.js';
@@ -966,6 +967,7 @@ export interface FootballInstance {
 }
 
 export interface BombInstance {
+  enemiesOnly?: boolean;
   ignitedBySpell?: boolean;
   id: string;
   roomId: string;
@@ -3529,6 +3531,12 @@ export class SnakeGame implements QuestRuntime {
     const lastTail = this.getFlag<{ x: number; y: number; roomId?: string }>(
       'internal.lastRemovedTail',
     );
+    if (this.getFlag('build.walkOff')) {
+      const count = Number(this.getFlag('build.walk') ?? 0) + 1;
+      this.setFlag('build.walk', count % 100);
+      const { current, max } = this.getPlayerHealth();
+      if (count >= 100 && current > 0 && current < max) this.setFlag('player.health', current + 1);
+    }
     if (lastTail && this.getFlag<boolean>('equipment.masonryEnabled')) {
       this.applyMasonry(lastTail, updatedSnake, roomsChanged);
     }
@@ -4730,7 +4738,7 @@ export class SnakeGame implements QuestRuntime {
     if (!this.maneuvers.hasLearned(id)) {
       return this.failManeuver('not-learned', 'Learn that maneuver first.');
     }
-    if (this.maneuvers.cooldownRemaining > 0) {
+    if (!this.maneuvers.canUse(Boolean(this.getFlag('build.gear')))) {
       return this.failManeuver(
         'cooldown',
         `${getManeuverDefinition(id).name} ready in ${this.maneuvers.cooldownRemaining} steps.`,
@@ -4951,8 +4959,9 @@ export class SnakeGame implements QuestRuntime {
     if (direction.x === 0 && direction.y === 0) {
       return null;
     }
-    const graceTicks =
-      direction.x === currentDirection.x && direction.y === currentDirection.y ? 2 : 1;
+    const base = direction.x === currentDirection.x && direction.y === currentDirection.y ? 2 : 1;
+    const window = Math.max(1, base + this.getSpecialGameplayModifiers().turnBufferTicks);
+    const graceTicks = this.getFlag('build.reflexes') ? Math.ceil(window * 1.25) : window;
     const target = { x: head.x + direction.x, y: head.y + direction.y };
     const info = this.resolveRoomPosition(target);
     if (!info || info.roomId !== this.snake.currentRoomId) {
@@ -5023,7 +5032,8 @@ export class SnakeGame implements QuestRuntime {
 
   private syncBuoyancyBudget(): void {
     const endurance = this.specialStats.getCommittedState().stats.endurance;
-    const capacity = Math.max(1, 3 + Math.floor((endurance - 5) / 2));
+    const capacity =
+      Math.max(1, 3 + Math.floor((endurance - 5) / 2)) + (this.getFlag('faith.parting') ? 3 : 0);
     this.setFlag('traversal.buoyancyCapacity', capacity);
     const remaining = this.getFlag<number>('traversal.buoyancyRemaining');
     if (remaining === undefined || remaining > capacity) {
@@ -6937,7 +6947,7 @@ export class SnakeGame implements QuestRuntime {
     this.tickMomentumState();
     this.tickAmbushPreparation();
     this.tickPredationTimers();
-    this.tickIslamFast(options.appleEaten);
+
     const followerStep = this.tickFollowers();
     if (followerStep.enemyDefeats > 0) {
       this.addScore(followerStep.enemyDefeats * 2);
@@ -7255,6 +7265,27 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private explodeBomb(bomb: BombInstance, roomsChanged: Set<string>): boolean {
+    if (bomb.enemiesOnly) {
+      this.withProjectileOwner(bomb.ownerPlayerId, () => {
+        this.damageBombedEnemies(bomb);
+        this.damageBossesMatching(
+          bomb.roomId,
+          (cell) => this.isWithinBombRadius(cell, bomb),
+          bomb.damage,
+          undefined,
+          'bomb',
+          'player',
+        );
+        this.setFlag('ui.bombExplosion', {
+          roomId: bomb.roomId,
+          ...bomb.position,
+          radius: bomb.radius,
+          damage: bomb.damage,
+        });
+      });
+      roomsChanged.add(bomb.roomId);
+      return false;
+    }
     const room = this.world.getRoom(bomb.roomId);
     let terrainChanged = false;
     for (let y = 0; y < room.layout.length; y += 1) {
@@ -7380,6 +7411,12 @@ export class SnakeGame implements QuestRuntime {
         ),
       );
     for (const enemy of targets) {
+      if (bomb.enemiesOnly) {
+        const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(bomb.roomId, enemy.id));
+        if (actor && !actorIsHostileToPlayer(actor, this.localPlayerId)) continue;
+        if (!actor && !this.isHostileHumanoidEnemy(enemy) && enemy.encounterKind !== 'rival-snake')
+          continue;
+      }
       this.applyCombatDamage({
         target: { kind: 'enemy', id: enemy.id, roomId: bomb.roomId, position: enemy.position },
         hearts: bomb.damage,
@@ -7460,6 +7497,37 @@ export class SnakeGame implements QuestRuntime {
     this.setFlag('player.health', current);
     const damage = previous - current;
     if (damage > 0) {
+      if (this.getFlag('build.walkOff')) this.setFlag('build.walk', 0);
+      const head = this.snake.bodySegments[0];
+      if (
+        head &&
+        previous > 1 &&
+        current === 1 &&
+        this.getFlag('build.mad') &&
+        !this.getFlag('build.madMs')
+      ) {
+        const roomId = this.snake.currentRoomId;
+        const position = this.worldToLocalInRoom(roomId, head);
+        const bonus = Number(Boolean(this.getFlag('build.demo')));
+        const bomb: BombInstance = {
+          id: 'bomb-' + this.bombIdCounter++,
+          roomId,
+          position,
+          fuseTicks: 5,
+          radius: 4 + bonus,
+          damage: 3 + bonus,
+          ownerPlayerId: this.localPlayerId,
+          enemiesOnly: true,
+        };
+        this.bombs.set(roomId, [...(this.bombs.get(roomId) ?? []), bomb]);
+        this.setFlag('build.madMs', 10000);
+        this.setFlag('ui.bombArmed', {
+          roomId,
+          ...position,
+          fuseTicks: bomb.fuseTicks,
+          mode: 'drop',
+        });
+      }
       this.emitHealthDebug('snake.damaged', options.source, previous, current, max, {
         damage,
         ...options.extra,
@@ -7468,7 +7536,9 @@ export class SnakeGame implements QuestRuntime {
     this.emitPlayerLowHealthEvent(current, max, options.lowHealthSource ?? options.source);
     this.setFlag('ui.healthRevealed', true);
     if (options.invulnTicks !== undefined) {
-      this.grantUnifiedInvulnerability(options.invulnTicks);
+      this.grantUnifiedInvulnerability(
+        options.invulnTicks + (this.getFlag('religion.id') === 'shinto' ? 2 : 0),
+      );
     }
     const head = this.snake.bodySegments[0];
     if (head) {
@@ -7684,6 +7754,7 @@ export class SnakeGame implements QuestRuntime {
         mode: context.mode,
       },
     });
+    if (this.getFlag('build.entrance')) this.setFlag('build.entranceMs', 2000);
     if (this.getFlag('growth.rootedColossus') && this.getSnakeLength() >= 16) {
       this.triggerProgressionShockwave(1, 4);
       this.setFlag('ui.rootedColossus', {
@@ -7712,6 +7783,7 @@ export class SnakeGame implements QuestRuntime {
       }
     }
     if (!this.visitedRooms.has(newRoomId)) {
+      if (this.getFlag('build.explore')) this.snake.grow(1);
       this.visitedRooms.add(newRoomId);
       const newRoom = this.world.getRoom(newRoomId);
       const newRoomSpawnPolicy = getSpawnPolicy(newRoom);
@@ -8332,7 +8404,9 @@ export class SnakeGame implements QuestRuntime {
       if (lawEnforcementMode(pursuit.responseLevel) !== 'fine') return null;
       return {
         townId: pursuit.originTownId,
-        cost: lawFineCost(pursuit.wantedLevel),
+        cost: Math.floor(
+          lawFineCost(pursuit.wantedLevel) * (this.getFlag('build.friends') ? 0.5 : 1),
+        ),
         wantedLevel: pursuit.wantedLevel,
         pursuing: true,
         refusalEscalates: pursuit.responseLevel === 2,
@@ -8350,7 +8424,7 @@ export class SnakeGame implements QuestRuntime {
     }
     return {
       townId: town.id,
-      cost: lawFineCost(town.wantedLevel),
+      cost: Math.floor(lawFineCost(town.wantedLevel) * (this.getFlag('build.friends') ? 0.5 : 1)),
       wantedLevel: town.wantedLevel,
       pursuing: false,
       refusalEscalates: false,
@@ -10205,7 +10279,11 @@ export class SnakeGame implements QuestRuntime {
       // discounts it to 25% of reference price. Harvested goods have their own
       // retail reference; the cost of a seed is NOT a cap on produce value.
       const ceiling = produce ? retail - 1 : Math.max(1, Math.ceil(retail * 0.25) - 1);
-      const price = Math.min(premium, ceiling, listed === undefined ? Infinity : listed - 1);
+      const price = Math.min(
+        this.getFlag('build.sell') ? Math.ceil(premium * 1.25) : premium,
+        ceiling,
+        listed === undefined ? Infinity : listed - 1,
+      );
       return price > 0 ? [{ itemId, label: item.name, count, price, specialty }] : [];
     });
   }
@@ -20621,8 +20699,21 @@ export class SnakeGame implements QuestRuntime {
     return this.snake.score;
   }
 
+  grantStartingGear(stage: string, item: string) {
+    const key = stage + '.startingEquipmentGranted';
+    if (this.getFlag(key)) return;
+    this.addItem(item, 1);
+    if (!this.inventory.getAllEquipped().some(([, id]) => id === 'gloves-mason'))
+      this.inventory.equip(item);
+    this.setFlag(key, true);
+  }
+  startFaith(id: string) {
+    const start = getCharacterCreationOption('faith', id)?.mods.startingScore;
+    if (start !== undefined && !this.getFlag('religion.id')) this.snake.score = start;
+    this.setFlag('religion.id', id);
+  }
   setScore(score: number): void {
-    this.snake.score = Math.max(0, Math.floor(Number(score) || 0));
+    this.snake.score = Math.max(Math.min(0, this.snake.score), Math.floor(Number(score) || 0));
   }
 
   addScore(amount: number, category?: ScoreCategory, transactionId?: string): void {
@@ -20635,7 +20726,7 @@ export class SnakeGame implements QuestRuntime {
       normalized > 0 && multiplier > 1
         ? Math.max(1, Math.ceil(normalized * multiplier))
         : normalized;
-    this.snake.addScore(adjusted);
+    this.snake.addScore(Math.max(-Math.max(0, previousScore), adjusted));
     if (adjusted > 0) {
       const { xp, credit } = advancement(this, adjusted);
       if (credit !== this.getFlag('status.xpCredit')) this.setFlag('status.xpCredit', credit);
@@ -20750,12 +20841,25 @@ export class SnakeGame implements QuestRuntime {
     if (amount >= 30 && this.getFlag('player.temperatureHazard') === 'hot')
       this.relieveTemperatureExposure(2500);
   }
+  getEntranceScalar() {
+    return Number(this.getFlag('build.entranceMs') ?? 0) > 0 ? 1 / 1.15 : 1;
+  }
+  getLengthHearts() {
+    return this.getFlag('build.bones') ? Math.min(4, Math.floor(this.getSnakeLength() / 50)) : 0;
+  }
   private advanceNeeds(ms: number) {
+    for (const key of ['build.entranceMs', 'build.madMs']) {
+      const remaining = Number(this.getFlag(key) ?? 0);
+      if (remaining > 0) this.setFlag(key, Math.max(0, remaining - ms));
+    }
     if (this.getPlayerHealth().current <= 0) return;
     const meal = Number(this.getFlag('status.mealMs') ?? 0);
     if (meal > 0) this.setFlag('status.mealMs', Math.max(0, meal - ms));
     const hot = this.getFlag('player.temperatureHazard') === 'hot';
-    const next = Math.max(0, hydration(this) - (ms * (hot ? 1.5 : 1) * 50) / dayMs);
+    const next = Math.max(
+      0,
+      hydration(this) - (ms * (hot ? 1.5 : 1) * (this.getFlag('faith.water') ? 42.5 : 50)) / dayMs,
+    );
     this.setFlag('status.hydration', next);
     if (next < 70 && this.inventory.getItemCount(CANTEEN)) {
       // One notification even when an already-parched snake first finds the flask.
@@ -22144,13 +22248,23 @@ export class SnakeGame implements QuestRuntime {
     const specialGameplay = this.getSpecialGameplayModifiers();
     const currentMaxHealth = Number(this.getFlag<number>('player.maxHealth') ?? 3);
     const previousSpecialHeartBonus = Number(this.getFlag<number>('special.maxHeartBonus') ?? 0);
-    const legacySkillHeartBonus = Math.max(0, currentMaxHealth - 3 - previousSpecialHeartBonus);
+    const legacySkillHeartBonus = Math.max(
+      0,
+      currentMaxHealth -
+        3 -
+        previousSpecialHeartBonus -
+        Number(this.getFlag('build.bonusHearts') ?? 0),
+    );
     const skillHeartBonus = Math.max(
       0,
       Number(this.getFlag<number>('player.skillMaxHeartBonus') ?? legacySkillHeartBonus),
     );
-    const nextMaxHealth = Math.max(1, 3 + skillHeartBonus + specialGameplay.maxHeartBonus);
+    const nextMaxHealth = Math.max(
+      1,
+      3 + skillHeartBonus + specialGameplay.maxHeartBonus + this.getLengthHearts(),
+    );
     const currentHealth = Number(this.getFlag<number>('player.health') ?? currentMaxHealth);
+    this.setFlag('build.bonusHearts', this.getLengthHearts());
     this.setFlag('player.skillMaxHeartBonus', skillHeartBonus > 0 ? skillHeartBonus : undefined);
     this.setFlag(
       'special.maxHeartBonus',
@@ -27538,8 +27652,8 @@ export class SnakeGame implements QuestRuntime {
       roomId,
       position: { ...position },
       fuseTicks: BOMB_FUSE_TICKS,
-      radius: BOMB_RADIUS_TILES,
-      damage: BOMB_DAMAGE_HEARTS,
+      radius: BOMB_RADIUS_TILES + Number(Boolean(this.getFlag('build.demo'))),
+      damage: BOMB_DAMAGE_HEARTS + Number(Boolean(this.getFlag('build.demo'))),
       ownerPlayerId: this.localPlayerId,
     };
     const bombs = this.bombs.get(roomId) ?? [];
@@ -28173,8 +28287,15 @@ export class SnakeGame implements QuestRuntime {
         this.setFlag('ui.questInteraction', { message: 'No bombs in your pack.' });
         return false;
       }
+      const shot = this.getFlag('build.aim') ? Number(this.getFlag('build.hits') ?? 0) + 1 : 0;
+      if (shot) this.setFlag('build.hits', shot % 5);
       for (const heading of directions) {
         const flight = firearmFlight(firearm);
+        if (flight.blastRadius && this.getFlag('build.demo')) {
+          flight.blastRadius++;
+          flight.damage++;
+        }
+        if (!flight.blastRadius && shot === 5) flight.damage *= 2;
         if (firearm.lob) {
           const distance = Number.isFinite(aimDistance)
             ? Math.max(1, Math.min(firearm.range, aimDistance!))
@@ -28223,7 +28344,15 @@ export class SnakeGame implements QuestRuntime {
           );
         }
       }
-      this.setFlag('combat.firearmReadyAtMs', now + firearm.cooldownMs);
+      this.setFlag(
+        'combat.firearmReadyAtMs',
+        now +
+          Math.floor(
+            firearm.cooldownMs *
+              (this.getFlag('build.trigger') ? 0.8 : 1) *
+              this.adrenalineScalar(),
+          ),
+      );
       const heading = directions[Math.floor(directions.length / 2)]!;
       this.setFlag('ui.playerShot', {
         presentationId,
@@ -28351,6 +28480,9 @@ export class SnakeGame implements QuestRuntime {
   }
 
   /** Resolve a close-range attack on the same authoritative path as an ordinary shot. */
+  private adrenalineScalar() {
+    return this.getFlag('build.rush') && this.getPlayerHealth().current === 1 ? 0.75 : 1;
+  }
   private swingPlayerSword(direction: Vector2Like): boolean {
     if (
       this.runtimeMode === 'client-replica' ||
@@ -28378,10 +28510,15 @@ export class SnakeGame implements QuestRuntime {
     const hitKeys = new Set(cells.map(vectorKey));
     const matches = (cell: Vector2Like): boolean => hitKeys.has(vectorKey(cell));
     const modifiers = this.getSpecialGameplayModifiers();
-    const damage = Math.max(1, PLAYER_SABRE.damage + modifiers.meleeDamageBonus);
+    const damage =
+      Math.max(1, PLAYER_SABRE.damage + modifiers.meleeDamageBonus) +
+      Number(Boolean(this.getFlag('build.heavy')));
     this.setFlag(
       'combat.firearmReadyAtMs',
-      now + Math.round(PLAYER_SABRE.cooldownMs * modifiers.weaponCooldownScalar),
+      now +
+        Math.floor(
+          PLAYER_SABRE.cooldownMs * modifiers.weaponCooldownScalar * this.adrenalineScalar(),
+        ),
     );
 
     // Snapshot the shells before damage so a defeated shell cannot be struck again as an NPC.
@@ -31273,8 +31410,15 @@ export class SnakeGame implements QuestRuntime {
 
   useAlchemyPotion(potionItemId: string): PotionUseResult {
     const state = this.getAlchemyState();
-    const result = useAlchemyPotion(state, { inventory: this.inventory }, potionItemId, (effect) =>
-      this.applyAlchemyStatusEffect(effect),
+    const result = useAlchemyPotion(
+      state,
+      { inventory: this.inventory },
+      potionItemId,
+      (effect) => {
+        if (this.getFlag('build.brew'))
+          effect.remainingTicks = Math.ceil(effect.remainingTicks * 1.5);
+        return this.applyAlchemyStatusEffect(effect);
+      },
     );
     this.setFlag(ALCHEMY_STATE_FLAG, state);
     if (result.ok) {
@@ -31959,7 +32103,7 @@ export class SnakeGame implements QuestRuntime {
       ['ramen', 'cooked-meat', 'cooked-fish', 'chicken-fried'].includes(itemId) ||
       (restaurantHunger ?? 0) >= 70
     ) {
-      this.setFlag('status.mealMs', dayMs / 2);
+      this.setFlag('status.mealMs', dayMs * (this.getFlag('class.longMeals') ? 0.75 : 0.5));
       this.setFlag('status.mealSource', itemId);
     }
     if (itemId === 'ramen') this.drink(15, itemId);
@@ -31974,7 +32118,15 @@ export class SnakeGame implements QuestRuntime {
     }
     if (effect.disorientTicks) {
       const current = Number(this.getFlag<number>('status.disorientedTicks') ?? 0);
-      this.setFlag('status.disorientedTicks', Math.max(current, effect.disorientTicks));
+      this.setFlag(
+        'status.disorientedTicks',
+        Math.max(
+          current,
+          this.getFlag('faith.peace')
+            ? Math.max(1, Math.floor(effect.disorientTicks * 0.75))
+            : effect.disorientTicks,
+        ),
+      );
       this.setFlag('status.disorientedDriftInterval', itemId === 'wine' ? 4 : 5);
       this.setFlag('ui.statusEffect', {
         id: 'disoriented',
@@ -33532,8 +33684,18 @@ export class SnakeGame implements QuestRuntime {
       'survival.secondWindUsed',
       'survival.secondWindSteps',
       'fellowship.rescueUsed',
-      'faith.islam.fastProgress',
-      'faith.islam.iftarReady',
+      'faith.parting',
+      'faith.water',
+      'faith.peace',
+      'faith.renewal',
+      'class.longMeals',
+      'shops.merchantClass',
+      'build.walk',
+      'build.hits',
+      'build.entranceMs',
+      'build.madMs',
+      'build.casts',
+      'build.bonusHearts',
       'modernRun.state',
       'highlightReel.state',
       'expeditionBoard.state',
@@ -33929,7 +34091,10 @@ export class SnakeGame implements QuestRuntime {
           data.snakeLength ?? data.snakeBody.length,
         );
       }
-      this.setScore(data.score);
+      this.snake.score = Math.max(
+        getCharacterCreationOption('faith', data.religionId ?? '')?.mods.startingScore ?? 0,
+        Math.floor(Number(data.score) || 0),
+      );
       if (typeof data.playerHealth === 'number') {
         this.setFlag('player.health', data.playerHealth);
       }
@@ -36011,7 +36176,8 @@ export class SnakeGame implements QuestRuntime {
     const peakZThreshold = biome.peakZThreshold ?? Infinity;
     const isAtPeakCold = roomZ <= peakZThreshold && peakColdRate > 0;
     const exposureRate =
-      resistance >= 1
+      (this.getFlag('build.climate') ? 0.7 : 1) *
+      (resistance >= 1
         ? 0
         : Math.max(
             0.05,
@@ -36024,7 +36190,7 @@ export class SnakeGame implements QuestRuntime {
                   : 1) *
               Math.max(0, 1 - resistance) *
               specialGameplay.hazardDamageScalar,
-          );
+          ));
     const legacyExposureMs = Math.max(
       0,
       Number(this.getFlag<number>('player.temperatureExposureMs') ?? 0),
@@ -36179,10 +36345,12 @@ export class SnakeGame implements QuestRuntime {
     const maxHealth = Number(this.getFlag<number>('player.maxHealth') ?? 3);
     let currentHealth = Number(this.getFlag<number>('player.health') ?? maxHealth);
     const previousHealth = currentHealth;
-    while (damageProgressMs >= damageIntervalMs && currentHealth > 0) {
-      damageProgressMs -= damageIntervalMs;
-      currentHealth -= 1;
-    }
+    const floor = this.getFlag('build.storm') ? Math.min(previousHealth, 1) : 0;
+    currentHealth = Math.max(
+      floor,
+      previousHealth - Math.floor(damageProgressMs / damageIntervalMs),
+    );
+    damageProgressMs %= damageIntervalMs;
     if (biome.temperatureHazard === 'hot') {
       hotDamageProgressMs = damageProgressMs;
     } else {
@@ -36195,6 +36363,7 @@ export class SnakeGame implements QuestRuntime {
       hotDamageProgressMs,
       coldDamageProgressMs,
     );
+    if (currentHealth === previousHealth) return false;
     const result = this.applyPlayerDamage({
       amount: previousHealth - Math.max(0, currentHealth),
       source: `temperature:${biome.temperatureHazard}`,
@@ -38363,17 +38532,6 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('ui.digestiveApplied', { message: 'Digest: GROW — Gained 1 segment.' });
     }
 
-    if (this.getFlag<boolean>('faith.islam.iftarReady')) {
-      this.snake.grow(1);
-      roomsChanged.add(this.snake.currentRoomId);
-      const max = Math.max(1, Number(this.getFlag<number>('player.maxHealth') ?? 3));
-      const health = Math.max(0, Number(this.getFlag<number>('player.health') ?? max));
-      this.setFlag('player.health', Math.min(max, health + 1));
-      this.setFlag('faith.islam.fastProgress', 0);
-      this.setFlag('faith.islam.iftarReady', false);
-      this.setFlag('ui.iftar', { message: 'IFTAR - +1 growth and +1 heart.' });
-    }
-
     const regrowthTicks = Number(this.getFlag<number>('growth.rapidRegrowthTicks') ?? 0);
     if (regrowthTicks > 0) {
       this.snake.grow(2);
@@ -38430,39 +38588,6 @@ export class SnakeGame implements QuestRuntime {
     });
     const label = mode === 'reserve' ? 'STORE' : mode === 'recovery' ? 'HEAL' : 'GROW';
     return { ok: true, mode, message: `Digest: ${label}` };
-  }
-
-  private tickIslamFast(appleEaten: boolean): void {
-    if (!this.getFlag<boolean>('faith.islam.fastEnabled')) return;
-    if (appleEaten) {
-      this.setFlag('faith.islam.foodOpportunity', undefined);
-      return;
-    }
-    const apple = this.apples.getSnapshot(this.snake.currentRoomId);
-    const head = this.snake.bodySegments[0];
-    if (!apple || !head) return;
-    const local = this.worldToLocal(this.snake.currentRoomId, head);
-    const distance = Math.abs(local.x - apple.position.x) + Math.abs(local.y - apple.position.y);
-    const opportunity = this.getFlag<{ key?: string; close?: boolean }>(
-      'faith.islam.foodOpportunity',
-    );
-    const key = `${apple.roomId}:${apple.position.x},${apple.position.y}:${apple.typeId}`;
-    if (distance <= 1) {
-      this.setFlag('faith.islam.foodOpportunity', { key, close: true });
-      return;
-    }
-    if (opportunity?.key === key && opportunity.close) {
-      const progress = Math.min(
-        3,
-        Math.max(0, Number(this.getFlag<number>('faith.islam.fastProgress') ?? 0)) + 1,
-      );
-      this.setFlag('faith.islam.fastProgress', progress);
-      this.setFlag('faith.islam.foodOpportunity', { key, close: false });
-      if (progress >= 3) this.setFlag('faith.islam.iftarReady', true);
-      this.setFlag('ui.fastProgress', {
-        message: progress >= 3 ? 'IFTAR READY' : `FAST ${progress}/3`,
-      });
-    }
   }
 
   private processFortitudeBloodBank(): void {
@@ -38724,6 +38849,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private emitPlayerRevivalEvent(reason: string, source: string): void {
+    if (this.getFlag('faith.renewal')) this.addScore(50);
     this.emitWorldEvent({
       type: 'player-revival',
       roomId: this.snake.currentRoomId,
@@ -39130,7 +39256,7 @@ export class SnakeGame implements QuestRuntime {
     const manual = this.getFlag<{ manualSurge?: boolean; manualCost?: number }>(
       'momentum.config.overclock',
     );
-    if (!manual?.manualSurge) return { ok: false, message: 'Unlock Overclock first.' };
+    if (!manual?.manualSurge) return { ok: false, message: 'Unlock Swift Scales first.' };
     this.hydrateMomentumConfig();
     const state = this.ensureMomentumState();
     const cost = Math.max(1, Math.floor(manual.manualCost ?? 3));

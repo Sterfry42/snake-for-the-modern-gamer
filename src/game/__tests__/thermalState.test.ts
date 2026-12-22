@@ -14,6 +14,23 @@ const townDistrictRoomIds = {
 } as const;
 
 describe('SnakeGame thermal body state', () => {
+  it.each(['ember-waste', 'sable-depths'] as const)(
+    'Weather the Storm protects only the last heart in %s',
+    (biome) => {
+      const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+      game.getCurrentRoom().biomeId = biome;
+      game.setFlag('build.storm', true);
+      const thermal = game as unknown as { tickTemperatureState(): boolean };
+      for (let t = 1000; t <= 121000; t += 1000) {
+        game.setFlag('timeMs', t);
+        expect(thermal.tickTemperatureState()).toBe(false);
+      }
+      expect(game.getPlayerHealth().current).toBe(1);
+      game.setFlag('build.storm', false);
+      game.setFlag('timeMs', 151000);
+      expect(thermal.tickTemperatureState()).toBe(true);
+    },
+  );
   it('does not accumulate heat exposure with the Hell escape immunity', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.getCurrentRoom().biomeId = 'ember-waste';

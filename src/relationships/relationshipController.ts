@@ -430,7 +430,8 @@ export class RelationshipController {
           };
         }
         next.romanceOptIn = true;
-        next.affection += Math.max(1, 8 - repetitionPenalty * 2);
+        next.affection +=
+          Math.max(1, 8 - repetitionPenalty * 2) + (this.runtime.getFlag('build.charm') ? 3 : 0);
         next.fascination += Math.max(1, 5 - repetitionPenalty);
         next.trust += next.resentment > 20 ? -2 : Math.max(0, 1 - repetitionPenalty);
         if (repetitionPenalty >= 3) next.resentment += 2;
@@ -1131,6 +1132,12 @@ export class RelationshipController {
   }
 
   private finalize(state: RelationshipState, roomsVisited?: number): RelationshipState {
+    if (this.runtime.getFlag('build.silver')) {
+      const before = this.getState(state.id);
+      if (before)
+        for (const key of ['affection', 'trust'] as const)
+          state[key] += Math.ceil(Math.max(0, state[key] - before[key]) / 5);
+    }
     const previousStage = state.stage;
     const next = this.normalizeState({
       ...state,

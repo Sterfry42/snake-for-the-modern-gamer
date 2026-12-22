@@ -203,7 +203,11 @@ export class AuthoritativeProgression implements SkillTreeRuntime {
       id: 'equipment.loadout',
       category: 'equipment',
       modifiers: [
-        { stat: 'actionStepIntervalScalar', operation: 'multiply', value: totals.tickDelayScalar },
+        {
+          stat: 'actionStepIntervalScalar',
+          operation: 'multiply',
+          value: totals.tickDelayScalar * this.game.getEntranceScalar(),
+        },
         { stat: 'wardDuration', operation: 'add', value: totals.invulnerabilityBonus },
       ],
     });
@@ -273,7 +277,11 @@ export class AuthoritativeProgression implements SkillTreeRuntime {
     for (const [key, value] of Object.entries(flags)) this.setFlag(key, value);
     const previousMax = this.game.getPlayerHealth().max;
     const health = this.game.getPlayerHealth().current;
-    const maximum = Math.max(1, this.skills.getDerivedStat('maxHealth'));
+    const maximum = Math.max(
+      1,
+      this.skills.getDerivedStat('maxHealth') + this.game.getLengthHearts(),
+    );
+    this.setFlag('build.bonusHearts', this.game.getLengthHearts());
     this.setFlag('player.maxHealth', maximum);
     this.setFlag('player.health', health >= previousMax ? maximum : Math.min(maximum, health));
     this.intervalMs = 100 * this.skills.getDerivedStat('actionStepIntervalScalar');
@@ -288,6 +296,8 @@ export class AuthoritativeProgression implements SkillTreeRuntime {
   }
   private getModifierSignature(): string {
     return JSON.stringify([
+      this.game.getLengthHearts(),
+      this.game.getEntranceScalar(),
       this.game.getInventory().getAllEquipped(),
       this.game.getSpecialGameplayModifiers(),
       this.game.getAlchemyState().activeEffects,

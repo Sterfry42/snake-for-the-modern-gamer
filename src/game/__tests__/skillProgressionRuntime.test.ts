@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
 import { QuestRegistry } from '../../quests/questRegistry.js';
+import { ManeuverController } from '../../maneuvers/maneuverController.js';
+import { AuthoritativeProgression } from '../../session/AuthoritativeProgression.js';
 import { SnakeGame } from '../snakeGame.js';
 
 function createGame(): SnakeGame {
@@ -17,6 +19,22 @@ function applyFoodProgression(game: SnakeGame): void {
 }
 
 describe('skill progression gameplay runtime', () => {
+  it('saves two spent charges and restores them sequentially', () => {
+    const m = new ManeuverController();
+    m.startCooldown(4);
+    expect(m.canUse(false)).toBe(false);
+    expect(m.canUse(true)).toBe(true);
+    m.tickCooldown();
+    m.startCooldown(5);
+    const loaded = new ManeuverController();
+    loaded.restore(m.exportState());
+    expect(loaded.canUse(true)).toBe(false);
+    for (let i = 0; i < 3; i++) loaded.tickCooldown();
+    expect(loaded.canUse(true)).toBe(true);
+    expect(loaded.cooldownRemaining).toBe(5);
+    for (let i = 0; i < 5; i++) loaded.tickCooldown();
+    expect(loaded.cooldownRemaining).toBe(0);
+  });
   it('cycles Digestive Choice and applies Store and Recover to food', () => {
     const game = createGame();
     game.setFlag('growth.digestiveChoice', { mode: 'growth' });
@@ -52,21 +70,46 @@ describe('skill progression gameplay runtime', () => {
     expect(game.getFlag('fortitude.bloodBank')).toMatchObject({ stored: 0, charged: false });
   });
 
-  it('empowers Iftar using existing growth and healing outcomes', () => {
+  it('keeps the one-time membership debt through save and pays it down with normal earnings', () => {
     const game = createGame();
-    game.setFlag('faith.islam.iftarReady', true);
-    game.setFlag('faith.islam.fastProgress', 3);
-    game.setFlag('player.maxHealth', 3);
-    game.setFlag('player.health', 1);
-    const before = game.getSnakeBody().length;
-
-    applyFoodProgression(game);
-
-    expect(game.getSnakeBody().length).toBe(before + 1);
-    expect(game.getPlayerHealth().current).toBe(2);
-    expect(game.getFlag('faith.islam.iftarReady')).toBe(false);
+    game.addScore(-300);
+    expect(game.getScore()).toBe(0);
+    game.startFaith('scientology');
+    expect(game.getScore()).toBe(-150);
+    game.addScore(40);
+    game.startFaith('scientology');
+    expect(game.getScore()).toBe(-110);
+    const restored = createGame();
+    expect(restored.loadFromSaveData(game.getSaveData())).toBe(true);
+    expect(restored.getScore()).toBe(-110);
+    restored.addScore(-100);
+    expect(restored.getScore()).toBe(-110);
+    restored.addScore(120);
+    expect(restored.getScore()).toBe(10);
   });
-
+  it('keeps the carpenter gloves equipped when a rod is also granted', () => {
+    const game = createGame();
+    game.grantStartingGear('background', 'gloves-mason');
+    game.grantStartingGear('class', 'fishing-rod');
+    expect(game.getInventory().getEquipped('gloves')).toBe('gloves-mason');
+    expect(game.getInventory().getItemCount('fishing-rod')).toBe(1);
+    const progression = new AuthoritativeProgression(game);
+    progression.refreshEquipment();
+    expect(game.getFlag('equipment.masonryEnabled')).toBe(true);
+    const room = game.getCurrentRoom();
+    room.layout = room.layout.map(() => '.'.repeat(game.config.grid.cols));
+    room.apple = undefined;
+    room.apples = [];
+    room.powerup = undefined;
+    const body = game.getSnakeBody();
+    const tail = body[body.length - 1]!;
+    const tile = game.resolveRoomPosition(tail)!;
+    expect(game.actionStep(false).status).toBe('alive');
+    expect(room.layout[tile.localY][tile.localX]).toBe('%');
+    game.getInventory().equip('fishing-rod');
+    progression.refreshEquipment();
+    expect(game.getFlag('equipment.masonryEnabled')).toBeFalsy();
+  });
   it('requires a deeply bonded animal companion for Fellowship rescue', () => {
     const game = createGame();
     game.setFlag('fellowship.rescue', true);

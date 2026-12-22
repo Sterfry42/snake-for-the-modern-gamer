@@ -73,20 +73,15 @@ export class AuthoritativeCharacterCreation {
       }
     }
     const prefix = stage === 'faith' ? 'religion' : stage;
-    this.game.setFlag(`${prefix}.id`, id);
+    if (stage === 'faith') this.game.startFaith(id);
+    else this.game.setFlag(`${prefix}.id`, id);
     this.game.setFlag(`${prefix}.mods`, structuredClone(option.mods));
     if (option.mods.specialModifiers)
       this.game.applyStartingSpecialModifiers(option.mods.specialModifiers);
     for (const [key, value] of Object.entries(option.mods.mechanicFlags ?? {}))
       this.game.setFlag(key, value);
-    if (
-      option.mods.startingEquipment &&
-      !this.game.getFlag('background.startingEquipmentGranted')
-    ) {
-      this.game.addItem(option.mods.startingEquipment, 1);
-      this.game.getInventory().equip(option.mods.startingEquipment);
-      this.game.setFlag('background.startingEquipmentGranted', true);
-    }
+    if (option.mods.startingEquipment)
+      this.game.grantStartingGear(stage, option.mods.startingEquipment);
     const progression = this.progression();
     progression.refreshEquipment();
     if (option.mods.startingLifeCharges)

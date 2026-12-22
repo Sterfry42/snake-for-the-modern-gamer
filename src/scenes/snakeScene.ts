@@ -5195,6 +5195,11 @@ export default class SnakeScene extends Phaser.Scene {
     const result = this.gameSession.actionStep(this.paused);
     this.updateHouseAmbience();
     this.updateSwimmingTerrainDrag();
+    if (
+      this.snakeGame.getEntranceScalar() !== Number(this.getFlag('build.speedScalar') ?? 1) ||
+      this.snakeGame.getLengthHearts() !== Number(this.getFlag('build.bonusHearts') ?? 0)
+    )
+      this.applyEquipmentEffects();
     if (this.getFlag<boolean>('status.alchemyEffectsDirty')) {
       this.applyEquipmentEffects();
       this.setFlag('status.alchemyEffectsDirty', undefined);
@@ -5414,8 +5419,6 @@ export default class SnakeScene extends Phaser.Scene {
       this.skillTree.getOverlay().refresh();
     }
     for (const [flag, color] of [
-      ['ui.fastProgress', '#fff3a8'],
-      ['ui.iftar', '#fff3a8'],
       ['ui.bloodBank', '#ff8f8f'],
       ['ui.secondWind', '#9ad1ff'],
       ['ui.hardenedScales', '#9ad1ff'],
@@ -12231,7 +12234,7 @@ export default class SnakeScene extends Phaser.Scene {
     setProgressionSource(
       'equipment.loadout',
       'equipment',
-      equipmentTotals.tickDelayScalar,
+      equipmentTotals.tickDelayScalar * this.snakeGame.getEntranceScalar(),
       equipmentTotals.invulnerabilityBonus,
     );
     setProgressionSource(
@@ -12355,7 +12358,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.playDaggerfellTransition();
     }
     const currentMaxHealth = Number(this.getFlag<number>('player.maxHealth') ?? 3);
-    const nextMaxHealth = Math.max(1, this.skillTree.getDerivedStat('maxHealth'));
+    const nextMaxHealth = Math.max(
+      1,
+      this.skillTree.getDerivedStat('maxHealth') + this.snakeGame.getLengthHearts(),
+    );
+    this.setFlag('build.bonusHearts', this.snakeGame.getLengthHearts());
+    this.setFlag('build.speedScalar', this.snakeGame.getEntranceScalar());
     const currentHealth = Number(this.getFlag<number>('player.health') ?? currentMaxHealth);
     this.setFlag(
       'special.maxHeartBonus',
@@ -13749,16 +13757,6 @@ export default class SnakeScene extends Phaser.Scene {
         '#ffbdfd',
       );
       this.setFlag('ui.overcast', undefined);
-    }
-    const spellweaver = this.getFlag<{ manaRefund?: number }>('ui.spellweaver');
-    if (spellweaver) {
-      this.showQuestHintPopup(`SPELLWEAVER — +${spellweaver.manaRefund ?? 10} mana`, '#ffbdfd');
-      this.setFlag('ui.spellweaver', undefined);
-    }
-    const nova = this.getFlag<{ segments?: number }>('ui.astralNova');
-    if (nova) {
-      this.showQuestHintPopup(`ASTRAL NOVA — ${nova.segments ?? 2} tail committed`, '#ffffff');
-      this.setFlag('ui.astralNova', undefined);
     }
     const ambush = this.getFlag<{ message?: string }>('ui.ambushReady');
     if (ambush?.message) {
@@ -15707,9 +15705,13 @@ export default class SnakeScene extends Phaser.Scene {
     const status =
       activeGhostSteps > 0
         ? `GHOST ${activeGhostSteps}`
-        : cooldown > 0
-          ? `CD ${cooldown}`
-          : 'READY';
+        : this.getFlag('build.gear') && !state.queuedCooldown
+          ? cooldown
+            ? '1/2'
+            : '2/2'
+          : cooldown > 0
+            ? `CD ${cooldown}`
+            : 'READY';
     const y = this.livesHud.visible
       ? this.livesHud.getBounds().bottom + 4
       : this.carHud.visible
@@ -15775,7 +15777,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.replaceStartingSpecialModifiers(this.religionMods.specialModifiers, mods.specialModifiers);
     this.chosenReligionId = id;
     this.religionMods = { ...mods };
-    this.setFlag('religion.id', id);
+    this.snakeGame.startFaith(id);
     this.setFlag('religion.mods', this.religionMods);
     this.applyEquipmentEffects();
     if (previousLifeCharges !== nextLifeCharges) {
@@ -15800,11 +15802,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.backgroundMods = { ...mods };
     this.setFlag('background.id', id);
     this.setFlag('background.mods', this.backgroundMods);
-    if (mods.startingEquipment && !this.getFlag('background.startingEquipmentGranted')) {
-      this.snakeGame.addItem(mods.startingEquipment, 1);
-      this.snakeGame.getInventory().equip(mods.startingEquipment);
-      this.setFlag('background.startingEquipmentGranted', true);
-    }
+    if (mods.startingEquipment)
+      this.snakeGame.grantStartingGear('background', mods.startingEquipment);
     this.applyEquipmentEffects();
     this.applyStartingMechanicFlags(mods.mechanicFlags);
     this.skillTree.getOverlay().announce(`Background: ${id}`, '#9ad1ff', 1800);
@@ -15816,6 +15815,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.classMods = { ...mods };
     this.setFlag('class.id', id);
     this.setFlag('class.mods', this.classMods);
+    if (mods.startingEquipment) this.snakeGame.grantStartingGear('class', mods.startingEquipment);
     this.applyEquipmentEffects();
     this.applyStartingMechanicFlags(mods.mechanicFlags);
     if (mods.startingPerkId) {

@@ -9,6 +9,7 @@ export interface CharacterCreationMods {
   regenerator?: { interval: number; amount: number } | null;
   phoenixCharges?: number;
   startingLifeCharges?: number;
+  startingScore?: number;
   masonryEnabled?: boolean;
   shrineBlessing?: boolean;
   yokaiInsight?: boolean;
@@ -27,6 +28,8 @@ export interface CharacterCreationOption {
   mods: CharacterCreationMods;
 }
 
+const SCIENTOLOGY_START = -150;
+
 export const FAITHS: readonly CharacterCreationOption[] = [
   {
     id: 'christianity',
@@ -40,37 +43,32 @@ export const FAITHS: readonly CharacterCreationOption[] = [
   {
     id: 'islam',
     name: 'Islam',
-    description: 'Pass 3 available foods to Fast. Your next meal heals and grows +1.',
-    mods: {
-      mechanicFlags: { 'faith.islam.fastEnabled': true },
-    },
+    description: 'Blessed water. Thirst builds 15% more slowly.',
+    mods: { mechanicFlags: { 'faith.water': true } },
   },
   {
     id: 'hinduism',
     name: 'Hinduism',
-    description: 'Pickup radius +1 tile.',
-    mods: {
-      mechanicFlags: { 'faith.hinduism.renewal': true },
-      derivedModifiers: [{ stat: 'pickupRadius', operation: 'add', value: 1 }],
-    },
+    description: 'Come back with 50 Score each time you revive.',
+    mods: { mechanicFlags: { 'faith.renewal': true } },
   },
   {
     id: 'buddhism',
     name: 'Buddhism',
-    description: 'Movement step time -3%.',
-    mods: {
-      mechanicFlags: { 'faith.buddhism.mindfulTurning': true },
-      derivedModifiers: [{ stat: 'actionStepIntervalScalar', operation: 'multiply', value: 0.97 }],
-    },
+    description: 'Inner peace. Disorientation wears off 25% sooner.',
+    mods: { mechanicFlags: { 'faith.peace': true } },
   },
   {
     id: 'judaism',
     name: 'Judaism',
-    description: 'Prepared spell slots +1.',
-    mods: {
-      mechanicFlags: { 'faith.judaism.study': true },
-      derivedModifiers: [{ stat: 'spellSlotCapacity', operation: 'add', value: 1 }],
-    },
+    description: 'Part the seas. Cross 3 extra water tiles before sinking.',
+    mods: { mechanicFlags: { 'faith.parting': true } },
+  },
+  {
+    id: 'scientology',
+    name: 'Scientology',
+    description: 'Free personality test. Start at −150 Score.',
+    mods: { startingScore: SCIENTOLOGY_START },
   },
   {
     id: 'sikhism',
@@ -84,7 +82,7 @@ export const FAITHS: readonly CharacterCreationOption[] = [
   {
     id: 'shinto',
     name: 'Shinto',
-    description: 'Ward duration +2 ticks.',
+    description: 'Longer protection after taking damage.',
     mods: {
       shrineBlessing: true,
       yokaiInsight: true,
@@ -93,68 +91,53 @@ export const FAITHS: readonly CharacterCreationOption[] = [
   },
 ];
 
-// These faith effects remain provisional pending a dedicated design pass grounded in existing
-// player actions. Keep them small, save-safe, and derived-stat-backed in the meantime.
-
 export const BACKGROUNDS: readonly CharacterCreationOption[] = [
   {
     id: 'digital-nomad',
     name: 'Digital Nomad',
-    description: '+2 INT, +1 CHA, -2 STR, -1 END.\nStart with an equipped SnakePhone.',
+    description: '+2 INT, +1 CHA, -2 STR, -1 END.',
     mods: {
       specialModifiers: { intelligence: 2, charisma: 1, strength: -2, endurance: -1 },
-      startingEquipment: 'weapon-snakephone',
     },
   },
   {
     id: 'noble',
     name: 'Noble',
-    description: '+2 CHA, +1 LCK, -2 AGI, -1 STR.\nWard duration +1 tick. Movement step time +4%.',
+    description: '+2 CHA, +1 LCK, -2 AGI, -1 STR.',
     mods: {
       specialModifiers: { charisma: 2, luck: 1, agility: -2, strength: -1 },
-      invulnerabilityBonus: 1,
-      tickDelayScalar: 1.04,
     },
   },
   {
     id: 'urchin',
     name: 'Urchin',
-    description: '+2 AGI, +1 PER, -2 END, -1 CHA.\nMovement step time -5%.',
+    description: '+2 AGI, +1 PER, -2 END, -1 CHA.',
     mods: {
       specialModifiers: { agility: 2, perception: 1, endurance: -2, charisma: -1 },
-      tickDelayScalar: 0.95,
-      mechanicFlags: { 'background.urchin.fragile': true },
     },
   },
   {
     id: 'scholar',
     name: 'Scholar',
-    description: '+2 INT, +1 PER, -2 STR, -1 END.\nWall-sense radius +1 tile.',
+    description: '+2 INT, +1 PER, -2 STR, -1 END.',
     mods: {
       specialModifiers: { intelligence: 2, perception: 1, strength: -2, endurance: -1 },
-      wallSenseBonus: 1,
-      mechanicFlags: { 'background.scholar': true },
     },
   },
   {
     id: 'soldier',
     name: 'Soldier',
-    description: '+2 END, +1 STR, -2 INT, -1 CHA.\nWard duration +1 tick. Movement step time +3%.',
+    description: '+2 END, +1 STR, -2 INT, -1 CHA.',
     mods: {
       specialModifiers: { endurance: 2, strength: 1, intelligence: -2, charisma: -1 },
-      invulnerabilityBonus: 1,
-      tickDelayScalar: 1.03,
     },
   },
   {
     id: 'hermit',
     name: 'Hermit',
-    description:
-      '+2 PER, +1 END, -2 CHA, -1 AGI.\nWhile critically short, regrow 1 segment every 30 ticks.',
+    description: '+2 PER, +1 END, -2 CHA, -1 AGI.',
     mods: {
       specialModifiers: { perception: 2, endurance: 1, charisma: -2, agility: -1 },
-      regenerator: { interval: 30, amount: 1 },
-      mechanicFlags: { 'background.hermit': true },
     },
   },
   {
@@ -163,17 +146,16 @@ export const BACKGROUNDS: readonly CharacterCreationOption[] = [
     description: '+2 LCK, +1 AGI, -2 CHA, -1 END.',
     mods: {
       specialModifiers: { luck: 2, agility: 1, charisma: -2, endurance: -1 },
-      mechanicFlags: { 'background.criminal': true, 'background.criminal.suspicion': 1 },
     },
   },
   {
     id: 'laborer',
-    name: 'Laborer',
-    description: '+2 STR, +1 END, -2 INT, -1 AGI.\nUnlock masonry. Movement step time +5%.',
+    name: 'Carpenter',
+    description:
+      '+2 STR, +1 END, -2 INT, -1 AGI.\nMason’s Gloves leave temporary walls behind you.',
     mods: {
       specialModifiers: { strength: 2, endurance: 1, intelligence: -2, agility: -1 },
-      masonryEnabled: true,
-      tickDelayScalar: 1.05,
+      startingEquipment: 'gloves-mason',
     },
   },
   {
@@ -182,7 +164,6 @@ export const BACKGROUNDS: readonly CharacterCreationOption[] = [
     description: '+2 END, +1 PER, -2 CHA, -1 INT.',
     mods: {
       specialModifiers: { endurance: 2, perception: 1, charisma: -2, intelligence: -1 },
-      mechanicFlags: { 'background.gardenSnake': true },
     },
   },
 ];
@@ -197,7 +178,7 @@ export const CLASSES: readonly CharacterCreationOption[] = [
   {
     id: 'mage',
     name: 'Mage',
-    description: 'Begin with Mana Bloom: 60 maximum mana and 1.2 mana regenerated each game tick.',
+    description: 'Begin with Mana Bloom: 60 maximum mana and passive regeneration.',
     mods: { startingPerkId: 'manaBloom' },
   },
   {
@@ -216,25 +197,25 @@ export const CLASSES: readonly CharacterCreationOption[] = [
   {
     id: 'archaeologist',
     name: 'Archaeologist',
-    description: 'Begin with archaeology available and improved wall sense.',
-    mods: { wallSenseBonus: 1, mechanicFlags: { 'archaeology.unlocked': true } },
+    description: 'Sense walls one tile farther away.',
+    mods: { wallSenseBonus: 1 },
   },
   {
     id: 'angler',
     name: 'Angler',
-    description: 'Begin with fishing knowledge and a steadier catch window.',
-    mods: { mechanicFlags: { 'fishing.classAngler': true } },
+    description: 'Start with a Fishing Rod.',
+    mods: { startingEquipment: 'fishing-rod' },
   },
   {
     id: 'cook',
     name: 'Cook',
-    description: 'Begin able to cook basic meat and fish.',
-    mods: { mechanicFlags: { 'skill.homestead.campCook': true } },
+    description: 'Meal bonuses last 50% longer.',
+    mods: { mechanicFlags: { 'class.longMeals': true } },
   },
   {
     id: 'merchant',
     name: 'Merchant',
-    description: 'Begin with merchant appraisal and a reserved-stock contact.',
+    description: 'Merchants stock one extra item.',
     mods: { mechanicFlags: { 'shops.merchantClass': true } },
   },
 ];

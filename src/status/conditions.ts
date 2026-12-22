@@ -19,7 +19,12 @@ export function heatScalar(n: number) {
 }
 export function cooldown(r: Reader) {
   const n = hydration(r);
-  return Math.round(MANEUVER_SHARED_COOLDOWN_STEPS * (n >= 80 ? 0.9 : n < 10 ? 1.1 : 1));
+  const base = Math.round(MANEUVER_SHARED_COOLDOWN_STEPS * (n >= 80 ? 0.9 : n < 10 ? 1.1 : 1));
+  return Math.floor(
+    base *
+      (r.getFlag('build.light') ? 0.85 : 1) *
+      (r.getFlag('build.rush') && r.getFlag('player.health') === 1 ? 0.75 : 1),
+  );
 }
 export function restRooms(r: Reader) {
   return Math.max(

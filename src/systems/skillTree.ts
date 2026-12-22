@@ -115,7 +115,6 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
 
   private readonly arcanePulseCost = 20;
   private readonly summonFamiliarCost = 25;
-  private spellweaverSequence = 0;
   private readonly arcaneVeilCost = 30;
   private lastMigration: SkillMigrationResult | null = null;
 
@@ -596,6 +595,13 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
   tryCastSpell(spellId: string): ActionSlotUseResult {
     this.syncLearnedMana();
     const result = new SpellCastService(this.spellbook, {
+      efficient: this.hasPerk('spellbook'),
+      repeatAttack: () => {
+        if (!this.hasPerk('astralNova')) return false;
+        const count = 1 + Number(this.runtime.getFlag('build.casts') ?? 0);
+        this.runtime.setFlag('build.casts', count % 5);
+        return count === 5;
+      },
       getMana: () => this.manaCurrent,
       spendMana: (amount) => this.trySpendMana(amount),
       spendOvercastSegments: (missingMana) => {
@@ -641,20 +647,6 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
 
     if (!result.ok) return { ok: false, reason: this.describeSpellFailure(result) };
 
-    if (this.getRank('spellweaver') > 0) {
-      this.spellweaverSequence += 1;
-      if (this.spellweaverSequence >= 3) {
-        this.spellweaverSequence = 0;
-        this.manaCurrent = Math.min(this.manaMax, this.manaCurrent + 10);
-        this.runtime.setFlag('fortitude.invulnerabilityTicks', 2);
-        this.runtime.setFlag('ui.spellweaver', { manaRefund: 10, wardTicks: 2 });
-        this.runtime.notifyManaChanged(this.manaCurrent, this.manaMax, this.manaRegen);
-      }
-    }
-    if (result.overcastSegments >= 2 && this.getRank('astralNova') > 0) {
-      this.runtime.onAstralNova?.();
-      this.runtime.setFlag('ui.astralNova', { segments: result.overcastSegments, spellId });
-    }
     return { ok: true, label: result.label };
   }
 
@@ -774,7 +766,6 @@ export class SkillTreeSystem implements SkillTreeSystemApi {
     this.manaRegen = 0;
     this.arcanePulseUnlocked = false;
     this.arcaneVeilUnlocked = false;
-    this.spellweaverSequence = 0;
 
     this.runtime.setActionStepIntervalMs(this.baseActionStepIntervalMs);
     this.runtime.notifyExtraLifeReset();
