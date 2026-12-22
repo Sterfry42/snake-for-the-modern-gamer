@@ -1,6 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES } from './car.js';
 import {
+  BICYCLE_HEIGHT_TILES,
+  BICYCLE_MAX_HEARTS,
+  BICYCLE_WIDTH_TILES,
+  CAR_HEIGHT_TILES,
+  CAR_WIDTH_TILES,
+  GARAGE_BICYCLE_PRICE_SCORE,
+  GARAGE_CAR_PRICE_SCORE,
+  createParkedCar,
+  vehicleMaxHearts,
+} from './car.js';
+import {
+  BICYCLE_MAX_FORWARD_SPEED,
+  BICYCLE_WALL_DAMAGE_SPEED,
+  CAR_MAX_FORWARD_SPEED,
   CAR_WALL_DAMAGE_SPEED,
   findNearestValidCarPose,
   carForwardVector,
@@ -103,6 +116,39 @@ describe('car physics helpers', () => {
       { x: 10, y: 12 },
       { x: 11, y: 12 },
     ]);
+  });
+
+  it('keeps a bicycle footprint one wide and two tall, cheaper and slower than a car', () => {
+    expect(BICYCLE_WIDTH_TILES).toBe(1);
+    expect(BICYCLE_HEIGHT_TILES).toBe(2);
+    expect(getCarCollisionCells({ x: 10, y: 10, angle: 0, kind: 'bicycle' })).toEqual([
+      { x: 10, y: 10 },
+      { x: 10, y: 11 },
+    ]);
+    expect(GARAGE_BICYCLE_PRICE_SCORE).toBeLessThan(GARAGE_CAR_PRICE_SCORE);
+    expect(BICYCLE_MAX_FORWARD_SPEED).toBeLessThan(CAR_MAX_FORWARD_SPEED);
+    expect(BICYCLE_WALL_DAMAGE_SPEED).toBeLessThan(CAR_WALL_DAMAGE_SPEED);
+    expect(vehicleMaxHearts('bicycle')).toBe(BICYCLE_MAX_HEARTS);
+    expect(createParkedCar('bike', { x: 1, y: 2 }, 0, 'bicycle')).toMatchObject({
+      kind: 'bicycle',
+      health: BICYCLE_MAX_HEARTS,
+    });
+    expect(shouldDamageCarWallImpact(BICYCLE_WALL_DAMAGE_SPEED + 0.1, 1000, 0, 'bicycle')).toBe(
+      true,
+    );
+    expect(shouldDamageCarWallImpact(CAR_WALL_DAMAGE_SPEED - 0.1, 1000, 0, 'bicycle')).toBe(true);
+  });
+
+  it('caps bicycle speed below a car under full throttle', () => {
+    const controls = { throttle: 0, steering: 0, steeringVelocity: 0 };
+    let bicycle = { roomId: '0,0,0', x: 10, y: 10, angle: 0, speed: 0, kind: 'bicycle' as const };
+    let car = { roomId: '0,0,0', x: 10, y: 10, angle: 0, speed: 0 };
+    for (let i = 0; i < 120; i++) {
+      bicycle = updateArcadeCarMotion(bicycle, controls, { throttle: 1, steering: 0 }, 0.1).car;
+      car = updateArcadeCarMotion(car, controls, { throttle: 1, steering: 0 }, 0.1).car;
+    }
+    expect(bicycle.speed).toBeLessThanOrEqual(BICYCLE_MAX_FORWARD_SPEED + 0.001);
+    expect(car.speed).toBeGreaterThan(bicycle.speed);
   });
 
   it('uses rotated rectangle cells so diagonal object collisions cover swept corners', () => {

@@ -10,6 +10,7 @@ import type { GeographySample } from './geographyField.js';
 import type { VegetationInstance } from '../types.js';
 import type { BulletTrainStation } from '../bulletTrainTypes.js';
 import type { RollercoasterStation } from '../rollercoasterTypes.js';
+import type { SubwayStation } from '../subwayTypes.js';
 
 export type RoomLayout = string[][];
 export type ProtectedCells = ReadonlySet<string> | undefined;
@@ -107,6 +108,7 @@ export interface RoomGenerationContext {
   temperatureReliefs?: RoomSnapshot['temperatureReliefs'];
   bulletTrainStation?: BulletTrainStation;
   rollercoasterStation?: RollercoasterStation;
+  subway?: SubwayStation;
   townMembership?: TownRoomMembership | null;
   townAdjacency?: TownRoomMembership | null;
   townRoad?: TownRoadSegment;

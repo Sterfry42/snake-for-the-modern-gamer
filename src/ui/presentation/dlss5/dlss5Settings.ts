@@ -8,19 +8,28 @@ export function isDlss5Supported(): boolean {
   return typeof document !== 'undefined';
 }
 
+// SnakeScene polls this every frame; a localStorage read per poll is
+// wasted work. Cache the last read and invalidate on save.
+let cachedEnabled: boolean | undefined;
+
 export function loadDlss5Settings(): Dlss5Settings {
   if (typeof window === 'undefined') {
     return { enabled: false };
   }
+  if (cachedEnabled !== undefined) {
+    return { enabled: cachedEnabled };
+  }
 
   try {
-    return { enabled: window.localStorage.getItem(DLSS5_STORAGE_KEY) === 'true' };
+    cachedEnabled = window.localStorage.getItem(DLSS5_STORAGE_KEY) === 'true';
   } catch {
-    return { enabled: false };
+    cachedEnabled = false;
   }
+  return { enabled: cachedEnabled };
 }
 
 export function saveDlss5Settings(settings: Dlss5Settings): void {
+  cachedEnabled = settings.enabled;
   if (typeof window === 'undefined') {
     return;
   }

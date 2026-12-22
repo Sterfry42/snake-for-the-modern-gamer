@@ -241,11 +241,13 @@ import {
   hasSnakeSceneButcherSegmentSale,
 } from './snakeSceneActorInteractionSupport.js';
 import {
-  CAR_HEIGHT_TILES,
-  CAR_MAX_HEARTS,
-  CAR_WIDTH_TILES,
+  GARAGE_BICYCLE_PRICE_SCORE,
   GARAGE_CAR_PRICE_SCORE,
   GARAGE_HELICOPTER_PRICE_SCORE,
+  vehicleCenter,
+  vehicleHeight,
+  vehicleMaxHearts,
+  vehicleWidth,
   type DrivingCarState,
   type ParkedCar,
 } from '../vehicles/car.js';
@@ -270,6 +272,8 @@ import type { BulletTrainStation } from '../world/bulletTrainTypes.js';
 import { runBulletTrainRide } from '../world/bulletTrainScene.js';
 import type { RollercoasterStation, RollercoasterTheme } from '../world/rollercoasterTypes.js';
 import { runRollercoasterRide } from '../world/rollercoasterScene.js';
+import type { SubwayStation } from '../world/subwayTypes.js';
+import { runSubwayRide } from '../world/subwayScene.js';
 import { RollercoasterRenderer } from '../world/rollercoasterRenderer.js';
 import type { EquipmentModifiers, EquipmentSlot } from '../inventory/item.js';
 import type { McDonaldsData } from '../world/snakeMcDonalds.js';
@@ -1431,6 +1435,9 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly baseHazardStepIntervalMs = 100;
   private townBannerEntranceId?: string;
   private bulletTrainPromptVisible = false;
+  private subwayPromptVisible = false;
+  private subwayStationActive = false;
+  private subwayPromptText: Phaser.GameObjects.Text | null = null;
   private bulletTrainStationActive = false;
   private rollercoasterPromptVisible = false;
   private rollercoasterStationActive = false;
@@ -4352,6 +4359,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (await this.tryInteractQuestGiver()) return;
     if (this.tryInteractBulletTrain()) return;
     if (this.tryInteractRollercoaster()) return;
+    if (this.tryInteractSubway()) return;
     if (this.isInHouse()) this.openHouseUpgradeMenu();
   }
 
@@ -13053,7 +13061,7 @@ export default class SnakeScene extends Phaser.Scene {
             ? [
                 {
                   id: car.id,
-                  position: { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 },
+                  position: vehicleCenter(car),
                   range: 17,
                   volume: 0.19,
                   createSource: createPoliceSiren,
@@ -14771,13 +14779,14 @@ export default class SnakeScene extends Phaser.Scene {
     );
     const carHudVisible = Boolean((this.drivingCar || raceHud) && !this.isInHouse());
     if (this.drivingCar) {
+      const maxHearts = vehicleMaxHearts(this.drivingCar.kind);
       const carHearts = `${'♥'.repeat(Math.max(0, this.drivingCar.health))}${'♡'.repeat(
-        Math.max(0, CAR_MAX_HEARTS - this.drivingCar.health),
+        Math.max(0, maxHearts - this.drivingCar.health),
       )}`;
       setHudTextColor(this.carHud, this.drivingCar.health <= 2 ? '#c9ced6' : '#d5d9df');
       this.carHud
         .setText(
-          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}${raceHud ? '\n' + raceHud : ''}`,
+          `${this.drivingCar.kind === 'helicopter' ? 'Helicopter' : this.drivingCar.kind === 'bicycle' ? 'Bicycle' : 'Car'}: ${carHearts} ${this.drivingCar.speed.toFixed(1)}${raceHud ? '\n' + raceHud : ''}`,
         )
         .setPosition(10, this.heartsHud.getBounds().bottom + 3)
         .setVisible(carHudVisible);
@@ -15026,6 +15035,10 @@ export default class SnakeScene extends Phaser.Scene {
         this.drawRollercoasterStation(room.rollercoasterStation);
       }
 
+      if (room.subway) {
+        this.drawSubwayStation(room.subway);
+      }
+
       this.drawQuestRoomActors(this.snakeGame.getQuestRoomActors(room.id));
     }
 
@@ -15149,8 +15162,8 @@ export default class SnakeScene extends Phaser.Scene {
     const targetFocus =
       aircraft && aircraft.roomId === centerRoomId
         ? {
-            x: center.x * cols + aircraft.x + CAR_WIDTH_TILES / 2,
-            y: center.y * rows + aircraft.y + CAR_HEIGHT_TILES / 2,
+            x: center.x * cols + vehicleWidth(aircraft.kind) / 2 + aircraft.x,
+            y: center.y * rows + vehicleHeight(aircraft.kind) / 2 + aircraft.y,
           }
         : surveying && head
           ? { x: head.x + 0.5, y: head.y + 0.5 }
@@ -17140,6 +17153,9 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const hasCar = this.snakeGame.getCars(room.id).some((car) => car.id === `${garage.id}:car`);
+    const hasBicycle = this.snakeGame
+      .getCars(room.id)
+      .some((car) => car.id === `${garage.id}:bicycle`);
     const option: NormalizedChoiceOption = {
       id: 'buy-car',
       title: hasCar
@@ -17149,6 +17165,15 @@ export default class SnakeScene extends Phaser.Scene {
         ? 'Your car is parked in the garage bay.'
         : 'A fast 2x3 top-down ride with five hearts.',
     };
+    const bicycleOption: NormalizedChoiceOption = {
+      id: 'buy-bicycle',
+      title: hasBicycle
+        ? 'Bicycle already purchased'
+        : `Buy Bicycle - ${GARAGE_BICYCLE_PRICE_SCORE} score`,
+      description: hasBicycle
+        ? 'Your bicycle is parked in the garage bay.'
+        : 'A slim 1x2 ride. Slower than a car, cheaper, and easier to squeeze through.',
+    };
     this.paused = true;
     this.setChoicePopupVisible(true);
     const helicopterOption: NormalizedChoiceOption = {
@@ -17156,41 +17181,49 @@ export default class SnakeScene extends Phaser.Scene {
       title: `Buy Helicopter - ${GARAGE_HELICOPTER_PRICE_SCORE} score`,
       description: 'Fly over surface terrain. Interact again over clear ground to land.',
     };
-    this.villageShopPopup.show(`${garage.name} SHOP`, [option, helicopterOption], async (id) => {
-      this.villageShopPopup.hide();
-      this.setChoicePopupVisible(false);
-      this.paused = false;
-      this.syncRemoteMovementHold();
-      try {
-        if (id === 'buy-car' || id === 'buy-helicopter') {
-          const result = await this.gameConnection.send({
-            type: 'vehicleAction',
-            action: id === 'buy-helicopter' ? 'buyGarageHelicopter' : 'buyGarageCar',
-            playerId: this.snakeGame.getLocalPlayerId(),
-          });
-          const car = this.snakeGame
-            .getCars(room.id)
-            .find(
-              (entry) =>
-                entry.id === `${garage.id}:${id === 'buy-helicopter' ? 'helicopter' : 'car'}`,
-            );
-          this.showQuestHintPopup(
-            result.message ?? 'Unavailable.',
-            result.ok ? '#5dd6a2' : '#ff6b6b',
-          );
-          if (result.ok && car) {
-            const world = this.carCenterToWorld(car);
-            this.cameras.main.shake(120, 0.0025);
-            this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
-          }
-        }
-      } finally {
+    this.villageShopPopup.show(
+      `${garage.name} SHOP`,
+      [option, bicycleOption, helicopterOption],
+      async (id) => {
+        this.villageShopPopup.hide();
         this.setChoicePopupVisible(false);
         this.paused = false;
         this.syncRemoteMovementHold();
-        this.isDirty = true;
-      }
-    });
+        try {
+          if (id === 'buy-car' || id === 'buy-helicopter' || id === 'buy-bicycle') {
+            const purchase =
+              id === 'buy-helicopter' ? 'helicopter' : id === 'buy-bicycle' ? 'bicycle' : 'car';
+            const result = await this.gameConnection.send({
+              type: 'vehicleAction',
+              action:
+                purchase === 'helicopter'
+                  ? 'buyGarageHelicopter'
+                  : purchase === 'bicycle'
+                    ? 'buyGarageBicycle'
+                    : 'buyGarageCar',
+              playerId: this.snakeGame.getLocalPlayerId(),
+            });
+            const car = this.snakeGame
+              .getCars(room.id)
+              .find((entry) => entry.id === `${garage.id}:${purchase}`);
+            this.showQuestHintPopup(
+              result.message ?? 'Unavailable.',
+              result.ok ? '#5dd6a2' : '#ff6b6b',
+            );
+            if (result.ok && car) {
+              const world = this.carCenterToWorld(car);
+              this.cameras.main.shake(120, 0.0025);
+              this.spawnCarSpark(world.x, world.y, 0x9ad1ff);
+            }
+          }
+        } finally {
+          this.setChoicePopupVisible(false);
+          this.paused = false;
+          this.syncRemoteMovementHold();
+          this.isDirty = true;
+        }
+      },
+    );
   }
 
   private tryEnterCar(): boolean {
@@ -17380,11 +17413,9 @@ export default class SnakeScene extends Phaser.Scene {
     return distanceToCarHull(position, car);
   }
 
-  private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y'>): Vector2Like {
-    return {
-      x: (car.x + CAR_WIDTH_TILES / 2) * this.grid.cell,
-      y: (car.y + CAR_HEIGHT_TILES / 2) * this.grid.cell,
-    };
+  private carCenterToWorld(car: Pick<ParkedCar, 'x' | 'y' | 'kind'>): Vector2Like {
+    const center = vehicleCenter(car);
+    return { x: center.x * this.grid.cell, y: center.y * this.grid.cell };
   }
 
   private spawnCarSpark(worldX: number, worldY: number, color: number): void {
@@ -17461,8 +17492,12 @@ export default class SnakeScene extends Phaser.Scene {
       this.drawHelicopter(car, occupied || Boolean(car.policeAirborne), center, scale);
       return;
     }
-    const width = CAR_WIDTH_TILES * cell * scale;
-    const height = CAR_HEIGHT_TILES * cell * scale;
+    if (car.kind === 'bicycle') {
+      this.drawBicycle(car, occupied, center, scale);
+      return;
+    }
+    const width = vehicleWidth(car.kind) * cell * scale;
+    const height = vehicleHeight(car.kind) * cell * scale;
     const g =
       this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
     const impactPulse =
@@ -17480,8 +17515,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.snakeRenderer.drawCarShadow(
       center,
       car.angle,
-      CAR_WIDTH_TILES * cell * impactPulse,
-      CAR_HEIGHT_TILES * cell,
+      vehicleWidth(car.kind) * cell * impactPulse,
+      vehicleHeight(car.kind) * cell,
     );
     g.fillStyle(bodyColor, 1);
     g.fillRoundedRect((-width / 2) * impactPulse, -height / 2, width * impactPulse, height, 5);
@@ -17545,6 +17580,44 @@ export default class SnakeScene extends Phaser.Scene {
         new Phaser.Geom.Line(width * 0.28, -height * 0.5, width * 0.34, -height * 0.72),
       );
     }
+    g.restore();
+  }
+
+  /** Top-down bicycle: a slim frame with two wheels along the heading. */
+  private drawBicycle(car: ParkedCar, occupied: boolean, center: Vector2Like, scale: number): void {
+    const cell = this.grid.cell * scale;
+    const g =
+      this.groundVehicleGraphics ?? (this.groundVehicleGraphics = this.add.graphics().setDepth(23));
+    g.save();
+    g.translateCanvas(center.x * scale, center.y * scale);
+    g.rotateCanvas(car.angle);
+    this.snakeRenderer.drawCarShadow(
+      center,
+      car.angle,
+      vehicleWidth(car.kind) * this.grid.cell,
+      vehicleHeight(car.kind) * this.grid.cell,
+    );
+    const frameColor = car.health <= 1 ? 0xa93a3a : 0xd94f4f;
+    // Wheels run along the local Y axis (the heading direction).
+    g.fillStyle(0x10141c, 1);
+    g.fillCircle(0, -cell * 0.78, cell * 0.24);
+    g.fillCircle(0, cell * 0.78, cell * 0.24);
+    g.lineStyle(Math.max(1, cell * 0.1), 0xd8dee3, 0.9);
+    g.lineBetween(0, -cell * 0.78, 0, cell * 0.78);
+    g.lineStyle(Math.max(1, cell * 0.09), frameColor, 1);
+    g.lineBetween(-cell * 0.22, -cell * 0.62, cell * 0.22, cell * 0.45);
+    g.lineBetween(cell * 0.22, cell * 0.45, -cell * 0.22, cell * 0.62);
+    g.lineBetween(-cell * 0.22, -cell * 0.62, cell * 0.22, -cell * 0.62);
+    if (occupied || car.driverActorId) {
+      g.fillStyle(0xe7c19a, 1);
+      g.fillCircle(0, -cell * 0.08, cell * 0.19);
+      g.fillStyle(0x2f6f9e, 1);
+      g.fillRoundedRect(-cell * 0.2, cell * 0.1, cell * 0.4, cell * 0.42, 2);
+    }
+    g.fillStyle(0xfff3a8, occupied ? 0.9 : 0.45);
+    g.fillCircle(0, -cell * 0.92, cell * 0.07);
+    g.fillStyle(0xff6b6b, occupied ? 0.8 : 0.4);
+    g.fillCircle(0, cell * 0.92, cell * 0.07);
     g.restore();
   }
 
@@ -17667,7 +17740,10 @@ export default class SnakeScene extends Phaser.Scene {
       const driver = car.driverActorId
         ? this.snakeGame.getActorSystem().getActor(car.driverActorId)
         : undefined;
-      const civilianLabel = driver ? `Steal ${driver.displayName}'s car` : 'Steal occupied car';
+      const vehicleNoun = car.kind === 'bicycle' ? 'bicycle' : 'car';
+      const civilianLabel = driver
+        ? `Steal ${driver.displayName}'s ${vehicleNoun}`
+        : `Steal occupied ${vehicleNoun}`;
       const label =
         car.kind === 'police'
           ? car.roadTraffic
@@ -17675,7 +17751,7 @@ export default class SnakeScene extends Phaser.Scene {
             : 'Enter police cruiser'
           : car.roadTraffic
             ? civilianLabel
-            : 'Drive car';
+            : `Drive ${vehicleNoun}`;
       return { text: `${label} (${interact})` };
     }
     const garage = room.garage;
@@ -23117,6 +23193,204 @@ export default class SnakeScene extends Phaser.Scene {
       // Juice effects failed - continue without them
     }
 
+    this.paused = false;
+    this.isDirty = true;
+  }
+
+  // === SUBWAY ===
+
+  private drawSubwayStation(station: SubwayStation): void {
+    const cell = this.grid.cell;
+    const { entranceX, entranceY } = station;
+    // Grate on the S tile.
+    this.graphics.fillStyle(0x1a1a22, 0.9).fillRect(entranceX * cell, entranceY * cell, cell, cell);
+    this.graphics.lineStyle(2, 0x7ec8ff, 0.8);
+    for (let i = 0; i <= 4; i++) {
+      const x = entranceX * cell + (i / 4) * cell;
+      this.graphics.lineBetween(x, entranceY * cell + 3, x, (entranceY + 1) * cell - 3);
+    }
+    // Yellow edge ring.
+    this.graphics.lineStyle(3, 0xd4a017, 0.9);
+    this.graphics.strokeRect(entranceX * cell + 2, entranceY * cell + 2, cell - 4, cell - 4);
+    // Line-color pylon on the tile north of the entrance.
+    const colors: Record<SubwayStation['line'], number> = {
+      red: 0xff4444,
+      blue: 0x4488ff,
+      green: 0x44cc66,
+      purple: 0xaa66ff,
+    };
+    const px = entranceX * cell + cell / 2;
+    const py = entranceY * cell - cell / 2;
+    if (py >= 0)
+      this.graphics.fillStyle(colors[station.line], 0.9).fillRect(px - 6, py - 6, 12, 12);
+  }
+
+  private tryInteractSubway(): boolean {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) return false;
+    const room = this.snakeGame.getCurrentRoom();
+    const station = room.subway;
+    if (!station) {
+      if (this.subwayStationActive) {
+        this.subwayStationActive = false;
+        this.paused = false;
+        this.hideSubwayPrompt();
+      }
+      return false;
+    }
+    const local = this.getHeadLocalPosition();
+    if (!local) {
+      this.subwayPromptVisible = false;
+      return false;
+    }
+    const dist = Math.abs(local.x - station.entranceX) + Math.abs(local.y - station.entranceY);
+    if (dist <= 1) {
+      if (this.sceneClient) {
+        this.showQuestHintPopup('Transit rides are unavailable on this server.', '#ffcf70');
+        return true;
+      }
+      this.subwayStationActive = true;
+      this.paused = true;
+      if (!this.subwayPromptVisible) {
+        this.subwayPromptVisible = true;
+        this.showSubwayPrompt(station);
+      }
+      this.openSubwayDestinationMenu(station);
+      return true;
+    }
+    if (this.subwayStationActive) {
+      this.subwayStationActive = false;
+      this.subwayPromptVisible = false;
+      this.hideSubwayPrompt();
+      this.paused = false;
+    }
+    return false;
+  }
+
+  private showSubwayPrompt(station: SubwayStation): void {
+    const cell = this.grid.cell;
+    const worldX = (station.entranceX + 0.5) * cell;
+    const worldY = (station.entranceY - 0.5) * cell;
+    this.subwayPromptText = this.add
+      .text(worldX, worldY, '🚇 TAKE SUBWAY', {
+        fontFamily: 'monospace',
+        fontSize: `${cell * 0.4}px`,
+        color: '#7ec8ff',
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(100)
+      .setScrollFactor(0);
+    this.tweens.add({
+      targets: this.subwayPromptText,
+      alpha: 0.5,
+      duration: 400,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  private hideSubwayPrompt(): void {
+    if (this.subwayPromptText) {
+      this.tweens.add({
+        targets: this.subwayPromptText,
+        alpha: 0,
+        duration: 200,
+        onComplete: () => {
+          this.subwayPromptText?.destroy();
+          this.subwayPromptText = null;
+        },
+      });
+    }
+    this.subwayPromptVisible = false;
+  }
+
+  private openSubwayDestinationMenu(station: SubwayStation): void {
+    const destinations = this.snakeGame.getSubwayDestinations(station.stationId);
+    if (destinations.length === 0) {
+      this.showQuestHintPopup('No destinations available.', '#ff6b6b');
+      this.hideSubwayPrompt();
+      return;
+    }
+    const options: NormalizedChoiceOption[] = destinations.map((dest, index) => ({
+      id: `dest-${index}`,
+      title: `${dest.displayName} [${dest.coordinates ?? '???'}]`,
+      description: dest.arrivalFlavor,
+    }));
+    options.push({ id: 'cancel', title: 'Go Back', description: 'Stay at this station.' });
+    this.paused = true;
+    this.skillTree.hideOverlay();
+    this.villageShopPopup.show(station.stationName, options, (selectedId) => {
+      if (selectedId === 'cancel') {
+        this.paused = false;
+        this.hideSubwayPrompt();
+        return;
+      }
+      const destIndex = parseInt(selectedId.replace('dest-', ''), 10);
+      const chosen = destinations[destIndex];
+      if (!chosen) {
+        this.showQuestHintPopup('Invalid destination.', '#ff6b6b');
+        this.paused = false;
+        return;
+      }
+      this.hideSubwayPrompt();
+      this.startSubwayRide(station, chosen);
+    });
+  }
+
+  private startSubwayRide(
+    station: SubwayStation,
+    chosen: {
+      roomId: string;
+      exitX: number;
+      exitY: number;
+      arrivalFlavor: string;
+      displayName: string;
+      weight: number;
+      coordinates?: string;
+    },
+  ): void {
+    const journey = this.snakeGame.createSubwayJourney(
+      this.snakeGame.getCurrentRoom().id,
+      chosen.roomId,
+    );
+    if (!journey) {
+      this.showQuestHintPopup('The train is not ready.', '#ff6b6b');
+      this.paused = false;
+      return;
+    }
+    this.setFlag('subway.journey', journey);
+    this.paused = true;
+    this.showQuestHintPopup(
+      `🚇 The ${station.stationName} departs for ${chosen.displayName}!`,
+      '#7ec8ff',
+    );
+    runSubwayRide(this, {
+      journey,
+      arrivalFlavor: chosen.arrivalFlavor,
+      destinationRoomId: chosen.roomId,
+      destinationExitX: journey.destinationExitX,
+      destinationExitY: journey.destinationExitY,
+      stationRoomId: journey.stationRoomId,
+      destinationCoordinates: chosen.coordinates,
+      onArrival: (arrivalData) => this.handleSubwayArrival(arrivalData),
+    });
+  }
+
+  private handleSubwayArrival(arrivalData: {
+    destinationRoomId: string;
+    destinationExitX: number;
+    destinationExitY: number;
+    arrivalFlavor: string;
+    displayName?: string;
+  }): void {
+    this.snakeGame.moveToRoom(arrivalData.destinationRoomId, {
+      x: arrivalData.destinationExitX,
+      y: arrivalData.destinationExitY,
+    });
+    this.setFlag('fortitude.invulnerabilityTicks', 120);
+    this.setFlag('subway.journey', undefined);
+    this.showQuestHintPopup(arrivalData.arrivalFlavor, '#7ec8ff');
     this.paused = false;
     this.isDirty = true;
   }

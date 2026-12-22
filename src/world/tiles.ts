@@ -21,6 +21,7 @@ const TILE_TAGS = new Map<string, ReadonlySet<TileTag>>([
   ['E', tags('safe')],
   ['T', tags('safe')],
   ['C', tags('safe')],
+  ['S', tags('safe', 'interactable')],
   ['K', tags('safe')],
   ['B', tags('safe')],
   ['P', tags('safe')],
