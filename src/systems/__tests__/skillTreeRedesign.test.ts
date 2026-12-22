@@ -54,7 +54,7 @@ describe('skill tree redesign catalog', () => {
   });
 
   it('uses the complete lightweight character-creation option sets', () => {
-    expect(BACKGROUNDS).toHaveLength(9);
+    expect(BACKGROUNDS).toHaveLength(11);
     expect(BACKGROUNDS.map((option) => option.id)).toContain('garden-snake');
     expect(CLASSES).toHaveLength(8);
     expect(FAITHS).toHaveLength(8);
@@ -81,9 +81,19 @@ describe('skill tree redesign catalog', () => {
   });
 
   it('keeps background SPECIAL packages zero-sum and cards mechanically concise', () => {
+    const packages: Record<string, number[]> = {
+      'garden-snake': [],
+      prisoner: [2, -2],
+      scholar: [2, -1, -1],
+      criminal: [1, 1, -2],
+    };
+    expect(BACKGROUNDS.find((b) => b.id === 'prisoner')?.mods.specialModifiers).toEqual({
+      endurance: 2,
+      luck: -2,
+    });
     for (const background of BACKGROUNDS) {
       const modifiers = Object.values(background.mods.specialModifiers ?? {});
-      expect(modifiers).not.toHaveLength(0);
+      expect(modifiers.sort((a, b) => b - a)).toEqual(packages[background.id] ?? [1, -1]);
       expect(modifiers.reduce((sum, value) => sum + Number(value), 0)).toBe(0);
       expect(getCharacterCreationCardDescription(background)).not.toMatch(/SPECIAL:|DERIVED:/);
     }

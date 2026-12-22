@@ -93,78 +93,70 @@ export const FAITHS: readonly CharacterCreationOption[] = [
 
 export const BACKGROUNDS: readonly CharacterCreationOption[] = [
   {
-    id: 'digital-nomad',
-    name: 'Digital Nomad',
-    description: '+2 INT, +1 CHA, -2 STR, -1 END.',
-    mods: {
-      specialModifiers: { intelligence: 2, charisma: 1, strength: -2, endurance: -1 },
-    },
+    id: 'diplomat',
+    name: 'Diplomat',
+    description: '+1 CHA, -1 STR.',
+    mods: { specialModifiers: { charisma: 1, strength: -1 } },
   },
   {
     id: 'noble',
     name: 'Noble',
-    description: '+2 CHA, +1 LCK, -2 AGI, -1 STR.',
-    mods: {
-      specialModifiers: { charisma: 2, luck: 1, agility: -2, strength: -1 },
-    },
+    description: '+1 LCK, -1 END.',
+    mods: { specialModifiers: { luck: 1, endurance: -1 } },
   },
   {
     id: 'urchin',
     name: 'Urchin',
-    description: '+2 AGI, +1 PER, -2 END, -1 CHA.',
-    mods: {
-      specialModifiers: { agility: 2, perception: 1, endurance: -2, charisma: -1 },
-    },
+    description: '+1 AGI, -1 CHA.',
+    mods: { specialModifiers: { agility: 1, charisma: -1 } },
   },
   {
     id: 'scholar',
     name: 'Scholar',
-    description: '+2 INT, +1 PER, -2 STR, -1 END.',
-    mods: {
-      specialModifiers: { intelligence: 2, perception: 1, strength: -2, endurance: -1 },
-    },
+    description: '+2 INT, -1 STR, -1 END.',
+    mods: { specialModifiers: { intelligence: 2, strength: -1, endurance: -1 } },
   },
   {
     id: 'soldier',
     name: 'Soldier',
-    description: '+2 END, +1 STR, -2 INT, -1 CHA.',
-    mods: {
-      specialModifiers: { endurance: 2, strength: 1, intelligence: -2, charisma: -1 },
-    },
+    description: '+1 STR, -1 INT.',
+    mods: { specialModifiers: { strength: 1, intelligence: -1 } },
   },
   {
     id: 'hermit',
     name: 'Hermit',
-    description: '+2 PER, +1 END, -2 CHA, -1 AGI.',
-    mods: {
-      specialModifiers: { perception: 2, endurance: 1, charisma: -2, agility: -1 },
-    },
+    description: '+1 PER, -1 CHA.',
+    mods: { specialModifiers: { perception: 1, charisma: -1 } },
+  },
+  {
+    id: 'prisoner',
+    name: 'Prisoner',
+    description: '+2 END, -2 LCK.',
+    mods: { specialModifiers: { endurance: 2, luck: -2 } },
   },
   {
     id: 'criminal',
     name: 'Criminal',
-    description: '+2 LCK, +1 AGI, -2 CHA, -1 END.',
-    mods: {
-      specialModifiers: { luck: 2, agility: 1, charisma: -2, endurance: -1 },
-    },
+    description: '+1 AGI, +1 LCK, -2 PER.',
+    mods: { specialModifiers: { agility: 1, luck: 1, perception: -2 } },
+  },
+  {
+    id: 'digital-nomad',
+    name: 'Digital Nomad',
+    description: '+1 INT, -1 STR.',
+    mods: { specialModifiers: { intelligence: 1, strength: -1 } },
   },
   {
     id: 'laborer',
     name: 'Carpenter',
-    description:
-      '+2 STR, +1 END, -2 INT, -1 AGI.\nMason’s Gloves leave temporary walls behind you.',
-    mods: {
-      specialModifiers: { strength: 2, endurance: 1, intelligence: -2, agility: -1 },
-      startingEquipment: 'gloves-mason',
-    },
+    description: '+1 STR, -1 AGI.\nMason’s Gloves leave temporary walls behind you.',
+    mods: { specialModifiers: { strength: 1, agility: -1 }, startingEquipment: 'gloves-mason' },
   },
   {
     id: 'garden-snake',
     name: 'Garden Snake',
-    description: '+2 END, +1 PER, -2 CHA, -1 INT.',
-    mods: {
-      specialModifiers: { endurance: 2, perception: 1, charisma: -2, intelligence: -1 },
-    },
+    description: 'No attribute modifiers. You grew up in a garden.',
+    mods: {},
   },
 ];
 
