@@ -722,6 +722,12 @@ export class WorldService {
         roomId: room.id,
       },
       () => ({
+        townId: room.town?.id,
+        townBuildings: room.town?.buildings.map(({ kind, roomId, door }) => ({
+          kind,
+          roomId,
+          door,
+        })),
         ...serializeRoomSnapshot(room, {
           seed: this.worldSeed,
           durationMs,

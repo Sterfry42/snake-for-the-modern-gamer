@@ -123,8 +123,17 @@ const MOSAIC_COAST_WALL_COLORS = {
 const EMPTY_ENEMIES: readonly EnemyInstance[] = [];
 
 const TOWN_SIGN_STYLES: Partial<
-  Record<TownBuildingKind, { palette: [number, number]; ink: number; icon: readonly string[] }>
+  Record<
+    TownBuildingKind,
+    { palette: [number, number]; ink: number; background?: number; icon: readonly string[] }
+  >
 > = {
+  dlcStore: {
+    palette: [0x552586, 0xffd34e],
+    background: 0x552586,
+    ink: 0xffd34e,
+    icon: ['...X...', '..XXXX.', '.X.X...', '..XXX..', '...X.X.', '.XXXX..', '...X...'],
+  },
   generalStore: {
     palette: [0x607a4b, 0xe1d3a5],
     ink: 0x79502e,
@@ -2189,7 +2198,9 @@ export class SnakeRenderer {
       const x = Math.floor((bounds.left + bounds.width / 2) * cell - signSize / 2);
       const y = Math.floor((bounds.top + bounds.height / 2) * cell - signSize / 2);
       this.wallGraphics.fillStyle(0x3e3026, 1).fillRect(x - 3, y - 3, signSize + 6, signSize + 6);
-      this.wallGraphics.fillStyle(0xe4c996, 1).fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
+      this.wallGraphics
+        .fillStyle(style.background ?? 0xe4c996, 1)
+        .fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
       for (let row = 0; row < style.icon.length; row++) {
         for (let col = 0; col < style.icon[row].length; col++) {
           if (style.icon[row][col] === 'X') {
