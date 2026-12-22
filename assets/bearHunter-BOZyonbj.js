@@ -1,0 +1,1 @@
+import{Q as r}from"./index-CRriWO2u.js";class t extends r{constructor(){super("bear-hunter","Apex","Hunt a bear")}isCompleted(e){return this.progressSinceAccept(e,"bearsHunted")>=1}baselineKeys(){return["bearsHunted"]}onReward(e){e.addScore(40),e.addItem("hide",3)}}const n=new t;export{n as default};
