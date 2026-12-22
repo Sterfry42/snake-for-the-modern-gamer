@@ -3,12 +3,14 @@
  */
 import type { EquipableItem, EquipmentSlot, Item } from './item.js';
 import { getItem } from './itemRegistry.js';
+import type { Acquisition } from './discoveries.js';
 
 interface FarmLot {
   count: number;
   seller?: string;
 }
 export class InventorySystem {
+  constructor(private readonly onAcquire?: (id: string, source: Acquisition) => void) {}
   // Tracked units leave a mixed stack first, in purchase/harvest order. An
   // ordinary inventory removal (eating, dropping, etc.) spends the same units.
   private readonly farmLots = new Map<string, FarmLot[]>();
@@ -50,9 +52,10 @@ export class InventorySystem {
   private readonly items: Map<string, number> = new Map();
   private readonly equipped: Map<EquipmentSlot, string> = new Map();
 
-  addItem(itemId: string, count = 1): void {
+  addItem(itemId: string, count = 1, source: Acquisition = 'find'): void {
     const currentCount = this.items.get(itemId) ?? 0;
     this.items.set(itemId, currentCount + count);
+    if (count > 0 && currentCount === 0) this.onAcquire?.(itemId, source);
   }
 
   removeItem(itemId: string, count = 1): boolean {

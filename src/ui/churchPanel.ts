@@ -224,13 +224,7 @@ export class ChurchPanel {
     const preview = add(add(root, 'blockquote', opening), 'span');
     const lines = add(root, 'div', '', 'sermon-lines');
     choices.forEach((c, i) => {
-      const hint =
-        c.id === 3
-          ? s.vibe >= 35 && s.chain >= 3
-            ? 'Ready'
-            : 'Needs 35 vibe & 3 streak'
-          : themes[c.id];
-      const b = this.button(lines, c.text, hint, () => this.choose('say:' + s.turn + ':' + c.id));
+      const b = this.button(lines, c.text, '', () => this.choose('say:' + s.turn + ':' + c.id));
       b.dataset.key = String(i + 1);
       b.onfocus = b.onpointerenter = () => {
         preview.textContent = (c.id === 3 ? '  —  ' : ' ') + c.text;

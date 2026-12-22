@@ -1,5 +1,6 @@
 import { getCharacterCreationOption } from '../features/characterCreationDefinitions.js';
 import { studioStaff } from '../dlc/staff.js';
+import { recordDiscovery, seenKey, feedKey, type Acquisition } from '../inventory/discoveries.js';
 import { armor, developer, developerOffers, horseLicense, donation } from '../dlc/store.js';
 import { lines as studioLines } from '../dlc/dialogue.js';
 import { townWell } from '../status/townWell.js';
@@ -1855,7 +1856,9 @@ export class SnakeGame implements QuestRuntime {
     this.actors.setTelemetrySink((event) => this.emitActorTelemetry(event));
     this.rumors = new RumorSystem();
     this.factionEvents = new FactionEventSystem();
-    this.inventory = new InventorySystem();
+    this.inventory = new InventorySystem((id, source) => {
+      if (this.runtimeMode === 'authority') recordDiscovery(this, id, source);
+    });
     this.syncPlayerMap();
     this.visitedRooms = new Set([this.snake.currentRoomId]);
     this.cavesRuntime = new CaveRuntime({
@@ -1934,6 +1937,8 @@ export class SnakeGame implements QuestRuntime {
     this.rumors.load(undefined);
     this.factionEvents.load(undefined);
     this.inventory.clear();
+    this.setFlag(seenKey, undefined);
+    this.setFlag(feedKey, undefined);
     this.maneuvers.reset();
     this.specialStats.restore();
     this.levelProgression = createDefaultLevelProgressionState();
@@ -2366,7 +2371,9 @@ export class SnakeGame implements QuestRuntime {
       ...this.capturePlayerContext(),
       snake,
       localPlayerId: playerId,
-      inventory: new InventorySystem(),
+      inventory: new InventorySystem((id, source) => {
+        if (this.runtimeMode === 'authority') recordDiscovery(this, id, source);
+      }),
       questController,
       maneuvers: new ManeuverController(),
       specialStats: new SpecialStatsService(),
@@ -2404,6 +2411,8 @@ export class SnakeGame implements QuestRuntime {
   capturePlayerCheckpoint(playerId: PlayerId): PlayerCheckpoint {
     return this.runForPlayer(playerId, () => {
       const player = this.getPlayer(playerId)!;
+      const flags = { ...this.snake.flags };
+      delete flags[feedKey];
       return {
         id: player.id,
         name: player.name,
@@ -2412,7 +2421,7 @@ export class SnakeGame implements QuestRuntime {
         body: this.snake.bodySegments.map((point) => ({ ...point })),
         directionQueue: this.snake.directionQueue,
         score: this.snake.score,
-        flags: { ...this.snake.flags },
+        flags,
         farmLots: this.inventory.saveFarmLots(),
         inventory: Object.fromEntries(this.inventory.getAllItems()),
         equipment: Object.fromEntries(this.inventory.getAllEquipped()),
@@ -2442,7 +2451,8 @@ export class SnakeGame implements QuestRuntime {
       this.snake.restoreDirectionQueue(saved.directionQueue);
       this.snake.score = saved.score;
       this.inventory.clear();
-      for (const [id, count] of Object.entries(saved.inventory)) this.inventory.addItem(id, count);
+      for (const [id, count] of Object.entries(saved.inventory))
+        this.inventory.addItem(id, count, 'silent');
       this.inventory.restoreFarmLots(saved.farmLots);
       for (const id of Object.values(saved.equipment)) {
         const item = getItem(id);
@@ -11747,7 +11757,10 @@ export class SnakeGame implements QuestRuntime {
         if (scoreBefore < offer.price)
           return closed('insufficient-score', 'Come back with ' + offer.price + ' Score.', offer);
         this.addScore(-offer.price);
-        if (offer.id === horseLicense) this.setFlag(horseLicense, true);
+        if (offer.id === horseLicense) {
+          this.setFlag(horseLicense, true);
+          recordDiscovery(this, horseLicense, 'purchase');
+        }
         return {
           ok: true,
           actorId,
@@ -11812,12 +11825,12 @@ export class SnakeGame implements QuestRuntime {
         return closed('missing-offer', lesson.message, offer);
       }
     } else if (offer.itemId) {
-      this.addItem(offer.itemId, count);
+      this.addItem(offer.itemId, count, 'purchase');
       if (CROPS.some((c) => c.seedItemId === offer.itemId))
         this.inventory.tagFarmUnits(offer.itemId, count, actorId);
     }
     if (offer.cardId) {
-      this.addCardToCollection(offer.cardId, 1);
+      this.addCardToCollection(offer.cardId, 1, 'purchase');
     }
     this.decrementActorShopOfferStock(actorId, offer, count);
     const result = {
@@ -20748,7 +20761,7 @@ export class SnakeGame implements QuestRuntime {
   grantStartingGear(stage: string, item: string) {
     const key = stage + '.startingEquipmentGranted';
     if (this.getFlag(key)) return;
-    this.addItem(item, 1);
+    this.addItem(item, 1, 'silent');
     if (!this.inventory.getAllEquipped().some(([, id]) => id === 'gloves-mason'))
       this.inventory.equip(item);
     this.setFlag(key, true);
@@ -21700,7 +21713,7 @@ export class SnakeGame implements QuestRuntime {
       ),
     });
     for (const order of due)
-      for (const line of orderLines(order)) this.addItem(line.itemId, line.quantity);
+      for (const line of orderLines(order)) this.addItem(line.itemId, line.quantity, 'purchase');
   }
 
   private phoneActorAffection(actor: Actor): number {
@@ -31660,7 +31673,7 @@ export class SnakeGame implements QuestRuntime {
     return current;
   }
 
-  addItem(itemId: string, count = 1): void {
+  addItem(itemId: string, count = 1, source: Acquisition = 'find'): void {
     if (!getItem(itemId)) {
       return;
     }
@@ -31669,15 +31682,15 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('ui.itemReward', { itemId, count: 0 });
       return;
     }
-    this.inventory.addItem(itemId, count);
+    this.inventory.addItem(itemId, count, source);
     this.setFlag('ui.itemReward', { itemId, count });
   }
 
-  grantInventoryItem(itemId: string, count = 1): void {
+  grantInventoryItem(itemId: string, count = 1, source: Acquisition = 'find'): void {
     if (!getItem(itemId)) {
       return;
     }
-    this.inventory.addItem(itemId, count);
+    this.inventory.addItem(itemId, count, source);
     this.setFlag('ui.itemReward', { itemId, count });
   }
 
@@ -33676,7 +33689,7 @@ export class SnakeGame implements QuestRuntime {
     }
   }
 
-  addCardToCollection(cardId: CardId, count = 1): void {
+  addCardToCollection(cardId: CardId, count = 1, source: Acquisition = 'find'): void {
     if (this.isArchipelagoModeActive() && AP_CARD_LOCATION_KEY_BY_CARD_ID[cardId]) {
       this.queueArchipelagoLocalRewardCheck({ kind: 'card', id: cardId });
       this.setFlag('ui.cardReward', { cardId, count: 0 });
@@ -33685,6 +33698,7 @@ export class SnakeGame implements QuestRuntime {
     const collection = this.getFlag<CardCollection>('cards.collection') ?? {};
     const next = { ...collection, [cardId]: Math.max(0, Number(collection[cardId] ?? 0)) + count };
     this.setFlag('cards.collection', next);
+    if (count > 0 && !collection[cardId as CardId]) recordDiscovery(this, 'card:' + cardId, source);
     this.setFlag('ui.cardReward', { cardId, count });
   }
 
@@ -33696,6 +33710,8 @@ export class SnakeGame implements QuestRuntime {
         [cardId]: Math.max(0, Number(collection[cardId as CardId] ?? 0)) + count,
       };
       this.setFlag('cards.collection', next);
+      if (count > 0 && !collection[cardId as CardId])
+        recordDiscovery(this, 'card:' + cardId, 'find');
       this.setFlag('ui.cardReward', { cardId, count });
     }
   }
@@ -33713,7 +33729,7 @@ export class SnakeGame implements QuestRuntime {
       if (count <= 0) {
         continue;
       }
-      this.inventory.addItem(itemId, count);
+      this.inventory.addItem(itemId, count, 'silent');
       delete next[legacyCardId];
       changed = true;
     }
@@ -33740,6 +33756,8 @@ export class SnakeGame implements QuestRuntime {
     const characterFlags: Record<string, unknown> = {};
     for (const key of [
       'cards.collection',
+      horseLicense,
+      seenKey,
       'boss.jasonDefeatCount',
       'boss.freakTurkeyDefeatCount',
       'vehicle.active',
@@ -34262,7 +34280,7 @@ export class SnakeGame implements QuestRuntime {
       }
 
       for (const [key, value] of Object.entries(data.inventory)) {
-        this.inventory.addItem(key, value);
+        this.inventory.addItem(key, value, 'silent');
       }
 
       this.inventory.restoreFarmLots(data.farmLots);

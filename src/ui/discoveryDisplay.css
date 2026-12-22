@@ -1,0 +1,135 @@
+.snake-discovery {
+  --trim: #74f3cb;
+  --wash: #154350;
+  position: fixed;
+  z-index: 10020;
+  box-sizing: border-box;
+  color: #fffaf0;
+  background: radial-gradient(ellipse at top left, var(--wash), transparent 72%), #10182b;
+  border: 1px solid var(--trim);
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 3px #0c1022,
+    0 12px 32px #02071680;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  padding: 15px;
+}
+.snake-discovery.gilt {
+  --trim: #ffd46a;
+  --wash: #51294d;
+}
+aside.snake-discovery {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  right: 3vw;
+  bottom: 12vh;
+  width: min(370px, 94vw);
+  pointer-events: none;
+}
+.snake-discovery small {
+  display: block;
+  font: 700 11px/1.5 monospace;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  color: var(--trim);
+}
+.snake-discovery strong {
+  display: block;
+  font-size: 19px;
+  line-height: 1.15;
+  margin: 4px 0;
+}
+.snake-discovery p {
+  margin: 6px 0 0;
+  color: #e0e4f1;
+  font-size: 13px;
+}
+.snake-discovery .discovery-medallion {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  background: radial-gradient(circle, var(--wash), #0b1124);
+  border-radius: 50%;
+  border: 1px solid var(--trim);
+  display: grid;
+  place-items: center;
+}
+.snake-discovery canvas {
+  display: block;
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+dialog.snake-discovery {
+  margin: auto;
+  width: min(470px, 92vw);
+  max-height: 90dvh;
+  text-align: center;
+  padding: clamp(16px, 4vh, 36px);
+  background: radial-gradient(ellipse at top, #512950, transparent 80%), #111326;
+  outline: 1px solid #ffd46a75;
+  outline-offset: -7px;
+}
+dialog.snake-discovery::backdrop {
+  background: #070a1bc9;
+}
+dialog.snake-discovery .discovery-medallion {
+  width: 120px;
+  height: 120px;
+  margin: 0 auto 24px;
+  box-shadow:
+    0 0 40px #ffbf483d,
+    0 0 0 6px #ffdb7417;
+}
+dialog.snake-discovery canvas {
+  width: 96px;
+  height: 96px;
+}
+dialog.snake-discovery strong {
+  font-size: clamp(27px, 5vw, 38px);
+  color: #fff1cd;
+  margin: 8px 0;
+}
+dialog.snake-discovery p {
+  font-size: 16px;
+  max-width: 33ch;
+  margin: 12px auto 22px;
+}
+dialog.snake-discovery button {
+  font: 700 15px system-ui;
+  background: #ffd46a;
+  color: #281635;
+  border: 0;
+  border-radius: 4px;
+  padding: 12px 38px;
+  cursor: pointer;
+}
+dialog.snake-discovery button:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .snake-discovery {
+    animation: find-enter 0.24s ease-out;
+  }
+  dialog.snake-discovery .discovery-medallion {
+    animation: find-crown 0.65s ease-out;
+  }
+}
+@keyframes find-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes find-crown {
+  from {
+    transform: scale(0.55) rotate(-15deg);
+  }
+  70% {
+    transform: scale(1.08) rotate(5deg);
+  }
+}

@@ -1,3 +1,5 @@
+import { DiscoveryDisplay } from '../ui/discoveryDisplay.js';
+import { feedKey, phone } from '../inventory/discoveries.js';
 import { developer, horseLicense, donation } from '../dlc/store.js';
 import { lines as studioLines } from '../dlc/dialogue.js';
 import { activeConditions, sip, words } from '../status/statusView.js';
@@ -2769,7 +2771,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private setupInputHandlers(): void {
     this.input.keyboard?.on('keydown', (event: KeyboardEvent) => {
-      if (this.settlementPanel || this.churchPanel || this.bankPanel) return;
+      if (this.discoveries.blocking || this.settlementPanel || this.churchPanel || this.bankPanel)
+        return;
       if (this.closeComputerTerminal || this.serverConnectionMenu?.visible) return;
       this.emitRawKeyboardDebug(event, 'down');
       this.inputModeManager.markKeyboardInput();
@@ -5150,7 +5153,7 @@ export default class SnakeScene extends Phaser.Scene {
       showTitle: () => this.showTitleScreen(),
       getLifecycle: () => this.getLifecycleDiagnostics(),
       grantItem: (itemId, count = 1) => {
-        this.snakeGame.grantInventoryItem(itemId, count);
+        this.snakeGame.grantInventoryItem(itemId, count, 'silent');
       },
       useItem: (itemId) => {
         return this.useInventoryItem(itemId);
@@ -7787,6 +7790,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   togglePauseMenu(force?: boolean): void {
+    if (this.discoveries.blocking) return;
     const requestedPause = typeof force === 'boolean' ? force : !this.paused;
     if (requestedPause && this.highlightMode === 'countdown') {
       this.cancelGoProCountdown();
@@ -7996,6 +8000,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.serverConnectionMenu?.destroy();
     this.serverConnectionMenu = null;
     this.sceneReady = false;
+    this.discoveries.reset();
     this.game.events.off(Phaser.Core.Events.BLUR, this.clearManualHold);
     this.game.events.off(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
@@ -8509,7 +8514,7 @@ export default class SnakeScene extends Phaser.Scene {
       };
     }
     if (code === 'gopro' || code === 'snakecam') {
-      this.snakeGame.addItem('weapon-gopro', 1);
+      this.snakeGame.addItem('weapon-gopro', 1, 'silent');
       this.snakeGame.getInventory().equip('weapon-gopro');
       this.applyEquipmentEffects();
       this.skillTree.getOverlay().refresh();
@@ -8521,7 +8526,7 @@ export default class SnakeScene extends Phaser.Scene {
       };
     }
     if (code === 'binoculars' || code === 'eagleeye') {
-      this.snakeGame.addItem('weapon-binoculars', 1);
+      this.snakeGame.addItem('weapon-binoculars', 1, 'silent');
       this.snakeGame.getInventory().equip('weapon-binoculars');
       this.applyEquipmentEffects();
       this.skillTree.getOverlay().refresh();
@@ -8533,7 +8538,7 @@ export default class SnakeScene extends Phaser.Scene {
       };
     }
     if (code === 'bombs' || code === 'boomstick') {
-      this.snakeGame.addItem('weapon-bomb-slingshot', 1);
+      this.snakeGame.addItem('weapon-bomb-slingshot', 1, 'silent');
       this.snakeGame.addItem('bomb', 12);
       this.snakeGame.getInventory().equip('weapon-bomb-slingshot');
       this.applyEquipmentEffects();
@@ -8890,7 +8895,7 @@ export default class SnakeScene extends Phaser.Scene {
       let addedCount = 0;
       for (const item of ITEMS) {
         if (!excludedIds.has(item.id)) {
-          this.snakeGame.addItem(item.id, 1);
+          this.snakeGame.addItem(item.id, 1, 'silent');
           addedCount++;
         }
       }
@@ -9028,6 +9033,16 @@ export default class SnakeScene extends Phaser.Scene {
     return this.pendingFlags[key] as T | undefined;
   }
 
+  private readonly discoveries = new DiscoveryDisplay();
+  private setDiscoveryPause(paused: boolean): void {
+    this.paused = paused;
+    if (this.sceneClient) this.syncRemoteMovementHold();
+    else
+      void this.gameConnection.send({
+        type: paused ? 'pause' : 'resume',
+        playerId: this.snakeGame.getLocalPlayerId(),
+      });
+  }
   private readonly manualHold = new ManualHold();
   // Phaser starts with hasFocus=false even when the tab already accepts keyboard input.
   private readonly clearManualHold = () => this.manualHold.release();
@@ -12566,6 +12581,33 @@ export default class SnakeScene extends Phaser.Scene {
     ) {
       return;
     }
+    if (this.titleVisible) this.discoveries.reset();
+    else
+      this.discoveries.update(
+        this.getFlag<string[]>(feedKey) ?? [],
+        this.time.now,
+        () =>
+          !this.booth &&
+          !this.closeComputerTerminal &&
+          !this.serverConnectionMenu?.visible &&
+          !this.phone?.isOpen() &&
+          !this.settlementPanel &&
+          !this.bankPanel &&
+          !this.churchPanel &&
+          !this.choicePopupVisible &&
+          !this.farmingMenu?.isOpen() &&
+          ['manual-room', 'action', 'driving'].includes(this.getGameMode()),
+        (id) => {
+          this.manualHold.release();
+          this.setDiscoveryPause(true);
+          this.juice.discoveryFanfare(id === phone);
+          return () => {
+            this.setDiscoveryPause(false);
+            this.isDirty = true;
+          };
+        },
+      );
+    if (this.discoveries.blocking) return;
     if (
       this.titleVisible ||
       this.paused ||
@@ -16375,7 +16417,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.isDirty = true;
       return { ok: true, message: `Checked: ${item.name}`, color: '#5dd6a2' };
     }
-    this.snakeGame.addItem(itemId, 1);
+    this.snakeGame.addItem(itemId, 1, 'purchase');
     this.equipItem(itemId);
     this.isDirty = true;
     return { ok: true, message: `${item.name} bought and equipped.`, color: '#5dd6a2' };
@@ -16755,7 +16797,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.addScoreDirect(-price);
     const checkedByArchipelago = this.markArchipelagoInventoryItem(itemId);
     if (!checkedByArchipelago) {
-      this.snakeGame.addItem(itemId, 1);
+      this.snakeGame.addItem(itemId, 1, 'purchase');
     }
     if (stock) {
       this.setCurrentVillageMarketStock({

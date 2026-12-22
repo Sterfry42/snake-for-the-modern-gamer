@@ -38,7 +38,7 @@ export function transferBox(a: Account, inv: InventorySystem, id: string, deposi
     const i = box.indexOf(id);
     if (i < 0) return { ok: false, message: 'Item no longer in box.' };
     box.splice(i, 1);
-    inv.addItem(id);
+    inv.addItem(id, 1, 'silent');
   }
   const message = (deposit ? 'Secured ' : 'Retrieved ') + item.name;
   a.entries.unshift({ day: a.day, label: message, amount: 0 });
