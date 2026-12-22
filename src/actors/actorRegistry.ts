@@ -362,6 +362,7 @@ export class ActorRegistry {
     if (existing.schedule) {
       const mergedSchedule = {
         ...existing.schedule,
+        permanentDuty: incoming.schedule.permanentDuty ?? existing.schedule.permanentDuty,
         homeRoomId: incoming.schedule.homeRoomId ?? existing.schedule.homeRoomId,
         workRoomId: incoming.schedule.workRoomId ?? existing.schedule.workRoomId,
         sleepRoomId: incoming.schedule.sleepRoomId ?? existing.schedule.sleepRoomId,
@@ -642,6 +643,21 @@ export class ActorRegistry {
       }
       const kind = actor.flags.encounterKind;
       let restored = { ...actor, displayName: persistentPartyName(id, actor.displayName) };
+      // Earlier towns used the generic guard role for both sides of each gate.
+      if (
+        actor.role === 'guard' &&
+        actor.id.includes(':resident:guard:gate:') &&
+        actor.schedule &&
+        !actor.schedule.permanentDuty
+      ) {
+        restored.schedule = {
+          ...actor.schedule,
+          permanentDuty: true,
+          fixedPostRoomId: actor.schedule.fixedPostRoomId ?? actor.workRoomId,
+        };
+        restored.scheduleGoal = undefined;
+        if (actor.goal?.reason?.includes('schedule')) restored.goal = undefined;
+      }
       if (actor.flags.source === 'enemy' && (kind === 'rival-snake' || kind === 'roaming-snake')) {
         const canonical = createActorFromEnemy({
           actorId: id,
@@ -942,6 +958,7 @@ function actorActivityEquals(
 function actorScheduleEquals(left: ActorSchedule, right: ActorSchedule): boolean {
   return (
     left.policyId === right.policyId &&
+    left.permanentDuty === right.permanentDuty &&
     left.homeRoomId === right.homeRoomId &&
     left.workRoomId === right.workRoomId &&
     left.sleepRoomId === right.sleepRoomId &&

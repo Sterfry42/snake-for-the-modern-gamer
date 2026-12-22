@@ -86,7 +86,32 @@ export function specialty(actor: Actor) {
   if (role === 'cardDealer') return 'tavern';
   return catalog.find((k) => plans[k][2] === role && isTownShopRole(role));
 }
+export function relocationChance(
+  actor: Actor,
+  disposition: number,
+  stage: string | undefined,
+  charisma: number,
+  tax: number,
+) {
+  if (disposition <= -30 || ['hostile', 'vengeful', 'murderous', 'dead'].includes(stage ?? ''))
+    return 0;
+  if (disposition < -5 || stage === 'estranged' || stage === 'heartbroken') return 5;
+  const partner = ['dating', 'lover', 'married'].includes(stage ?? '');
+  const established = actor.workRoomId && specialty(actor);
+  const base = partner
+    ? 95
+    : disposition >= 50
+      ? 85
+      : disposition >= 25 || stage === 'friendly'
+        ? 60
+        : (stage && stage !== 'stranger') || disposition >= 10
+          ? 30
+          : 15;
+  const incentive = actor.role === 'beggar' ? 40 : established ? -15 : specialty(actor) ? 10 : 0;
+  return Math.max(5, Math.min(95, base + incentive + (charisma - 5) * 3 + (10 - tax)));
+}
 export function invitation(t: Settlement, a: Actor) {
+  if (a.schedule?.permanentDuty || a.role === 'gateGuard') return [];
   const job = specialty(a);
   if (!job && (isTownShopRole(a.role) || a.shopProfileId)) return [];
   const places = t.lots.filter((l) =>

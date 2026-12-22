@@ -14,7 +14,8 @@ export class ManualHold {
   }
   poll(now: number) {
     if (!this.key || now < this.next) return;
-    this.next = now + interval;
+    // Keep the cadence across late frames, but never accumulate catch-up steps.
+    this.next += interval * (1 + Math.floor((now - this.next) / interval));
     return this.direction;
   }
 }

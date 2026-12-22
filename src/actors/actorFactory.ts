@@ -454,7 +454,7 @@ export function scheduleForTownResidentRole(
       fixedPostPosition: args.postPosition ? { ...args.postPosition } : undefined,
       workPosition: args.postPosition ? { ...args.postPosition } : undefined,
       patrolRoomIds: args.workRoomId ? [args.workRoomId] : undefined,
-      permanentDuty: role === 'gateGuard',
+      permanentDuty: role === 'gateGuard' || args.residentId.includes(':resident:guard:gate:'),
     };
   }
   const schedule: ActorSchedule = {

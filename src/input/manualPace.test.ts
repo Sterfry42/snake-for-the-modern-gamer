@@ -14,6 +14,16 @@ describe('manual steps', () => {
     hold.release('KeyW');
     expect(hold.poll(4000)).toBeUndefined();
   });
+  it('keeps an eight-step cadence across frame jitter without catch-up bursts', () => {
+    const hold = new ManualHold();
+    const left = { x: -1, y: 0 };
+    hold.press('KeyA', left, 0);
+    expect(hold.poll(267)).toEqual(left);
+    expect(hold.poll(375)).toEqual(left);
+    expect(hold.poll(380)).toBeUndefined();
+    hold.release();
+    expect(hold.poll(500)).toBeUndefined();
+  });
   it('limits malicious repeat storms while allowing quick taps', () => {
     const b = new StepBudget();
     expect(Array.from({ length: 500 }, () => b.take(1)).filter(Boolean)).toHaveLength(3);

@@ -2,8 +2,8 @@ import { it, expect } from 'vitest';
 import { defaultGameConfig } from '../config/gameConfig.js';
 import { SnakeGame } from '../game/snakeGame.js';
 import { QuestRegistry } from '../quests/questRegistry.js';
-import { createBaseActor } from '../actors/actorFactory.js';
-import { createActorPresence } from '../actors/actorPresence.js';
+import { createBaseActor, createActorFromTownResident } from '../actors/actorFactory.js';
+import { createActorPresence, selectScheduleGoal } from '../actors/actorPresence.js';
 import { type Order, readOrder, training, invitation, blocked, building } from './settlement.js';
 import { returnPositionForBuildingDoor, townBuildingLayerId } from './town.js';
 import { AuthoritativeGameSession } from '../session/AuthoritativeGameSession.js';
@@ -51,6 +51,24 @@ it('validates orders, distance, town ownership and replica visibility', async ()
     expect(game.settle(JSON.stringify(found)).ok).toBe(false);
   });
 }, 20000);
+it('keeps the generic guard assigned to the outside gate on duty all night', () => {
+  const guard = createActorFromTownResident({
+    name: 'Juno',
+    townId: 'town',
+    role: 'guard',
+    residentId: 'town:resident:guard:gate:entrance:outside',
+    homeRoomId: '12,2,0',
+    workRoomId: '13,2,0',
+    currentRoomId: '13,2,0',
+    postPosition: { x: 6, y: 8 },
+  });
+  for (const dayPhase of ['dawn', 'day', 'dusk', 'night'] as const)
+    expect(selectScheduleGoal(guard, { roomNumber: 1, dayPhase })).toMatchObject({
+      kind: 'defendArea',
+      roomId: '13,2,0',
+      targetPosition: { x: 6, y: 8 },
+    });
+});
 it.each([
   ['wizardShop', 'wizard'],
   ['gardenCenter', 'gardener'],
@@ -122,6 +140,16 @@ it.each([
       currentRoomId: roomId,
     });
     atBench(g);
+    // A trusted expert still has a frontier assignment when the offer arrives.
+    actor.mood = { ...actor.mood, trust: 95, affection: 90, anger: 0 };
+    actor.flags.frontierParty = 'outpost';
+    actor.goal = {
+      kind: 'travelToRoom',
+      priority: 35,
+      roomId: '14,-3,0',
+      reason: 'frontier-party-travel',
+    };
+    actor.goalStack = [actor.goal];
     g.getActorSystem().registry.upsert(actor);
     g.getActorSystem().setPresence(
       actor.id,
@@ -133,12 +161,59 @@ it.each([
     const old = l.tenant!.id;
     expect(send(invite).ok).toBe(false);
     expect(send({ ...invite, replace: 'stale' }).ok).toBe(false);
+    const reluctant = {
+      ...actor,
+      id: 'reluctant',
+      mood: { ...actor.mood, anger: 100, trust: 0, affection: 0 },
+    };
+    g.getActorSystem().registry.upsert(reluctant);
+    g.getActorSystem().setPresence(
+      reluctant.id,
+      createActorPresence({ roomId, position: { x: 16, y: 11 } }),
+      'visit',
+    );
+    const refused = { ...invite, actor: reluctant.id, replace: old };
+    expect(send(refused)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('Ask again'),
+    });
+    expect(send(refused)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('already declined'),
+    });
+    expect(l.tenant?.id).toBe(old);
     expect(send({ ...invite, replace: old })).toMatchObject({ ok: true });
+    const assigned = g.getActorSystem().getActor(actor.id)!;
+    expect(assigned.flags.frontierParty).toBeUndefined();
+    expect(assigned.goalStack).toEqual([]);
+    expect(assigned.goal?.roomId).not.toBe('14,-3,0');
+    expect(selectScheduleGoal(assigned, { roomNumber: 1, dayPhase: 'day' })).toMatchObject({
+      kind: 'work',
+      roomId: layer,
+    });
+    expect(selectScheduleGoal(assigned, { roomNumber: 1, dayPhase: 'night' })).toMatchObject({
+      kind: 'sleep',
+      roomId: layer,
+    });
     expect(g.getActorSystem().getActor(old)?.role).toBe('resident');
     expect(g.getActorSystem().getActor(actor.id)?.presence?.roomId).toBe(layer);
     expect(training(l.tenant!, t.day)).toBe(4);
     const next = make();
-    expect(next.loadFromSaveData(g.getSaveData())).toBe(true);
+    const checkpoint = g.getSaveData();
+    expect(next.loadFromSaveData(checkpoint)).toBe(true);
+    expect(next.getActorSystem().getActor(actor.id)?.schedule?.workRoomId).toBe(layer);
+    const legacy = make();
+    const legacySave: typeof checkpoint = JSON.parse(JSON.stringify(checkpoint));
+    const saved = (legacySave.flags!['actors.save'] as { actors: Record<string, typeof actor> })
+      .actors[actor.id]!;
+    saved.schedule = undefined;
+    saved.flags.frontierParty = 'outpost';
+    saved.goal = actor.goal;
+    expect(legacy.loadFromSaveData(legacySave)).toBe(true);
+    const migrated = legacy.getActorSystem().getActor(actor.id)!;
+    expect(migrated.schedule?.workRoomId).toBe(layer);
+    expect(migrated.flags.frontierParty).toBeUndefined();
+    expect(migrated.presence?.roomId).toBe(layer);
     expect(next.getSettlements()[0]?.lots[1]?.tenant?.id).toBe('expert');
     expect(next.getRoom(roomId).town?.name).toBe(found.name);
     next.placeSnakeBodyAtLocal(roomId, returnPositionForBuildingDoor(l.building), { x: 0, y: -1 });

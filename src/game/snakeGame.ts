@@ -58,6 +58,7 @@ import {
   blocked,
   building,
   invitation,
+  relocationChance,
   news,
   paint,
   plans,
@@ -67,7 +68,7 @@ import {
   type Lot,
   type Settlement,
 } from '../world/settlement.js';
-import { createBaseActor } from '../actors/actorFactory.js';
+import { createBaseActor, scheduleForTownResidentRole } from '../actors/actorFactory.js';
 import {
   copy,
   questId,
@@ -7842,15 +7843,16 @@ export class SnakeGame implements QuestRuntime {
         const maxHealth = Number(this.getFlag<number>('player.maxHealth') ?? 3);
         this.setFlag('player.health', maxHealth);
         this.addScore(5);
-        this.setFlag('ui.townReveal', {
-          roomId: newRoomId,
-          name: newRoom.town.name,
-          mood: newRoom.town.mood,
-          law: newRoom.town.laws[0]?.description,
-          wantedLevel: newRoom.town.wantedLevel,
-          x: newRoom.town.center.x,
-          y: newRoom.town.center.y,
-        });
+        if (this.world.getRoom(previousRoomId).town?.id !== newRoom.town.id)
+          this.setFlag('ui.townReveal', {
+            roomId: newRoomId,
+            name: newRoom.town.name,
+            mood: newRoom.town.mood,
+            law: newRoom.town.laws[0]?.description,
+            wantedLevel: newRoom.town.wantedLevel,
+            x: newRoom.town.center.x,
+            y: newRoom.town.center.y,
+          });
       }
       this.queueLibertyLandmarkReveal(newRoomId, newRoom);
       this.handleGoblinCampEntered(newRoomId, newRoom);
@@ -8599,6 +8601,7 @@ export class SnakeGame implements QuestRuntime {
   private lawOfficerAvailable(actor: Actor): boolean {
     return (
       isTownGuardRole(actor.role) &&
+      !actor.schedule?.permanentDuty &&
       actor.health?.state !== 'dead' &&
       actor.health?.state !== 'downed' &&
       actor.hostility !== 'dead' &&
@@ -11840,6 +11843,15 @@ export class SnakeGame implements QuestRuntime {
     if (typeof actor.flags.shopClosedReason === 'string') {
       return actor.flags.shopClosedReason;
     }
+    // A town garage uses the ordinary shop schedule even though its mechanic
+    // shares the shopkeeper role with informal roadside and village sellers.
+    if (
+      actor.townId?.startsWith('garage:') &&
+      this.getCurrentRoom().town &&
+      actor.flags.offHoursShop !== true &&
+      !this.isTownBusinessOpenNow()
+    )
+      return 'Closed until day.';
     if (isActorSleeping(actor) && !allowsOffHoursShop(actor)) {
       return undefined;
     }
@@ -18517,6 +18529,7 @@ export class SnakeGame implements QuestRuntime {
     dayPhase: AtmosphereState['dayPhase'],
   ): string {
     return [
+      this.getAtmosphereState().worldDay,
       actor.scheduleGoal?.reason ?? actor.goal?.reason ?? 'unknown-schedule',
       actor.goal?.kind ?? 'unknown-goal',
       target.reason,
@@ -30727,6 +30740,13 @@ export class SnakeGame implements QuestRuntime {
       p = room.ruinedTown?.bench;
     return !!p && manhattanDistance(this.worldToLocal(room.id, this.snake.head), p) <= 1;
   }
+  private detachSettlerBodies(id: string) {
+    for (const body of this.npcBodies.values()) {
+      if (body.actorId !== id && body.relationshipId !== id) continue;
+      this.actorMaterializationDirtyRooms.add(body.roomId);
+      this.removeNpcBody(body.relationshipId);
+    }
+  }
   private postSettler(t: Settlement, l: Lot) {
     const a = l.tenant;
     if (!a) return;
@@ -30750,26 +30770,48 @@ export class SnakeGame implements QuestRuntime {
         health: { current: 3, max: 3, state: 'healthy' },
         hostility: 'neutral',
       });
-    this.removeNpcBody(a.id);
+    this.detachSettlerBodies(a.id);
     const position = this.resolveActorMaterializationPosition(interior, {
       x: Math.floor(this.config.grid.cols / 2),
       y: Math.floor(this.config.grid.rows / 2),
     });
-    this.actors.registry.upsert({
+    const flags = { ...actor.flags };
+    for (const key of Object.keys(flags)) {
+      if (/^(frontier|actorTravel|actorBusinessRecovery)/.test(key)) delete flags[key];
+    }
+    delete flags.relocationRetryDay;
+    delete flags.shopClosedReason;
+    delete flags.sleepInterrupted;
+    const assigned: Actor = {
       ...actor,
       role,
+      kind: role === 'guard' ? 'guard' : 'civilian',
+      brainId: isTownShopRole(role) ? 'shopkeeper' : role === 'guard' ? 'guard' : 'resident',
       shopProfileId: defaultShopProfileIdForRole(role),
       townId: t.id,
       homeRoomId: instance.id,
       workRoomId: instance.id,
       currentRoomId: instance.id,
-      schedule: undefined,
+      schedule: scheduleForTownResidentRole(role, {
+        role,
+        residentId: a.id,
+        name: a.name,
+        townId: t.id,
+        currentRoomId: instance.id,
+        homeRoomId: instance.id,
+        workRoomId: instance.id,
+        postPosition: position,
+      }),
       scheduleGoal: undefined,
       goal: undefined,
       goalStack: [],
       activity: undefined,
-      flags: { ...actor.flags, settled: t.id },
-    });
+      flags: { ...flags, source: 'townResident', settled: t.id, offHoursShop: false },
+    };
+    // Upsert merges the old travel goal and occupation back into an existing actor.
+    if (previous) this.actors.registry.update(a.id, () => assigned);
+    else this.actors.registry.upsert(assigned);
+    this.actors.markSchedulesDirty([a.id]);
     this.actors.setPresence(
       a.id,
       createActorPresence({ roomId: instance.id, position, stationary: true, wanderRadius: 0 }),
@@ -30788,10 +30830,14 @@ export class SnakeGame implements QuestRuntime {
         outside,
         returnPositionForBuildingDoor(l.building),
       );
-      this.removeNpcBody(former.id);
+      this.detachSettlerBodies(former.id);
       this.actors.registry.update(former.id, (a) => ({
         ...a,
         role: 'resident',
+        brainId: 'resident',
+        kind: 'civilian',
+        activity: undefined,
+        goalStack: [],
         shopProfileId: undefined,
         workRoomId: undefined,
         homeRoomId: outside.id,
@@ -30862,6 +30908,34 @@ export class SnakeGame implements QuestRuntime {
         return fail('They cannot relocate right now.');
       const l = invitation(t, actor).find((p) => p.building.id === o.lot);
       if (!l || l.tenant?.id !== o.replace) return fail('That position has changed. Ask again.');
+      const declinedUntil = Number(actor.flags.relocationRetryDay ?? 0);
+      if (day < declinedUntil)
+        return fail(`${actor.displayName} already declined. Ask again on day ${declinedUntil}.`);
+      const relationship = this.relationshipController.getState(
+        typeof actor.flags.relationshipId === 'string' ? actor.flags.relationshipId : actor.id,
+      );
+      const chance = relocationChance(
+        actor,
+        personalDisposition(actor, this.localPlayerId),
+        relationship?.stage,
+        this.specialStats.getCommittedState().stats.charisma,
+        t.tax,
+      );
+      // One answer per NPC, even if another lot is offered or the checkpoint is reloaded.
+      const roll = createRng(`${this.worldSeed}:move:${actor.id}:${day}`)() * 100;
+      if (roll >= chance) {
+        this.actors.registry.update(actor.id, (current) => ({
+          ...current,
+          flags: { ...current.flags, relocationRetryDay: day + 3 },
+        }));
+        const reply =
+          chance <= 5
+            ? 'I would rather live in a wall.'
+            : specialty(actor) && actor.workRoomId
+              ? 'I already have a business to run.'
+              : 'Moving is a big deal. Let me get to know you first.';
+        return fail(`${actor.displayName}: “${reply}” Ask again on day ${day + 3}.`);
+      }
       this.vacateLot(t, l);
       l.tenant = {
         id: actor.id,
@@ -34247,6 +34321,21 @@ export class SnakeGame implements QuestRuntime {
           events: [],
         },
       });
+      // Repair tenants saved before relocation replaced their old jobs and routes.
+      for (const town of this.world.settlements) {
+        for (const lot of town.lots) {
+          if (!lot.tenant) continue;
+          const actor = this.actors.getActor(lot.tenant.id);
+          if (actor?.health?.state === 'dead' || actor?.hostility === 'dead') continue;
+          if (
+            !actor?.schedule ||
+            actor.workRoomId !== townBuildingLayerId(lot.building) ||
+            actor.flags.frontierParty ||
+            actor.role !== plans[lot.plan][2]
+          )
+            this.postSettler(town, lot);
+        }
+      }
       // Older saves derived pet Actor IDs from the destination room. Preserve
       // the saved identity, or adopt the matching pet from the last room, and
       // discard only redundant pet records belonging to that same companion.
@@ -37669,6 +37758,7 @@ export class SnakeGame implements QuestRuntime {
       actor.health?.state === 'downed' ||
       actor.flags.dead ||
       actor.flags.eaten ||
+      actor.flags.settled ||
       actor.presence?.roomId !== roomId
     )
       return;

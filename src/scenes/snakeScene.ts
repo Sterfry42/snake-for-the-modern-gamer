@@ -1904,6 +1904,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.performanceHudVisible =
       new URLSearchParams(window.location.search).get('lifecycle') === '1';
     recordSnakeSceneCreate(this.game);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.on(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.on(Phaser.Scenes.Events.RENDER, this.countRenderCall);
     this.graphics = this.add.graphics();
@@ -7994,6 +7996,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.serverConnectionMenu?.destroy();
     this.serverConnectionMenu = null;
     this.sceneReady = false;
+    this.game.events.off(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.off(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.off(Phaser.Scenes.Events.RENDER, this.countRenderCall);
     // Auto-escape from fishing/baseball
@@ -9025,6 +9029,8 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private readonly manualHold = new ManualHold();
+  // Phaser starts with hasFocus=false even when the tab already accepts keyboard input.
+  private readonly clearManualHold = () => this.manualHold.release();
   private readonly stepBudget = new StepBudget();
   private pendingSteps = 0;
   private takeManualTurn(direction: Vector2Like): void {
@@ -12566,7 +12572,11 @@ export default class SnakeScene extends Phaser.Scene {
       this.choicePopupVisible ||
       this.booth ||
       this.phone?.isOpen() ||
-      !this.game.hasFocus
+      this.settlementPanel ||
+      this.churchPanel ||
+      this.bankPanel ||
+      this.closeComputerTerminal ||
+      this.serverConnectionMenu?.visible
     )
       this.manualHold.release();
     else {
@@ -25338,7 +25348,8 @@ export default class SnakeScene extends Phaser.Scene {
     if (
       profile.actorId &&
       this.snakeGame.getSettlements().length &&
-      !this.snakeGame.getActorSystem().getActor(profile.actorId)?.flags.settled
+      !this.snakeGame.getActorSystem().getActor(profile.actorId)?.flags.settled &&
+      !this.snakeGame.getActorSystem().getActor(profile.actorId)?.schedule?.permanentDuty
     )
       options.push({
         id: 'town-invite',
