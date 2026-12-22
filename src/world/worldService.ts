@@ -69,6 +69,10 @@ import {
   serializeRoomSnapshot,
 } from '../debug/debugSerializers.js';
 import { RollercoasterStructureResolver } from './generation/rollercoasterResolver.js';
+import { SubwayStructureResolver } from './generation/subwayResolver.js';
+import type { SubwayDestination, SubwayJourney, SubwayLine } from './subwayTypes.js';
+import type { TownRoadSegment } from './townRoads.js';
+import { roadPathLength, sampleRoad, townRoadCells } from './townRoads.js';
 
 export interface PickupChanceProvider {
   getTreasureChance?: () => number;
@@ -194,7 +198,7 @@ export class WorldService {
   private readonly bulletTrainResolver: BulletTrainStructureResolver;
   // private _bulletTrainPlacementsComputed = false;
   private readonly rollercoasterResolver: RollercoasterStructureResolver;
-  // private _rollercoasterPlacementsComputed = false;
+  private readonly subwayResolver: SubwayStructureResolver;
 
   constructor(
     private readonly grid: GridConfig,
@@ -213,6 +217,7 @@ export class WorldService {
       this.worldGenerationIdentity,
       grid,
     );
+    this.subwayResolver = new SubwayStructureResolver(this.worldGenerationIdentity, grid);
   }
 
   /** Unobserved traffic uses the route clock. A materialized car has one authoritative pose. */
@@ -645,6 +650,11 @@ export class WorldService {
       // Stamp rollercoaster station if this room has a pre-assigned placement
       this.stampRollercoasterStation(room);
 
+      // Subways run along the roadway: only rooms with a regional road
+      // can host an entrance or be reached by one.
+      if (room.townRoads?.length) this.subwayResolver.registerRoadRoom(room.id);
+      this.stampSubwayStation(room);
+
       this.addReciprocalPortalsForRoom(room);
       const savedShrine = this.visitedArcaneShrines.get(room.id);
       const shrine = savedShrine ? { ...savedShrine } : placeArcaneShrine(room, this.worldSeed);
@@ -794,6 +804,7 @@ export class WorldService {
     this.incomingPortalsByDestRoomId.clear();
     this.bulletTrainResolver.clear();
     this.rollercoasterResolver.clear();
+    this.subwayResolver.clear();
   }
 
   setCaveSave(save: CaveInstanceSaveData): void {
@@ -1878,6 +1889,132 @@ export class WorldService {
       room.rollercoasterStation.theme,
       this.rng,
     );
+  }
+
+  // === SUBWAY ===
+
+  private subwayLineFor(id: string): SubwayLine {
+    const lines: SubwayLine[] = ['red', 'blue', 'green', 'purple'];
+    let hash = 0;
+    for (let i = 0; i < id.length; i += 1) hash = ((hash << 5) - hash + id.charCodeAt(i)) | 0;
+    return lines[Math.abs(hash) % lines.length]!;
+  }
+
+  /** Entrance sits on a road cell, offset 1.5 from the centerline. */
+  private subwayEntranceOnRoad(
+    room: RoomSnapshot,
+    road: TownRoadSegment,
+  ): { x: number; y: number } | null {
+    const cells = townRoadCells(road, this.grid);
+    const length = roadPathLength(road.points);
+    if (!length) return null;
+    const sample = sampleRoad(road.points, length / 2);
+    if (!sample) return null;
+    const perp = { x: -sample.dy, y: sample.dx };
+    const target = { x: sample.x + perp.x * 1.5, y: sample.y + perp.y * 1.5 };
+    const entry = { x: Math.floor(target.x), y: Math.floor(target.y) };
+    const ok = (p: Vector2Like) =>
+      p.x >= 0 &&
+      p.y >= 0 &&
+      p.y < room.layout.length &&
+      p.x < (room.layout[p.y]?.length ?? 0) &&
+      cells.has(`${p.x},${p.y}`) &&
+      room.layout[p.y]![p.x] === '.';
+    if (ok(entry)) return entry;
+    // Walk a small square ring around the point, keeping road cells only.
+    for (let r = 1; r <= 2; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const c = { x: entry.x + dx, y: entry.y + dy };
+          if (ok(c)) return c;
+        }
+      }
+    }
+    return null;
+  }
+
+  private stampSubwayStation(room: RoomSnapshot): void {
+    const placement = this.subwayResolver.getStationPlacement(room.id);
+    if (!placement) return;
+    for (const road of roomRoads(room)) {
+      const entry = this.subwayEntranceOnRoad(room, road);
+      if (!entry) continue;
+      const row = room.layout[entry.y]!.split('');
+      row[entry.x] = 'S';
+      room.layout[entry.y] = row.join('');
+      const line = this.subwayLineFor(room.id);
+      room.subway = {
+        entranceX: entry.x,
+        entranceY: entry.y,
+        stationId: placement.id,
+        destinations: [],
+        used: false,
+        line,
+        stationName: `${line[0]!.toUpperCase()}${line.slice(1)} Line`,
+        decorations: [
+          { type: 'sign', x: entry.x, y: entry.y, text: 'SUBWAY', line },
+          { type: 'grate', x: entry.x, y: entry.y },
+        ],
+        roadId: road.id,
+      };
+      return;
+    }
+  }
+
+  getSubwayDestinations(stationRoomId: string): SubwayDestination[] {
+    this.subwayResolver.computePlacements();
+    const room = this.rooms.get(stationRoomId);
+    if (!room?.subway) return [];
+    const flavours = [
+      'You rumble to a halt underground, city lights above.',
+      'A train sighs in the tunnel, then surges ahead.',
+      'A train rumbles into a station, lights flashing.',
+    ];
+    const names = ['Central Station', 'Terminal', 'Union Junction', 'North Station', 'Town Hub'];
+    return this.subwayResolver.getDestinations(stationRoomId).map((dest, idx) => {
+      const parts = dest.roomId.split(',').map(Number);
+      return {
+        roomId: dest.roomId,
+        exitX: dest.exitX,
+        exitY: dest.exitY,
+        arrivalFlavor: flavours[idx % flavours.length],
+        displayName: names[idx % names.length],
+        weight: dest.weight,
+        coordinates: `(${parts[0]}, ${parts[1]}, ${parts[2]})`,
+      };
+    });
+  }
+
+  markSubwayUsed(stationRoomId: string): void {
+    const room = this.rooms.get(stationRoomId);
+    if (room?.subway) room.subway.used = true;
+  }
+
+  createSubwayJourney(stationRoomId: string, destinationRoomId: string): SubwayJourney | null {
+    const room = this.rooms.get(stationRoomId);
+    if (!room?.subway) return null;
+    const destination = this.getSubwayDestinations(stationRoomId).find(
+      (d) => d.roomId === destinationRoomId,
+    );
+    if (!destination) return null;
+    const dr = this.rooms.get(destinationRoomId);
+    const safe = dr
+      ? resolveSafeTransitExit(dr.layout, { x: destination.exitX, y: destination.exitY })
+      : undefined;
+    return {
+      phase: 'departing',
+      stationRoomId,
+      stationEntranceX: room.subway.entranceX,
+      stationEntranceY: room.subway.entranceY,
+      destinationRoomId,
+      destinationExitX: safe?.x ?? destination.exitX,
+      destinationExitY: safe?.y ?? destination.exitY,
+      transitRooms: generateTransitRooms(stationRoomId, destinationRoomId, this.rng),
+      transitProgress: 0,
+      startedAtMs: Date.now(),
+      durationMs: 3000,
+    };
   }
 
   private findRandomEmptySpot(room: RoomSnapshot): Vector2Like | null {

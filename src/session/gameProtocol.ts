@@ -309,6 +309,7 @@ export function isClientCommand(value: unknown): value is ClientCommand {
       return (
         value.action === 'buyGarageCar' ||
         value.action === 'buyGarageHelicopter' ||
+        value.action === 'buyGarageBicycle' ||
         value.action === 'exit' ||
         (value.action === 'enter' && validIdentifier(value.carId)) ||
         (value.action === 'input' &&

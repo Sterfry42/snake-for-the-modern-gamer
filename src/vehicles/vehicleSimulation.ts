@@ -3,12 +3,7 @@ import type { SnakeGame } from '../game/snakeGame.js';
 import { isBlockingTownTile } from '../world/town.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { isChasmTile } from '../world/chasms.js';
-import {
-  CAR_COLLISION_DAMAGE_HEARTS,
-  CAR_HEIGHT_TILES,
-  CAR_WIDTH_TILES,
-  type DrivingCarState,
-} from './car.js';
+import { CAR_COLLISION_DAMAGE_HEARTS, vehicleCenter, type DrivingCarState } from './car.js';
 import {
   advanceCarPhysics,
   CAR_WALL_DAMAGE_COOLDOWN_MS,
@@ -70,7 +65,7 @@ export class VehicleSimulation {
         this.game.getVehicleContactImpactSpeed({ ...attempted, roomId }, cells),
       ),
     );
-    if (!shouldDamageCarWallImpact(speed, now, runtime.lastWallImpact)) return;
+    if (!shouldDamageCarWallImpact(speed, now, runtime.lastWallImpact, attempted.kind)) return;
     car.health -= CAR_COLLISION_DAMAGE_HEARTS;
     runtime.lastWallImpact = now;
     const damaged = new Set<string>();
@@ -168,7 +163,7 @@ export class VehicleSimulation {
     }
   }
 
-  static center(car: Pick<DrivingCarState, 'x' | 'y'>): Vector2Like {
-    return { x: car.x + CAR_WIDTH_TILES / 2, y: car.y + CAR_HEIGHT_TILES / 2 };
+  static center(car: Pick<DrivingCarState, 'x' | 'y' | 'kind'>): Vector2Like {
+    return vehicleCenter(car);
   }
 }

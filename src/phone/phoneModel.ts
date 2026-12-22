@@ -58,6 +58,7 @@ export interface PhoneVehicle {
   health: number;
   busy: boolean;
   wrecked: boolean;
+  kind?: import('../vehicles/car.js').VehicleKind;
 }
 export const AUTOCARE_DELIVERY_PRICE = 150;
 export const AUTOCARE_REPAIR_PER_HEART = 50;

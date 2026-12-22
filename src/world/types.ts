@@ -16,6 +16,7 @@ import type { LayerEntrance, LayerInstance } from '../layers/layerTypes.js';
 import type { DigSiteVariantId } from '../archaeology/molemanArchaeology.js';
 import type { BulletTrainStation } from './bulletTrainTypes.js';
 import type { RollercoasterStation } from './rollercoasterTypes.js';
+import type { SubwayStation } from './subwayTypes.js';
 import type { GarageStructure, ParkedCar } from '../vehicles/car.js';
 
 /** A single vegetation instance placed on the room grid. */
@@ -291,6 +292,7 @@ export interface RoomSnapshot {
   cars?: ParkedCar[];
   bulletTrainStation?: BulletTrainStation;
   rollercoasterStation?: RollercoasterStation;
+  subway?: SubwayStation;
   temperatureReliefs?: Array<{ x: number; y: number; kind: 'warm' | 'cool' | 'onsen' }>;
   mosaicCoast?: MosaicCoastMetadata;
   minecraftBlocks?: Record<string, string>;

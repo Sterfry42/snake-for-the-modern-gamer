@@ -78,9 +78,20 @@ export function createRoadDriver(car: ParkedCar, road: TownRoadSegment, roomNumb
   });
   return {
     ...actor,
-    epithet: hash % 3 === 0 ? 'Courier' : hash % 3 === 1 ? 'Commuter' : 'Road Merchant',
+    epithet:
+      car.kind === 'bicycle'
+        ? 'Cyclist'
+        : hash % 3 === 0
+          ? 'Courier'
+          : hash % 3 === 1
+            ? 'Commuter'
+            : 'Road Merchant',
     goal: { kind: 'idle', priority: 1, reason: 'vehicle-controlled-travel' },
-    activity: { kind: 'idle', source: 'system', label: 'Driving between towns' },
+    activity: {
+      kind: 'idle',
+      source: 'system',
+      label: car.kind === 'bicycle' ? 'Riding between towns' : 'Driving between towns',
+    },
   };
 }
 

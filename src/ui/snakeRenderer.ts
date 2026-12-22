@@ -1071,9 +1071,11 @@ export class SnakeRenderer {
     const roomHash = this.hashString(`${room.id}:${view.state.weatherSeed}`);
     if (view.activeJuice.includes('pond-ripples') || view.activeJuice.includes('moon-reflection')) {
       this.graphics.lineStyle(Math.max(1, Math.floor(cell * 0.08)), 0xc9f6ff, 0.28);
-      for (let y = 0; y < room.layout.length; y++) {
-        for (let x = 0; x < room.layout[y].length; x++) {
-          const tile = room.layout[y][x];
+      const layout = room.layout;
+      for (let y = 0; y < layout.length; y++) {
+        const row = layout[y];
+        for (let x = 0; x < row.length; x++) {
+          const tile = row[x];
           if (
             (tile === '~' || tile === 'O') &&
             !isChasmTile(room, x, y) &&

@@ -8,7 +8,7 @@ import {
   townBusinessPolicyForTemplate,
 } from '../world/townBusinessPolicy.js';
 import { isTownBuildingExterior } from '../world/town.js';
-import { CAR_HEIGHT_TILES, CAR_WIDTH_TILES, type ParkedCar } from '../vehicles/car.js';
+import { vehicleHeight, vehicleWidth, type ParkedCar } from '../vehicles/car.js';
 import { carForwardVector } from '../vehicles/carPhysics.js';
 
 export interface Fixture extends LightSource {
@@ -278,8 +278,8 @@ export function vehicleLights(
       (!car.activity || car.activity === 'parked'))
   )
     return;
-  const x = car.x + (CAR_WIDTH_TILES - 1) / 2,
-    y = car.y + (CAR_HEIGHT_TILES - 1) / 2;
+  const x = car.x + (vehicleWidth(car.kind) - 1) / 2,
+    y = car.y + (vehicleHeight(car.kind) - 1) / 2;
   const cone = carForwardVector(car.angle);
   const base = { roomId, kind: 'town' as const };
   if (night) {

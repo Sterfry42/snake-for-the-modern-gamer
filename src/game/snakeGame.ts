@@ -508,17 +508,19 @@ import { tryPlaceJackalopeLodge } from '../world/jackalopeLodge.js';
 import { tryPlaceMolemanDigSite } from '../world/molemanDigSite.js';
 import { tryPlaceGarage } from '../world/garage.js';
 import {
-  CAR_HEIGHT_TILES,
-  CAR_MAX_HEARTS,
   CAR_IMPACT_DAMAGE_HEARTS,
-  CAR_WIDTH_TILES,
   createParkedCar,
   detachedCar,
   projectCar,
+  vehicleHeight,
+  vehicleMaxHearts,
+  vehicleWidth,
+  GARAGE_BICYCLE_PRICE_SCORE,
   GARAGE_CAR_PRICE_SCORE,
   GARAGE_HELICOPTER_PRICE_SCORE,
   type ParkedCar,
   type DrivingCarState,
+  type VehicleKind,
 } from '../vehicles/car.js';
 import {
   carForwardVector,
@@ -528,7 +530,11 @@ import {
 } from '../vehicles/carPhysics.js';
 import { getRoadJunctions } from '../world/roadNetwork.js';
 import { roomRoads, type SimulatedRoadCar } from '../world/townRoads.js';
-import { POLICE_PURSUIT_SPEED, TOWN_ROAD_TRAFFIC_SPEED } from '../world/roadTrafficSchedule.js';
+import {
+  BICYCLE_ROAD_TRAFFIC_SPEED,
+  POLICE_PURSUIT_SPEED,
+  TOWN_ROAD_TRAFFIC_SPEED,
+} from '../world/roadTrafficSchedule.js';
 import {
   createVehicleMotionRuntime,
   isVehicleTerrainBlocked,
@@ -8012,6 +8018,33 @@ export class SnakeGame implements QuestRuntime {
     turnsCompleted: number;
   } | null {
     return this.world.createRollercoasterJourney(stationRoomId, destinationRoomId);
+  }
+
+  // === SUBWAY ===
+  getSubwayDestinations(stationId: string): Array<{
+    roomId: string;
+    exitX: number;
+    exitY: number;
+    arrivalFlavor: string;
+    displayName: string;
+    weight: number;
+    coordinates?: string;
+  }> {
+    for (const room of this.world.snapshot().values()) {
+      if (room.subway?.stationId === stationId) return this.world.getSubwayDestinations(room.id);
+    }
+    return [];
+  }
+  markSubwayUsed(stationId: string): void {
+    for (const room of this.world.snapshot().values()) {
+      if (room.subway?.stationId === stationId) {
+        this.world.markSubwayUsed(room.id);
+        return;
+      }
+    }
+  }
+  createSubwayJourney(stationRoomId: string, destinationRoomId: string) {
+    return this.world.createSubwayJourney(stationRoomId, destinationRoomId);
   }
 
   private isHeadOnWaterTile(): boolean {
@@ -23109,7 +23142,14 @@ export class SnakeGame implements QuestRuntime {
     const entries = new Map<string, PhoneVehicle>();
     for (const car of this.getPhoneState().vehicleWrecks ?? []) {
       if (car.owner?.kind === 'player' && car.owner.id === playerId)
-        entries.set(car.id, { id: car.id, roomId: '', health: 0, busy: false, wrecked: true });
+        entries.set(car.id, {
+          id: car.id,
+          roomId: '',
+          health: 0,
+          busy: false,
+          wrecked: true,
+          kind: car.kind,
+        });
     }
     for (const { roomId, car } of this.world.getOwnedParkedVehicles(playerId)) {
       entries.set(car.id, {
@@ -23118,6 +23158,7 @@ export class SnakeGame implements QuestRuntime {
         health: car.health,
         busy: Boolean(car.driver || car.occupants?.length),
         wrecked: false,
+        kind: car.kind,
       });
     }
     for (const player of this.getPlayers()) {
@@ -23129,6 +23170,7 @@ export class SnakeGame implements QuestRuntime {
           health: car.health,
           busy: true,
           wrecked: false,
+          kind: car.kind,
         });
       }
     }
@@ -23165,7 +23207,7 @@ export class SnakeGame implements QuestRuntime {
       state.vehicleWrecks?.find((entry) => entry.id === carId);
     if (!car || car.owner?.kind !== 'player' || car.owner.id !== this.getLocalPlayerId())
       return fail('That vehicle is not registered to you.');
-    const price = autoCareQuote(car.health, CAR_MAX_HEARTS, repair);
+    const price = autoCareQuote(car.health, vehicleMaxHearts(car.kind), repair);
     if (this.getScore() < price) return fail('Not enough score.');
     const room = this.getCurrentRoom();
     const head = this.snake.bodySegments[0];
@@ -23187,7 +23229,7 @@ export class SnakeGame implements QuestRuntime {
       x: local.x + 3,
       y: local.y,
       angle: 0,
-      health: repair ? CAR_MAX_HEARTS : car.health,
+      health: repair ? vehicleMaxHearts(car.kind) : car.health,
     };
     const pose = findNearestValidCarPose(
       candidate,
@@ -23243,19 +23285,29 @@ export class SnakeGame implements QuestRuntime {
     return car;
   }
 
-  buyGarageCar(helicopter = false): { ok: boolean; message: string; car?: ParkedCar } {
+  buyGarageVehicle(purchase: 'car' | 'helicopter' | 'bicycle' = 'car'): {
+    ok: boolean;
+    message: string;
+    car?: ParkedCar;
+  } {
     const room = this.getCurrentRoom();
     const garage = room.garage;
     if (!garage) {
       return { ok: false, message: 'No garage nearby.' };
     }
+    const helicopter = purchase === 'helicopter';
     if (helicopter && parseCoordinateRoomId(room.id)?.z !== 0)
       return { ok: false, message: 'Helicopters require open surface airspace.' };
-    const price = helicopter ? GARAGE_HELICOPTER_PRICE_SCORE : GARAGE_CAR_PRICE_SCORE;
+    const price =
+      purchase === 'helicopter'
+        ? GARAGE_HELICOPTER_PRICE_SCORE
+        : purchase === 'bicycle'
+          ? GARAGE_BICYCLE_PRICE_SCORE
+          : GARAGE_CAR_PRICE_SCORE;
     if (this.getScore() < price) {
       return { ok: false, message: `This vehicle costs ${price} score.` };
     }
-    const id = `${garage.id}:${helicopter ? 'helicopter' : 'car'}`;
+    const id = `${garage.id}:${purchase}`;
     if (
       this.getPlayers().some((player) =>
         normalizePhoneState(
@@ -23274,7 +23326,14 @@ export class SnakeGame implements QuestRuntime {
         .map((player) => this.getPlayerVehicle(player))
         .find((car) => car?.id === id);
     if (existing) {
-      return { ok: false, message: 'Your car is already in the garage.', car: existing };
+      return {
+        ok: false,
+        message:
+          purchase === 'bicycle'
+            ? 'Your bicycle is already in the garage.'
+            : 'Your car is already in the garage.',
+        car: existing,
+      };
     }
     if (helicopter) {
       const aircraft: ParkedCar = { ...createParkedCar(id, garage.carSpawn), kind: 'helicopter' };
@@ -23292,10 +23351,17 @@ export class SnakeGame implements QuestRuntime {
       this.parkCar(room.id, purchased);
       return { ok: true, message: 'Helicopter purchased.', car: purchased };
     }
-    if (!this.canPlaceCarAt(room, garage.carSpawn)) {
+    const kind: VehicleKind | undefined = purchase === 'bicycle' ? 'bicycle' : undefined;
+    if (!this.canPlaceCarAt(room, garage.carSpawn, kind)) {
       return { ok: false, message: 'The garage bay is blocked.' };
     }
     this.addScore(-price);
+    if (purchase === 'bicycle') {
+      const bicycle = createParkedCar(id, garage.carSpawn, 0, 'bicycle');
+      bicycle.owner = { kind: 'player', id: this.getLocalPlayerId() };
+      this.parkCar(room.id, bicycle);
+      return { ok: true, message: 'Bicycle purchased.', car: bicycle };
+    }
     const car = this.addCarToRoom(this.snake.currentRoomId, garage.carSpawn, id);
     return { ok: true, message: 'Car purchased.', car };
   }
@@ -23382,8 +23448,8 @@ export class SnakeGame implements QuestRuntime {
     if (actor.flags.roadDriverState !== 'driving' || actor.health?.state === 'dead') {
       return undefined;
     }
-    const centerX = Math.floor(car.x + CAR_WIDTH_TILES / 2);
-    const centerY = Math.floor(car.y + CAR_HEIGHT_TILES / 2);
+    const centerX = Math.floor(car.x + vehicleWidth(car.kind) / 2);
+    const centerY = Math.floor(car.y + vehicleHeight(car.kind) / 2);
     const position = {
       x: Math.max(0, Math.min(this.config.grid.cols - 1, centerX)),
       y: Math.max(0, Math.min(this.config.grid.rows - 1, centerY)),
@@ -23411,8 +23477,8 @@ export class SnakeGame implements QuestRuntime {
     const current = Math.max(0, (driver.health?.current ?? 3) - injury);
     const max = driver.health?.max ?? 3;
     const center = {
-      x: Math.floor(car.x + CAR_WIDTH_TILES / 2),
-      y: Math.floor(car.y + CAR_HEIGHT_TILES / 2),
+      x: Math.floor(car.x + vehicleWidth(car.kind) / 2),
+      y: Math.floor(car.y + vehicleHeight(car.kind) / 2),
     };
     const candidates = this.vehicleDismountCandidates(room, car, 5);
     if (reason === 'law-stop') {
@@ -24281,8 +24347,8 @@ export class SnakeGame implements QuestRuntime {
       if (!center) continue;
       const id = `${replacement.slotId}:replacement:${replacement.generation}`;
       const initial = createParkedCar(id, {
-        x: center.x - CAR_WIDTH_TILES / 2,
-        y: center.y - CAR_HEIGHT_TILES / 2,
+        x: center.x - vehicleWidth('police') / 2,
+        y: center.y - vehicleHeight('police') / 2,
       });
       const pose = findNearestValidCarPose(
         { ...initial, roomId: room.id, speed: 0 },
@@ -24567,7 +24633,7 @@ export class SnakeGame implements QuestRuntime {
       return (
         distance >= 0 &&
         distance <= 3 + Math.abs(car.speed) * 0.65 &&
-        lateral <= CAR_WIDTH_TILES / 2 + 0.65
+        lateral <= vehicleWidth(car.kind) / 2 + 0.65
       );
     });
     if (target) {
@@ -24594,7 +24660,15 @@ export class SnakeGame implements QuestRuntime {
     this.roadVehicleMotion.set(car.id, runtime);
     const input =
       target && !yielding
-        ? steerVehicleTo(car, target, search ? POLICE_PURSUIT_SPEED : TOWN_ROAD_TRAFFIC_SPEED)
+        ? steerVehicleTo(
+            car,
+            target,
+            search
+              ? POLICE_PURSUIT_SPEED
+              : car.kind === 'bicycle'
+                ? BICYCLE_ROAD_TRAFFIC_SPEED
+                : TOWN_ROAD_TRAFFIC_SPEED,
+          )
         : { throttle: 0, steering: 0, brake: true };
     this.vehicleSimulation.move(car, runtime, input, elapsed, nowMs, (previousRoom) => {
       if (previousRoom !== car.roomId) {
@@ -24699,9 +24773,13 @@ export class SnakeGame implements QuestRuntime {
     this.moveToRoom(roomId, local);
   }
 
-  canPlaceCarAt(room: RoomSnapshot, position: Vector2Like): boolean {
-    for (let y = Math.floor(position.y); y < Math.floor(position.y) + CAR_HEIGHT_TILES; y += 1) {
-      for (let x = Math.floor(position.x); x < Math.floor(position.x) + CAR_WIDTH_TILES; x += 1) {
+  canPlaceCarAt(room: RoomSnapshot, position: Vector2Like, kind?: VehicleKind): boolean {
+    for (let y = Math.floor(position.y); y < Math.floor(position.y) + vehicleHeight(kind); y += 1) {
+      for (
+        let x = Math.floor(position.x);
+        x < Math.floor(position.x) + vehicleWidth(kind);
+        x += 1
+      ) {
         const tile = room.layout[y]?.[x];
         if (!tile || isBlockingTownTile(tile)) {
           return false;

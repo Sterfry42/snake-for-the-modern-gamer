@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { defaultGameConfig } from '../../config/gameConfig.js';
+import { BICYCLE_MAX_HEARTS } from '../../vehicles/car.js';
 import { getCarCollisionCells } from '../../vehicles/carPhysics.js';
 import { getBiomeDefinition } from '../biomes.js';
 import {
+  BICYCLE_ROAD_TRAFFIC_SPEED,
   getTownRoadTraffic,
   roadPathLength,
   townRoadCells,
@@ -234,5 +236,38 @@ describe('regional town roads', () => {
         false,
       );
     }
+  });
+
+  it('puts some NPCs on bicycles instead of cars on the road', () => {
+    // The known cyclist road from the vehicle integration tests.
+    const road: TownRoadSegment = {
+      id: 'town-road:test-a:test-b',
+      townIds: ['test-a', 'test-b'],
+      points: [
+        { x: 0, y: 10.5 },
+        { x: 32, y: 10.5 },
+      ],
+      offset: 0,
+      totalLength: 64,
+    };
+    // Each segment sees one slot at a time; scan the route clock for a cyclist.
+    let bicycle: ReturnType<typeof getTownRoadTraffic>[number] | undefined;
+    let carSeen = false;
+    for (let time = 0; time < 40000 && (!bicycle || !carSeen); time += 100) {
+      for (const entry of getTownRoadTraffic(road, time)) {
+        if (entry.kind === 'bicycle') bicycle ??= entry;
+        else if (!entry.kind) carSeen = true;
+      }
+    }
+    expect(bicycle).toMatchObject({
+      health: BICYCLE_MAX_HEARTS,
+      roadTraffic: true,
+      roadTrafficSpeed: BICYCLE_ROAD_TRAFFIC_SPEED,
+    });
+    expect(BICYCLE_ROAD_TRAFFIC_SPEED).toBeLessThan(3.5);
+    // A 1x2 bicycle hull, not a 2x3 car hull (checked axis-aligned, where the
+    // rotated tile-overlap test would pad either vehicle).
+    expect(getCarCollisionCells({ ...bicycle!, x: 10, y: 10, angle: 0 })).toHaveLength(2);
+    expect(carSeen).toBe(true);
   });
 });
