@@ -2,7 +2,12 @@ import { spellRegistry, type SpellRegistry } from './spellRegistry.js';
 import type { SpellbookService } from './spellbookService.js';
 import type { SpellCastContext, SpellCastResult, SpellRuntime } from './spellTypes.js';
 
+export function spellCost(base: number, efficient = false) {
+  return efficient ? Math.floor(base * 0.8) : base;
+}
 export interface SpellCastServiceRuntime {
+  efficient?: boolean;
+  repeatAttack?(): boolean;
   getMana(): number;
   spendMana(amount: number): boolean;
   spendOvercastSegments(missingMana: number): number;
@@ -31,10 +36,11 @@ export class SpellCastService {
     const check = spell.canCast?.(spellRuntime, context) ?? { ok: true };
     if (!check.ok) return { ok: false, spellId, label: spell.label, reason: check.reason };
 
-    let manaSpent = spell.manaCost;
+    const cost = spellCost(spell.manaCost, this.runtime.efficient);
+    let manaSpent = cost;
     let overcastSegments = 0;
-    if (!this.runtime.spendMana(spell.manaCost)) {
-      const missingMana = Math.max(0, spell.manaCost - this.runtime.getMana());
+    if (!this.runtime.spendMana(cost)) {
+      const missingMana = Math.max(0, cost - this.runtime.getMana());
       const requiredSegments = Math.max(1, Math.ceil(missingMana / 10));
       const removed = this.runtime.spendOvercastSegments(missingMana);
       if (removed < requiredSegments) {
@@ -47,11 +53,18 @@ export class SpellCastService {
         };
       }
       overcastSegments = removed;
-      manaSpent = Math.max(0, spell.manaCost - missingMana);
+      manaSpent = Math.max(0, cost - missingMana);
       this.runtime.onOvercast(removed, missingMana);
     }
 
     const effect = spell.cast(spellRuntime, context);
+    if (
+      ['arcane-pulse', 'firebolt', 'magic-missile', 'lightning-strike', 'frost-nova'].includes(
+        spellId,
+      ) &&
+      this.runtime.repeatAttack?.()
+    )
+      spell.cast(spellRuntime, context);
     return {
       ok: true,
       spellId,

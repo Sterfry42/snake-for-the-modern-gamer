@@ -47,6 +47,10 @@ function palette(kind?: string) {
       return 0xc7eaff;
     case 'potionMaker':
       return 0x73fadc;
+    case 'disco':
+      return 0xff42ca;
+    case 'abandonedArcade':
+      return 0x48ffce;
     case 'gym':
       return 0x99ffed;
     case 'wizardShop':
@@ -207,6 +211,17 @@ export function roomFixtures(room: RoomSnapshot) {
     for (const p of [room.bank.atm, room.bank.teller]) add(p.x, p.y, 5, 0xc7eaff, 0.84);
   if (room.layer) {
     const { exit, templateId } = room.layer;
+    if (templateId === 'disco') {
+      const cx = Math.floor(cols / 2),
+        cy = Math.floor(rows / 2);
+      add(cx - 4, cy, 8, 0xff46bf, 0.92);
+      add(cx + 4, cy, 8, 0x64dfff, 0.92);
+      add(cx, cy, 6, 0xa89cff, 0.85);
+    }
+    if (templateId === 'abandonedArcade') {
+      const y = room.layout.findIndex((row) => row.includes('Z'));
+      if (y >= 0) add(room.layout[y].indexOf('Z'), y, 5, 0x37f8b7, 0.95, { flicker: true });
+    }
     if (templateId === 'realty') {
       const lamp = officePoint(room, 6, 7);
       add(lamp.x, lamp.y, 5, 0xffd974, 0.81);

@@ -1,3 +1,4 @@
+import { armorItems } from '../dlc/store.js';
 import type { Item } from './item.js';
 import { FARM_ITEMS } from '../farming/cropCatalog.js';
 import { generateBiomeLocatorItems } from '../world/biomeLocators.js';
@@ -16,6 +17,7 @@ const RESTAURANT_FOOD_ITEMS: readonly Item[] = getRestaurantFoods().map((food) =
 }));
 
 export const ITEMS: readonly Item[] = [
+  ...armorItems,
   {
     id: 'personal-computer',
     name: 'Personal Computer',
@@ -589,6 +591,21 @@ export const ITEMS: readonly Item[] = [
     category: 'material',
   },
   ...RESTAURANT_FOOD_ITEMS,
+  {
+    id: 'water-bottle',
+    name: 'Water bottle',
+    description: 'Restores 60 hydration and relieves heat.',
+    kind: 'consumable',
+    category: 'consumable',
+  },
+  {
+    id: 'vault-34-canteen',
+    name: 'Trusty Vault 34 Canteen',
+    description:
+      'Endless water. Sip manually or carry it to automatically drink below 70% hydration. No equipment slot required.',
+    kind: 'consumable',
+    category: 'consumable',
+  },
   {
     id: 'orange-juice',
     name: 'Orange Juice',

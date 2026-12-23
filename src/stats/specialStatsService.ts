@@ -257,7 +257,7 @@ export class SpecialStatsService {
               gameplay.turnBufferTicks > 0
                 ? `+${gameplay.turnBufferTicks}`
                 : `${gameplay.turnBufferTicks}`,
-            detail: 'Buffered turns unlock at AGI 8 and improve at AGI 10',
+            detail: 'More time to turn away from danger at AGI 8 and 10',
             affectedBy: ['agility'],
           },
           {

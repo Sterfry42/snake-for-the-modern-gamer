@@ -186,3 +186,44 @@ describe('shop profile resolver', () => {
     expect(tabs).toEqual([{ id: 'items', offers: [expect.objectContaining({ id: 'test-vial' })] }]);
   });
 });
+
+describe('town retail', () => {
+  const context = {
+    ...baseContext,
+    isTown: true,
+    localShops: ['weaponShop', 'barberShop', 'gardenCenter'],
+  };
+  const stock = (id: string, ctx = context) =>
+    resolveShopProfileTabs(id, ctx).flatMap((tab) => tab.offers);
+  it('keeps basic tools and shifts deep stock to the local garden center', () => {
+    const general = stock('general-merchant');
+    const ids = general.map((o) => o.itemId);
+    expect(ids).toEqual(
+      expect.arrayContaining([
+        'farm-hoe',
+        'watering-can',
+        'farm-water-refill',
+        'weapon-snakephone',
+      ]),
+    );
+    expect(ids.filter((id) => id?.startsWith('seed-'))).toHaveLength(2);
+    for (const id of ['beer', 'wine', 'farm-compost', 'farm-magic-bed'])
+      expect(ids).not.toContain(id);
+    expect(general.some((o) => o.category === 'styles')).toBe(false);
+    const fallback = stock('general-merchant', { ...context, localShops: [] });
+    expect(fallback.some((o) => o.category === 'styles')).toBe(true);
+    expect(fallback.some((o) => o.itemId === 'farm-compost')).toBe(true);
+    const garden = stock('gardener');
+    expect(garden.filter((o) => o.itemId?.startsWith('seed-')).length).toBeGreaterThan(2);
+    expect(garden.map((o) => o.id)).toEqual(expect.arrayContaining(FARM_TOOLS.map((t) => t.id)));
+  });
+  it('rolls a repeatable weapon selection per town and keeps barber categories', () => {
+    const guns = stock('gunsmith');
+    expect(guns).toEqual(stock('gunsmith'));
+    expect(guns).not.toEqual(stock('gunsmith', { ...context, townId: 'other' }));
+    expect(guns.filter((o) => o.category === 'equipment')).toHaveLength(6);
+    expect(new Set(stock('barber').map((o) => o.category))).toEqual(
+      new Set(['styles', 'hats', 'cowbells', 'emoticons', 'services']),
+    );
+  });
+});

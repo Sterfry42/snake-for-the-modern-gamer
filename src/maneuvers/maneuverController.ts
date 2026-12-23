@@ -26,7 +26,10 @@ export function normalizeManeuverState(value: unknown): ManeuverSaveState {
     isManeuverId(raw.equippedId) && learnedIds.includes(raw.equippedId) ? raw.equippedId : null;
   const rawCooldown = Number(raw.cooldownRemaining ?? 0);
   const cooldownRemaining = Number.isFinite(rawCooldown)
-    ? Math.max(0, Math.min(MANEUVER_SHARED_COOLDOWN_STEPS, Math.floor(rawCooldown)))
+    ? Math.max(
+        0,
+        Math.min(rawCooldown <= 26 ? 26 : MANEUVER_SHARED_COOLDOWN_STEPS, Math.floor(rawCooldown)),
+      )
     : 0;
   const discoveredTrainerIds = Array.from(
     new Set(
@@ -40,6 +43,9 @@ export function normalizeManeuverState(value: unknown): ManeuverSaveState {
     learnedIds,
     equippedId,
     cooldownRemaining,
+    ...(cooldownRemaining && Number.isInteger(raw.queuedCooldown) && Number(raw.queuedCooldown) > 0
+      ? { queuedCooldown: Math.min(26, Number(raw.queuedCooldown)) }
+      : {}),
     discoveredTrainerIds,
   };
 }
@@ -64,6 +70,7 @@ export class ManeuverController {
       learnedIds: [...this.state.learnedIds],
       equippedId: this.state.equippedId,
       cooldownRemaining: this.state.cooldownRemaining,
+      ...(this.state.queuedCooldown ? { queuedCooldown: this.state.queuedCooldown } : {}),
       discoveredTrainerIds: [...this.state.discoveredTrainerIds],
     };
   }
@@ -124,11 +131,20 @@ export class ManeuverController {
       return false;
     }
     this.state.cooldownRemaining -= 1;
-    return this.state.cooldownRemaining === 0;
+    if (this.state.cooldownRemaining > 0) return false;
+    this.state.cooldownRemaining = this.state.queuedCooldown ?? 0;
+    delete this.state.queuedCooldown;
+    return true;
   }
-
-  startCooldown(): void {
-    this.state.cooldownRemaining = MANEUVER_SHARED_COOLDOWN_STEPS;
+  canUse(double: boolean) {
+    return !this.state.cooldownRemaining || (double && !this.state.queuedCooldown);
+  }
+  startCooldown(steps: number = MANEUVER_SHARED_COOLDOWN_STEPS): void {
+    if (this.state.cooldownRemaining) {
+      this.state.queuedCooldown = steps;
+      return;
+    }
+    this.state.cooldownRemaining = steps;
   }
 
   recordSnapshot(snapshot: ManeuverSnapshot): void {

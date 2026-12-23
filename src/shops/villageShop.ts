@@ -296,6 +296,12 @@ export const VILLAGE_SHOP_SUPPLIES: readonly VillageShopSupplyOffer[] = [
     note: 'A stronger pour. Brief but wobblier drifting, with smoother bad decisions.',
   },
   {
+    id: 'water-bottle',
+    itemId: 'water-bottle',
+    price: 4,
+    note: 'Restores 60 hydration and cools you down.',
+  },
+  {
     id: 'orange-juice',
     itemId: 'orange-juice',
     price: 35,

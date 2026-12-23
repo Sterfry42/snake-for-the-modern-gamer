@@ -98,7 +98,14 @@ export type SceneActionCommand = { playerId: PlayerId } & (
     }
   | {
       type: 'worldInteraction';
-      action: 'property' | 'bank' | 'church' | 'alchemy' | 'quest-target' | 'arcane-shrine';
+      action:
+        | 'property'
+        | 'bank'
+        | 'settle'
+        | 'church'
+        | 'alchemy'
+        | 'quest-target'
+        | 'arcane-shrine';
       optionId?: string;
     }
   | { type: 'worldInteraction'; action: 'town-bounty'; optionId: string }

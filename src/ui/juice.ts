@@ -74,6 +74,9 @@ export class JuiceManager {
     this.overlayLayer = this.scene.add.layer().setDepth(30);
   }
 
+  get danceAudio() {
+    return { context: this.ctx, output: this.masterGain };
+  }
   private get rng(): () => number {
     return () => this.scene.random();
   }
@@ -4562,6 +4565,21 @@ export class JuiceManager {
         this.ringPulse(worldX, worldY, 0x7b8fa1, 6, 2, 140);
         break;
     }
+  }
+
+  discoveryFanfare(isPhone: boolean) {
+    const notes = isPhone
+      ? [523, 659, 784, 1047, 784, 1047, 1319, 1568]
+      : [196, 294, 392, 494, 587, 494, 587, 784];
+    notes.forEach((frequency, index) => {
+      this.scene.time.delayedCall(index * 112, () => {
+        const duration = index === notes.length - 1 ? 1.3 : 0.35;
+        this.playTone({ frequency, duration, type: 'triangle', volume: 0.16 });
+        this.playTone({ frequency: frequency / 2, duration, type: 'sine', volume: 0.09 });
+        if (index === notes.length - 1)
+          this.playTone({ frequency: frequency * 0.75, duration, type: 'triangle', volume: 0.12 });
+      });
+    });
   }
 
   // Item rarity jingle based on id mapping

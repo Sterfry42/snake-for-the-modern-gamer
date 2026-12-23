@@ -77,6 +77,7 @@ export interface WizardTowerMetadata {
 }
 
 export interface RuinedTown {
+  bench?: { x: number; y: number };
   id: string;
   name?: string;
   role: TownRoomMembership['role'];
@@ -116,6 +117,23 @@ function siteRoll(id: string, x: number, y: number): number {
   return hashString(`${id}:${x},${y}`) % 100;
 }
 
+function workbench(layout: string[][], sites: RuinSite[]) {
+  const reserved = new Set(sites.flatMap((site) => site.cells.map(vectorKey)));
+  const midX = layout[0]!.length / 2,
+    midY = layout.length / 2;
+  let best,
+    dist = Infinity;
+  for (let y = 2; y < layout.length - 2; y++)
+    for (let x = 2; x < layout[y]!.length - 2; x++) {
+      if (layout[y]![x] !== '.' || reserved.has(vectorKey({ x, y }))) continue;
+      const d = Math.abs(x - midX) + Math.abs(y - midY);
+      if (d < dist) {
+        best = { x, y };
+        dist = d;
+      }
+    }
+  return best;
+}
 /** Both rooms independently select precisely the same opening on their shared edge. */
 export function ruinedTownBreach(
   townId: string,
@@ -305,6 +323,7 @@ export function projectRuinedTown(
       }
     }
   }
+  const bench = membership.role === 'inside' ? workbench(layout, sites) : undefined;
   return {
     ...room,
     ...(room.chasm
@@ -323,6 +342,7 @@ export function projectRuinedTown(
     ruins: sites,
     ruinDecorations: decorations,
     ruinedTown: {
+      bench,
       id: membership.placement.id,
       name: town?.name,
       role: membership.role,

@@ -79,6 +79,7 @@ export interface GameSaveData {
   atmosphere?: AtmosphereState;
   activeVehicle?: DrivingCarState;
   roadTraffic?: import('../world/townRoads.js').RoadTrafficSaveData;
+  settlements?: import('../world/settlement.js').Settlement[];
   churches?: import('../cult/church.js').Churches;
   arcaneShrines?: Record<string, import('../world/arcaneShrine.js').ArcaneShrine>;
   layerInstances?: LayerInstance[];

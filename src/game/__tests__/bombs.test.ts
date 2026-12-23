@@ -43,6 +43,33 @@ function tickBombFuse(game: SnakeGame): boolean {
 }
 
 describe('bombs', () => {
+  it('drops one free enemy-only grenade at one heart, even when damage came from another explosion', () => {
+    const game = createGame();
+    const room = game.getCurrentRoom();
+    const access = game as unknown as SnakeGameBombTestAccess;
+    game.setFlag('build.mad', true);
+    game.addItem('bomb', 1);
+    expect(game.useInventoryItem('bomb').ok).toBe(true);
+    expect(tickBombFuse(game)).toBe(false);
+    expect(game.getPlayerHealth().current).toBe(1);
+    const grenades = game.getBombs(room.id);
+    expect(grenades).toHaveLength(1);
+    expect(grenades[0]?.enemiesOnly).toBe(true);
+    const enemy = access.enemies.spawnHostileNpc(
+      room.id,
+      grenades[0]!.position,
+      'Blast Dummy',
+      2,
+      'mad-dummy',
+      2,
+    );
+    const layout = [...room.layout];
+    expect(tickBombFuse(game)).toBe(false);
+    expect(game.getEnemies(room.id).some((e) => e.id === enemy.id)).toBe(false);
+    expect(game.getPlayerHealth().current).toBe(1);
+    expect(game.getBombs(room.id)).toHaveLength(0);
+    expect(room.layout).toEqual(layout);
+  });
   it('places an inventory bomb at the snake head and damages the player on detonation', () => {
     const game = createGame();
     game.addItem('bomb', 1);

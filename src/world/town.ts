@@ -128,6 +128,9 @@ export type TownShopKind =
   | 'equipment'
   | 'potion'
   | 'butcher'
+  | 'gunsmith'
+  | 'gardener'
+  | 'barber'
   | 'cards'
   | 'food'
   | 'florist'
@@ -276,9 +279,15 @@ export type TownBuildingKind =
   | 'gatehouse'
   | 'tavern'
   | 'generalStore'
+  | 'weaponShop'
+  | 'gardenCenter'
+  | 'barberShop'
   | 'butcherShop'
   | 'potionMaker'
   | 'mapper'
+  | 'dlcStore'
+  | 'disco'
+  | 'abandonedArcade'
   | 'gym'
   | 'wizardShop'
   | 'inn'
@@ -924,6 +933,13 @@ export function createPhysicalHumanTown(args: {
       workDistrict: 'backAlley' as const,
     },
     { role: 'thief' as const, name: pickNpcName('thief', rng), workDistrict: 'backAlley' as const },
+    ...(args.modularGrid
+      ? (['gunsmith', 'gardener', 'barber'] as const).map((role) => ({
+          role,
+          name: pickNpcName('merchant', rng),
+          workDistrict: 'marketStreet' as const,
+        }))
+      : []),
   ];
   const usedNames = new Map<string, number>();
   const uniqueResidentSpots = residentSpots.map((spot) => {
@@ -984,7 +1000,16 @@ export function createPhysicalHumanTown(args: {
         building.ownerResidentId ? [[building.ownerResidentId, building] as const] : [],
       ),
     );
-    const removedRoles = new Set(['physicalTrainer', 'butcher', 'potionMaker', 'mapper', 'wizard']);
+    const removedRoles = new Set([
+      'gunsmith',
+      'gardener',
+      'barber',
+      'physicalTrainer',
+      'butcher',
+      'potionMaker',
+      'mapper',
+      'wizard',
+    ]);
     town.residents = town.residents
       .filter((resident) => !removedRoles.has(resident.role) || owners.has(resident.id))
       .map((resident) => {
@@ -1052,6 +1077,7 @@ export function createPhysicalHumanTown(args: {
     const garden = town.modularPlan.features.find((feature) => feature.kind === 'garden');
     const stalls = town.modularPlan.features.find((feature) => feature.kind === 'stalls');
     let nextHome = 0;
+    const disco = town.buildings.find((b) => b.kind === 'disco');
     let nextCivilian = 0;
     town.residents = town.residents.map((resident) => {
       if (gateGuards.has(resident.id) || resident.role === 'beggar') return resident;
@@ -1081,7 +1107,11 @@ export function createPhysicalHumanTown(args: {
           market?.roomId,
           ...homes.map((entry) => entry.roomId),
         ].filter((id): id is string => Boolean(id));
-        workRoomId = workSites[nextCivilian++ % workSites.length] ?? workRoomId;
+        workRoomId =
+          (disco && nextCivilian < 4
+            ? townBuildingLayerId(disco)
+            : workSites[nextCivilian % workSites.length]) ?? workRoomId;
+        nextCivilian++;
       }
       return { ...resident, homeRoomId, workRoomId };
     });
@@ -2044,7 +2074,7 @@ function stampNpc(
   setTile(layout, x, y, 'G');
 }
 
-function createTownLayerEntrance(args: {
+export function createTownLayerEntrance(args: {
   townId: string;
   parentRoomId: string;
   templateId: LayerTemplateId;
@@ -2079,7 +2109,7 @@ function createTownLayerEntrance(args: {
     doorKind: building?.doorKind,
     publicAccess: building?.publicAccess,
     crimeOnEntry: Boolean(building?.crimeTarget && !building.publicAccess),
-    locked: building?.doorKind === 'homeDoorClosed',
+    locked: building?.doorKind === 'homeDoorClosed' || building?.kind === 'abandonedArcade',
     discovered: args.discovered ?? true,
     returnPosition,
     tile: townDoorTile(building?.doorKind),
@@ -2102,7 +2132,7 @@ export function townBuildingLayerId(building: TownBuilding): string | undefined 
   return createTownLayerId(
     building.townId,
     building.templateId,
-    building.kind === 'residentialHome' ? building.id : undefined,
+    building.kind === 'residentialHome' || building.id.startsWith('lot-') ? building.id : undefined,
   );
 }
 
@@ -2223,7 +2253,7 @@ function townBuildingFor(
   );
 }
 
-function drawBuildingShell(
+export function drawBuildingShell(
   layout: string[][],
   left: number,
   top: number,

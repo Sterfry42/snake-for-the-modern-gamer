@@ -62,7 +62,7 @@ export function executeSpecialShopAction(
       return { ok: false, message: 'You already have a fishing rod.' };
     price = 42;
     message = 'Bought a goblin-modified fishing rod.';
-    apply = () => game.addItem('fishing-rod', 1);
+    apply = () => game.addItem('fishing-rod', 1, 'purchase');
   }
   if (game.getScore() < price) return { ok: false, message: `That costs ${price} score.` };
   game.setScore(game.getScore() - price);

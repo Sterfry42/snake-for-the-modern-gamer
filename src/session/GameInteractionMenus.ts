@@ -1,3 +1,5 @@
+import { developer } from '../dlc/store.js';
+import { lines as studioLines } from '../dlc/dialogue.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import { getQuestDialogue } from '../quests/questDialogue.js';
 import type { PlayerId } from '../players/playerTypes.js';
@@ -165,6 +167,27 @@ export class GameInteractionMenus {
       if (!opened.ok) return opened;
       const state = this.states.get(playerId)!;
       const profile = this.profile(command.actorId);
+      const dev = developer(command.actorId);
+      if (dev) {
+        const key = 'dlc.met.' + dev;
+        const first = command.includeBark && !this.game.getFlag(key);
+        if (first) this.game.setFlag(key, true);
+        return {
+          ok: true,
+          actorOutcome: {
+            revision: state.id,
+            bark: first
+              ? {
+                  id: key,
+                  text: studioLines[dev].greet[0]!,
+                  priority: 100,
+                  roles: ['shopkeeper'],
+                  tags: ['greeting'],
+                }
+              : undefined,
+          },
+        };
+      }
       if (profile) this.game.ensureRelationshipCandidate(profile);
       return {
         ok: true,

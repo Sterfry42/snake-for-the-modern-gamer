@@ -1,3 +1,4 @@
+import { spellCost } from './spells/spellCastService.js';
 import { spellRegistry } from './spells/spellRegistry.js';
 import type { SkillTreeStats } from './skillTypes.js';
 import { getPrimaryBindingLabelForDisplay } from '../input/controlActions.js';
@@ -94,7 +95,7 @@ export class ActionSlotController {
         getDisabledReason: () =>
           this.runtime.getFlag('momentum.config.overclock')
             ? undefined
-            : 'Unlock Overclock in the skill tree.',
+            : 'Unlock Swift Scales in the skill tree.',
         canBind: () => Boolean(this.runtime.getFlag('momentum.config.overclock')),
         use: () => {
           const result = this.runtime.tryActivateManualSurge();
@@ -246,7 +247,9 @@ export class ActionSlotController {
         bound: ability.id === boundId,
         canBind,
         disabledReason: canBind ? undefined : ability.getDisabledReason?.(stats),
-        manaCost: ability.getManaCost?.(),
+        manaCost: ability.getManaCost
+          ? spellCost(ability.getManaCost(), Boolean(this.runtime.getFlag('build.efficient')))
+          : undefined,
       };
     });
   }

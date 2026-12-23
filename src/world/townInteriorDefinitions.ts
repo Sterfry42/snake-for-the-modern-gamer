@@ -12,6 +12,7 @@ export interface TownInteriorDefinition {
 }
 
 export const TOWN_INTERIORS = {
+  inn: { buildingKind: 'inn', templateId: 'inn', district: 'tavernInterior', publicAccess: true },
   tavern: {
     buildingKind: 'tavern',
     templateId: 'tavern',
@@ -29,6 +30,30 @@ export const TOWN_INTERIORS = {
   generalStore: {
     buildingKind: 'generalStore',
     templateId: 'generalStore',
+    district: 'marketStreet',
+    publicAccess: true,
+    crimeTarget: true,
+    servicePolicyId: 'ordinary-shop',
+  },
+  weaponShop: {
+    buildingKind: 'weaponShop',
+    templateId: 'weaponShop',
+    district: 'marketStreet',
+    publicAccess: true,
+    crimeTarget: true,
+    servicePolicyId: 'ordinary-shop',
+  },
+  gardenCenter: {
+    buildingKind: 'gardenCenter',
+    templateId: 'gardenCenter',
+    district: 'residentialStreet',
+    publicAccess: true,
+    crimeTarget: true,
+    servicePolicyId: 'ordinary-shop',
+  },
+  barberShop: {
+    buildingKind: 'barberShop',
+    templateId: 'barberShop',
     district: 'marketStreet',
     publicAccess: true,
     crimeTarget: true,
@@ -57,6 +82,26 @@ export const TOWN_INTERIORS = {
     publicAccess: true,
     crimeTarget: true,
     servicePolicyId: 'ordinary-shop',
+  },
+  dlcStore: {
+    buildingKind: 'dlcStore',
+    templateId: 'dlcStore',
+    district: 'marketStreet',
+    publicAccess: true,
+    servicePolicyId: 'always-open-service',
+  },
+  disco: {
+    buildingKind: 'disco',
+    templateId: 'disco',
+    district: 'marketStreet',
+    publicAccess: true,
+  },
+  abandonedArcade: {
+    buildingKind: 'abandonedArcade',
+    templateId: 'abandonedArcade',
+    district: 'marketStreet',
+    publicAccess: false,
+    crimeTarget: true,
   },
   gym: {
     buildingKind: 'gym',

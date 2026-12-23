@@ -5,6 +5,9 @@ const TOWN_MERCHANT_ROLE_VALUES = [
   'equipmentMerchant',
   'potionMaker',
   'butcher',
+  'gunsmith',
+  'gardener',
+  'barber',
   'cardDealer',
   'bartender',
   'physicalTrainer',
@@ -37,6 +40,9 @@ type TownRoleShopKind =
   | 'equipment'
   | 'potion'
   | 'butcher'
+  | 'gunsmith'
+  | 'gardener'
+  | 'barber'
   | 'cards'
   | 'food'
   | 'blackMarket'
@@ -85,6 +91,10 @@ export function shopKindForTownRole(role: string): TownRoleShopKind | undefined 
       return 'equipment';
     case 'potionMaker':
       return 'potion';
+    case 'gunsmith':
+    case 'gardener':
+    case 'barber':
+      return role;
     case 'butcher':
       return 'butcher';
     case 'cardDealer':

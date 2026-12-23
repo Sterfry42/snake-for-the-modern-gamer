@@ -117,6 +117,9 @@ describe('modular settlement planning', () => {
         ['gym', 'physicalTrainer'],
         ['potionMaker', 'potionMaker'],
         ['butcherShop', 'butcher'],
+        ['weaponShop', 'gunsmith'],
+        ['barberShop', 'barber'],
+        ['gardenCenter', 'gardener'],
       ] as const) {
         expect(town.residents.some((resident) => resident.role === role)).toBe(
           inventory.includes(kind),

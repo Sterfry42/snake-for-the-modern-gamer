@@ -1,5 +1,6 @@
 import { interiorFrame, doorSide, shopBounds } from '../layers/interiorFrame.js';
 import { branch, furnish } from '../bank/branch.js';
+import { projectTown, type Settlement } from './settlement.js';
 import { emptyChurches, restoreChurch } from '../cult/church.js';
 import { placeArcaneShrine, type ArcaneShrine } from './arcaneShrine.js';
 import { isStatefulRandomGenerator } from '../core/rng.js';
@@ -117,6 +118,39 @@ export class WorldService {
   }
   private readonly rooms = new RoomSnapshotCache();
   churches = emptyChurches();
+  settlements: Settlement[] = [];
+  refreshSettlement(t: Settlement) {
+    const ids = this.townRoomIdsByTownId.get(t.id) ?? new Set([t.root]);
+    for (const id of ids) {
+      const room = this.rooms.peek(id);
+      if (room?.ruinedTown?.id === t.id && room.ruinedTown.role === 'inside')
+        this.applySettlement(t, room);
+    }
+    const town = this.townsById.get(t.id);
+    if (!town) return;
+    for (const id of ids) {
+      const room = this.rooms.peek(id);
+      if (room?.layer?.townId !== t.id || !room.town) continue;
+      room.town.buildings = town.buildings;
+      room.town.residents = town.residents;
+      room.town.residentPresences = [];
+    }
+  }
+  private applySettlement(t: Settlement, room: RoomSnapshot) {
+    for (const door of room.layerEntrances ?? [])
+      if (door.townBuildingId?.startsWith('lot-')) this.layerEntrances.delete(door.id);
+    const town = projectTown(t, room);
+    this.townsById.set(t.id, town);
+    this.registerTownRoomIndex(t.id, room.id);
+    for (const door of room.layerEntrances ?? []) this.registerLayerEntrance(door);
+  }
+  retireLot(id: string) {
+    const instance = this.layerInstances.get(id);
+    if (instance) this.layerEntrances.delete(instance.entranceId);
+    this.unregisterRoomIndexes(id);
+    this.layerInstances.delete(id);
+    this.rooms.delete(id);
+  }
   private readonly visitedArcaneShrines = new Map<string, ArcaneShrine>();
 
   rememberArcaneShrine(roomId: string, shrine: ArcaneShrine): void {
@@ -648,6 +682,10 @@ export class WorldService {
       this.emitRoomGeneratedDebug(room, performance.now() - generationStartedAt);
     }
     const result = this.rooms.get(roomId)!;
+    if (!this.replicaOnly && result.ruinedTown?.role === 'inside' && !result.town) {
+      const t = this.settlements.find((s) => s.id === result.ruinedTown?.id);
+      if (t) this.applySettlement(t, result);
+    }
     if (this.churches.cult?.roomId === roomId) restoreChurch(result, this.churches.cult);
     return result;
   }
@@ -684,6 +722,12 @@ export class WorldService {
         roomId: room.id,
       },
       () => ({
+        townId: room.town?.id,
+        townBuildings: room.town?.buildings.map(({ kind, roomId, door }) => ({
+          kind,
+          roomId,
+          door,
+        })),
         ...serializeRoomSnapshot(room, {
           seed: this.worldSeed,
           durationMs,
@@ -749,6 +793,7 @@ export class WorldService {
   clear(): void {
     this.replicationEpoch = ++WorldService.nextReplicationId;
     this.churches = emptyChurches();
+    this.settlements = [];
     this.townsById.clear();
     this.rooms.clear();
     this.visitedArcaneShrines.clear();
@@ -1180,6 +1225,7 @@ export class WorldService {
   }
 
   private registerRoomIndexes(room: RoomSnapshot): void {
+    if (room.ruinedTown?.role === 'inside') this.registerTownRoomIndex(room.ruinedTown.id, room.id);
     for (const [a, b] of collectRoadLinks([room])) {
       if (!this.connectedRoadTowns.has(a)) this.connectedRoadTowns.set(a, new Set());
       if (!this.connectedRoadTowns.has(b)) this.connectedRoadTowns.set(b, new Set());
@@ -2030,11 +2076,17 @@ function townDistrictForInteriorTemplate(templateId: LayerTemplateId): TownRoomK
     case 'tavern':
       return 'tavernInterior';
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
+    case 'dlcStore':
     case 'realty':
     case 'bank':
+    case 'disco':
+    case 'abandonedArcade':
     case 'gym':
     case 'wizardShop':
       return 'marketStreet';
@@ -2056,6 +2108,7 @@ function townInteriorResidentsForBuilding(
   instance: LayerInstance,
   building: TownBuilding | undefined,
 ): TownStructure['residents'] {
+  if (building?.id.startsWith('lot-')) return [];
   const byId = building?.ownerResidentId
     ? town.residents.find((resident) => resident.id === building.ownerResidentId)
     : undefined;
@@ -2068,6 +2121,9 @@ function townInteriorResidentsForBuilding(
     case 'wizardTowerSanctum':
       return [];
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
@@ -2079,6 +2135,10 @@ function townInteriorResidentsForBuilding(
       // Modular households use the actor schedule/presence system, not a
       // fabricated interior work post for the owner.
       return town.modularPlan ? [] : owner ? [owner] : [];
+    case 'abandonedArcade':
+      return [];
+    case 'disco':
+      return town.residents.filter((r) => r.workRoomId === instance.id);
     case 'tavern': {
       const roles = new Set(['bartender', 'cardDealer', 'questGiver']);
       const social = town.residents.filter((resident) => roles.has(resident.role));
@@ -2086,6 +2146,7 @@ function townInteriorResidentsForBuilding(
         ? [owner, ...social].slice(0, 3)
         : social.slice(0, 3);
     }
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':
@@ -2147,6 +2208,27 @@ function townInteriorPalette(
         wallColor: 0x3f6540,
         wallOutlineColor: 0xb7d68a,
       };
+    case 'weaponShop':
+      return {
+        title: titleOverride ?? 'Weapons Store',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x794338,
+        wallOutlineColor: 0xffefce,
+      };
+    case 'gardenCenter':
+      return {
+        title: titleOverride ?? 'Garden Center',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x387248,
+        wallOutlineColor: 0xffefce,
+      };
+    case 'barberShop':
+      return {
+        title: titleOverride ?? 'Barbershop',
+        backgroundColor: 0x1e2028,
+        wallColor: 0x497692,
+        wallOutlineColor: 0xffefce,
+      };
     case 'butcherShop':
       return {
         title: titleOverride ?? 'Butcher Shop',
@@ -2168,6 +2250,20 @@ function townInteriorPalette(
         wallColor: 0x5f6d42,
         wallOutlineColor: 0xd7e09b,
       };
+    case 'disco':
+      return {
+        title: titleOverride ?? 'Disco',
+        backgroundColor: 0x100b25,
+        wallColor: 0x321452,
+        wallOutlineColor: 0xff53c8,
+      };
+    case 'abandonedArcade':
+      return {
+        title: titleOverride ?? 'Abandoned Arcade',
+        backgroundColor: 0x0c111a,
+        wallColor: 0x292c38,
+        wallOutlineColor: 0x546466,
+      };
     case 'gym':
       return {
         title: titleOverride ?? 'Gym',
@@ -2181,6 +2277,13 @@ function townInteriorPalette(
         backgroundColor: 0x181528,
         wallColor: 0x4a367a,
         wallOutlineColor: 0xc1a4ff,
+      };
+    case 'dlcStore':
+      return {
+        title: 'Official Snake DLC Store',
+        backgroundColor: 0x152138,
+        wallColor: 0x3d4687,
+        wallOutlineColor: 0xffcc54,
       };
     case 'realty':
     case 'homestead':
@@ -2247,14 +2350,20 @@ function townInteriorBounds(
     case 'wizardTowerSanctum':
     case 'tavern':
     case 'thievesGuild':
+    case 'disco':
+    case 'abandonedArcade':
     case 'jail':
       return full;
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
     case 'gym':
     case 'wizardShop':
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':
@@ -2280,6 +2389,16 @@ function stampTownInteriorTemplate(
   const right = bounds.left + bounds.width - 1;
   const bottom = bounds.top + bounds.height - 1;
   switch (templateId) {
+    case 'disco':
+      for (const x of [left + 2, right - 2])
+        for (const y of [top + 2, bottom - 3]) setTile(x, y, 'L');
+      fillTile(centerX - 3, top + 2, 7, 1, 'A');
+      break;
+    case 'abandonedArcade':
+      for (const x of [left + 3, right - 3])
+        for (const y of [top + 3, top + 6, bottom - 4]) setTile(x, y, 'M');
+      setTile(centerX, top + 4, 'Z');
+      break;
     case 'tavern':
       fillTile(left + 2, top + 2, bounds.width - 4, 2, 'A');
       fillTile(left + 2, top + 1, bounds.width - 4, 1, 'S');
@@ -2295,6 +2414,9 @@ function stampTownInteriorTemplate(
       }
       setTile(right - 3, top + 5, 'F');
       break;
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'generalStore':
       fillTile(left + 2, top + 3, bounds.width - 4, 1, 'A');
       setTile(left + 3, top + 2, 'S');
@@ -2339,6 +2461,12 @@ function stampTownInteriorTemplate(
       setTile(centerX + 4, top + 2, 'L');
       setTile(centerX - 3, bottom - 4, 'S');
       setTile(centerX + 3, bottom - 4, 'A');
+      break;
+    case 'dlcStore':
+      for (const offset of [-2, 2]) {
+        fillTile(centerX + offset - 1, top + 4, 3, 1, '#');
+        setTile(centerX + offset, top + 1, 'P');
+      }
       break;
     case 'realty':
       fillTile(centerX - 3, top + 4, 7, 1, '#');
@@ -2410,6 +2538,12 @@ function townInteriorResidentPositions(
     case 'wizardTowerServants':
     case 'wizardTowerSanctum':
       return [];
+    case 'abandonedArcade':
+      return [];
+    case 'disco':
+      return [-1, 1].flatMap((side) =>
+        [-2, 2].map((dy) => ({ x: centerX + side * 4, y: centerY + dy })),
+      );
     case 'tavern':
       return [
         { x: centerX - 8, y: bounds.top + 4 },
@@ -2417,6 +2551,9 @@ function townInteriorResidentPositions(
         { x: centerX - 5, y: centerY + 3 },
       ];
     case 'generalStore':
+    case 'weaponShop':
+    case 'gardenCenter':
+    case 'barberShop':
     case 'butcherShop':
     case 'potionMaker':
     case 'mapper':
@@ -2424,6 +2561,7 @@ function townInteriorResidentPositions(
     case 'wizardShop':
     case 'townHall':
       return [{ x: centerX, y: bounds.top + 5 }];
+    case 'dlcStore':
     case 'realty':
     case 'homestead':
     case 'bank':

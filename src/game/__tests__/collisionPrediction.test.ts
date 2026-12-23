@@ -16,6 +16,54 @@ interface CollisionPredictionHarness {
 }
 
 describe('collision prediction', () => {
+  it.each([
+    [0, 2, 3],
+    [3, 4, 5],
+    [5, 6, 8],
+    [-3, 1, 2],
+  ])('applies agility delta %i before rounding up Quick Reflexes', (agility, normal, boosted) => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const harness = game as unknown as CollisionPredictionHarness;
+    const room = game.getCurrentRoom();
+    harness.snake.restoreFromSave(
+      [
+        { x: 5, y: 5 },
+        { x: 5, y: 6 },
+        { x: 6, y: 6 },
+        { x: 6, y: 5 },
+        { x: 7, y: 5 },
+        { x: 8, y: 5 },
+      ],
+      { x: 1, y: 0 },
+      room.id,
+      6,
+    );
+    game.applyStartingSpecialModifiers({ agility });
+    expect(harness.getImminentLethalStep()?.graceTicks).toBe(normal);
+    game.setFlag('build.reflexes', true);
+    expect(harness.getImminentLethalStep()?.graceTicks).toBe(boosted);
+  });
+  it.each([
+    [49, 0],
+    [50, 1],
+    [199, 3],
+    [200, 4],
+    [250, 4],
+  ])('scales Big Boned with %i current segments', (n, bonus) => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const harness = game as unknown as CollisionPredictionHarness;
+    harness.snake.restoreFromSave(
+      Array.from({ length: n }, (_, i) => ({ x: i, y: 5 })),
+      { x: 1, y: 0 },
+      game.getCurrentRoom().id,
+      n,
+    );
+    game.setFlag('build.bones', true);
+    game.refreshPlayerMaxHealth();
+    expect(game.getPlayerHealth().max).toBe(3 + bonus);
+    game.refreshPlayerMaxHealth();
+    expect(game.getPlayerHealth().max).toBe(3 + bonus);
+  });
   it('does not spend hardened scales while predicting a survivable self-collision', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     const harness = game as unknown as CollisionPredictionHarness;

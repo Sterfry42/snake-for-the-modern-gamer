@@ -166,7 +166,7 @@
 }
 .church-panel .sermon-lines button {
   display: grid;
-  grid-template-columns: 20px 1fr auto;
+  grid-template-columns: 20px 1fr;
   align-items: center;
   gap: 8px;
   padding: 9px;
@@ -175,12 +175,6 @@
 .church-panel .sermon-lines button:before {
   content: attr(data-key);
   color: #7be3b3;
-}
-.church-panel .sermon-lines span {
-  max-width: 105px;
-  font-size: 12px;
-  margin: 0;
-  text-align: right;
 }
 .church-panel button.quit {
   display: flex;
@@ -204,9 +198,6 @@
   }
   .church-panel blockquote {
     font-size: 16px;
-  }
-  .church-panel .sermon-lines span {
-    max-width: 72px;
   }
   .church-panel button.quit span {
     font-size: 11px;

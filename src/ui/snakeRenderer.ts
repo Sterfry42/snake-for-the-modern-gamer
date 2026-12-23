@@ -1,3 +1,6 @@
+import { townWell } from '../status/townWell.js';
+import { drawVenue } from '../disco/venue.js';
+import { danceOffset, type DanceFrame } from '../disco/performance.js';
 import { bankFrame } from '../bank/branch.js';
 import { drawRealty } from '../realty/art.js';
 import type { Deed } from '../realty/property.js';
@@ -120,12 +123,36 @@ const MOSAIC_COAST_WALL_COLORS = {
 const EMPTY_ENEMIES: readonly EnemyInstance[] = [];
 
 const TOWN_SIGN_STYLES: Partial<
-  Record<TownBuildingKind, { palette: [number, number]; ink: number; icon: readonly string[] }>
+  Record<
+    TownBuildingKind,
+    { palette: [number, number]; ink: number; background?: number; icon: readonly string[] }
+  >
 > = {
+  dlcStore: {
+    palette: [0x552586, 0xffd34e],
+    background: 0x552586,
+    ink: 0xffd34e,
+    icon: ['...X...', '..XXXX.', '.X.X...', '..XXX..', '...X.X.', '.XXXX..', '...X...'],
+  },
   generalStore: {
     palette: [0x607a4b, 0xe1d3a5],
     ink: 0x79502e,
     icon: ['..XXX..', '.XXXXX.', 'XX.X.XX', 'XXXXXXX', 'XX.X.XX', '.XXXXX.', '..XXX..'],
+  },
+  weaponShop: {
+    palette: [0x794338, 0xffefce],
+    ink: 0x29253a,
+    icon: ['......X', '.....XX', 'X...XX.', '.X.XX..', '..XX...', '.X..X..', 'X......'],
+  },
+  gardenCenter: {
+    palette: [0x387248, 0xffefce],
+    ink: 0x29253a,
+    icon: ['....XXX', '...XXXX', '...XXX.', 'XX.X...', 'XXX....', '..XX...', '...X...'],
+  },
+  barberShop: {
+    palette: [0x497692, 0xffefce],
+    ink: 0x29253a,
+    icon: ['XX...XX', '.X...X.', '..X.X..', '...X...', '.XX.XX.', 'X.X.X.X', '.X...X.'],
   },
   butcherShop: {
     palette: [0xa84c42, 0xf0d5ae],
@@ -141,6 +168,16 @@ const TOWN_SIGN_STYLES: Partial<
     palette: [0x9b7e4a, 0xe2d0a3],
     ink: 0x855e31,
     icon: ['XX.XX.X', 'XXXXXXX', 'X.X.X.X', 'X.XXX.X', 'X.X.X.X', 'XXXXXXX', 'X.XX.XX'],
+  },
+  disco: {
+    palette: [0x4a215c, 0xff65cd],
+    ink: 0x411356,
+    icon: ['....X..', '....XX.', '....X.X', '....X..', '.XXXX..', 'XXXXX..', '.XXX...'],
+  },
+  abandonedArcade: {
+    palette: [0x24293a, 0x61e9cb],
+    ink: 0x134654,
+    icon: ['..X.X..', '...X...', '.XXXXX.', 'XX.X.XX', 'XXXXXXX', 'X.....X', '.X...X.'],
   },
   gym: {
     palette: [0x244254, 0x91e7da],
@@ -170,6 +207,7 @@ const TOWN_SIGN_STYLES: Partial<
 };
 
 interface SnakeRenderOptions {
+  dance?: DanceFrame;
   wallSenseRadius?: number;
   snakeColor?: number;
   poweredUp?: boolean;
@@ -617,6 +655,13 @@ export class SnakeRenderer {
         if (entry.room.bank) this.drawBank(entry.room.bank);
         if (entry.room.town || entry.room.layer)
           drawRealty(entry.room, this.deed, this.wallGraphics, this.grid.cell);
+        drawVenue(
+          this.wallGraphics,
+          entry.room,
+          this.grid.cell,
+          opts.renderTimeMs ?? 0,
+          opts.dance,
+        );
         this.drawChurch(entry.room, opts.renderTimeMs ?? 0);
         this.drawCaveLakeRewards(entry.room);
         this.drawMasonryBlocks(entry.room, (roomId, lx, ly) =>
@@ -689,10 +734,17 @@ export class SnakeRenderer {
     this.hideUnusedSprites(this.animalSprites, animalIndex);
     this.hideUnusedSprites(this.powerupSprites, powerupIndex);
     this.highlightWalls(room, snakeBody, currentRoomId, opts.wallSenseRadius ?? 0, roomPlacements);
+    const dancing = opts.dance;
+    const posed = dancing
+      ? snakeBody.map((v, i) => {
+          const offset = danceOffset(dancing, i);
+          return { x: v.x + offset.x, y: v.y + offset.y };
+        })
+      : snakeBody;
     if (opts.characterMode === 'raccoon') {
       this.drawRaccoonPlayer(
         room,
-        snakeBody,
+        posed,
         currentRoomId,
         opts.direction ?? { x: 1, y: 0 },
         opts.poweredUp ?? false,
@@ -702,7 +754,7 @@ export class SnakeRenderer {
     } else if (opts.snakeRenderStyle === 'retro-grid') {
       this.drawRetroGridSnake(
         room,
-        snakeBody,
+        posed,
         currentRoomId,
         opts.direction ?? { x: 1, y: 0 },
         opts.poweredUp ?? false,
@@ -724,6 +776,9 @@ export class SnakeRenderer {
         opts.thermalBody,
         opts.ghostly ?? false,
         roomPlacements,
+        undefined,
+        'snake',
+        dancing ? posed : undefined,
       );
     }
     const action = opts.arcaneAction;
@@ -2113,6 +2168,25 @@ export class SnakeRenderer {
   private drawTownBuildingSigns(room: RoomSnapshot): void {
     if (room.layer || !room.town) return;
     const cell = this.grid.cell;
+    const well = townWell(room);
+    if (well) {
+      const block = (x: number, y: number, w: number, h: number, color: number) =>
+        this.wallGraphics
+          .fillStyle(color, 1)
+          .fillRect(
+            (well.x + x / 12) * cell,
+            (well.y + y / 12) * cell,
+            (w * cell) / 12,
+            (h * cell) / 12,
+          );
+      block(1, 5, 10, 6, 0x343c50);
+      block(0, 5, 12, 4, 0xb4b8af);
+      block(2, 5, 8, 3, 0x198ac8);
+      block(5, 1, 2, 6, 0x95f3ff);
+      block(3, 2, 6, 1, 0xc8faff);
+      block(2, 3, 1, 2, 0x77d9ff);
+      block(9, 3, 1, 2, 0x77d9ff);
+    }
     for (const building of room.town.buildings) {
       const style = TOWN_SIGN_STYLES[building.kind];
       if (!style || building.roomId !== room.id || !building.enterable || building.hidden) {
@@ -2124,7 +2198,9 @@ export class SnakeRenderer {
       const x = Math.floor((bounds.left + bounds.width / 2) * cell - signSize / 2);
       const y = Math.floor((bounds.top + bounds.height / 2) * cell - signSize / 2);
       this.wallGraphics.fillStyle(0x3e3026, 1).fillRect(x - 3, y - 3, signSize + 6, signSize + 6);
-      this.wallGraphics.fillStyle(0xe4c996, 1).fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
+      this.wallGraphics
+        .fillStyle(style.background ?? 0xe4c996, 1)
+        .fillRect(x - 1, y - 1, signSize + 2, signSize + 2);
       for (let row = 0; row < style.icon.length; row++) {
         for (let col = 0; col < style.icon[row].length; col++) {
           if (style.icon[row][col] === 'X') {

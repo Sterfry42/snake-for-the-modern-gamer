@@ -48,6 +48,8 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  const bench = room.ruinedTown?.bench;
+  if (bench?.x === x && bench.y === y) return prop('workbench', 0xc79450);
   const ruin = tile === '.' ? room.ruinDecorations?.[`${x},${y}`] : undefined;
   if (ruin) {
     const floor =
@@ -330,6 +332,9 @@ export function roomDecorationAt(
     if (building && tile === 'M') {
       const signs: Partial<Record<typeof building.kind, StructurePropVariant>> = {
         generalStore: 'crate',
+        weaponShop: 'toolbox',
+        gardenCenter: 'lavender',
+        barberShop: 'chair',
         butcherShop: 'meat',
         potionMaker: 'potion',
         mapper: 'map',
@@ -350,6 +355,11 @@ export function roomDecorationAt(
     if (template === 'tavern' || template === 'inn') {
       if (tile === 'R') return prop('table', WOOD);
       if (tile === 'F') return prop('barrel', WOOD);
+    }
+    if (tile === 'M' || tile === 'S') {
+      if (template === 'gardenCenter') return prop(tile === 'M' ? 'bucket' : 'lavender', WOOD);
+      if (template === 'barberShop') return prop(tile === 'M' ? 'sink' : 'chair', WOOD);
+      if (template === 'weaponShop') return prop(tile === 'M' ? 'toolbox' : 'workbench', WOOD);
     }
     if (template === 'generalStore' && tile === 'M') return prop('crate', WOOD);
     if (template === 'generalStore' && tile === 'S') return prop('bookshelf', WOOD);

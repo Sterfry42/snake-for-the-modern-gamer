@@ -766,7 +766,10 @@ describe('Town NPC living-world core stories', () => {
             }
             visitor.enterRoom(room.id, adjacentWalkableTile(room, entrance));
             const entered = visitor.game.enterNearbyTownBuildingDoor(
-              entrance.templateId === 'residentialHome' ? entrance.id : undefined,
+              entrance.templateId === 'residentialHome' || entrance.templateId === 'abandonedArcade'
+                ? entrance.id
+                : undefined,
+              entrance.templateId === 'abandonedArcade' ? 'break-in' : undefined,
             );
 
             expect(entered.ok, `${entrance.templateId} failed to enter from ${room.id}`).toBe(true);

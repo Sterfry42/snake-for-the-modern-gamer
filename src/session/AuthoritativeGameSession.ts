@@ -1,3 +1,4 @@
+import { StepBudget } from '../input/manualPace.js';
 import { drainAchievementEvents, evaluateHostedAchievements } from './AuthoritativeAchievements.js';
 import type { AchievementEvent } from '../achievements/achievementTypes.js';
 import type { WorldWork } from '../world/WorldWork.js';
@@ -1046,6 +1047,7 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     command: ClientCommand,
     trace?: MultiplayerCommandTrace,
   ): Promise<NetworkCommandResult> {
+    if (!this.allowStep(command)) return Promise.resolve({ result: { ok: false }, trace });
     return this.enqueue(
       () => this.applyCommand(command),
       'command:' + multiplayerCommandType(command),
@@ -1084,7 +1086,21 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     );
   }
 
+  private readonly stepBudgets = new Map<string, StepBudget>();
+  private allowStep(command: ClientCommand) {
+    if (
+      (command.type === 'manualStep' ||
+        (command.type === 'farmToolAction' && command.action === 'step')) &&
+      this.game.getPlayer(command.playerId)
+    ) {
+      const budget = this.stepBudgets.get(command.playerId) ?? new StepBudget();
+      this.stepBudgets.set(command.playerId, budget);
+      return budget.take(performance.now());
+    }
+    return true;
+  }
   executeCommand(command: ClientCommand): Promise<CommandResult> {
+    if (!this.allowStep(command)) return Promise.resolve({ ok: false });
     return this.enqueue(
       () => this.applyCommand(command),
       'command:' + multiplayerCommandType(command),

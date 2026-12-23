@@ -54,10 +54,14 @@ describe('skill tree redesign catalog', () => {
   });
 
   it('uses the complete lightweight character-creation option sets', () => {
-    expect(BACKGROUNDS).toHaveLength(9);
+    expect(BACKGROUNDS).toHaveLength(11);
     expect(BACKGROUNDS.map((option) => option.id)).toContain('garden-snake');
     expect(CLASSES).toHaveLength(8);
-    expect(FAITHS).toHaveLength(7);
+    expect(FAITHS).toHaveLength(8);
+    expect(FAITHS.map((x) => x.id)).toContain('scientology');
+    expect(BACKGROUNDS.find((x) => x.name === 'Carpenter')?.mods.startingEquipment).toBe(
+      'gloves-mason',
+    );
     const byId = new Map(SKILL_DEFINITIONS.map((perk) => [perk.id, perk]));
     for (const option of [...CLASSES, ...FAITHS]) {
       if (!option.mods.startingPerkId) continue;
@@ -77,14 +81,29 @@ describe('skill tree redesign catalog', () => {
   });
 
   it('keeps background SPECIAL packages zero-sum and cards mechanically concise', () => {
+    const packages: Record<string, number[]> = {
+      'garden-snake': [],
+      prisoner: [2, -2],
+      scholar: [2, -1, -1],
+      criminal: [1, 1, -2],
+    };
+    expect(BACKGROUNDS.find((b) => b.id === 'prisoner')?.mods.specialModifiers).toEqual({
+      endurance: 2,
+      luck: -2,
+    });
     for (const background of BACKGROUNDS) {
       const modifiers = Object.values(background.mods.specialModifiers ?? {});
-      expect(modifiers).not.toHaveLength(0);
+      expect(modifiers.sort((a, b) => b - a)).toEqual(packages[background.id] ?? [1, -1]);
       expect(modifiers.reduce((sum, value) => sum + Number(value), 0)).toBe(0);
       expect(getCharacterCreationCardDescription(background)).not.toMatch(/SPECIAL:|DERIVED:/);
     }
     for (const faith of FAITHS) {
-      if (faith.id !== 'islam') expect(faith.mods.derivedModifiers).not.toHaveLength(0);
+      if (faith.id === 'scientology') expect(faith.mods.startingScore).toBe(-150);
+      else
+        expect(
+          (faith.mods.derivedModifiers?.length ?? 0) +
+            Object.keys(faith.mods.mechanicFlags ?? {}).length,
+        ).toBeGreaterThan(0);
       expect(getCharacterCreationCardDescription(faith)).not.toMatch(/SPECIAL:|DERIVED:/);
     }
   });
@@ -118,6 +137,34 @@ describe('skill tree redesign catalog', () => {
     }
   });
 
+  it('offers a single affordable life before any other perk', () => {
+    const runtime = createRuntime(20);
+    const tree = new SkillTreeSystem(runtime, 100);
+    expect(tree.purchase('oneMoreChance')).not.toBeNull();
+    expect(tree.getStats().extraLives).toBe(1);
+    expect(runtime.score).toBe(0);
+    expect(tree.purchase('oneMoreChance')).toBeNull();
+  });
+  it('charges discounted mana once and repeats only the fifth successful attack', () => {
+    const runtime = createRuntime();
+    let shots = 0;
+    runtime.castFirebolt = () => {
+      shots++;
+      return { fired: true, directHit: false };
+    };
+    const tree = new SkillTreeSystem(runtime, 100);
+    tree.restoreRanks({ manaBloom: 1, spellbook: 1, astralNova: 1 });
+    runtime.flags.set('arcane.spellbook.known', ['firebolt']);
+    runtime.flags.set('arcane.spellbook.loadout', ['firebolt']);
+    tree.tick();
+    const mana = tree.getStats().mana;
+    for (let i = 0; i < 4; i++) expect(tree.tryCastSpell('firebolt').ok).toBe(true);
+    expect(shots).toBe(4);
+    expect(tree.tryCastSpell('unknown').ok).toBe(false);
+    expect(tree.tryCastSpell('firebolt').ok).toBe(true);
+    expect(shots).toBe(6);
+    expect(tree.getStats().mana).toBe(mana - 45);
+  });
   it('allows both specialization routes when their shared core is owned', () => {
     const runtime = createRuntime();
     const tree = new SkillTreeSystem(runtime, 100);
@@ -167,19 +214,19 @@ describe('skill tree redesign catalog', () => {
 
   it('routes major perk numbers into inspectable derived-stat sources', () => {
     const tree = new SkillTreeSystem(createRuntime(), 100);
-    tree.restoreRanks({ thickScales: 1, manaBloom: 1, bloodBank: 1, preferredCustomer: 1 });
+    tree.restoreRanks({ thickScales: 1, manaBloom: 1, digestiveChoice: 1, preferredCustomer: 1 });
     expect(tree.getDerivedStat('maxHealth')).toBe(4);
     expect(tree.getDerivedStatBreakdown('maxHealth').additions).toContainEqual({
       sourceId: 'skill.thickScales',
       value: 1,
     });
     expect(tree.getDerivedStat('manaMax')).toBe(60);
-    expect(tree.getDerivedStat('storedVitalityCapacity')).toBe(4);
-    expect(tree.getDerivedStatBreakdown('storedVitalityCapacity').additions).toContainEqual({
-      sourceId: 'skill.bloodBank',
+    expect(tree.getDerivedStat('nutritionCapacity')).toBe(4);
+    expect(tree.getDerivedStatBreakdown('nutritionCapacity').additions).toContainEqual({
+      sourceId: 'skill.digestiveChoice',
       value: 4,
     });
-    expect(tree.getDerivedStat('shopPriceScalar')).toBeCloseTo(0.9);
+    expect(tree.getDerivedStat('shopPriceScalar')).toBeCloseTo(0.85);
   });
 
   it('locks combo perks until both branches are invested', () => {

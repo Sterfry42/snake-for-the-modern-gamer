@@ -18,6 +18,40 @@ export interface Cult {
   members: string[];
   popularity: number;
   sermonDay?: number;
+  declined?: Record<string, number>;
+}
+export function acceptsCultInvite(
+  seed: string,
+  actor: import('../actors/actorTypes.js').Actor,
+  cult: Cult,
+  day: number,
+) {
+  const trust = actor.opinions[cult.owner]?.trust ?? actor.opinions.player?.trust ?? 0;
+  const bonus =
+    (actor.personality.includes('religious') ? 20 : 0) -
+    (actor.personality.includes('paranoid') ? 20 : 0);
+  const p = cult.popularity;
+  const chance = Math.min(
+    95,
+    Math.max(
+      5,
+      Math.min(
+        p * 5,
+        25 + (p - 5) * 3,
+        40 + (p - 10) * 2,
+        60 + ((p - 20) * 2) / 3,
+        80 + (p - 50) * 0.2,
+        90,
+      ) +
+        trust * 0.4 +
+        bonus,
+    ),
+  );
+  return (
+    actor.hostility !== 'hostile' &&
+    actor.playerHostility?.state !== 'hostile' &&
+    hashString([seed, cult.siteId, actor.id, day, 'invite'].join('|')) % 100 < chance
+  );
 }
 export interface Churches {
   looted: string[];

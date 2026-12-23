@@ -756,8 +756,15 @@ export class BankPanel {
         return;
       }
       const kind = focus.kind;
-      if (kind === 'bed') {
-        add(r, 'p', 'Recover one heart and wake up well rested.', 'card');
+      if (kind === 'sink') {
+        button(r, 'Drink water · free', () => submit('drink')).className = 'primary';
+      } else if (kind === 'bed' || kind === 'luxury-bed') {
+        add(
+          r,
+          'p',
+          'Recover one heart. +' + (kind === 'luxury-bed' ? 20 : 15) + '% XP for six new rooms.',
+          'card',
+        );
         button(r, 'Sleep until dawn', () =>
           review('rest', 'Advance to tomorrow. Interest and scheduled collections still apply.'),
         ).className = 'primary';

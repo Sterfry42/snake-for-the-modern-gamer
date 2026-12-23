@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { defineConfig } from 'vite'
 
 const endpoint = '/__snake-debug/events'
@@ -39,7 +40,27 @@ function readRequestBody(req) {
   })
 }
 
+// Retry only the open. Replaying a partially written batch could duplicate events.
+async function openDebugLog(outputPath, parts, logger) {
+  const part = parts.get(outputPath) ?? 1
+  const filename = (n) => n === 1 ? outputPath : outputPath.replace(/\.jsonl$/, `.part-${n}.jsonl`)
+  for (const wait of [0, 50, 150, 400, 1000]) {
+    if (wait) await delay(wait)
+    try {
+      return await fs.open(filename(part), 'a')
+    } catch (error) {
+      if (error.code !== 'EBUSY') throw error
+    }
+  }
+  const next = filename(part + 1)
+  const file = await fs.open(next, 'a')
+  parts.set(outputPath, part + 1)
+  logger.warn(`[snake-debug] Log locked. Continuing in ${next}`)
+  return file
+}
+
 function snakeDebugPlugin() {
+  const parts = new Map()
   return {
     name: 'snake-debug-jsonl',
     apply: 'serve',
@@ -70,7 +91,12 @@ function snakeDebugPlugin() {
           await fs.mkdir(outputDirectory, { recursive: true })
           const jsonl = parsed.events.map((event) => JSON.stringify(event)).join('\n')
           if (jsonl.length > 0) {
-            await fs.appendFile(outputPath, `${jsonl}\n`, 'utf8')
+            const file = await openDebugLog(outputPath, parts, server.config.logger)
+            try {
+              await file.appendFile(`${jsonl}\n`, 'utf8')
+            } finally {
+              await file.close()
+            }
           }
           res.statusCode = 204
           res.end()
