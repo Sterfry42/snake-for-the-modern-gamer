@@ -270,6 +270,35 @@ export class SaveManagerV2 {
   }
 
   /**
+   * The newest playable checkpoint of the current run: the latest manual
+   * or autosave, falling back to the most recent session when the run has
+   * no adopted session. Run-start ('initial') checkpoints are not offered
+   * here — the angel's continue option means a save the player actually
+   * made or the game autosaved during play. Returns null when the target
+   * run has no manual/autosave checkpoint at all.
+   */
+  async loadLatestPlayableSaveForRun(
+    sessionId: string | null,
+  ): Promise<{ sessionId: string; data: GameSaveData; kind: SaveKind; timestamp: number } | null> {
+    const sessions = await this.listSessions();
+    const target =
+      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
+      sessions[0];
+    if (!target) return null;
+    const record = await this.getSession(target.sessionId);
+    const playable = [...(record?.saves ?? [])]
+      .reverse()
+      .find((entry) => entry.kind === 'manual' || entry.kind === 'autosave');
+    if (!playable || (playable.kind !== 'manual' && playable.kind !== 'autosave')) return null;
+    return {
+      sessionId: target.sessionId,
+      data: playable.data,
+      kind: playable.kind,
+      timestamp: playable.timestamp,
+    };
+  }
+
+  /**
    * All sessions, most recently saved first.
    * Legacy flat slots and the old single-slot writer are folded into
    * one-off sessions on first read (bounty #33).

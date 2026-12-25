@@ -567,6 +567,7 @@ type DeathCutsceneState = {
   afterlifeDestination?: AfterlifeDestination;
   phase: DeathCutscenePhase;
   afterlifeDialogueShown: boolean;
+  continueChoiceShown: boolean;
 };
 
 type TitleMenuMode =
@@ -6932,6 +6933,7 @@ export default class SnakeScene extends Phaser.Scene {
       afterlifeDestination,
       phase: 'angel-dialogue',
       afterlifeDialogueShown: false,
+      continueChoiceShown: false,
     };
 
     this.tweens.add({ targets: fade, alpha: 1, duration: 650, ease: 'Sine.easeInOut' });
@@ -6979,7 +6981,11 @@ export default class SnakeScene extends Phaser.Scene {
     }
 
     if (phase === 'final') {
-      this.finalizeDeathCutscene(cutscene);
+      if (this.sceneClient) {
+        this.finalizeDeathCutscene(cutscene);
+        return;
+      }
+      void this.showDeathContinueChoice(cutscene);
       return;
     }
   }
@@ -7068,6 +7074,68 @@ export default class SnakeScene extends Phaser.Scene {
         this.gameOver(cutscene.reason);
       },
     });
+  }
+
+  /**
+   * Local game-over only: after the ledger, the angel offers a choice
+   * between continuing from the newest manual/autosave of this run and
+   * quitting to the title screen. Remote (authoritative) deaths never
+   * reach here — their resolution belongs to the server. When there is
+   * no playable save to continue from, the cutscene finalizes straight
+   * to the title screen as before.
+   */
+  private async showDeathContinueChoice(cutscene: DeathCutsceneState): Promise<void> {
+    if (cutscene.continueChoiceShown || cutscene.completed) return;
+    cutscene.continueChoiceShown = true;
+    const saved = await saveManagerV2.loadLatestPlayableSaveForRun(this.currentSessionId);
+    if (this.deathCutscene !== cutscene || cutscene.completed) return;
+    if (!saved) {
+      this.finalizeDeathCutscene(cutscene);
+      return;
+    }
+    cutscene.canAdvance = false;
+    this.questPopup.hide();
+    this.setChoicePopupVisible(true);
+    this.villageShopPopup.show(
+      cutscene.rescuer === 'goblin-angel' ? 'The Goblin Angel' : 'The Angel',
+      [
+        {
+          id: 'continue',
+          title: 'Continue from last save',
+          description: saveManagerV2.getSaveLabel(saved.timestamp, saved.data.score, saved.kind),
+        },
+        {
+          id: 'quit',
+          title: 'Quit to menu',
+          description: 'Leave the board and return to the title screen.',
+        },
+      ],
+      (id) => {
+        this.setChoicePopupVisible(false);
+        this.villageShopPopup.hide();
+        if (id === 'continue') this.continueFromDeathSave(cutscene, saved);
+        else this.finalizeDeathCutscene(cutscene);
+      },
+    );
+    this.villageShopPopup.setDepth(95);
+  }
+
+  private continueFromDeathSave(
+    cutscene: DeathCutsceneState,
+    saved: { sessionId: string; data: GameSaveData },
+  ): void {
+    if (cutscene.completed) return;
+    cutscene.completed = true;
+    this.deathCutscene = null;
+    cutscene.container.destroy(true);
+    this.questPopup.setDepth(70);
+    this.juice.stopHeavenMusic();
+    this.juice.stopHellMusic();
+    this.setChoicePopupVisible(false);
+    this.clearDeathReturnControls();
+    if (!this.applyLoadedGame(saved.sessionId, saved.data)) {
+      this.gameOver(cutscene.reason);
+    }
   }
 
   private showFinalDialogue(): void {

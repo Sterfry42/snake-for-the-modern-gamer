@@ -412,6 +412,42 @@ describe('SaveManagerV2', () => {
     expect(unknown?.sessionId).toBe('old-run');
   });
 
+  it('loadLatestPlayableSaveForRun picks the newest manual/autosave of the run', async () => {
+    await manager.appendSave('run-a', makeSaveData({ score: 1 }), 'manual');
+    await manager.appendSave('run-b', makeSaveData({ score: 99 }), 'manual');
+    await manager.appendSave('run-a', makeSaveData({ score: 2 }), 'autosave');
+    await manager.appendSave('run-a', makeSaveData({ score: 3 }), 'initial');
+
+    const playable = await manager.loadLatestPlayableSaveForRun('run-a');
+    expect(playable).toMatchObject({ sessionId: 'run-a', kind: 'autosave', data: { score: 2 } });
+  });
+
+  it('loadLatestPlayableSaveForRun prefers a newer manual over an older autosave', async () => {
+    await manager.appendSave('run-a', makeSaveData({ score: 1 }), 'autosave');
+    await manager.appendSave('run-a', makeSaveData({ score: 2 }), 'manual');
+
+    expect(await manager.loadLatestPlayableSaveForRun('run-a')).toMatchObject({
+      kind: 'manual',
+      data: { score: 2 },
+    });
+  });
+
+  it('loadLatestPlayableSaveForRun ignores initial-only runs', async () => {
+    await manager.appendSave('run-a', makeSaveData({ score: 1 }), 'initial');
+
+    expect(await manager.loadLatestPlayableSaveForRun('run-a')).toBeNull();
+    expect(await manager.loadLatestPlayableSaveForRun('nope')).toBeNull();
+  });
+
+  it('loadLatestPlayableSaveForRun falls back to the newest session for unknown ids', async () => {
+    await manager.appendSave('run-b', makeSaveData({ score: 2 }), 'manual');
+
+    expect(await manager.loadLatestPlayableSaveForRun('nope')).toMatchObject({
+      sessionId: 'run-b',
+      kind: 'manual',
+    });
+  });
+
   it('returns null from loadLatestSaveForRun when nothing is saved', async () => {
     expect(await manager.loadLatestSaveForRun(null)).toBeNull();
     expect(await manager.loadLatestSaveForRun('nope')).toBeNull();
