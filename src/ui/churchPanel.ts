@@ -1,4 +1,8 @@
-import { focusForDirection, focusIndexForDirection } from '../input/navigationCommands.js';
+import {
+  focusForDirection,
+  focusIndexForDirection,
+  keyboardEventToNavCommand,
+} from '../input/navigationCommands.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import { copy, founding, symbols } from '../cult/church.js';
@@ -51,16 +55,11 @@ export class ChurchPanel {
         if (!e.repeat)
           root.querySelectorAll<HTMLButtonElement>('.sermon-lines button')[index]?.click();
         e.preventDefault();
-      } else if (key.startsWith('arrow') || key === 'e' || key === 'enter' || key === ' ') {
+      } else if (key === 'e' || key === 'enter' || key === ' ' || key.startsWith('arrow')) {
         e.preventDefault();
-        if (!e.repeat)
-          this.navigate(
-            key === 'arrowup' || key === 'arrowleft'
-              ? 'up'
-              : key.startsWith('arrow')
-                ? 'down'
-                : 'confirm',
-          );
+        if (e.repeat) return;
+        const command = key === 'e' ? 'confirm' : keyboardEventToNavCommand(e);
+        if (command) this.navigate(command);
       }
     };
     root.onkeyup = (e) => e.stopPropagation();

@@ -1,4 +1,5 @@
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { focusForDirection, focusIndexForDirection } from '../input/navigationCommands.js';
 import {
   loadServerConnectionSettings,
   normalizeServerUrl,
@@ -88,6 +89,18 @@ export class ServerConnectionMenu {
         event.preventDefault();
         this.handleController(event.shiftKey ? 'up' : 'down');
       }
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
+        event.preventDefault();
+        this.handleController(
+          event.key === 'ArrowUp'
+            ? 'up'
+            : event.key === 'ArrowDown'
+              ? 'down'
+              : event.key === 'ArrowLeft'
+                ? 'left'
+                : 'right',
+        );
+      }
     });
     this.form.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -140,15 +153,15 @@ export class ServerConnectionMenu {
     }
     const controls = [this.url, this.name, this.hostToken, this.back, this.enter];
     const index = controls.findIndex((control) => control === document.activeElement);
-    if (['up', 'down', 'left', 'right'].includes(command)) {
-      const direction = command === 'up' || command === 'left' ? -1 : 1;
-      controls[(index + direction + controls.length) % controls.length].focus();
+    const direction = focusForDirection(command);
+    if (direction) {
+      controls[focusIndexForDirection(index, controls.length, direction)]?.focus();
       return true;
     }
     if (command === 'confirm') {
       if (document.activeElement === this.back) this.back.click();
       else if (document.activeElement === this.enter) this.form.requestSubmit();
-      else controls[Math.min(index + 1, controls.length - 1)].focus();
+      else controls[Math.min(Math.max(index, 0) + 1, controls.length - 1)]?.focus();
       return true;
     }
     return false;

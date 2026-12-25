@@ -257,13 +257,24 @@ export class SaveManagerV2 {
    * This is what the pause menu's "load checkpoint" means in the V2
    * pipeline: the newest save of *this* run, never another run's.
    */
+  /**
+   * The session a run lookup should read from: the adopted session when
+   * given, otherwise the most recently saved session overall. Both
+   * latest-save variants share this so they can never disagree about
+   * which run is "the current run".
+   */
+  private async resolveLatestRun(sessionId: string | null): Promise<SessionInfo | undefined> {
+    const sessions = await this.listSessions();
+    return (
+      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
+      sessions[0]
+    );
+  }
+
   async loadLatestSaveForRun(
     sessionId: string | null,
   ): Promise<{ sessionId: string; data: GameSaveData } | null> {
-    const sessions = await this.listSessions();
-    const target =
-      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
-      sessions[0];
+    const target = await this.resolveLatestRun(sessionId);
     if (!target) return null;
     const data = await this.loadLatestSave(target.sessionId);
     return data ? { sessionId: target.sessionId, data } : null;
@@ -280,10 +291,7 @@ export class SaveManagerV2 {
   async loadLatestPlayableSaveForRun(
     sessionId: string | null,
   ): Promise<{ sessionId: string; data: GameSaveData; kind: SaveKind; timestamp: number } | null> {
-    const sessions = await this.listSessions();
-    const target =
-      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
-      sessions[0];
+    const target = await this.resolveLatestRun(sessionId);
     if (!target) return null;
     const record = await this.getSession(target.sessionId);
     const playable = [...(record?.saves ?? [])]

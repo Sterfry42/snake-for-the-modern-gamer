@@ -2846,6 +2846,13 @@ export default class SnakeScene extends Phaser.Scene {
           event.preventDefault();
           return;
         }
+        if (!this.serverConnectionMenu?.visible) {
+          const command = keyboardEventToNavCommand(event);
+          if (command && command !== 'scrollUp' && command !== 'scrollDown') {
+            this.titleKeyboardNavigation = true;
+            if (this.handleTitleControllerCommand(command)) event.preventDefault();
+          }
+        }
         event.preventDefault();
         return;
       }

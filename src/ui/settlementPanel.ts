@@ -68,6 +68,22 @@ export class SettlementPanel {
   }
   navigate(c: ControllerNavCommand) {
     if (c === 'cancel') return this.close();
+    // Placement mode owns the d-pad: move the ghost with the stick buttons,
+    // rotate with primary, and confirm builds/restores the highlighted site.
+    if (this.move) {
+      if (c === 'up') this.move(0, -1);
+      else if (c === 'down') this.move(0, 1);
+      else if (c === 'left') this.move(-1, 0);
+      else if (c === 'right') this.move(1, 0);
+      else if (c === 'primary') this.rotate?.();
+      else if (c === 'confirm') {
+        const confirm = Array.from(this.root.querySelectorAll('button')).find((b) =>
+          /build|restore/i.test(b.textContent ?? ''),
+        );
+        if (!this.pending) confirm?.click();
+      }
+      return;
+    }
     const bs = Array.from(this.root.querySelectorAll('button:not(:disabled)')).filter(
       (b) => b instanceof HTMLButtonElement,
     );
