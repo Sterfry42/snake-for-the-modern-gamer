@@ -1,3 +1,4 @@
+import { focusForDirection, focusIndexForDirection } from '../input/navigationCommands.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import { copy, founding, symbols } from '../cult/church.js';
@@ -69,13 +70,16 @@ export class ChurchPanel {
     const buttons = Array.from(
       this.root.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
     );
+    if (buttons.length === 0) return;
     const i = buttons.findIndex((b) => b === document.activeElement);
     if (command === 'cancel') this.cancel();
-    else if (command === 'confirm' || command === 'primary') buttons[Math.max(i, 0)]?.click();
-    else if (['up', 'left', 'down', 'right'].includes(command))
-      buttons[
-        (i + buttons.length + (command === 'up' || command === 'left' ? -1 : 1)) % buttons.length
-      ]?.focus();
+    else if (command === 'confirm' || command === 'primary') {
+      if (i >= 0) buttons[i]?.click();
+      else buttons[0]?.focus();
+    } else {
+      const direction = focusForDirection(command);
+      if (direction) buttons[focusIndexForDirection(i, buttons.length, direction)]?.focus();
+    }
   }
   destroy() {
     clearInterval(this.timer);

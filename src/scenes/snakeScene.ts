@@ -231,6 +231,7 @@ import type { ManeuverId } from '../maneuvers/maneuverTypes.js';
 import { ControllerInput } from '../input/controllerInput.js';
 import { ControllerFeedback, type ControllerFeedbackKind } from '../input/controllerFeedback.js';
 import { InputModeManager } from '../input/inputModeManager.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import { EmoticonOverlay } from '../ui/emoticonOverlay.js';
 import { getAllHatDefinitions } from '../cosmetics/index.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
@@ -2848,16 +2849,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (this.cardGameContainer) {
-        const cardCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          arrowup: 'up',
-          arrowdown: 'down',
-          arrowleft: 'left',
-          arrowright: 'right',
-          enter: 'confirm',
-          ' ': 'confirm',
-          escape: 'cancel',
-        };
-        const cardCommand = cardCommandByKey[key];
+        const cardCommand = keyboardEventToNavCommand(event);
         if (cardCommand) {
           this.cardKeyboardFocus = true;
           this.handleCardControllerCommand(cardCommand);
@@ -2866,12 +2858,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (this.baseballActive) {
-        const baseballCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          ' ': 'confirm',
-          enter: 'confirm',
-          escape: 'cancel',
-        };
-        const baseballCommand = baseballCommandByKey[key];
+        const baseballCommand = keyboardEventToNavCommand(event);
         if (baseballCommand) {
           this.baseballMinigame.handleControllerCommand(baseballCommand);
           event.preventDefault();
@@ -2881,20 +2868,35 @@ export default class SnakeScene extends Phaser.Scene {
       if (
         this.datingScenePopup?.handleKeyboardEvent(event) ||
         this.getActiveChoicePopup()?.handleKeyboardEvent(event) ||
-        this.questPopup?.handleKeyboardEvent(event)
+        this.questPopup?.handleKeyboardEvent(event) ||
+        this.saveLoadMenu?.handleKeyboardEvent(event)
       ) {
         event.preventDefault();
         return;
       }
       if (this.skillTree?.isOverlayVisible()) {
-        const menuCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          arrowup: 'up',
-          arrowdown: 'down',
-          arrowleft: 'left',
-          arrowright: 'right',
-          enter: 'confirm',
-        };
-        const menuCommand = menuCommandByKey[key];
+        // Escape closes the pause menu, mirroring controller cancel/menu.
+        // Space stays menu.pause (close) rather than confirm; Enter confirms.
+        if (event.key === 'Escape' || event.key === ' ') {
+          event.preventDefault();
+          this.togglePauseMenu(false);
+          return;
+        }
+        // Tab cycles the primary tabs, like the controller shoulders, except
+        // on the cheats/controls tabs where Tab belongs to text entry and
+        // rebinding (handleTextInput below).
+        if (
+          event.key === 'Tab' &&
+          !['cheats', 'controls'].includes(this.skillTree.getActiveTabId())
+        ) {
+          event.preventDefault();
+          this.skillTree.handleControllerCommand(
+            event.shiftKey ? 'primaryTabPrevious' : 'primaryTabNext',
+            this.paused,
+          );
+          return;
+        }
+        const menuCommand = keyboardEventToNavCommand(event);
         if (menuCommand && this.skillTree.handleControllerCommand(menuCommand, this.paused)) {
           event.preventDefault();
           return;
@@ -10863,16 +10865,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private handleTitleMultiplayerKey(event: KeyboardEvent): boolean {
     if (this.titleMultiplayerContainer?.visible && !this.serverConnectionMenu?.visible) {
-      const commands: Partial<Record<string, ControllerNavCommand>> = {
-        ArrowUp: 'up',
-        ArrowDown: 'down',
-        ArrowLeft: 'left',
-        ArrowRight: 'right',
-        Enter: 'confirm',
-        Escape: 'cancel',
-      };
-      const command = commands[event.key];
-      if (command) {
+      const command = keyboardEventToNavCommand(event);
+      if (command && command !== 'scrollUp' && command !== 'scrollDown') {
         this.titleKeyboardNavigation = true;
         return this.handleTitleControllerCommand(command);
       }
@@ -12972,6 +12966,9 @@ export default class SnakeScene extends Phaser.Scene {
 
   private pollControllerInput(): void {
     const snapshot = this.controllerInput.poll();
+    if (snapshot.modeActivity) {
+      this.inputModeManager.markControllerInput();
+    }
     if (this.settlementPanel) {
       for (const e of snapshot.events) if (e.command) this.settlementPanel?.navigate(e.command);
       return;

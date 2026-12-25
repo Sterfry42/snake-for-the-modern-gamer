@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { i18n } from '../i18n/i18nManager.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import {
   getChoicePopupHeight,
   getChoicePopupWidth,
@@ -295,23 +296,20 @@ export class ChoicePopup {
   handleKeyboardEvent(event: KeyboardEvent): boolean {
     if (!this.isVisible()) return false;
     this.keyboardFocus = true;
-    if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') {
-      this.moveSelection(-1);
+    const command = keyboardEventToNavCommand(event);
+    if (!command) return false;
+    // Keyboard scroll keys (PageUp/PageDown) are handled as explicit scroll
+    // here; every other command flows through the controller path so
+    // keyboard and controller move selection/pick identically.
+    if (command === 'scrollUp') {
+      this.scrollBy(-48);
       return true;
     }
-    if (event.key === 'ArrowDown' || event.key === 'ArrowRight' || event.key === 'Tab') {
-      this.moveSelection(event.shiftKey ? -1 : 1);
+    if (command === 'scrollDown') {
+      this.scrollBy(48);
       return true;
     }
-    if (event.key === 'Enter' || event.key === ' ') {
-      const option = this.options[this.selectedIndex];
-      if (option && !option.disabled) this.pick(option.id);
-      return true;
-    }
-    if (event.key === 'Escape') {
-      return this.handleControllerCommand('cancel');
-    }
-    return false;
+    return this.handleControllerCommand(command);
   }
 
   private moveSelection(delta: number): void {

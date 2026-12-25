@@ -167,6 +167,10 @@ export class SkillTreeManager implements SkillTreeRuntime {
     return this.overlay.isVisible();
   }
 
+  getActiveTabId(): string {
+    return this.overlay.getActiveTabId();
+  }
+
   setInputMode(mode: InputModeId): void {
     this.overlay.setInputMode(mode);
   }

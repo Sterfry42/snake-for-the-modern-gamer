@@ -35,6 +35,7 @@ import {
 } from './bank.js';
 import type { SnakeGame } from '../game/snakeGame.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { focusForDirection, focusIndexForDirection } from '../input/navigationCommands.js';
 import './panel.css';
 
 const number = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
@@ -169,13 +170,16 @@ export class BankPanel {
         'button:not(:disabled),input[type=number]:not(:disabled)',
       ),
     );
+    if (buttons.length === 0) return;
     const i = buttons.findIndex((b) => b === document.activeElement);
     if (command === 'cancel') this.back();
-    else if (command === 'confirm' || command === 'primary') buttons[Math.max(0, i)]?.click();
-    else if (['left', 'right', 'up', 'down'].includes(command))
-      buttons[
-        (i + buttons.length + (['up', 'left'].includes(command) ? -1 : 1)) % buttons.length
-      ]?.focus();
+    else if (command === 'confirm' || command === 'primary') {
+      if (i >= 0) buttons[i]?.click();
+      else buttons[0]?.focus();
+    } else {
+      const direction = focusForDirection(command);
+      if (direction) buttons[focusIndexForDirection(i, buttons.length, direction)]?.focus();
+    }
   }
   private async submit(order: string) {
     if (this.busy) return;
