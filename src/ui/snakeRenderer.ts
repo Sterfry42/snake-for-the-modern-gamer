@@ -259,6 +259,8 @@ interface SnakeRenderOptions {
     ticksRemaining: number;
     phase: 'warning' | 'strike';
   } | null;
+  /** Wall lethal-step hold (SnakeGame.getWallCollisionHold); null hides the bar. */
+  wallCollisionHold?: { fractionRemaining: number } | null;
   renderTimeMs?: number;
   arcaneAction?: {
     sequence: number;
@@ -835,6 +837,13 @@ export class SnakeRenderer {
       opts.activeEmoticon ?? null,
       opts.direction ?? { x: 1, y: 0 },
       opts.ghostly ?? false,
+      room,
+      currentRoomId,
+      roomPlacements,
+    );
+    this.drawWallCollisionHoldBar(
+      snakeBody,
+      opts.wallCollisionHold ?? null,
       room,
       currentRoomId,
       roomPlacements,
@@ -5724,6 +5733,42 @@ export class SnakeRenderer {
 
   consumeExpiredMasonryBlocks(now: number): MasonryBlock[] {
     return this.masonryExpiry.consumeExpired(now);
+  }
+
+  /**
+   * Small countdown bar above the head while a wall lethal-step hold is active.
+   * The fill drains (amber to red) as the hold spends its grace ticks; it is
+   * cleared with the rest of the overlay whenever the hold ends.
+   */
+  private drawWallCollisionHoldBar(
+    snakeBody: readonly Vector2Like[],
+    hold: SnakeRenderOptions['wallCollisionHold'],
+    room: RoomSnapshot,
+    currentRoomId: string,
+    roomPlacements?: ReadonlyMap<string, RoomPlacement>,
+  ): void {
+    if (!hold || snakeBody.length === 0) return;
+    const head = snakeBody[0];
+    const renderHead = this.getRenderTilePosition(head, currentRoomId, room, roomPlacements);
+    if (!renderHead) return;
+    const cell = this.grid.cell;
+    const fraction = Phaser.Math.Clamp(hold.fractionRemaining, 0, 1);
+    const width = Math.max(8, Math.round(cell * 0.84));
+    const height = Math.max(3, Math.round(cell * 0.16));
+    const x = renderHead.x * cell + (cell - width) / 2;
+    // Keep the bar on screen when the head is in the top row.
+    const y = Math.max(1, renderHead.y * cell - cell * 0.55 - height);
+    const g = this.overlayGraphics;
+    g.fillStyle(0x10131c, 0.85).fillRect(x, y, width, height);
+    if (fraction > 0) {
+      g.fillStyle(this.lerpHexColor(0xff4444, 0xffd166, fraction), 1).fillRect(
+        x,
+        y,
+        Math.max(1, Math.round(width * fraction)),
+        height,
+      );
+    }
+    g.lineStyle(1, 0xffffff, 0.85).strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
   }
 
   /**

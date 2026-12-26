@@ -15116,6 +15116,7 @@ export default class SnakeScene extends Phaser.Scene {
             : undefined,
         thermalBody: temperature,
         lightningStrike: binocularsView ? null : this.snakeGame.getLightningStrikeView(room.id),
+        wallCollisionHold: binocularsView ? null : this.snakeGame.getWallCollisionHold(),
         renderTimeMs: this.time.now,
         renderRooms: binocularsView?.rooms,
         renderScale: binocularsView?.scale ?? 1,
