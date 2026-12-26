@@ -1,0 +1,1 @@
+import{E as a,W as r,Q as o}from"./index-D1gz0ljj.js";class l extends o{isCompleted(s){return!1}}const S=[...a,...r].map(({id:e,label:s,description:t})=>new l(e,s,t??"A consequential local story."));export{S as default};
