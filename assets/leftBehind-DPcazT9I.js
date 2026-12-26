@@ -1,1 +1,0 @@
-import{Q as s,q as r,l as e}from"./index-BP6nP7jk.js";class n extends s{encounterOnly=!0;constructor(){super(r,e("quest"),e("description"))}isCompleted(t){return t.getFlag("cult.disciple")===!0}}const c=new n;export{c as default};
