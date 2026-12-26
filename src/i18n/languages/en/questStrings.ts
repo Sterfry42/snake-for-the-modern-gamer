@@ -165,4 +165,16 @@ export const QUEST_STRINGS_EN: QuestStringsType = {
     label: 'Ramen Recipe Hunt',
     description: 'Collect 3 rare ingredients from different biome areas',
   },
+  'emerald-sound-salmon': {
+    label: 'The Great Run',
+    description: 'Catch 3 fish in the Emerald Sound',
+  },
+  'emerald-sound-rare-catch': {
+    label: 'Killer Whale',
+    description: 'Land a rare catch in the Emerald Sound',
+  },
+  'emerald-sound-tourist': {
+    label: 'Postcard Tour',
+    description: 'Visit the market and stand beneath the Needle',
+  },
 } as const;

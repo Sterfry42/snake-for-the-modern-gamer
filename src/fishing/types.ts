@@ -61,6 +61,11 @@ export type FishTypeId =
   | 'koi'
   | 'golden-koi'
   | 'dragon-carp'
+  // Emerald Sound
+  | 'chum-salmon'
+  | 'steelhead'
+  | 'black-cod'
+  | 'killer-whale'
   // Liberty Badlands
   | 'prairie-minnow'
   | 'badlands-bass'

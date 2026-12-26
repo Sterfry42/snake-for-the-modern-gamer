@@ -3,7 +3,7 @@ import type { AnimalDefinition } from '../types.js';
 const definition: AnimalDefinition = {
   type: 'raccoon',
   name: 'Raccoon',
-  biomeIds: ['liberty-badlands'],
+  biomeIds: ['liberty-badlands', 'emerald-sound'],
   spawnWeight: 18,
   maxPerRoom: 2,
   moveInterval: 2,

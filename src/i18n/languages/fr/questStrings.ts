@@ -165,4 +165,16 @@ export const QUEST_STRINGS_FR: QuestStringsType = {
     label: 'Chasse de Recettes de Ramen',
     description: 'Ramassez 3 ingrédients rares de différentes zones du biome',
   },
+  'emerald-sound-salmon': {
+    label: 'La Grande Migration',
+    description: "Pêchez 3 poissons dans l'Emerald Sound",
+  },
+  'emerald-sound-rare-catch': {
+    label: 'Orque',
+    description: "Amenez une prise rare dans l'Emerald Sound",
+  },
+  'emerald-sound-tourist': {
+    label: 'Tour des cartes postales',
+    description: "Visitez le marché et tenez-vous sous l'Aiguille",
+  },
 } as const;

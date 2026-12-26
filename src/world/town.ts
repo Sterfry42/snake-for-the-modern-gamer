@@ -409,6 +409,7 @@ const TOWN_NAMES: Record<BiomeId, readonly string[]> = {
   'radioactive-orchard': ['Glowbranch', 'Radgate', 'Isotope Toll', 'Greenflash', 'Orchardmarket'],
   'clockwork-quarry': ['Gearford', 'Brassgate', 'Cog Toll', 'Quarrywick', 'Pendulummarket'],
   'provence-valley': ['Lavendelford', 'Vinegate', 'Baguette Toll', 'Rosswick', 'Chardmarket'],
+  'emerald-sound': ['Rainford', 'Soundgate', 'Cedar Toll', 'Drizwick', 'Needlemarket'],
 };
 
 const PORTRAITS = ['sage-1', 'sage-2', 'sage-3'] as const;

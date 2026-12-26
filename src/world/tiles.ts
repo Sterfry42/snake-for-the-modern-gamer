@@ -27,6 +27,8 @@ const TILE_TAGS = new Map<string, ReadonlySet<TileTag>>([
   ['P', tags('safe')],
   ['L', tags('safe')],
   ['G', tags('safe', 'interactable')],
+  // Pike Place-style gum wall: solid, unbreakable, and deeply regrettable.
+  ['g', tags('solid')],
 ]);
 
 export function isSolidTile(tile: string | undefined): boolean {

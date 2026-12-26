@@ -435,6 +435,15 @@ export const VILLAGE_SHOP_COWBELLS: readonly VillageShopCowbellOffer[] = [
 ];
 
 const REGIONAL_EQUIPMENT: Partial<Record<BiomeId, readonly VillageShopEquipmentOffer[]>> = {
+  'emerald-sound': [
+    {
+      id: 'rain-umbrella',
+      itemId: 'rain-umbrella',
+      price: 26,
+      slot: 'cloak',
+      note: 'The city showers in gratitude while you hold it open.',
+    },
+  ],
   'elderwood-maze': [
     {
       id: 'forest-frost-cape',

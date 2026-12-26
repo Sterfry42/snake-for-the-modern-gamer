@@ -3,7 +3,7 @@ import type { AnimalDefinition } from '../types.js';
 const definition: AnimalDefinition = {
   type: 'bird',
   name: 'Bird',
-  biomeIds: ['moonlit-parish', 'gloam-garden', 'verdigris-basin'],
+  biomeIds: ['moonlit-parish', 'gloam-garden', 'verdigris-basin', 'emerald-sound'],
   spawnWeight: 30,
   maxPerRoom: 3,
   moveInterval: 4,

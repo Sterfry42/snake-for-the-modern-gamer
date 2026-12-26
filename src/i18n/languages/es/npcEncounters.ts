@@ -574,4 +574,100 @@ export const NPC_ENCOUNTERS_ES: NpcTranslations = {
     acceptLabel: 'Compartir historia',
     rejectLabel: 'No soy una musa',
   },
+  'third-wave-barista': {
+    pages: [
+      'Una figura con un delantal más pesado que su orgullo se apoya en un carro de ollas de cobre, leyendo tu aproximación como leen un saco de granos: con preocupación.',
+      '"¿Quieres lo de siempre? Eso es un delito en esta ciudad. Aquí hacemos un cold brew de verdad. Diecinueve horas. Con hielo. Con lluvia. Es lo único que mantiene honesta la llovizna."',
+      '"Tómalo despacio. La ciudad va a toda prisa para que tú no tengas que ir. La lluvia ya decidió qué velocidad tiene hoy."',
+    ],
+    repeatPages: [
+      'El barista toca la olla con dos dedos y escucha, asintiendo a una frecuencia que no puedes oír.',
+      '"Si sigues aquí. El café sigue mejorando por rencor. Tú también deberías."',
+    ],
+    acceptLabel: 'Toma el café',
+    rejectLabel: 'Que te mojes, que te vayas',
+    rewardScore: 12,
+  },
+  'flying-fishmonger': {
+    pages: [
+      'Un vendedor de hombros anchos se planta tras un mostrador mojado, con el viento a la espalda, y lanza un pescado plateado en un arco perfecto sobre tu cabeza. Aterriza, imposible, en una caja.',
+      '"Atrapa uno, serpiente. Ni red ni anzuelo. El pez del estuario, el pez del aire. Tienes cuatro segundos y un par de ojos. Hazlos contar."',
+    ],
+    repeatPages: [
+      'El pescadero sonríe con la confianza mojada de alguien que nunca se ha fallado un lanzamiento.',
+      '"Hoy va lento. La lluvia lo pone todo lento. Vuelve cuando el sol recuerde para qué sirve."',
+    ],
+    acceptLabel: 'Jugar a atrapar',
+    rejectLabel: 'Seguir caminando',
+    rewardScore: 18,
+  },
+  'grunge-musician': {
+    pages: [
+      'Un encorvado con camisa de franela se apoya contra un muro de ladrillo con un amplificador reventado, con cara de haber estado esperando que la lluvia pidiera disculpas por algo.',
+      '"Teníamos una banda. Tres acordes. El nombre era un olor, no una palabra -- en los funerales todavía lo meten mal. Me fui de la banda antes de que la banda se fuera de mí. La lluvia y yo nos entendíamos mejor."',
+      '"Toca fuerte, toca suave, toca mal. La ciudad estará lloviendo igual. Eso es lo que importa."',
+    ],
+    repeatPages: [
+      'El músico rasguea tres acordes, se detiene y mira el charco como si le debiera alquiler.',
+      '"La misma canción. Lluvia nueva. Te sorprendería lo mucho que cambia."',
+    ],
+    acceptLabel: 'Asentir con respeto',
+    rejectLabel: 'No mirar',
+    rewardScore: 15,
+  },
+  'salmon-watcher': {
+    pages: [
+      'Una figura mayor se planta junto a la escalera de peces con prismáticos y la paciencia de un faro, viendo cómo sube la línea plateada.',
+      '"¿Alguna vez viste a un millón de personas ver a un pez? Nosotros sí. Cada primavera, todos, plantados en la llovizna, y al pez no le importa. Es la relación más honesta que conozco."',
+      '"Mira subir a uno. Entonces entenderás la mitad de esta ciudad. La otra mitad es el café."',
+    ],
+    repeatPages: [
+      'El observador toca suavemente los prismáticos y los baja, satisfecho.',
+      '"Sigue subiendo. Siempre sube. Por eso volvemos."',
+    ],
+    acceptLabel: 'Mirar juntos',
+    rejectLabel: 'Seguir de largo',
+    rewardScore: 12,
+  },
+  'orca-pod': {
+    pages: [
+      'Una forma negra como una respiración contenida pasa junto al muro marino, inmensa y sin prisa, y la lluvia parece organizarse alrededor de su estela.',
+      '"No saludes. No hagas aspavientos. Ya han visto a gente como tú y tomaron notas. Quédate quieto y te dejarán ser testigo."',
+      '"Una de ellas asoma. Te mira como mira un faro a un barco. Eres más pequeño de lo que crees, y el agua lo recuerda todo."',
+    ],
+    repeatPages: [
+      'La estela sigue ondulando. Gaviotas dan vueltas en una discusión nerviosa.',
+      '"Fueron por el camino largo. Siempre lo hacen. El estuario es más grande de lo que parece, y ellos también."',
+    ],
+    acceptLabel: 'Quedarse quieto',
+    rejectLabel: 'Darle sitio al agua',
+    rewardScore: 25,
+  },
+  'rain-poet': {
+    pages: [
+      'Una figura bajo un paraguas amarillo se sienta en un banco que milagrosamente está seco, escribiendo en una libreta pequeña con la seriedad de una tabla de mareas.',
+      '"La gente dice que aquí siempre llueve. Incorrecto. Llovizna. La lluvia es un evento; la llovizna es una vecina. La ciudad nunca se seca, solo cambia el volumen."',
+      '"Escribo una línea por cada pulgada de cielo gris. Estás parado sobre mi última estrofa. Cuidado con los charcos: son load-bearing."',
+    ],
+    repeatPages: [
+      'El poeta levanta la libreta sin mirar, mostrando una página de frases pequeñas y cuidadosas.',
+      '"Tú otra vez. La lluvia tiene opiniones sobre los clientes habituales. Yo también."',
+    ],
+    acceptLabel: 'Dejar una línea',
+    rejectLabel: 'Dar la vuelta a la estrofa',
+    rewardScore: 10,
+  },
+  'monorail-commuter': {
+    pages: [
+      'Un viajante con un café de papel y un boleto de una feria mundial que terminó hace sesenta años ve llegar el monorail retro-cool deslizándose desde la nada.',
+      '"Monté el día que abrió. Monté el martes pasado. Mismo carro, misma ventana, misma lluvia. Aquí el futuro llega a horario; lo que llega temprano es el café."',
+    ],
+    repeatPages: [
+      'El viajante toma un sorbo, mira por la ventana, toma otro, como si el skyline pudiera perder su parada.',
+      '"Llegarás a tu parada. Todo en esta ciudad llega, al final. Hasta la lluvia, al final."',
+    ],
+    acceptLabel: 'Montar juntos',
+    rejectLabel: 'Verlo pasar',
+    rewardScore: 10,
+  },
 } as const;

@@ -77,6 +77,9 @@ export interface AppleTypeConfig {
     | 'caffeinated'
     | 'lavender'
     | 'coldBeer'
+    | 'coldBrew'
+    | 'salmonRoe'
+    | 'cedarBalm'
     | 'love'
     | 'treat'
     | 'frost'
@@ -348,6 +351,30 @@ export const defaultGameConfig: GameConfig = {
         outlineDarkenFactor: 0.45,
         spawn: { base: 0.25, scoreThreshold: 8 },
         behavior: 'coldBeer',
+      },
+      {
+        id: 'cold-brew',
+        label: 'Cold Brew Apple',
+        color: 0x4a2c17,
+        outlineDarkenFactor: 0.35,
+        spawn: { base: 0.12, scoreThreshold: 15 },
+        behavior: 'coldBrew',
+      },
+      {
+        id: 'salmon-roe',
+        label: 'Salmon Roe Apple',
+        color: 0xff7f50,
+        outlineDarkenFactor: 0.45,
+        spawn: { base: 0.08, scoreThreshold: 30 },
+        behavior: 'salmonRoe',
+      },
+      {
+        id: 'cedar-balm',
+        label: 'Cedar Apple',
+        color: 0x2e8b57,
+        outlineDarkenFactor: 0.45,
+        spawn: { base: 0.15, scoreThreshold: 10 },
+        behavior: 'cedarBalm',
       },
       {
         id: 'love',

@@ -1722,9 +1722,18 @@ export class SnakeRenderer {
           if (y + 1 < room.layout.length && !isChasmTile(room, x, y + 1))
             this.graphics.fillRect(rectX, rectY + cell - rim, cell, rim);
         } else if (tile === '~') {
-          this.drawWaterTile(rectX, rectY, x, y, room.biomeId === 'sunken-ocean');
+          this.drawWaterTile(
+            rectX,
+            rectY,
+            x,
+            y,
+            room.biomeId === 'sunken-ocean',
+            room.biomeId === 'emerald-sound',
+          );
         } else if (tile === 'O') {
-          if (room.biomeId === 'jade-peak-province') {
+          if (room.biomeId === 'emerald-sound') {
+            this.drawEmeraldTile(rectX, rectY, tile, x, y);
+          } else if (room.biomeId === 'jade-peak-province') {
             const base = 0x5bb8d4;
             const deep = 0x3a8fad;
             const foam = 0x9ad4e8;
@@ -1759,14 +1768,41 @@ export class SnakeRenderer {
           ['A', 'E', 'F', 'G', 'L', 'M', 'N', 'O', 'P', 'W'].includes(tile)
         ) {
           this.drawLibertyTile(rectX, rectY, tile, x, y);
+        } else if (
+          room.biomeId === 'emerald-sound' &&
+          ['C', 'E', 'L', 'P', 'T', 'F', 'g'].includes(tile)
+        ) {
+          this.drawEmeraldTile(rectX, rectY, tile, x, y);
         } else if (tile === 'W') {
-          // Wooden floor for house interior
-          const color = 0x6d5845;
-          const outline = darkenColor(color, 0.35);
-          this.graphics.fillStyle(color, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
-          this.graphics
-            .lineStyle(1, outline, 0.35)
-            .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
+          if (room.biomeId === 'emerald-sound') {
+            // Rain-slick concrete sidewalk.
+            const color = 0x8d949c;
+            const outline = darkenColor(color, 0.4);
+            this.graphics
+              .fillStyle(color, 1)
+              .fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+            this.graphics
+              .fillStyle(darkenColor(color, 0.18), 0.5)
+              .fillRect(
+                rectX,
+                rectY + this.grid.cell * 0.68,
+                this.grid.cell,
+                this.grid.cell * 0.32,
+              );
+            this.graphics
+              .lineStyle(1, outline, 0.4)
+              .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
+          } else {
+            // Wooden floor for house interior
+            const color = 0x6d5845;
+            const outline = darkenColor(color, 0.35);
+            this.graphics
+              .fillStyle(color, 1)
+              .fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
+            this.graphics
+              .lineStyle(1, outline, 0.35)
+              .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
+          }
         } else if (tile === 'T') {
           // Door trim/frame accent
           const color = 0xcfa77a;
@@ -2519,10 +2555,11 @@ export class SnakeRenderer {
     tileX: number,
     tileY: number,
     ocean: boolean,
+    emerald: boolean,
   ): void {
-    const base = ocean ? 0x0b4f7a : 0x176b8f;
-    const deep = ocean ? 0x07344f : 0x0d4a66;
-    const foam = ocean ? 0xa7e8ff : 0x8bdcff;
+    const base = ocean ? 0x0b4f7a : emerald ? 0x3c6268 : 0x176b8f;
+    const deep = ocean ? 0x07344f : emerald ? 0x27424a : 0x0d4a66;
+    const foam = ocean ? 0xa7e8ff : emerald ? 0xa9c4c9 : 0x8bdcff;
     this.graphics.fillStyle(base, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
     this.graphics
       .fillStyle(deep, 0.42)
@@ -2539,6 +2576,129 @@ export class SnakeRenderer {
     this.graphics
       .lineStyle(1, deep, 0.45)
       .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
+  }
+
+  private drawEmeraldTile(
+    rectX: number,
+    rectY: number,
+    tile: string,
+    tileX: number,
+    tileY: number,
+  ): void {
+    const cell = this.grid.cell;
+    if (tile === 'C') {
+      // Cedar: tiered evergreen with a mossy base.
+      this.graphics
+        .fillStyle(0x6d5845, 1)
+        .fillRect(rectX + cell * 0.42, rectY + cell * 0.78, cell * 0.16, cell * 0.22);
+      this.graphics
+        .fillStyle(0x1d4a33, 1)
+        .fillRect(rectX + cell * 0.14, rectY + cell * 0.5, cell * 0.72, cell * 0.34);
+      this.graphics
+        .fillStyle(0x256043, 1)
+        .fillRect(rectX + cell * 0.24, rectY + cell * 0.24, cell * 0.52, cell * 0.32);
+      this.graphics
+        .fillStyle(0x2f7a52, 1)
+        .fillRect(rectX + cell * 0.36, rectY + cell * 0.08, cell * 0.28, cell * 0.24);
+      this.graphics
+        .fillStyle(0x8fae7a, 0.8)
+        .fillRect(rectX + cell * 0.3, rectY + cell * 0.14, cell * 0.1, cell * 0.08);
+      return;
+    }
+    if (tile === 'O') {
+      // Puddle: a rain pool that keeps its own opinion of the sky.
+      const base = 0x41585f;
+      this.graphics.fillStyle(base, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .fillStyle(0x5d7d84, 0.7)
+        .fillRect(rectX + 2, rectY + cell * 0.2, cell - 4, Math.max(2, cell * 0.18));
+      this.graphics
+        .lineStyle(1, darkenColor(base, 0.45), 0.8)
+        .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+      return;
+    }
+    if (tile === 'E') {
+      // Granite plaza paving.
+      const base = (tileX + tileY) % 2 === 0 ? 0xb9bfc4 : 0xaab1b7;
+      this.graphics.fillStyle(base, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .lineStyle(1, darkenColor(base, 0.3), 0.5)
+        .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+      return;
+    }
+    if (tile === 'L') {
+      // Streetlamp for the drizzle.
+      const base = 0x8d949c;
+      this.graphics.fillStyle(base, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .fillStyle(0x2c3238, 1)
+        .fillRect(rectX + cell * 0.44, rectY + cell * 0.22, cell * 0.12, cell * 0.7);
+      this.graphics
+        .fillStyle(0xffd98a, 1)
+        .fillCircle(rectX + cell * 0.5, rectY + cell * 0.18, Math.max(2, cell * 0.13));
+      return;
+    }
+    if (tile === 'P') {
+      // Flower stall / ferns: green tuft with a bloom or two.
+      this.graphics
+        .fillStyle(0x3c5a3c, 1)
+        .fillRect(rectX + 1, rectY + cell * 0.4, cell - 2, cell * 0.56);
+      this.graphics
+        .fillStyle(0x4c7048, 1)
+        .fillRect(rectX + cell * 0.16, rectY + cell * 0.28, cell * 0.68, cell * 0.34);
+      this.graphics
+        .fillStyle(0xf08ab0, 1)
+        .fillCircle(rectX + cell * 0.32, rectY + cell * 0.3, Math.max(2, cell * 0.12));
+      this.graphics
+        .fillStyle(0xf5d76e, 1)
+        .fillCircle(rectX + cell * 0.64, rectY + cell * 0.42, Math.max(2, cell * 0.1));
+      return;
+    }
+    if (tile === 'T') {
+      // Monorail rail / skydeck trim: gray with a bright guide rail.
+      this.graphics.fillStyle(0x9aa2a8, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .fillStyle(0xd8dde1, 1)
+        .fillRect(rectX, rectY + cell * 0.42, cell, Math.max(2, cell * 0.16));
+      this.graphics
+        .lineStyle(1, 0x5c646b, 0.6)
+        .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+      return;
+    }
+    if (tile === 'F') {
+      // Paper coffee cup waiting on the sidewalk.
+      this.graphics.fillStyle(0x8d949c, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .fillStyle(0xf2ead8, 1)
+        .fillCircle(rectX + cell * 0.5, rectY + cell * 0.54, cell * 0.28);
+      this.graphics
+        .fillStyle(0x6b4a2f, 1)
+        .fillCircle(rectX + cell * 0.5, rectY + cell * 0.54, cell * 0.16);
+      this.graphics
+        .fillStyle(0xf2ead8, 1)
+        .fillRect(rectX + cell * 0.32, rectY + cell * 0.2, cell * 0.36, cell * 0.14);
+      return;
+    }
+    if (tile === 'g') {
+      // The Gum Wall: a century of regrets, pressed flat.
+      const base = 0x9a8f6a;
+      this.graphics.fillStyle(base, 1).fillRect(rectX, rectY, cell, cell);
+      this.graphics
+        .fillStyle(0xb7a86e, 0.9)
+        .fillCircle(rectX + cell * 0.3, rectY + cell * 0.35, cell * 0.16);
+      this.graphics
+        .fillStyle(0x6f7d54, 0.85)
+        .fillCircle(rectX + cell * 0.66, rectY + cell * 0.6, cell * 0.14);
+      this.graphics
+        .fillStyle(0xc9b27e, 0.8)
+        .fillCircle(rectX + cell * 0.6, rectY + cell * 0.28, cell * 0.1);
+      this.graphics
+        .fillStyle(0x8a5a44, 0.7)
+        .fillCircle(rectX + cell * 0.4, rectY + cell * 0.72, cell * 0.12);
+      this.graphics
+        .lineStyle(1, darkenColor(base, 0.45), 0.6)
+        .strokeRect(rectX + 0.5, rectY + 0.5, cell - 1, cell - 1);
+    }
   }
 
   private drawCherryTreeTile(rectX: number, rectY: number, tileX: number, tileY: number): void {
