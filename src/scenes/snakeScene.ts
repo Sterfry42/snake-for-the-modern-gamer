@@ -6819,6 +6819,15 @@ export default class SnakeScene extends Phaser.Scene {
       cutscene.phase = 'afterlife';
       this.startAfterlifeCutscene();
     } else if (encounter.stage === 'ledger') {
+      if (!cutscene.afterlifeDialogueShown) {
+        // The server already walked past the afterlife stage, but the
+        // Light/Dark ending still owes the player a showing before the
+        // ledger and any resume — present it now, then the ledger follows
+        // when the player accepts it.
+        cutscene.phase = 'afterlife';
+        this.startAfterlifeCutscene();
+        return;
+      }
       cutscene.phase = 'final';
       this.showFinalDialogue();
     }
@@ -7021,7 +7030,14 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     if (this.sceneClient && this.remoteDeath) {
-      void this.submitDeathChoice(this.remoteDeath.terminal ? 'continue' : 'return');
+      // Lock advancement while the choice is in flight: a second advance
+      // before the stage sync arrives would submit 'continue' twice and
+      // walk the server past the afterlife straight to the ledger, leaving
+      // the pending Light/Dark fade to fire after the resume choice.
+      cutscene.canAdvance = false;
+      void this.submitDeathChoice(this.remoteDeath.terminal ? 'continue' : 'return').then((ok) => {
+        if (!ok && this.deathCutscene === cutscene) cutscene.canAdvance = true;
+      });
       return;
     }
 
@@ -7039,6 +7055,13 @@ export default class SnakeScene extends Phaser.Scene {
     }
 
     if (phase === 'afterlife') {
+      if (!cutscene.afterlifeDialogueShown) {
+        // The Light/Dark ending must be presented before the ledger and
+        // before any resume/menu resolution — never skip ahead past it.
+        cutscene.canAdvance = false;
+        this.startAfterlifeCutscene();
+        return;
+      }
       cutscene.phase = 'final';
       cutscene.canAdvance = false;
       this.showFinalDialogue();
@@ -7050,6 +7073,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.finalizeDeathCutscene(cutscene);
         return;
       }
+      cutscene.canAdvance = false;
       void this.showDeathContinueChoice(cutscene);
       return;
     }
@@ -7152,14 +7176,19 @@ export default class SnakeScene extends Phaser.Scene {
   private async showDeathContinueChoice(cutscene: DeathCutsceneState): Promise<void> {
     if (cutscene.continueChoiceShown || cutscene.completed) return;
     cutscene.continueChoiceShown = true;
+    // Lock advancement and dismiss the ledger up front so a second accept
+    // during the async save lookup cannot re-enter the cutscene or
+    // re-show the afterlife after the choice is already on screen.
+    cutscene.canAdvance = false;
+    this.questPopup.hide();
     const saved = await saveManagerV2.loadLatestPlayableSaveForRun(this.currentSessionId);
-    if (this.deathCutscene !== cutscene || cutscene.completed) return;
+    if (this.deathCutscene !== cutscene || cutscene.completed || cutscene.phase !== 'final') {
+      return;
+    }
     if (!saved) {
       this.finalizeDeathCutscene(cutscene);
       return;
     }
-    cutscene.canAdvance = false;
-    this.questPopup.hide();
     this.setChoicePopupVisible(true);
     this.villageShopPopup.show(
       cutscene.rescuer === 'goblin-angel' ? 'The Goblin Angel' : 'The Angel',
@@ -7192,6 +7221,12 @@ export default class SnakeScene extends Phaser.Scene {
     if (cutscene.completed) return;
     cutscene.completed = true;
     this.deathCutscene = null;
+    // Kill the cutscene's tweens before destroying it: a surviving
+    // afterlife fade tween would otherwise fire its Light/Dark dialogue
+    // over the freshly loaded save.
+    for (const child of [...cutscene.container.list]) this.tweens.killTweensOf(child);
+    this.tweens.killTweensOf(cutscene.container);
+    this.questPopup.hide();
     cutscene.container.destroy(true);
     this.questPopup.setDepth(70);
     this.juice.stopHeavenMusic();
@@ -7766,6 +7801,10 @@ export default class SnakeScene extends Phaser.Scene {
 
     const destination = cutscene.afterlifeDestination;
     if (!destination) return;
+    // The ending is on its way; nothing may advance past it until the
+    // fade completes and the Light/Dark dialogue is actually shown.
+    cutscene.canAdvance = false;
+    cutscene.phase = 'afterlife';
 
     this.juice.stopHeavenMusic();
     if (destination === 'hell') {
@@ -7821,6 +7860,9 @@ export default class SnakeScene extends Phaser.Scene {
     container.add(glow);
 
     container.setAlpha(0);
+    // Restore the container itself: the children fade in on their own,
+    // but a container left at alpha 0 hides the whole Light/Dark scene.
+    this.tweens.add({ targets: container, alpha: 1, duration: 1100, ease: 'Cubic.easeIn' });
     const fadeOverlay = this.add
       .rectangle(0, 0, width, height, backgroundColor, 1)
       .setOrigin(0, 0)
@@ -7862,8 +7904,11 @@ export default class SnakeScene extends Phaser.Scene {
       ease: 'Cubic.easeInOut',
       delay: 550,
       onComplete: () => {
-        const cutscene = this.deathCutscene;
-        if (!cutscene) return;
+        // Only the cutscene that started this afterlife, still in the
+        // afterlife phase, may present the Light/Dark ending. A tween
+        // outliving its phase (or teardown) must never surface the
+        // ending after the ledger, the resume choice, or a loaded save.
+        if (this.deathCutscene !== cutscene || cutscene.phase !== 'afterlife') return;
         const dialog =
           destination === 'heaven'
             ? this.pickDialogueBranch(HEAVEN_DIALOGUE_BRANCHES)
