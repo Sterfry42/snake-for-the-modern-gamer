@@ -7242,6 +7242,7 @@ export default class SnakeScene extends Phaser.Scene {
     const cutscene = this.deathCutscene;
     if (!cutscene) return;
 
+    this.questPopup.hide();
     this.questPopup.setDepth(90);
     cutscene.canAdvance = false;
     const pages = this.composeRunSummary();
@@ -7801,8 +7802,13 @@ export default class SnakeScene extends Phaser.Scene {
 
     const destination = cutscene.afterlifeDestination;
     if (!destination) return;
+    // Slot the ending between the angel and the ledger: dismiss the
+    // previous dialogue before the fade begins, so the Light/Dark never
+    // rises on top of the angel's lines.
+    this.questPopup.hide();
+    cutscene.afterlifeDialogueShown = false;
     // The ending is on its way; nothing may advance past it until the
-    // fade completes and the Light/Dark dialogue is actually shown.
+    // fade completes and the Light/Dark dialogue actually is shown.
     cutscene.canAdvance = false;
     cutscene.phase = 'afterlife';
 
@@ -7815,11 +7821,12 @@ export default class SnakeScene extends Phaser.Scene {
     const width = this.grid.cols * this.grid.cell;
     const height = this.grid.rows * this.grid.cell;
 
-    (
-      container as unknown as Record<string, Phaser.GameObjects.GameObject[] | undefined>
-    ).children?.forEach((child: Phaser.GameObjects.GameObject) => {
-      child.destroy();
-    });
+    // Kill a previous fade before replacing it: a re-presented ending
+    // (for instance, the server already moved to the ledger) must not
+    // leave two fade tweens racing, one of which pops the dialogue late.
+    for (const child of [...container.list]) this.tweens.killTweensOf(child);
+    this.tweens.killTweensOf(container);
+    for (const child of [...container.list]) child.destroy();
 
     let snakeKey: string;
     let snakeTint: number;
