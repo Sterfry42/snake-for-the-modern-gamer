@@ -445,6 +445,7 @@ import {
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import type { RoomSnapshot } from '../world/types.js';
 import { parseCoordinateRoomId } from '../world/roomAddress.js';
+import { SEATTLE_PHOTO } from '../world/seattlePhoto.js';
 import { getAllBiomeDefinitions } from '../world/biomes.js';
 import { getLocatorItemId, isLocatorItemId } from '../world/biomeLocators.js';
 import {
@@ -1853,6 +1854,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.load.image(RACCOON_SAD_POPUP_TEXTURE_KEY, RACCOON_SAD_POPUP_ASSET);
     this.load.image(RACCOON_WEIGHT_THRESHOLD_TEXTURE_KEY, RACCOON_WEIGHT_THRESHOLD_ASSET);
     this.load.image(GITHUB_LOGO_TEXTURE_KEY, 'assets/github-logo.png');
+    this.load.image(SEATTLE_PHOTO.textureKey, SEATTLE_PHOTO.assetUrl);
   }
 
   private renderCallsThisFrame = 0;
@@ -6520,6 +6522,62 @@ export default class SnakeScene extends Phaser.Scene {
           duration: 260,
           ease: 'Cubic.easeIn',
           onComplete: () => image.destroy(),
+        });
+      },
+    });
+  }
+
+  /** First Emerald Sound visit: show the supplied Seattle photograph as a postcard. */
+  private showSeattlePhotoPopup(): void {
+    if (!this.textures.exists(SEATTLE_PHOTO.textureKey)) {
+      return;
+    }
+    const source = this.textures.get(SEATTLE_PHOTO.textureKey).getSourceImage() as
+      | HTMLCanvasElement
+      | HTMLImageElement;
+    const maxHeight = this.scale.height * 0.72;
+    const maxWidth = this.scale.width * 0.72;
+    const scale = Math.min(
+      maxHeight / Math.max(1, source.height),
+      maxWidth / Math.max(1, source.width),
+    );
+    const centerX = this.scale.width * 0.5;
+    const centerY = this.scale.height * 0.44;
+    const image = this.add
+      .image(centerX, centerY, SEATTLE_PHOTO.textureKey)
+      .setDepth(80)
+      .setScrollFactor(0)
+      .setOrigin(0.5, 0.5)
+      .setScale(scale)
+      .setAlpha(0);
+    const caption = this.add
+      .text(centerX, centerY + (source.height * scale) / 2 + 18, SEATTLE_PHOTO.caption, {
+        fontFamily: 'monospace',
+        fontSize: '14px',
+        color: '#f5f5f5',
+        align: 'center',
+        wordWrap: { width: Math.min(this.scale.width - 32, 560) },
+      })
+      .setDepth(81)
+      .setScrollFactor(0)
+      .setOrigin(0.5, 0)
+      .setAlpha(0);
+    this.tweens.add({
+      targets: [image, caption],
+      alpha: 1,
+      duration: 320,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: [image, caption],
+          alpha: 0,
+          delay: 2200,
+          duration: 360,
+          ease: 'Cubic.easeIn',
+          onComplete: () => {
+            image.destroy();
+            caption.destroy();
+          },
         });
       },
     });
@@ -14470,6 +14528,13 @@ export default class SnakeScene extends Phaser.Scene {
           '#9ad1ff',
         );
         this.setFlag('ui.mosaicCoastTutorialShown', true);
+      }
+      if (
+        biomeReveal.biomeId === 'emerald-sound' &&
+        !this.getFlag<boolean>('ui.seattlePhotoShown')
+      ) {
+        this.showSeattlePhotoPopup();
+        this.setFlag('ui.seattlePhotoShown', true);
       }
       this.setFlag('ui.biomeReveal', undefined);
     }
