@@ -2,6 +2,7 @@ import type { ComputerRuntime } from '../computers/computerRuntime.js';
 import type { YouTubeEmbedManager } from '../ui/youtube/youtubeEmbedManager.js';
 import { vehicleMaxHearts } from '../vehicles/car.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import { DAY_PHASE_ORDER, type ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import {
   DELIVERY_TIERS,
@@ -159,6 +160,17 @@ export class PhoneOverlay {
     this.root.className = 'snakephone';
     this.root.setAttribute('aria-label', 'SnakePhone');
     this.root.setAttribute('aria-hidden', 'true');
+    // Keyboard lane: arrows/Tab, Enter/Space, Escape route through the
+    // same navigate() the gamepad uses. Text inputs keep their own
+    // handlers (the snakeScene keydown early-outs while text is active).
+    this.root.addEventListener('keydown', (event) => {
+      if (!this.open || this.isTextInputActive()) return;
+      const command = keyboardEventToNavCommand(event);
+      if (!command) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) this.navigate(command);
+    });
     this.preview.className = 'snakephone-preview';
     this.preview.setAttribute('aria-live', 'polite');
     for (const notice of notices(options.read().state)) this.seen.add(notice.id);

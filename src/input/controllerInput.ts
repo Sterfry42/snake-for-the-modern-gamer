@@ -1,5 +1,6 @@
 import type { ControllerNavCommand } from './controllerNavigation.js';
 import { CONTROL_ACTIONS, getBindingsForMode, type ControlActionId } from './controlActions.js';
+import { commandForGamepadButton, DEFAULT_GAMEPAD_BUTTONS } from './navigationCommands.js';
 
 export interface ControllerInputEvent {
   command?: ControllerNavCommand;
@@ -14,29 +15,9 @@ export interface ControllerInputSnapshot {
   events: ControllerInputEvent[];
 }
 
-interface ControllerButtonMap {
-  confirm: number;
-  cancel: number;
-  primary: number;
-  primaryTabPrevious: number;
-  primaryTabNext: number;
-  subTabPrevious: number;
-  subTabNext: number;
-  menu: number;
-  map: number;
-}
+type ControllerButtonMap = typeof DEFAULT_GAMEPAD_BUTTONS;
 
-const DEFAULT_BUTTONS: ControllerButtonMap = {
-  confirm: 0,
-  cancel: 1,
-  primary: 2,
-  primaryTabPrevious: 4,
-  primaryTabNext: 5,
-  subTabPrevious: 6,
-  subTabNext: 7,
-  map: 8,
-  menu: 9,
-};
+const DEFAULT_BUTTONS: ControllerButtonMap = DEFAULT_GAMEPAD_BUTTONS;
 
 export class ControllerInput {
   private readonly previousButtons = new Set<number>();
@@ -146,16 +127,7 @@ export class ControllerInput {
   }
 
   private commandForButton(index: number): ControllerNavCommand | null {
-    if (index === this.buttons.confirm) return 'confirm';
-    if (index === this.buttons.cancel) return 'cancel';
-    if (index === this.buttons.primary) return 'primary';
-    if (index === this.buttons.primaryTabPrevious) return 'primaryTabPrevious';
-    if (index === this.buttons.primaryTabNext) return 'primaryTabNext';
-    if (index === this.buttons.subTabPrevious) return 'subTabPrevious';
-    if (index === this.buttons.subTabNext) return 'subTabNext';
-    if (index === this.buttons.menu) return 'menu';
-    if (index === this.buttons.map) return 'map';
-    return null;
+    return commandForGamepadButton(index, this.buttons);
   }
 
   private actionForBinding(label: string): ControlActionId | undefined {

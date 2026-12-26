@@ -8,6 +8,7 @@ import {
   type SaveKind,
 } from '../game/saveManagerV2.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 
 type SaveMetadata = Pick<GameSaveData, 'score'>;
 type SaveEntry<Data extends SaveMetadata> = { timestamp: number; kind?: SaveKind; data: Data };
@@ -152,6 +153,17 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
   setControllerMode(active: boolean): void {
     this.controllerMode = active;
     this.refreshControllerSelection();
+  }
+
+  /**
+   * Keyboard equivalent of handleControllerCommand. Returns false while the
+   * native rename dialog is open so its text field (and IME) keeps keys.
+   */
+  handleKeyboardEvent(event: KeyboardEvent): boolean {
+    if (!this.isVisible() || this.renameDialog) return false;
+    const command = keyboardEventToNavCommand(event);
+    if (!command) return false;
+    return this.handleControllerCommand(command);
   }
 
   handleControllerCommand(command: ControllerNavCommand): boolean {

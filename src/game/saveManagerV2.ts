@@ -257,16 +257,53 @@ export class SaveManagerV2 {
    * This is what the pause menu's "load checkpoint" means in the V2
    * pipeline: the newest save of *this* run, never another run's.
    */
+  /**
+   * The session a run lookup should read from: the adopted session when
+   * given, otherwise the most recently saved session overall. Both
+   * latest-save variants share this so they can never disagree about
+   * which run is "the current run".
+   */
+  private async resolveLatestRun(sessionId: string | null): Promise<SessionInfo | undefined> {
+    const sessions = await this.listSessions();
+    return (
+      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
+      sessions[0]
+    );
+  }
+
   async loadLatestSaveForRun(
     sessionId: string | null,
   ): Promise<{ sessionId: string; data: GameSaveData } | null> {
-    const sessions = await this.listSessions();
-    const target =
-      (sessionId !== null ? sessions.find((info) => info.sessionId === sessionId) : undefined) ??
-      sessions[0];
+    const target = await this.resolveLatestRun(sessionId);
     if (!target) return null;
     const data = await this.loadLatestSave(target.sessionId);
     return data ? { sessionId: target.sessionId, data } : null;
+  }
+
+  /**
+   * The newest playable checkpoint of the current run: the latest manual
+   * or autosave, falling back to the most recent session when the run has
+   * no adopted session. Run-start ('initial') checkpoints are not offered
+   * here — the angel's continue option means a save the player actually
+   * made or the game autosaved during play. Returns null when the target
+   * run has no manual/autosave checkpoint at all.
+   */
+  async loadLatestPlayableSaveForRun(
+    sessionId: string | null,
+  ): Promise<{ sessionId: string; data: GameSaveData; kind: SaveKind; timestamp: number } | null> {
+    const target = await this.resolveLatestRun(sessionId);
+    if (!target) return null;
+    const record = await this.getSession(target.sessionId);
+    const playable = [...(record?.saves ?? [])]
+      .reverse()
+      .find((entry) => entry.kind === 'manual' || entry.kind === 'autosave');
+    if (!playable || (playable.kind !== 'manual' && playable.kind !== 'autosave')) return null;
+    return {
+      sessionId: target.sessionId,
+      data: playable.data,
+      kind: playable.kind,
+      timestamp: playable.timestamp,
+    };
   }
 
   /**

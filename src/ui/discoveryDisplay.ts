@@ -60,6 +60,11 @@ export class DiscoveryDisplay {
       root.oncancel = (e) => e.preventDefault();
       root.onkeydown = (e) => {
         e.stopPropagation();
+        if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          if (!e.repeat) this.close();
+          return;
+        }
         if (e.repeat) e.preventDefault();
       };
       root.showModal();

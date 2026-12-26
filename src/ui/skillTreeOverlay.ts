@@ -5743,6 +5743,10 @@ export class SkillTreeOverlay {
     return this.visible;
   }
 
+  getActiveTabId(): TabId {
+    return this.activeTab;
+  }
+
   isInventoryTabActive(): boolean {
     return (
       this.activeTab === 'items' || this.activeTab === 'equipment' || this.activeTab === 'inventory'

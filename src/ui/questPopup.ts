@@ -14,6 +14,7 @@ import {
   type QuestPortraitVariant,
 } from './spriteRecipes/questPortraitRecipe.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import { getDebugBus } from '../debug/debugRuntime.js';
 import { loadDlss5Settings } from './presentation/dlss5/dlss5Settings.js';
 import type { Dlss5PortraitService } from './presentation/dlss5/dlss5PortraitService.js';
@@ -260,22 +261,9 @@ export class QuestPopup {
   handleKeyboardEvent(event: KeyboardEvent): boolean {
     if (!this.isVisible()) return false;
     this.keyboardFocus = true;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      this.moveControllerSelection(-1);
-      return true;
-    }
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'Tab') {
-      this.moveControllerSelection(event.shiftKey ? -1 : 1);
-      return true;
-    }
-    if (event.key === 'Enter' || event.key === ' ') {
-      this.activateControllerSelection();
-      return true;
-    }
-    if (event.key === 'Escape') {
-      return this.handleControllerCommand('cancel');
-    }
-    return false;
+    const command = keyboardEventToNavCommand(event);
+    if (!command) return false;
+    return this.handleControllerCommand(command);
   }
 
   private build(): void {

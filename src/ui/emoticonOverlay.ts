@@ -9,6 +9,8 @@ import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { EMOTICON_DEFINITIONS } from '../emoticons/emoticonCatalog.js';
+import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand, nextIndex } from '../input/navigationCommands.js';
 
 const OVERLAY_WIDTH = 420;
 const OVERLAY_HEIGHT = 340;
@@ -148,20 +150,16 @@ export class EmoticonOverlay {
     this.refreshSelection();
   }
 
-  handleControllerCommand(command: 'up' | 'down' | 'confirm' | 'cancel'): boolean {
+  handleControllerCommand(command: ControllerNavCommand): boolean {
     if (!this.isVisible()) return false;
+    const ownedDefs = EMOTICON_DEFINITIONS.filter((def) => this.ownedIds.includes(def.id));
 
+    // Confirm picks the selected emoticon, exactly like Enter/Space does
+    // (the previous controller path silently advanced to the next one).
     if (command === 'confirm') {
-      const ownedDefs = EMOTICON_DEFINITIONS.filter((def) => this.ownedIds.includes(def.id));
-      if (ownedDefs.length === 0) return false;
-      // Cycle to next on confirm
-      this.selectedIndex = (this.selectedIndex + 1) % ownedDefs.length;
-      this.ensureSelectedVisible();
-      this.refreshSelection();
       const def = ownedDefs[this.selectedIndex];
-      if (def && this.onPick) {
-        this.onPick(def.id);
-      }
+      if (!def) return false;
+      this.pick(def.id);
       return true;
     }
 
@@ -170,13 +168,22 @@ export class EmoticonOverlay {
       return true;
     }
 
-    if (command === 'up') {
+    if (command === 'up' || command === 'left') {
       this.moveSelection(-1);
       return true;
     }
 
-    if (command === 'down') {
+    if (command === 'down' || command === 'right') {
       this.moveSelection(1);
+      return true;
+    }
+
+    if (command === 'scrollUp') {
+      this.applyScroll(this.scrollY - 48);
+      return true;
+    }
+    if (command === 'scrollDown') {
+      this.applyScroll(this.scrollY + 48);
       return true;
     }
 
@@ -186,11 +193,6 @@ export class EmoticonOverlay {
   handleKeyboardEvent(event: KeyboardEvent): boolean {
     if (!this.isVisible()) return false;
     this.keyboardFocus = true;
-
-    if (event.key === 'Escape') {
-      this.hide();
-      return true;
-    }
 
     if (event.key === 'Tab') {
       event.preventDefault();
@@ -203,27 +205,9 @@ export class EmoticonOverlay {
       return true;
     }
 
-    if (event.key === 'ArrowUp') {
-      this.moveSelection(-1);
-      return true;
-    }
-
-    if (event.key === 'ArrowDown') {
-      this.moveSelection(1);
-      return true;
-    }
-
-    if (event.key === 'Enter' || event.key === ' ') {
-      const ownedDefs = EMOTICON_DEFINITIONS.filter((def) => this.ownedIds.includes(def.id));
-      const def = ownedDefs[this.selectedIndex];
-      if (def) {
-        this.pick(def.id);
-        return true;
-      }
-      return false;
-    }
-
-    return false;
+    const command = keyboardEventToNavCommand(event);
+    if (!command) return false;
+    return this.handleControllerCommand(command);
   }
 
   private pick(id: string): void {
@@ -251,7 +235,7 @@ export class EmoticonOverlay {
   private moveSelection(delta: number): void {
     const ownedDefs = EMOTICON_DEFINITIONS.filter((def) => this.ownedIds.includes(def.id));
     if (ownedDefs.length === 0) return;
-    this.selectedIndex = (this.selectedIndex + delta + ownedDefs.length) % ownedDefs.length;
+    this.selectedIndex = nextIndex(this.selectedIndex, ownedDefs.length, delta);
     this.ensureSelectedVisible();
     this.refreshSelection();
   }

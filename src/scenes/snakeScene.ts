@@ -231,6 +231,7 @@ import type { ManeuverId } from '../maneuvers/maneuverTypes.js';
 import { ControllerInput } from '../input/controllerInput.js';
 import { ControllerFeedback, type ControllerFeedbackKind } from '../input/controllerFeedback.js';
 import { InputModeManager } from '../input/inputModeManager.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import { EmoticonOverlay } from '../ui/emoticonOverlay.js';
 import { getAllHatDefinitions } from '../cosmetics/index.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
@@ -566,6 +567,7 @@ type DeathCutsceneState = {
   afterlifeDestination?: AfterlifeDestination;
   phase: DeathCutscenePhase;
   afterlifeDialogueShown: boolean;
+  continueChoiceShown: boolean;
 };
 
 type TitleMenuMode =
@@ -2844,20 +2846,18 @@ export default class SnakeScene extends Phaser.Scene {
           event.preventDefault();
           return;
         }
+        if (!this.serverConnectionMenu?.visible) {
+          const command = keyboardEventToNavCommand(event);
+          if (command && command !== 'scrollUp' && command !== 'scrollDown') {
+            this.titleKeyboardNavigation = true;
+            if (this.handleTitleControllerCommand(command)) event.preventDefault();
+          }
+        }
         event.preventDefault();
         return;
       }
       if (this.cardGameContainer) {
-        const cardCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          arrowup: 'up',
-          arrowdown: 'down',
-          arrowleft: 'left',
-          arrowright: 'right',
-          enter: 'confirm',
-          ' ': 'confirm',
-          escape: 'cancel',
-        };
-        const cardCommand = cardCommandByKey[key];
+        const cardCommand = keyboardEventToNavCommand(event);
         if (cardCommand) {
           this.cardKeyboardFocus = true;
           this.handleCardControllerCommand(cardCommand);
@@ -2866,12 +2866,7 @@ export default class SnakeScene extends Phaser.Scene {
         return;
       }
       if (this.baseballActive) {
-        const baseballCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          ' ': 'confirm',
-          enter: 'confirm',
-          escape: 'cancel',
-        };
-        const baseballCommand = baseballCommandByKey[key];
+        const baseballCommand = keyboardEventToNavCommand(event);
         if (baseballCommand) {
           this.baseballMinigame.handleControllerCommand(baseballCommand);
           event.preventDefault();
@@ -2881,20 +2876,35 @@ export default class SnakeScene extends Phaser.Scene {
       if (
         this.datingScenePopup?.handleKeyboardEvent(event) ||
         this.getActiveChoicePopup()?.handleKeyboardEvent(event) ||
-        this.questPopup?.handleKeyboardEvent(event)
+        this.questPopup?.handleKeyboardEvent(event) ||
+        this.saveLoadMenu?.handleKeyboardEvent(event)
       ) {
         event.preventDefault();
         return;
       }
       if (this.skillTree?.isOverlayVisible()) {
-        const menuCommandByKey: Partial<Record<string, ControllerNavCommand>> = {
-          arrowup: 'up',
-          arrowdown: 'down',
-          arrowleft: 'left',
-          arrowright: 'right',
-          enter: 'confirm',
-        };
-        const menuCommand = menuCommandByKey[key];
+        // Escape closes the pause menu, mirroring controller cancel/menu.
+        // Space stays menu.pause (close) rather than confirm; Enter confirms.
+        if (event.key === 'Escape' || event.key === ' ') {
+          event.preventDefault();
+          this.togglePauseMenu(false);
+          return;
+        }
+        // Tab cycles the primary tabs, like the controller shoulders, except
+        // on the cheats/controls tabs where Tab belongs to text entry and
+        // rebinding (handleTextInput below).
+        if (
+          event.key === 'Tab' &&
+          !['cheats', 'controls'].includes(this.skillTree.getActiveTabId())
+        ) {
+          event.preventDefault();
+          this.skillTree.handleControllerCommand(
+            event.shiftKey ? 'primaryTabPrevious' : 'primaryTabNext',
+            this.paused,
+          );
+          return;
+        }
+        const menuCommand = keyboardEventToNavCommand(event);
         if (menuCommand && this.skillTree.handleControllerCommand(menuCommand, this.paused)) {
           event.preventDefault();
           return;
@@ -6930,6 +6940,7 @@ export default class SnakeScene extends Phaser.Scene {
       afterlifeDestination,
       phase: 'angel-dialogue',
       afterlifeDialogueShown: false,
+      continueChoiceShown: false,
     };
 
     this.tweens.add({ targets: fade, alpha: 1, duration: 650, ease: 'Sine.easeInOut' });
@@ -6977,7 +6988,11 @@ export default class SnakeScene extends Phaser.Scene {
     }
 
     if (phase === 'final') {
-      this.finalizeDeathCutscene(cutscene);
+      if (this.sceneClient) {
+        this.finalizeDeathCutscene(cutscene);
+        return;
+      }
+      void this.showDeathContinueChoice(cutscene);
       return;
     }
   }
@@ -7066,6 +7081,68 @@ export default class SnakeScene extends Phaser.Scene {
         this.gameOver(cutscene.reason);
       },
     });
+  }
+
+  /**
+   * Local game-over only: after the ledger, the angel offers a choice
+   * between continuing from the newest manual/autosave of this run and
+   * quitting to the title screen. Remote (authoritative) deaths never
+   * reach here — their resolution belongs to the server. When there is
+   * no playable save to continue from, the cutscene finalizes straight
+   * to the title screen as before.
+   */
+  private async showDeathContinueChoice(cutscene: DeathCutsceneState): Promise<void> {
+    if (cutscene.continueChoiceShown || cutscene.completed) return;
+    cutscene.continueChoiceShown = true;
+    const saved = await saveManagerV2.loadLatestPlayableSaveForRun(this.currentSessionId);
+    if (this.deathCutscene !== cutscene || cutscene.completed) return;
+    if (!saved) {
+      this.finalizeDeathCutscene(cutscene);
+      return;
+    }
+    cutscene.canAdvance = false;
+    this.questPopup.hide();
+    this.setChoicePopupVisible(true);
+    this.villageShopPopup.show(
+      cutscene.rescuer === 'goblin-angel' ? 'The Goblin Angel' : 'The Angel',
+      [
+        {
+          id: 'continue',
+          title: 'Continue from last save',
+          description: saveManagerV2.getSaveLabel(saved.timestamp, saved.data.score, saved.kind),
+        },
+        {
+          id: 'quit',
+          title: 'Quit to menu',
+          description: 'Leave the board and return to the title screen.',
+        },
+      ],
+      (id) => {
+        this.setChoicePopupVisible(false);
+        this.villageShopPopup.hide();
+        if (id === 'continue') this.continueFromDeathSave(cutscene, saved);
+        else this.finalizeDeathCutscene(cutscene);
+      },
+    );
+    this.villageShopPopup.setDepth(95);
+  }
+
+  private continueFromDeathSave(
+    cutscene: DeathCutsceneState,
+    saved: { sessionId: string; data: GameSaveData },
+  ): void {
+    if (cutscene.completed) return;
+    cutscene.completed = true;
+    this.deathCutscene = null;
+    cutscene.container.destroy(true);
+    this.questPopup.setDepth(70);
+    this.juice.stopHeavenMusic();
+    this.juice.stopHellMusic();
+    this.setChoicePopupVisible(false);
+    this.clearDeathReturnControls();
+    if (!this.applyLoadedGame(saved.sessionId, saved.data)) {
+      this.gameOver(cutscene.reason);
+    }
   }
 
   private showFinalDialogue(): void {
@@ -10863,16 +10940,8 @@ export default class SnakeScene extends Phaser.Scene {
 
   private handleTitleMultiplayerKey(event: KeyboardEvent): boolean {
     if (this.titleMultiplayerContainer?.visible && !this.serverConnectionMenu?.visible) {
-      const commands: Partial<Record<string, ControllerNavCommand>> = {
-        ArrowUp: 'up',
-        ArrowDown: 'down',
-        ArrowLeft: 'left',
-        ArrowRight: 'right',
-        Enter: 'confirm',
-        Escape: 'cancel',
-      };
-      const command = commands[event.key];
-      if (command) {
+      const command = keyboardEventToNavCommand(event);
+      if (command && command !== 'scrollUp' && command !== 'scrollDown') {
         this.titleKeyboardNavigation = true;
         return this.handleTitleControllerCommand(command);
       }
@@ -12972,6 +13041,9 @@ export default class SnakeScene extends Phaser.Scene {
 
   private pollControllerInput(): void {
     const snapshot = this.controllerInput.poll();
+    if (snapshot.modeActivity) {
+      this.inputModeManager.markControllerInput();
+    }
     if (this.settlementPanel) {
       for (const e of snapshot.events) if (e.command) this.settlementPanel?.navigate(e.command);
       return;

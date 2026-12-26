@@ -142,7 +142,8 @@ export class ArcadeSnakeRenderer {
   handleKeyDown(key: string): boolean {
     const run = this.run;
     if (!run) return false;
-    if (key === 'q') {
+    // Q and Escape both quit, mirroring controller cancel -> quit.
+    if (key === 'q' || key === 'escape') {
       this.quit();
       return true;
     }

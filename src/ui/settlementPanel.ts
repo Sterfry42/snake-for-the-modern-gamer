@@ -1,5 +1,6 @@
 import type { SnakeGame } from '../game/snakeGame.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { focusForDirection, focusIndexForDirection } from '../input/navigationCommands.js';
 import {
   building,
   blocked,
@@ -67,13 +68,34 @@ export class SettlementPanel {
   }
   navigate(c: ControllerNavCommand) {
     if (c === 'cancel') return this.close();
+    // Placement mode owns the d-pad: move the ghost with the stick buttons,
+    // rotate with primary, and confirm builds/restores the highlighted site.
+    if (this.move) {
+      if (c === 'up') this.move(0, -1);
+      else if (c === 'down') this.move(0, 1);
+      else if (c === 'left') this.move(-1, 0);
+      else if (c === 'right') this.move(1, 0);
+      else if (c === 'primary') this.rotate?.();
+      else if (c === 'confirm') {
+        const confirm = Array.from(this.root.querySelectorAll('button')).find((b) =>
+          /build|restore/i.test(b.textContent ?? ''),
+        );
+        if (!this.pending) confirm?.click();
+      }
+      return;
+    }
     const bs = Array.from(this.root.querySelectorAll('button:not(:disabled)')).filter(
       (b) => b instanceof HTMLButtonElement,
     );
+    if (bs.length === 0) return;
     const i = bs.findIndex((b) => b === document.activeElement);
-    if (c === 'confirm' || c === 'primary') bs[Math.max(0, i)]?.click();
-    else if (['up', 'down', 'left', 'right'].includes(c))
-      bs[(i + bs.length + (['up', 'left'].includes(c) ? -1 : 1)) % bs.length]?.focus();
+    if (c === 'confirm' || c === 'primary') {
+      if (i >= 0) bs[i]?.click();
+      else bs[0]?.focus();
+    } else {
+      const direction = focusForDirection(c);
+      if (direction) bs[focusIndexForDirection(i, bs.length, direction)]?.focus();
+    }
   }
   private button(parent: HTMLElement, label: string, fn: () => void) {
     const b = el(parent, 'button', label);

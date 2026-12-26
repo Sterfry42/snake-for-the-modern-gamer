@@ -18,6 +18,7 @@ import {
   type DatingPortraitMood,
 } from '../relationships/datingPortraitManifest.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
 import {
   datingPortraitRecipe,
   type DatingPortraitPalette,
@@ -231,21 +232,9 @@ export class DatingScenePopup {
       return true;
     }
     this.keyboardFocus = true;
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      this.moveControllerSelection(-1);
-      return true;
-    }
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'Tab') {
-      this.moveControllerSelection(event.shiftKey ? -1 : 1);
-      return true;
-    }
-    if (event.key === 'Enter' || event.key === ' ') {
-      return this.handleControllerCommand('confirm');
-    }
-    if (event.key === 'Escape') {
-      return this.handleControllerCommand('cancel');
-    }
-    return false;
+    const command = keyboardEventToNavCommand(event);
+    if (!command) return false;
+    return this.handleControllerCommand(command);
   }
 
   private formatResultMessage(

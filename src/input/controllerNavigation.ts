@@ -1,3 +1,5 @@
+import { nextIndex } from './navigationCommands.js';
+
 export type ControllerNavCommand =
   | 'up'
   | 'down'
@@ -138,19 +140,9 @@ export class ControllerNavigationManager {
   }
 
   private findNextEnabledIndex(context: ControllerNavContext, delta: number): number {
-    if (context.items.length === 0) {
-      return 0;
-    }
-    const direction = delta >= 0 ? 1 : -1;
-    const step = Math.max(1, Math.abs(delta));
-    let index = context.selectedIndex;
-    for (let attempts = 0; attempts < context.items.length; attempts += 1) {
-      index = (index + direction * step + context.items.length) % context.items.length;
-      if (!context.items[index]?.disabled) {
-        return index;
-      }
-    }
-    return context.selectedIndex;
+    return nextIndex(context.selectedIndex, context.items.length, delta, {
+      isDisabled: (index) => Boolean(context.items[index]?.disabled),
+    });
   }
 
   private stepForVertical(context: ControllerNavContext): number {
