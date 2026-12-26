@@ -759,6 +759,11 @@ function pushAuthoredNpcs(
     ...(room.goblinCamp?.guards ?? []),
     room.shrine?.maiden,
     room.ramenStand?.chef,
+    room.pikePlace?.fishmonger,
+    room.pikePlace?.florist,
+    room.spaceNeedle?.attendant,
+    room.locksChannel?.fisherman,
+    room.coffeeCorner?.barista,
   ].filter((value): value is WorldHumanoidSpawn => Boolean(value));
   candidates.forEach((npc, index) => {
     sprites.push({

@@ -3,7 +3,7 @@ import type { AnimalDefinition } from '../types.js';
 const definition: AnimalDefinition = {
   type: 'possum',
   name: 'Possum',
-  biomeIds: ['liberty-badlands'],
+  biomeIds: ['liberty-badlands', 'emerald-sound'],
   spawnWeight: 22,
   maxPerRoom: 2,
   moveInterval: 3,

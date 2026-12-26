@@ -1,7 +1,7 @@
 import type { WorldConfig } from '../../../config/gameConfig.js';
 import { vectorKey } from '../../../core/math.js';
 import type { RandomGenerator } from '../../../core/rng.js';
-import { createHumanoidIdentity } from '../../humanoidSpawn.js';
+import { createHumanoidIdentity, createHumanoidSpawn } from '../../humanoidSpawn.js';
 import type { RoomArchetype, RoomArchetypeId, RoomGenerationContext } from '../types.js';
 
 interface WeightedArchetype {
@@ -49,6 +49,21 @@ const LIBERTY_BADLANDS_POOL: WeightedArchetype[] = [
   { id: 'gridiron-yard', weight: 8 },
   { id: 'classic', weight: 10 },
 ];
+const SEATTLE_POOL: WeightedArchetype[] = [
+  { id: 'rainy-block', weight: 25 },
+  { id: 'pike-market-row', weight: 18 },
+  { id: 'evergreen-bluff', weight: 17 },
+  { id: 'locks-channel', weight: 15 },
+  { id: 'coffee-corner', weight: 15 },
+  { id: 'skyline-plaza', weight: 10 },
+];
+const MARKET_NAMES = ['Pike Row', 'Front Street Market', 'The Wet Block', 'Soundview Row'] as const;
+const CAFE_NAMES = ['Cascara', 'Driftwood & Bean', 'The Wet Cup', 'Rainier Roast'] as const;
+const NEEDLE_ATTENDANT_NAMES = ['Needle Ned', 'Skydeck Sylvia', 'Monorail Max'] as const;
+const FISHMONGER_NAMES = ['Flipping Frank', 'Sound Fish Sal', 'Tossing Tess'] as const;
+const FLORIST_NAMES = ['Bloom Betty', 'Fern Felipe', 'Iris of the Row'] as const;
+const FISHERMAN_NAMES = ['Ladder Lou', 'Salmon Sue', 'Knot-Keeper Ken'] as const;
+const BARISTA_NAMES = ['Barista Bea', 'Crema Cole', 'Roast Rowan'] as const;
 const BILLBOARD_SLOGANS = [
   'NEXT EXIT: DESTINY, PIE, GAS',
   'HONK IF YOU BELIEVE IN THE PLAQUE',
@@ -122,6 +137,24 @@ export class RoomArchetypeOperations {
       case 'gridiron-yard':
         this.applyGridironYard(context);
         break;
+      case 'pike-market-row':
+        this.applyPikeMarketRow(context);
+        break;
+      case 'skyline-plaza':
+        this.applySkylinePlaza(context);
+        break;
+      case 'rainy-block':
+        this.applyRainyBlock(context);
+        break;
+      case 'locks-channel':
+        this.applyLocksChannel(context);
+        break;
+      case 'coffee-corner':
+        this.applyCoffeeCorner(context);
+        break;
+      case 'evergreen-bluff':
+        this.applyEvergreenBluff(context);
+        break;
       case 'open-clearing':
       case 'classic':
       case 'ocean':
@@ -186,6 +219,13 @@ export class RoomArchetypeOperations {
           id === 'gridiron-yard' ||
           id === 'motel-pool-ruins' ||
           id === 'interstate-cut',
+      };
+    }
+    if (context.isEmeraldSound) {
+      const id = this.weightedChoice(SEATTLE_POOL);
+      return {
+        id,
+        suppressRandomObstacles: id === 'evergreen-bluff' || id === 'locks-channel',
       };
     }
 
@@ -748,6 +788,326 @@ export class RoomArchetypeOperations {
       })),
       fieldName: 'Glory Inches Yard',
     };
+  }
+
+  private applyPikeMarketRow(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const roomHeight = context.grid.rows;
+    const aisleTop = Math.floor(roomHeight / 2) - 2;
+    this.fillVisualRect(context, 3, aisleTop, roomWidth - 6, 4, 'E', safe);
+
+    // Three market stalls: facade, awning, counter.
+    const stallWidth = 5;
+    const stallLefts = [4, 13, 22];
+    for (const stallLeft of stallLefts) {
+      const facadeTop = aisleTop - 4;
+      if (stallLeft + stallWidth >= roomWidth - 1 || facadeTop < 1) {
+        continue;
+      }
+      this.fillRect(context, stallLeft, facadeTop, stallWidth, 1, '#', safe);
+      this.fillVisualRect(context, stallLeft, facadeTop + 1, stallWidth, 1, 'S', safe);
+      this.fillVisualRect(context, stallLeft, facadeTop + 2, stallWidth, 1, 'A', safe);
+    }
+
+    // The Gum Wall: a strip of unbreakable regret along the aisle edge.
+    const gumWall: Array<{ x: number; y: number }> = [];
+    const gumTop = aisleTop + 4;
+    for (let x = 5; x < 8 && x < roomWidth - 2; x += 1) {
+      const key = vectorKey({ x, y: gumTop });
+      if (!safe.has(key) && context.layout[gumTop]?.[x] === '.') {
+        context.canvas.set(x, gumTop, 'g');
+        gumWall.push({ x, y: gumTop });
+      }
+    }
+
+    // Flower patch scattered down the aisle.
+    let flowers = 0;
+    let attempts = 0;
+    while (flowers < 4 && attempts < 40) {
+      const x = 9 + this.randomInt(Math.max(1, roomWidth - 12));
+      const y = aisleTop + this.randomInt(3);
+      const key = vectorKey({ x, y });
+      if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
+        context.canvas.set(x, y, 'P');
+        flowers += 1;
+      }
+      attempts += 1;
+    }
+
+    const fishX = 6;
+    const floristX = 15;
+    const npcY = aisleTop + 3;
+    if (context.layout[npcY]?.[fishX] === '.' && !safe.has(vectorKey({ x: fishX, y: npcY }))) {
+      context.canvas.set(fishX, npcY, 'G');
+    }
+    if (
+      context.layout[npcY]?.[floristX] === '.' &&
+      !safe.has(vectorKey({ x: floristX, y: npcY }))
+    ) {
+      context.canvas.set(floristX, npcY, 'G');
+    }
+    context.pikePlace = {
+      fishmonger: createHumanoidSpawn(this.pick(FISHMONGER_NAMES), fishX, npcY, 'sage-2'),
+      florist: createHumanoidSpawn(this.pick(FLORIST_NAMES), floristX, npcY, 'sage-1'),
+      gumWall,
+      marketName: this.pick(MARKET_NAMES),
+    };
+  }
+
+  private applySkylinePlaza(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const roomHeight = context.grid.rows;
+    const plazaWidth = 16;
+    const plazaHeight = 10;
+    const left = Math.floor((roomWidth - plazaWidth) / 2);
+    const top = 5;
+    this.fillVisualRect(context, left, top, plazaWidth, plazaHeight, 'E', safe);
+
+    // The Needle: base, shaft, walkable saucer, spire.
+    const cx = Math.floor(roomWidth / 2);
+    const baseTop = top + 5;
+    this.fillRect(context, cx - 1, baseTop, 3, 2, '#', safe);
+    this.fillRect(context, cx, baseTop - 4, 1, 4, '#', safe);
+    const saucerTop = Math.max(1, baseTop - 6);
+    const saucer: Array<{ x: number; y: number }> = [];
+    this.fillVisualRect(context, cx - 2, saucerTop, 5, 2, 'T', safe);
+    for (let y = saucerTop; y < saucerTop + 2; y += 1) {
+      for (let x = cx - 2; x <= cx + 2; x += 1) {
+        saucer.push({ x, y });
+      }
+    }
+    this.fillRect(context, cx, saucerTop - 1, 1, Math.max(0, saucerTop - 1), '#', safe);
+
+    // The retro-cool monorail glides in from the 1962 World's Fair.
+    const railTop = roomHeight - 5;
+    this.fillVisualRect(context, 0, railTop, roomWidth, 1, 'W', safe);
+
+    this.fillVisualRect(context, left + 1, top + 1, 2, 1, 'L', safe);
+    this.fillVisualRect(context, left + plazaWidth - 3, top + 1, 2, 1, 'L', safe);
+
+    const attendantX = cx + 2;
+    const attendantY = baseTop + 1;
+    if (context.layout[attendantY]?.[attendantX] === '.') {
+      context.canvas.set(attendantX, attendantY, 'G');
+    }
+    context.spaceNeedle = {
+      attendant: createHumanoidSpawn(
+        this.pick(NEEDLE_ATTENDANT_NAMES),
+        attendantX,
+        attendantY,
+        'sage-1',
+      ),
+      saucer,
+      baseCenter: { x: cx, y: baseTop + 1 },
+    };
+  }
+
+  private applyRainyBlock(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const roomHeight = context.grid.rows;
+
+    // Two brick blocks with town-symbol roofs.
+    const blocks = [
+      { left: 5, top: 5, w: 8, h: 6 },
+      { left: 19, top: 5, w: 8, h: 6 },
+    ];
+    for (const block of blocks) {
+      this.fillRect(context, block.left, block.top, block.w, block.h, '#', safe);
+      const roofTiles = ['N', 'D', 'U', 'Y'];
+      for (let x = block.left; x < block.left + block.w; x += 1) {
+        const key = vectorKey({ x, y: block.top });
+        if (!safe.has(key) && context.layout[block.top]?.[x] === '#') {
+          context.canvas.set(x, block.top, roofTiles[this.randomInt(roofTiles.length)] ?? 'N');
+        }
+      }
+    }
+
+    // Sidewalks between and below the blocks.
+    this.fillVisualRect(context, 14, 5, 2, 7, 'W', safe);
+    this.fillVisualRect(context, 3, 13, roomWidth - 6, 2, 'W', safe);
+    // Crosswalk.
+    this.fillVisualRect(context, 14, 16, 2, 3, 'E', safe);
+
+    // Rain-slick puddles on the sidewalk.
+    for (let p = 0; p < 3; p += 1) {
+      const px = 4 + this.randomInt(Math.max(1, roomWidth - 8));
+      const py = this.rng() < 0.5 ? 13 + this.randomInt(2) : 16 + this.randomInt(3);
+      if (px > 12 && px < 17 && py >= 16 && py < 19) {
+        continue;
+      }
+      this.fillVisualRect(context, px, py, 2, 1, 'O', safe);
+    }
+
+    // Streetlamps for the drizzle.
+    const lampSpots = [
+      { x: 13, y: 5 },
+      { x: 17, y: 5 },
+      { x: 5, y: 15 },
+      { x: roomWidth - 7, y: 15 },
+    ];
+    for (const spot of lampSpots) {
+      const key = vectorKey(spot);
+      if (!safe.has(key) && context.layout[spot.y]?.[spot.x] === '.') {
+        context.canvas.set(spot.x, spot.y, 'L');
+      }
+    }
+    void roomHeight;
+  }
+
+  private applyLocksChannel(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const roomHeight = context.grid.rows;
+    const channelTop = Math.floor(roomHeight / 2) - 2;
+    const waterTiles: Array<{ x: number; y: number }> = [];
+    for (let y = channelTop; y < channelTop + 4; y += 1) {
+      for (let x = 1; x < roomWidth - 1; x += 1) {
+        const key = vectorKey({ x, y });
+        if (safe.has(key) || context.layout[y]?.[x] !== '.') {
+          continue;
+        }
+        context.canvas.set(x, y, '~');
+        waterTiles.push({ x, y });
+      }
+    }
+
+    // Seawall above and below the channel.
+    this.fillVisualRect(context, 1, channelTop - 1, roomWidth - 2, 1, 'E', safe);
+    this.fillVisualRect(context, 1, channelTop + 4, roomWidth - 2, 1, 'E', safe);
+
+    // The fish ladder: stairs that cut through the channel.
+    const cx = Math.floor(roomWidth / 2);
+    this.fillVisualRect(context, cx - 1, channelTop - 1, 3, 6, 'W', safe);
+    this.fillVisualRect(context, cx - 1, channelTop + 5, 3, 2, 'O', safe);
+
+    const fisherX = cx + 4;
+    const fisherY = channelTop + 5;
+    if (
+      context.layout[fisherY]?.[fisherX] === '.' &&
+      !safe.has(vectorKey({ x: fisherX, y: fisherY }))
+    ) {
+      context.canvas.set(fisherX, fisherY, 'G');
+    }
+    context.locksChannel = {
+      fisherman: createHumanoidSpawn(this.pick(FISHERMAN_NAMES), fisherX, fisherY, 'sage-2'),
+      waterTiles,
+    };
+  }
+
+  private applyCoffeeCorner(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const left = 6;
+    const top = 5;
+    const w = 10;
+    const h = 5;
+    if (left + w >= roomWidth - 2) {
+      return;
+    }
+    this.fillRect(context, left, top, w, h, '#', safe);
+    this.fillVisualRect(context, left + 2, top, w - 4, 1, 'M', safe);
+    const doorX = left + Math.floor(w / 2);
+    if (context.layout[top + h - 1]?.[doorX] === '#') {
+      context.canvas.set(doorX, top + h - 1, 'T');
+    }
+
+    // Plaza out front, still slightly wet.
+    this.fillVisualRect(context, left - 1, top + h + 1, w + 2, 4, 'E', safe);
+    const baristaX = left + Math.floor(w / 2) + 3;
+    const baristaY = top + h + 2;
+    if (
+      context.layout[baristaY]?.[baristaX] === '.' &&
+      !safe.has(vectorKey({ x: baristaX, y: baristaY }))
+    ) {
+      context.canvas.set(baristaX, baristaY, 'G');
+    }
+
+    // Paper cups waiting on the sidewalk.
+    let cups = 0;
+    let attempts = 0;
+    while (cups < 3 && attempts < 30) {
+      const x = left + this.randomInt(w);
+      const y = top + h + 1 + this.randomInt(4);
+      const key = vectorKey({ x, y });
+      if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
+        context.canvas.set(x, y, 'F');
+        cups += 1;
+      }
+      attempts += 1;
+    }
+
+    this.fillVisualRect(context, left + 1, top + h + 2, 3, 1, 'W', safe);
+    this.fillVisualRect(context, left + w - 4, top + h + 1, 2, 1, 'L', safe);
+
+    context.coffeeCorner = {
+      barista: createHumanoidSpawn(this.pick(BARISTA_NAMES), baristaX, baristaY, 'sage-1'),
+      cafeName: this.pick(CAFE_NAMES),
+    };
+  }
+
+  private applyEvergreenBluff(context: RoomGenerationContext): void {
+    const safe = this.createEntranceRunupCells(context, 4);
+    const roomWidth = context.grid.cols;
+    const roomHeight = context.grid.rows;
+
+    // A stream trickles down the bluff, wandering as it goes.
+    let streamX = 8 + this.randomInt(6);
+    for (let y = 0; y < roomHeight; y += 1) {
+      if (this.rng() < 0.25) {
+        streamX = Math.max(4, Math.min(roomWidth - 7, streamX + (this.rng() < 0.5 ? -1 : 1)));
+      }
+      for (let dx = 0; dx < 3; dx += 1) {
+        const x = streamX + dx;
+        const key = vectorKey({ x, y });
+        if (!safe.has(key) && context.layout[y]?.[x] === '.') {
+          context.canvas.set(x, y, '~');
+        }
+      }
+    }
+
+    // A fern trail leads the way.
+    const trailX = roomWidth - 8;
+    for (let y = 0; y < roomHeight; y += 1) {
+      for (let dx = 0; dx < 2; dx += 1) {
+        const x = trailX + dx;
+        const key = vectorKey({ x, y });
+        if (!safe.has(key) && context.layout[y]?.[x] === '.') {
+          context.canvas.set(x, y, 'E');
+        }
+      }
+    }
+
+    // Cedars, patient and mossy.
+    const treeCount = Math.floor(roomWidth * roomHeight * 0.08);
+    let trees = 0;
+    let attempts = 0;
+    while (trees < treeCount && attempts < treeCount * 12) {
+      const x = 2 + this.randomInt(Math.max(1, roomWidth - 4));
+      const y = 2 + this.randomInt(Math.max(1, roomHeight - 4));
+      const key = vectorKey({ x, y });
+      if (!safe.has(key) && context.layout[y]?.[x] === '.') {
+        context.canvas.set(x, y, 'C');
+        trees += 1;
+      }
+      attempts += 1;
+    }
+
+    // Ferns tucked under the cedars.
+    let ferns = 0;
+    attempts = 0;
+    while (ferns < 5 && attempts < 50) {
+      const x = 2 + this.randomInt(Math.max(1, roomWidth - 4));
+      const y = 2 + this.randomInt(Math.max(1, roomHeight - 4));
+      const key = vectorKey({ x, y });
+      if (!safe.has(key) && context.layout[y]?.[x] === '.') {
+        context.canvas.set(x, y, 'P');
+        ferns += 1;
+      }
+      attempts += 1;
+    }
   }
 
   private fillRect(

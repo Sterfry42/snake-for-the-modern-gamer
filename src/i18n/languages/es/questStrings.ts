@@ -165,4 +165,16 @@ export const QUEST_STRINGS_ES: QuestStringsType = {
     label: 'Caza de Recetas de Ramen',
     description: 'Recoge 3 ingredientes raros de diferentes áreas de la biome',
   },
+  'emerald-sound-salmon': {
+    label: 'La Gran Migración',
+    description: 'Pescar 3 peces en el Emerald Sound',
+  },
+  'emerald-sound-rare-catch': {
+    label: 'Ballena asesina',
+    description: 'Atrapar una captura rara en el Emerald Sound',
+  },
+  'emerald-sound-tourist': {
+    label: 'Gira de postales',
+    description: 'Visita el mercado y quédate bajo la Aguja',
+  },
 } as const;

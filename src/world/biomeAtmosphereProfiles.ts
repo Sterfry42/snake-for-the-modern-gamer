@@ -226,6 +226,30 @@ export const BIOME_ATMOSPHERE_PROFILES: Record<BiomeId, BiomeAtmosphereProfile> 
       wind: { localVisual: 'petals', juice: ['petals'] },
     },
   },
+  'emerald-sound': {
+    biomeId: 'emerald-sound',
+    baseJuice: ['soft-mist', 'sea-spray'],
+    preserveCoreNote:
+      'Rain-soaked evergreen metropolis on the sound. Clear days still drizzle; the city never fully dries.',
+    dayPhaseResponses: { night: { localVisual: 'mist', juice: ['lantern-reflections'] } },
+    weatherResponses: {
+      rain: {
+        localVisual: 'rain',
+        juice: ['pond-ripples', 'sea-spray'],
+        gameplay: { animalSpawnBiasAdd: { fish: 1, raccoon: 1 } },
+      },
+      storm: {
+        localVisual: 'thunder',
+        juice: ['sea-spray'],
+        gameplay: { visibilityScalar: 0.88 },
+      },
+      fog: { localVisual: 'mist', juice: ['soft-mist'], gameplay: { visibilityScalar: 0.9 } },
+      clear: { localVisual: 'rain', juice: ['soft-mist'] },
+      heatwave: { localVisual: 'mist', juice: ['sea-spray'] },
+      coldfront: { localVisual: 'snow', juice: ['snow-caps'] },
+      wind: { localVisual: 'leafFall', juice: ['leaf-fall'] },
+    },
+  },
   'liberty-badlands': {
     biomeId: 'liberty-badlands',
     baseJuice: ['dust-gusts', 'heat-haze'],

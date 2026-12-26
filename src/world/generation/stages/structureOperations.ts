@@ -26,6 +26,8 @@ import { tryPlaceShrine } from '../../shrine.js';
 import { tryPlaceRamenStand } from '../../ramenStand.js';
 import { tryPlaceKoiPond } from '../../koiPond.js';
 import { tryPlaceTenguCamp } from '../../tenguCamp.js';
+import { tryPlacePikePlace } from '../../pikePlace.js';
+import { tryPlaceSpaceNeedle } from '../../spaceNeedle.js';
 import { tryPlaceRoadsideMonument } from '../../roadsideMonument.js';
 import { tryPlaceAllNiteDiner } from '../../allNiteDiner.js';
 import { tryPlaceFireworkStand } from '../../fireworkStand.js';
@@ -61,6 +63,8 @@ type SettlementKind =
   | 'shrine'
   | 'ramen-stand'
   | 'tengu-camp'
+  | 'pike-place'
+  | 'space-needle'
   | 'roadside-monument'
   | 'all-nite-diner'
   | 'firework-stand'
@@ -81,6 +85,8 @@ const QUEST_HOUSE_CHANCE = 0.12;
 const SHRINE_JADE_PEAK_CHANCE = 0.12;
 const RAMEN_STAND_JADE_PEAK_CHANCE = 0.08;
 const TENGU_CAMP_JADE_PEAK_CHANCE = 0.1;
+const PIKE_PLACE_EMERALD_CHANCE = 0.12;
+const SPACE_NEEDLE_EMERALD_CHANCE = 0.08;
 const ROADSIDE_MONUMENT_CHANCE = 0.1;
 const ALL_NITE_DINER_CHANCE = 0.08;
 const FIREWORK_STAND_CHANCE = 0.08;
@@ -98,6 +104,8 @@ const GUARANTEED_SETTLEMENT_KINDS = [
   'shrine',
   'ramen-stand',
   'tengu-camp',
+  'pike-place',
+  'space-needle',
   'roadside-monument',
   'all-nite-diner',
   'firework-stand',
@@ -189,6 +197,8 @@ export class StructureOperations {
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
+      !context.pikePlace &&
+      !context.spaceNeedle &&
       !context.molemanDigSite &&
       !context.lavenderFarm &&
       !context.cheeseShop &&
@@ -220,6 +230,8 @@ export class StructureOperations {
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
+      !context.pikePlace &&
+      !context.spaceNeedle &&
       !context.molemanDigSite &&
       !context.lavenderFarm &&
       !context.cheeseShop &&
@@ -243,6 +255,8 @@ export class StructureOperations {
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
+      !context.pikePlace &&
+      !context.spaceNeedle &&
       !context.molemanDigSite &&
       !context.lavenderFarm &&
       !context.cheeseShop &&
@@ -276,6 +290,8 @@ export class StructureOperations {
       !context.ramenStand &&
       !context.koiPond &&
       !context.tenguCamp &&
+      !context.pikePlace &&
+      !context.spaceNeedle &&
       !context.molemanDigSite &&
       !context.lavenderFarm &&
       !context.cheeseShop &&
@@ -327,6 +343,7 @@ export class StructureOperations {
     const isJadePeak = context.palette.biomeId === 'jade-peak-province';
     const isLibertyBadlands = context.palette.biomeId === 'liberty-badlands';
     const isProvenceValley = context.palette.biomeId === 'provence-valley';
+    const isEmeraldSound = context.palette.biomeId === 'emerald-sound';
 
     if (allowSpecial && this.rng() < SNAKE_MC_DONALDS_CHANCE) {
       return 'snake-mcDonalds';
@@ -392,6 +409,18 @@ export class StructureOperations {
         }
         if (roll < 0.87) {
           return 'cheese-shop';
+        }
+        return 'quest-house';
+      }
+      if (isEmeraldSound) {
+        if (roll < 0.3) {
+          return 'village';
+        }
+        if (roll < 0.6) {
+          return 'pike-place';
+        }
+        if (roll < 0.8) {
+          return 'space-needle';
         }
         return 'quest-house';
       }
@@ -464,6 +493,26 @@ export class StructureOperations {
       threshold += CHEESE_SHOP_CHANCE;
       if (roll < threshold) {
         return 'cheese-shop';
+      }
+      threshold += VILLAGE_CHANCE;
+      if (roll < threshold) {
+        return 'village';
+      }
+      threshold += QUEST_HOUSE_CHANCE;
+      if (roll < threshold) {
+        return 'quest-house';
+      }
+      return null;
+    }
+
+    if (isEmeraldSound) {
+      let threshold = PIKE_PLACE_EMERALD_CHANCE;
+      if (roll < threshold) {
+        return 'pike-place';
+      }
+      threshold += SPACE_NEEDLE_EMERALD_CHANCE;
+      if (roll < threshold) {
+        return 'space-needle';
       }
       threshold += VILLAGE_CHANCE;
       if (roll < threshold) {
@@ -613,6 +662,28 @@ export class StructureOperations {
           return false;
         }
         context.tenguCamp = tenguCamp;
+        return true;
+      }
+      case 'pike-place': {
+        const pikePlace = tryPlacePikePlace(context.layout, context.grid, this.rng, {
+          forbiddenCells,
+          margin: 4,
+        });
+        if (!pikePlace) {
+          return false;
+        }
+        context.pikePlace = pikePlace;
+        return true;
+      }
+      case 'space-needle': {
+        const spaceNeedle = tryPlaceSpaceNeedle(context.layout, context.grid, this.rng, {
+          forbiddenCells,
+          margin: 4,
+        });
+        if (!spaceNeedle) {
+          return false;
+        }
+        context.spaceNeedle = spaceNeedle;
         return true;
       }
       case 'roadside-monument': {
@@ -858,6 +929,10 @@ export class StructureOperations {
     context.koiPond = undefined;
     context.motelPool = undefined;
     context.tenguCamp = undefined;
+    context.pikePlace = undefined;
+    context.spaceNeedle = undefined;
+    context.locksChannel = undefined;
+    context.coffeeCorner = undefined;
     context.roadsideMonument = undefined;
     context.allNiteDiner = undefined;
     context.fireworkStand = undefined;

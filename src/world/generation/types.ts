@@ -64,7 +64,13 @@ export type RoomArchetypeId =
   | 'monument-plaza'
   | 'motel-pool-ruins'
   | 'interstate-cut'
-  | 'gridiron-yard';
+  | 'gridiron-yard'
+  | 'pike-market-row'
+  | 'skyline-plaza'
+  | 'rainy-block'
+  | 'locks-channel'
+  | 'coffee-corner'
+  | 'evergreen-bluff';
 
 export interface RoomArchetype {
   id: RoomArchetypeId;
@@ -93,6 +99,10 @@ export interface RoomGenerationContext {
   koiPond?: RoomSnapshot['koiPond'];
   motelPool?: RoomSnapshot['motelPool'];
   tenguCamp?: RoomSnapshot['tenguCamp'];
+  pikePlace?: RoomSnapshot['pikePlace'];
+  spaceNeedle?: RoomSnapshot['spaceNeedle'];
+  locksChannel?: RoomSnapshot['locksChannel'];
+  coffeeCorner?: RoomSnapshot['coffeeCorner'];
   roadsideMonument?: RoomSnapshot['roadsideMonument'];
   allNiteDiner?: RoomSnapshot['allNiteDiner'];
   fireworkStand?: RoomSnapshot['fireworkStand'];
@@ -129,6 +139,7 @@ export interface RoomGenerationContext {
   isJadePeak: boolean;
   isLibertyBadlands: boolean;
   isProvenceValley: boolean;
+  isEmeraldSound: boolean;
   spawnGuard: SpawnGuard | null;
   vegetation: VegetationInstance[];
   mosaicCoast?: RoomSnapshot['mosaicCoast'];

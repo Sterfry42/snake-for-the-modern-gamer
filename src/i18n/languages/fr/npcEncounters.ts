@@ -564,4 +564,100 @@ export const NPC_ENCOUNTERS_FR: NpcTranslations = {
     acceptLabel: 'Partager ton histoire',
     rejectLabel: 'Je ne suis pas une muse',
   },
+  'third-wave-barista': {
+    pages: [
+      "Une silhouette dans un tablier plus lourd que son fierté s'appuie sur un chariot de marmites en cuivre, lisant ton approche comme on lit un sac de grains : avec inquiétude.",
+      "\"Tu veux l'habituel ? C'est un crime dans cette ville. Ici, on fait un vrai cold brew. Dix-neuf heures. Sur glace. Sous la pluie. C'est la seule chose qui garde le bruine honnête.\"",
+      '"Bois-le lentement. La ville file à toute vitesse pour que toi tu n\'aies pas à filer. La pluie a déjà décidé à quelle vitesse va aller aujourd\'hui."',
+    ],
+    repeatPages: [
+      'Le barista toque la marmite de deux doigts et écoute, hochant la tête à une fréquence que tu ne peux pas entendre.',
+      '"Tu es encore là. Le café continue de s\'améliorer par rancune. Toi aussi, tu devrais."',
+    ],
+    acceptLabel: 'Prendre le café',
+    rejectLabel: 'Garde-toi au sec, garde-toi',
+    rewardScore: 12,
+  },
+  'flying-fishmonger': {
+    pages: [
+      'Un vendeur aux épaules larges se tient derrière un comptoir mouillé, le vent dans le dos, et lance un poisson argenté en un arc parfait au-dessus de ta tête. Il atterrit, impossible, dans une caisse.',
+      '"Attrape-en un, serpent. Pas de filet, pas de hameçon. Le poisson du détroit, le poisson de l\'air. Tu as quatre secondes et une paire d\'yeux. Fais-les compter."',
+    ],
+    repeatPages: [
+      "Le poissonnier sourit avec la confiance mouillée de quelqu'un qui n'a jamais manqué une seule fois.",
+      '"Lent aujourd\'hui. La pluie rend tout lent. Reviens quand le soleil se souviendra à quoi il sert."',
+    ],
+    acceptLabel: "Jouer à l'attrape",
+    rejectLabel: 'Continuer ma route',
+    rewardScore: 18,
+  },
+  'grunge-musician': {
+    pages: [
+      "Une silhouette voûtée dans une chemise de flanelle s'appuie contre un mur de briques avec un ampli cabossé, avec l'air d'avoir attendu que la pluie s'excuse pour quelque chose.",
+      '"On avait un groupe. Trois accords. Le nom était une odeur, pas un mot -- aux enterrements, on continue de se tromper. J\'ai quitté le groupe avant que le groupe ne me quitte. La pluie et moi, on se comprenait mieux."',
+      '"Joue fort, joue doucement, joue faux. La ville continuera de bruiner. C\'est le but."',
+    ],
+    repeatPages: [
+      "Le musicien gratte trois accords, s'arrête, et fixe la flaque comme si elle lui devait un loyer.",
+      '"La même chanson. Une nouvelle pluie. Tu serais surpris de ce qui change."',
+    ],
+    acceptLabel: 'Hocher la tête avec respect',
+    rejectLabel: 'Ne pas regarder',
+    rewardScore: 15,
+  },
+  'salmon-watcher': {
+    pages: [
+      "Une silhouette âgée se tient devant la rampe à poissons avec des jumelles et la patience d'un phare, regardant la ligne argentée monter.",
+      '"Tu as déjà vu un million de personnes regarder un poisson ? Nous oui. Chaque printemps, tous, plantés dans la bruine, et le poisson s\'en fiche. C\'est la relation la plus honnête que je connaisse."',
+      '"Regarde-en un qui monte. Ensuite tu comprendras la moitié de cette ville. L\'autre moitié, c\'est le café."',
+    ],
+    repeatPages: [
+      "L'observateur tape doucement sur ses jumelles et les baisse, satisfait.",
+      '"Ils continuent de monter. Ils le font toujours. C\'est pour ça qu\'on revient."',
+    ],
+    acceptLabel: 'Regarder ensemble',
+    rejectLabel: 'Passer mon chemin',
+    rewardScore: 12,
+  },
+  'orca-pod': {
+    pages: [
+      "Une forme noire comme un souffle retenu passe le long du mur de quai, immense et sans hâte, et la pluie semble s'organiser autour de sa traîne.",
+      '"Ne salue pas. Ne crie pas. Ils ont déjà vu votre espèce et ont pris des notes. Reste immobile, et on te laissera être témoin."',
+      "\"L'une d'elles émerge. Elle te regarde comme un phare regarde un navire. Tu es plus petit que tu ne le crois, et l'eau se souvient de tout.\"",
+    ],
+    repeatPages: [
+      'La traîne est encore en train de rideler. Des mouettes tournent en cercle dans une dispute nerveuse.',
+      "\"Ils ont pris le long chemin. Toujours. Le détroit est plus grand qu'il n'en a l'air, eux aussi.\"",
+    ],
+    acceptLabel: 'Rester immobile',
+    rejectLabel: "Laisser de la place à l'eau",
+    rewardScore: 25,
+  },
+  'rain-poet': {
+    pages: [
+      "Une silhouette sous un parapluie jaune est assise sur un banc mystérieusement sec, écrivant dans un petit carnet avec la gravité d'une table des marées.",
+      "\"Les gens disent qu'il pleut toujours ici. Incorrect. Ça bruine. La pluie, c'est un événement ; la bruine, c'est une résidente. La ville ne sèche jamais, elle change juste de volume.\"",
+      '"J\'écris une ligne par pouce de ciel gris. Tu es debout sur ma dernière strophe. Attention aux flaques -- elles sont portantes."',
+    ],
+    repeatPages: [
+      'Le poète lève le carnet sans lever les yeux, montrant une page de petites phrases soignées.',
+      '"Toi encore. La pluie a des opinions sur les habitués. Moi aussi."',
+    ],
+    acceptLabel: 'Laisser une ligne',
+    rejectLabel: 'Contourner la strophe',
+    rewardScore: 10,
+  },
+  'monorail-commuter': {
+    pages: [
+      "Un passager avec un café en carton et un billet d'une exposition universelle qui a fini il y a soixante ans regarde le monorail rétro-cool glisser depuis nulle part.",
+      "\"J'y suis monté le jour de l'ouverture. J'y suis monté mardi dernier. Même voiture, même fenêtre, même pluie. Ici, l'avenir arrive à l'heure ; c'est le café qui est en avance.\"",
+    ],
+    repeatPages: [
+      'Le passager boit une gorgée, regarde par la fenêtre, en boit une autre, comme si le skyline pouvait rater son arrêt.',
+      '"Tu arriveras à ton arrêt. Tout dans cette ville arrive, à la fin. Même la pluie, à la fin."',
+    ],
+    acceptLabel: 'Monter avec',
+    rejectLabel: 'Le regarder passer',
+    rewardScore: 10,
+  },
 } as const;

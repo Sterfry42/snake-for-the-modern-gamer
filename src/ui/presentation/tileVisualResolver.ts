@@ -44,6 +44,9 @@ export function resolveFloorVisual(
   if (room.biomeId === 'liberty-badlands') {
     return { color: resolveLibertyFloor(tile, x, y) };
   }
+  if (room.biomeId === 'emerald-sound') {
+    return { color: shiftColor(resolveEmeraldFloor(tile, x, y), variation) };
+  }
   if (tile === 'O') {
     return { color: shiftColor(0x236b88, variation) };
   }
@@ -112,10 +115,12 @@ function resolveWallColor(
   y: number,
 ): number {
   if (tile === '%') return 0x8a5a2f;
+  if (tile === 'g') return (x + y) % 3 === 0 ? 0x9a8f6a : 0x8a7f5a;
   if (room.biomeId === 'mosaic-coast')
     return darkenColor(resolveMosaicCoastFloor(tile, x, y), 0.18);
   if (room.biomeId === 'liberty-badlands')
     return darkenColor(resolveLibertyFloor(tile, x, y), 0.22);
+  if (room.biomeId === 'emerald-sound') return darkenColor(resolveEmeraldFloor(tile, x, y), 0.22);
   if (tile === 'S') return (x + y) % 2 === 0 ? 0xc7433d : 0xffe0a3;
   if (tile === 'Z') return 0x17202b;
   if (tile === 'D' || tile === 'N' || tile === 'U' || tile === 'Y') return 0x7f5635;
@@ -134,6 +139,42 @@ function resolveMosaicCoastFloor(tile: string | undefined, x: number, y: number)
   if (tile === 'G') return 0x2f9e44;
   if (tile === 'r') return 0xd9ccb6;
   return (x * 17 + y * 7) % 11 === 0 ? 0xeadfc9 : 0xf2e8d6;
+}
+
+function resolveEmeraldFloor(tile: string | undefined, x: number, y: number): number {
+  switch (tile) {
+    case 'C':
+      return 0x2f4a3a;
+    case 'O':
+      return 0x41585f;
+    case 'E':
+      return (x + y) % 2 === 0 ? 0xb9bfc4 : 0xaab1b7;
+    case 'W':
+    case 'L':
+      return 0x8d949c;
+    case 'T':
+      return 0x9aa2a8;
+    case 'P':
+      return 0x4c7048;
+    case 'F':
+      return 0x8d949c;
+    case 'S':
+      return (x + y) % 2 === 0 ? 0xc7433d : 0xffe0a3;
+    case 'A':
+      return 0x7a5232;
+    case 'M':
+      return 0xc7433d;
+    case 'g':
+      return 0x9a8f6a;
+    case 'D':
+    case 'N':
+      return 0x8b5f32;
+    case 'U':
+    case 'Y':
+      return 0x333844;
+    default:
+      return 0x77807f;
+  }
 }
 
 function resolveLibertyFloor(tile: string | undefined, x: number, y: number): number {

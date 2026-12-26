@@ -665,6 +665,38 @@ export const ITEMS: readonly Item[] = [
     category: 'food',
   },
   {
+    id: 'cold-brew',
+    name: 'Cold Brew',
+    description:
+      'Double-shot ice water pulled at 3 a.m. The rain keeps it honest. Fills hunger and sharpens the head. Strong enough to wake the wise old snake from a wasabi nap.',
+    kind: 'consumable',
+    category: 'food',
+  },
+  {
+    id: 'grilled-salmon',
+    name: 'Grilled Salmon',
+    description:
+      "Still glistening, flake-perfect, smelling of a sound you can't quite see. Fills hunger completely.",
+    kind: 'consumable',
+    category: 'food',
+  },
+  {
+    id: 'rain-umbrella',
+    name: 'Rain Umbrella',
+    description:
+      'A sturdy black umbrella. The drizzle politely keeps its distance while you hold it.',
+    kind: 'equipment',
+    slot: 'cloak',
+  },
+  {
+    id: 'grunge-45',
+    name: 'Grunge 45',
+    description:
+      'A record with a bent sleeve. One song, three chords, and the whole rain feels like a backing track.',
+    kind: 'consumable',
+    category: 'consumable',
+  },
+  {
     id: 'animal-bait',
     name: 'Animal Bait',
     description: 'A dense chunk of bait. Predators notice it before they notice you.',
@@ -1738,6 +1770,8 @@ const CHEST_LOOT_ITEM_IDS = [
   'belt-regenerator',
   'boots-geta',
   'cloak-furoshiki',
+  'cold-brew',
+  'grilled-salmon',
   'oni-charm',
   'kitsune-charm',
   'samurai-token',

@@ -87,6 +87,13 @@ const VILLAGE_NAMES: Record<BiomeId, readonly string[]> = {
     'Baguettemeasure',
     'Rosse Hollow',
   ],
+  'emerald-sound': [
+    'Rain Wake',
+    'Sound Rest',
+    'The Drizzle Measure',
+    'Needlecross',
+    'Cedar Hollow',
+  ],
 } as const;
 
 const VILLAGER_NAMES = [

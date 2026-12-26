@@ -231,6 +231,25 @@ export interface RoomSnapshot {
     chieftain: WorldHumanoidSpawn;
     feathers: Vector2Like[];
   };
+  pikePlace?: {
+    fishmonger: WorldHumanoidSpawn;
+    florist: WorldHumanoidSpawn;
+    gumWall: Vector2Like[];
+    marketName: string;
+  };
+  spaceNeedle?: {
+    attendant: WorldHumanoidSpawn;
+    saucer: Vector2Like[];
+    baseCenter: Vector2Like;
+  };
+  locksChannel?: {
+    fisherman: WorldHumanoidSpawn;
+    waterTiles: Vector2Like[];
+  };
+  coffeeCorner?: {
+    barista: WorldHumanoidSpawn;
+    cafeName: string;
+  };
   roadsideMonument?: {
     docent: WorldHumanoidSpawn;
     ranger: WorldHumanoidSpawn;

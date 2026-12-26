@@ -64,6 +64,7 @@ export const DISCOVERABLE_BIOME_IDS = [
   'liberty-badlands',
   'amber-dunes',
   'provence-valley',
+  'emerald-sound',
 ] as const;
 export const TOTAL_FISH_COUNT = new Set(FISH_DEFINITIONS.map((fish) => fish.typeId)).size;
 export const TOTAL_ARTIFACT_COUNT = ARTIFACT_DEFINITIONS.length;

@@ -55,6 +55,11 @@ export const SIMPLE_APPLE_CONFIGS: readonly SimpleAppleConfig[] = [
   { id: 'coldBeer', rewards: { growth: 2, bonusScore: 5 } },
   { id: 'coldCaffeinated', rewards: { growth: 3, bonusScore: 3 } },
 
+  // Emerald Sound variants — the rain keeps these cold.
+  { id: 'coldBrew', rewards: { growth: 2, bonusScore: 5 } },
+  { id: 'salmonRoe', rewards: { growth: 3, bonusScore: 8 } },
+  { id: 'cedarBalm', rewards: { growth: 2, bonusScore: 3 } },
+
   // Shield variants
   { id: 'caffeinatedShield', rewards: { growth: 2, bonusScore: 4 } },
   { id: 'loveShield', rewards: { growth: 2, bonusScore: 4 } },

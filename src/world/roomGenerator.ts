@@ -235,6 +235,7 @@ export class RoomGenerator implements RoomGenerationOperations {
     const isJadePeak = palette.biomeId === 'jade-peak-province';
     const isLibertyBadlands = palette.biomeId === 'liberty-badlands';
     const isProvenceValley = palette.biomeId === 'provence-valley';
+    const isEmeraldSound = palette.biomeId === 'emerald-sound';
     const spawnGuard = this.safetyOperations.createSpawnGuard(roomId);
 
     return {
@@ -250,6 +251,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       isJadePeak,
       isLibertyBadlands,
       isProvenceValley,
+      isEmeraldSound,
       spawnGuard,
       exteriorWallTowers: (this.worldGenerationIdentity.terrainVersion ?? 0) >= 1,
       vegetation: [],
@@ -305,6 +307,10 @@ export class RoomGenerator implements RoomGenerationOperations {
       koiPond: townRoom ? undefined : context.koiPond,
       motelPool: townRoom ? undefined : context.motelPool,
       tenguCamp: townRoom ? undefined : context.tenguCamp,
+      pikePlace: townRoom ? undefined : context.pikePlace,
+      spaceNeedle: townRoom ? undefined : context.spaceNeedle,
+      locksChannel: townRoom ? undefined : context.locksChannel,
+      coffeeCorner: townRoom ? undefined : context.coffeeCorner,
       roadsideMonument: townRoom ? undefined : context.roadsideMonument,
       allNiteDiner: townRoom ? undefined : context.allNiteDiner,
       fireworkStand: townRoom ? undefined : context.fireworkStand,

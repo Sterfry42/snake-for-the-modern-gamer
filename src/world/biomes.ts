@@ -30,7 +30,8 @@ export type BiomeId =
   | 'titan-ribcage'
   | 'radioactive-orchard'
   | 'clockwork-quarry'
-  | 'provence-valley';
+  | 'provence-valley'
+  | 'emerald-sound';
 
 export type BiomeFamily =
   | 'forest'
@@ -478,6 +479,54 @@ const BIOMES: Record<BiomeId, BiomeDefinition> = {
       snake: 0,
     },
     vegetationDensity: 0,
+  },
+  'emerald-sound': {
+    id: 'emerald-sound',
+    title: 'Emerald Sound',
+    family: 'town',
+    countsAs: ['grassland'],
+    tags: ['wet', 'temperate', 'civilized', 'shore', 'special'],
+    generation: {
+      minWidthRooms: 6,
+      maxWidthRooms: 14,
+      minHeightRooms: 6,
+      maxHeightRooms: 14,
+      baseWeight: 0.4,
+      idealTemperature: -0.05,
+      temperatureTolerance: 0.55,
+      idealMoisture: 0.7,
+      moistureTolerance: 0.45,
+      allowedZ: 'surface',
+      minDistanceFromOrigin: 6,
+      rarity: 'rare',
+    },
+    transition: OPEN_LAND_TRANSITION,
+    temperature: 'Misty',
+    dangerLevel: 3,
+    temperatureHazard: null,
+    temperatureRate: 0,
+    hue: 192,
+    saturation: 0.3,
+    lightness: 0.2,
+    tintVariance: 0.024,
+    accentColor: 0x5fd4a8,
+    enemyFireBias: 0,
+    enemyMoveBias: 1,
+    animalSpawnChance: 0.2,
+    animalSpawnBias: {
+      rabbit: 1,
+      deer: 0,
+      fox: 0,
+      bird: 4,
+      wolf: 0,
+      bear: 0,
+      fish: 3,
+      snake: 0,
+      frog: 1,
+      raccoon: 4,
+      possum: 2,
+    },
+    vegetationDensity: 10,
   },
   'mosaic-coast': {
     id: 'mosaic-coast',
@@ -1436,6 +1485,9 @@ export function getBiomeForRoom(roomId: string): BiomeDefinition {
   }
   if (z === 0 && x >= -4 && x <= 2 && y >= -11 && y <= -9) {
     return BIOMES['mosaic-coast'];
+  }
+  if (z === 0 && x >= 3 && x <= 9 && y >= 2 && y <= 5) {
+    return BIOMES['emerald-sound'];
   }
   if (x >= 1 && x <= 5 && y >= -14 && y <= -10) {
     return BIOMES['radioactive-orchard'];

@@ -7070,8 +7070,20 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private queueLibertyLandmarkReveal(roomId: string, room: RoomSnapshot): void {
-    if (room.biomeId !== 'liberty-badlands') {
+    if (room.biomeId !== 'liberty-badlands' && room.biomeId !== 'emerald-sound') {
       return;
+    }
+    if (room.pikePlace) {
+      this.setFlag(
+        'seattle.marketsVisited',
+        Number(this.getFlag<number>('seattle.marketsVisited') ?? 0) + 1,
+      );
+    }
+    if (room.spaceNeedle) {
+      this.setFlag(
+        'seattle.needlesSeen',
+        Number(this.getFlag<number>('seattle.needlesSeen') ?? 0) + 1,
+      );
     }
     const reveal = this.getLibertyLandmarkReveal(room);
     if (!reveal) {
@@ -7098,6 +7110,24 @@ export class SnakeGame implements QuestRuntime {
     y: number;
     kind: string;
   } | null {
+    if (room.pikePlace) {
+      return {
+        name: room.pikePlace.marketName,
+        subtitle: 'Public Market',
+        x: room.pikePlace.fishmonger.x,
+        y: room.pikePlace.fishmonger.y,
+        kind: 'market',
+      };
+    }
+    if (room.spaceNeedle) {
+      return {
+        name: 'The Space Needle',
+        subtitle: 'Observation Deck',
+        x: room.spaceNeedle.attendant.x,
+        y: room.spaceNeedle.attendant.y,
+        kind: 'needle',
+      };
+    }
     if (room.allNiteDiner) {
       return {
         name: room.allNiteDiner.dinerName,

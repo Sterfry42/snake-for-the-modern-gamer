@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AnimalRegistry } from '../animalRegistry.js';
 import type { AnimalType } from '../types.js';
+import { getAllBiomeDefinitions } from '../../world/biomes.js';
 
 describe('AnimalRegistry', () => {
   describe('getAll', () => {
@@ -179,18 +180,7 @@ describe('AnimalRegistry', () => {
 
   describe('definition constraints', () => {
     it('all definitions have valid biome IDs', () => {
-      const validBiomes = [
-        'verdigris-basin',
-        'ember-waste',
-        'moonlit-parish',
-        'sable-depths',
-        'gloam-garden',
-        'elderwood-maze',
-        'sunken-ocean',
-        'home-hearth',
-        'jade-peak-province',
-        'liberty-badlands',
-      ];
+      const validBiomes = getAllBiomeDefinitions().map((biome) => biome.id);
       for (const def of AnimalRegistry.getAll()) {
         for (const biomeId of def.biomeIds) {
           expect(validBiomes).toContain(biomeId);
