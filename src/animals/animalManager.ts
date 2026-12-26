@@ -317,26 +317,42 @@ export class AnimalManager {
     snakeDirection: Vector2Like,
     roomAnimals: AnimalInstance[],
   ): AnimalInstance {
+    let next: AnimalInstance;
     if (animal.isTamed) {
-      const next = this.tryMoveToward(animal, room, headLocal, this.isWalkableAnimalTile);
-      return next ? { ...animal, position: next } : animal;
+      const target = this.tryMoveToward(animal, room, headLocal, this.isWalkableAnimalTile);
+      next = target ? { ...animal, position: target } : animal;
+    } else {
+      switch (def.behavior) {
+        case 'wander':
+          next = this.moveWander(animal, def, room, headLocal);
+          break;
+        case 'flee':
+          next = this.moveFlee(animal, def, room, headLocal);
+          break;
+        case 'chase':
+          next = this.moveChase(animal, def, room, headLocal, snakeDirection);
+          break;
+        case 'graze':
+          next = this.moveGraze(animal, def, room, headLocal);
+          break;
+        case 'school':
+          next = this.moveSchool(animal, def, room, headLocal, roomAnimals);
+          break;
+        case 'perch':
+          next = this.movePerch(animal, def, room, headLocal, snakeDirection);
+          break;
+        default:
+          next = this.moveWander(animal, def, room, headLocal);
+      }
     }
-    switch (def.behavior) {
-      case 'wander':
-        return this.moveWander(animal, def, room, headLocal);
-      case 'flee':
-        return this.moveFlee(animal, def, room, headLocal);
-      case 'chase':
-        return this.moveChase(animal, def, room, headLocal, snakeDirection);
-      case 'graze':
-        return this.moveGraze(animal, def, room, headLocal);
-      case 'school':
-        return this.moveSchool(animal, def, room, headLocal, roomAnimals);
-      case 'perch':
-        return this.movePerch(animal, def, room, headLocal, snakeDirection);
-      default:
-        return this.moveWander(animal, def, room, headLocal);
-    }
+    // Face the way the animal actually stepped: `direction` drives the
+    // sprite variant, so a move that leaves it stale leaves the sprite
+    // facing its spawn direction forever. Stationary animals keep their
+    // last facing.
+    const dx = next.position.x - animal.position.x;
+    const dy = next.position.y - animal.position.y;
+    if (dx === 0 && dy === 0) return next;
+    return { ...next, direction: { x: Math.sign(dx), y: Math.sign(dy) } };
   }
 
   private moveWander(
