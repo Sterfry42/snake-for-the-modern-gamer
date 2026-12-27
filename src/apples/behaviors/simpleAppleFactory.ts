@@ -37,6 +37,7 @@ export function createSimpleApple(
 export const SIMPLE_APPLE_CONFIGS: readonly SimpleAppleConfig[] = [
   // Base apples
   // A spud is just an apple that got demoted. The wise old snake's apple tree grows in the deepest chamber, spuds and all.
+  { id: 'dimensional', rewards: { growth: 1, bonusScore: 0 } },
   { id: 'normal', rewards: { growth: 1, bonusScore: 0 } },
   { id: 'mochi', rewards: { growth: 1, bonusScore: 0 } },
   { id: 'koi', rewards: { growth: 1, bonusScore: 0 } },

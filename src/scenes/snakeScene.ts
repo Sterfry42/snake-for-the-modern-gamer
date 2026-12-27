@@ -1434,6 +1434,7 @@ export default class SnakeScene extends Phaser.Scene {
   private drowningOverlay: Phaser.GameObjects.Rectangle | null = null;
   private revivalGhostVisualActive = false;
   private nextRevivalGhostWispAtMs = 0;
+  private dimensionalMs = 0;
   private caffeinatedAppleBoostExpirationsMs: number[] = [];
   private static readonly CAFFEINATED_APPLE_SPEED_SOURCE = 'apple:caffeinated';
   private static readonly CAFFEINATED_APPLE_BOOST_MS = 2000;
@@ -2525,6 +2526,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.remoteConnectionStatus = status;
           if (status !== 'connected') {
             this.appleBites.reset();
+            this.dimensionalMs = 0;
             this.predictedShots.clear();
           }
           this.partyOverlay?.setStatus(status);
@@ -2615,7 +2617,8 @@ export default class SnakeScene extends Phaser.Scene {
             const position = this.appleEffectPosition(event.position, event.roomId);
             if (playBite) this.playAppleBite(position, event.typeId, event.violenceLevel);
             if (event.streak !== undefined && this.appleBites.claimOutcome(event.spawnId)) {
-              this.showSpecialAppleEffectNotification(event.typeId);
+              if (event.playerId === this.snakeGame.getLocalPlayerId())
+                this.showSpecialAppleEffectNotification(event.typeId);
               this.juice.appleStreak(position.x, position.y, event.streak, event.typeId);
             }
           }
@@ -5019,6 +5022,7 @@ export default class SnakeScene extends Phaser.Scene {
     this.skillTree.reset(startPaused);
     // Reset equipment effects (no equipment contributes to tick delay until equipped)
     this.skillTree.applyActionStepIntervalScalar(1, 'equipment:boots');
+    this.dimensionalMs = 0;
     this.caffeinatedAppleBoostExpirationsMs = [];
     this.skillTree.applyActionStepIntervalScalar(1, SnakeScene.CAFFEINATED_APPLE_SPEED_SOURCE);
     this.skillTree.applyActionStepIntervalScalar(1, SnakeScene.SWIMMING_TERRAIN_DRAG_SOURCE);
@@ -12895,6 +12899,13 @@ export default class SnakeScene extends Phaser.Scene {
     } else {
       this.ambientAccumulatorMs = 0;
     }
+    if (!this.paused) {
+      this.snakeRenderer.spinApples(this.time.now);
+      if (this.dimensionalMs > 0) {
+        this.dimensionalMs = Math.max(0, this.dimensionalMs - delta);
+        if (!this.dimensionalMs) this.isDirty = true;
+      }
+    }
     this.tickQuestBabyCry();
     if (!this.sceneClient) {
       this.snakeGame.tickCustomerServiceHarassment();
@@ -14570,6 +14581,12 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private showSpecialAppleEffectNotification(typeId?: string): void {
+    if (typeId === 'dimensional') {
+      this.dimensionalMs = 5000;
+      this.isDirty = true;
+      this.showQuestHintPopup('You have discovered a third dimension.', '#fff3a8');
+      return;
+    }
     if (!typeId || typeId === 'normal' || typeId === 'caffeinated') return;
     const type = defaultGameConfig.apples.types.find((candidate) => candidate.id === typeId);
     if (!type) return;
@@ -15023,6 +15040,7 @@ export default class SnakeScene extends Phaser.Scene {
         equippedWeaponId: this.drivingCar
           ? undefined
           : this.snakeGame.getInventory().getEquipped('weapon'),
+        dimensional: this.dimensionalMs > 0,
         snakeRenderStyle: activeSnakeTheme.id === 'retro-grid' ? 'retro-grid' : 'sprite',
         otherPlayers: Object.values(snapshot.players)
           .filter(

@@ -55,6 +55,7 @@ export interface WorldConfig {
 export interface AppleSpawnWeightConfig {
   base: number;
   scoreThreshold?: number;
+  lifetimeScoreThreshold?: number;
 }
 
 export interface AppleTypeConfig {
@@ -65,6 +66,7 @@ export interface AppleTypeConfig {
   spawn: AppleSpawnWeightConfig;
   behavior:
     | 'normal'
+    | 'dimensional'
     | 'shielded'
     | 'gold'
     | 'skittish'
@@ -255,6 +257,14 @@ export const defaultGameConfig: GameConfig = {
         outlineDarkenFactor: 0.45,
         spawn: { base: 1 },
         behavior: 'normal',
+      },
+      {
+        id: 'dimensional',
+        label: '3D Apple',
+        color: 0xffffff,
+        outlineDarkenFactor: 0.45,
+        spawn: { base: 0.02, lifetimeScoreThreshold: 100 },
+        behavior: 'dimensional',
       },
       {
         id: 'shielded',
