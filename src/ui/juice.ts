@@ -3976,7 +3976,10 @@ export class JuiceManager {
     worldY: number,
     { colors, count, radius }: { colors: number[]; count: number; radius: number },
   ) {
-    count = Math.max(1, Math.round(count * qualityParticleScale(loadPlayerSettings().qualityPreset)));
+    count = Math.max(
+      1,
+      Math.round(count * qualityParticleScale(loadPlayerSettings().qualityPreset)),
+    );
     if (count <= 0) {
       return;
     }
