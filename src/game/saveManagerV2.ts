@@ -7,6 +7,11 @@ import {
 import { safeLocalStorage } from '../storage/localStorage.js';
 import { LEGACY_SAVE_KEY } from './saveManager.js';
 import { isVersionLessThan, migrateV1toV2, migrateV2toV3, type GameSaveData } from './saveTypes.js';
+import {
+  buildSaveExport,
+  parseImportedSaveExport,
+  type SaveExportFile,
+} from './saveExportImport.js';
 
 const STORAGE_PREFIX = 'snake-save';
 const SESSION_KEY_PREFIX = 'sess:';
@@ -366,6 +371,21 @@ export class SaveManagerV2 {
           }),
         )
       : [];
+  }
+
+  /** Export the newest checkpoint of a session as a portable JSON envelope. */
+  async exportLatestSave(sessionId: string): Promise<SaveExportFile | null> {
+    const saves = await this.listSessionSaves(sessionId);
+    const latest = saves[saves.length - 1];
+    return latest ? buildSaveExport(sessionId, latest.data) : null;
+  }
+
+  /** Import an exported save as a brand-new session (old versions migrate on append). */
+  async importSave(text: string): Promise<{ sessionId: string; data: GameSaveData }> {
+    const { data } = parseImportedSaveExport(text);
+    const sessionId = this.createSessionId();
+    await this.appendSave(sessionId, data, 'manual');
+    return { sessionId, data };
   }
 
   /** Load a specific save point from a session by its save timestamp. */
