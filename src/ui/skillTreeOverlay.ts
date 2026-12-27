@@ -100,6 +100,12 @@ import {
 } from '../input/controlActions.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import {
+  filterInventoryItems,
+  nextInventorySortMode,
+  INVENTORY_SORT_LABELS,
+  type InventorySortMode,
+} from '../inventory/inventorySearch.js';
+import {
   cycleQualityPreset,
   loadPlayerSettings,
   nextCycledVolume,
@@ -430,6 +436,8 @@ export class SkillTreeOverlay {
   private detailButtonObjects: Phaser.GameObjects.GameObject[] = [];
   private readonly inventoryItemsText: Phaser.GameObjects.Text;
   private inventoryIndex: string[] = [];
+  private inventoryQuery = '';
+  private inventorySort: InventorySortMode = 'name';
   private selectedInventoryItemId: string | null = null;
   private equipmentSlotFilter: EquipmentSlot | 'all' = 'all';
   private inventoryHighlight?: Phaser.GameObjects.Rectangle;
@@ -3800,9 +3808,23 @@ export class SkillTreeOverlay {
       fontSize: '14px',
       fontStyle: 'bold',
     });
-    const items = this.scene.inventory
-      .getAllItems()
-      .filter(([itemId]) => (getItem(itemId) as Item | undefined)?.kind !== 'equipment');
+    const items = filterInventoryItems(
+      this.scene.inventory
+        .getAllItems()
+        .filter(([itemId]) => (getItem(itemId) as Item | undefined)?.kind !== 'equipment')
+        .map(([itemId, count]) => {
+          const item = getItem(itemId) as Item | undefined;
+          return {
+            id: itemId,
+            name: item?.name ?? itemId,
+            category: item?.category ?? item?.kind ?? 'misc',
+            count,
+          };
+        }),
+      this.inventoryQuery,
+      this.inventorySort,
+    );
+    this.inventoryIndex = items.map((entry) => entry.id);
     addUiBadge(
       this.scene,
       this.structuredContainer,
@@ -3812,19 +3834,46 @@ export class SkillTreeOverlay {
       uiColors.accentGear,
       uiColors.accentGear,
     );
-    let y = content.y + 30 - offset;
-    let unscrolledBottom = content.y + 30;
+    const filterCard: UiRect = {
+      x: content.x,
+      y: content.y + 28,
+      width: content.width,
+      height: 26,
+    };
+    drawUiCard(this.structuredGraphics, {
+      rect: filterCard,
+      fill: uiColors.panelBgInset,
+      stroke: uiColors.panelBorderMuted,
+      alpha: 0.48,
+      strokeAlpha: 0.5,
+    });
+    addUiText(
+      this.scene,
+      this.structuredContainer,
+      filterCard.x + 10,
+      filterCard.y + 6,
+      `Sort: ${INVENTORY_SORT_LABELS[this.inventorySort]}${this.inventoryQuery ? ` · Search: ${JSON.stringify(this.inventoryQuery)}` : ' · type to search'}`,
+      { color: uiColors.textSecondary, fontSize: '11px', wordWrapWidth: filterCard.width - 20 },
+    );
+    this.addStructuredZone(filterCard, () => {
+      this.inventorySort = nextInventorySortMode(this.inventorySort);
+      this.refresh();
+    });
+    let y = content.y + 60 - offset;
+    let unscrolledBottom = content.y + 60;
     if (items.length === 0) {
       addUiText(
         this.scene,
         this.structuredContainer,
         content.x,
         y,
-        i18n.getFeatureString('noItemsInInventory'),
+        this.inventoryQuery
+          ? 'No items match that search.'
+          : i18n.getFeatureString('noItemsInInventory'),
         { color: uiColors.textMuted, fontSize: '13px' },
       );
     }
-    for (const [itemId, count] of items) {
+    for (const { id: itemId, count } of items) {
       const item = getItem(itemId) as Item | undefined;
       const card: UiRect = { x: content.x, y, width: content.width, height: 48 };
       const visible = this.isStructuredRectVisible(card, rect);
@@ -6197,6 +6246,23 @@ export class SkillTreeOverlay {
   handleCheatKeyDown(event: KeyboardEvent): boolean {
     if (this.visible && this.activeTab === 'controls') {
       return this.handleControlRebindKeyDown(event);
+    }
+    if (this.visible && this.activeTab === 'items') {
+      if (event.key === 'Backspace') {
+        this.inventoryQuery = this.inventoryQuery.slice(0, -1);
+        this.refresh();
+        return true;
+      }
+      if (event.key === 'Escape' && this.inventoryQuery) {
+        this.inventoryQuery = '';
+        this.refresh();
+        return true;
+      }
+      if (event.key.length === 1 && this.inventoryQuery.length < 40) {
+        this.inventoryQuery += event.key;
+        this.refresh();
+        return true;
+      }
     }
 
     if (!this.visible || this.activeTab !== 'cheats') {
