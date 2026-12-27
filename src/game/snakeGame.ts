@@ -2259,6 +2259,7 @@ export class SnakeGame implements QuestRuntime {
       this.world,
       this._rng,
       () => this.specialStats.getCommittedState().stats,
+      () => this.levelProgression.lifetimeScore,
     );
   }
 

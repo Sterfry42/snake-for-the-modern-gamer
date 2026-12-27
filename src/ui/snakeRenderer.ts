@@ -1,3 +1,4 @@
+import { appleFrame, drawTube } from './presentation/dimensional.js';
 import { townWell } from '../status/townWell.js';
 import { drawVenue } from '../disco/venue.js';
 import { danceOffset, type DanceFrame } from '../disco/performance.js';
@@ -215,6 +216,7 @@ interface SnakeRenderOptions {
   poweredUp?: boolean;
   ghostly?: boolean;
   direction?: Vector2Like;
+  dimensional?: boolean;
   snakeRenderStyle?: 'sprite' | 'retro-grid';
   equippedWeaponId?: string | null;
   characterMode?: 'snake' | 'raccoon';
@@ -378,6 +380,14 @@ export class SnakeRenderer {
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
   private readonly defaultSnakeTextureKeys: Record<SnakeSpriteVariant, string>;
   private readonly appleTextureKeys: Record<AppleSpriteVariant, string>;
+  private tube?: Phaser.GameObjects.Graphics;
+  private readonly spinning = new Set<Phaser.GameObjects.Image>();
+  spinApples(now: number): void {
+    for (const sprite of this.spinning) {
+      if (sprite.visible) sprite.setTexture(appleFrame(this.scene, now));
+    }
+  }
+
   private readonly appleSprites: Phaser.GameObjects.Image[] = [];
   private readonly hatTextureKeys: Record<SnakeHatVariant, string>;
   private readonly hatTextureCache: Partial<
@@ -542,6 +552,8 @@ export class SnakeRenderer {
     options: SnakeRenderOptions = {},
   ): void {
     this.snakeLayer.setVisible(true);
+    this.spinning.clear();
+    this.tube?.clear();
     this.graphics.clear();
     this.shadowGraphics.clear();
     this.baseTintGraphics.clear();
@@ -754,6 +766,24 @@ export class SnakeRenderer {
         opts.poweredUp ?? false,
         opts.ghostly ?? false,
         roomPlacements,
+      );
+    } else if (opts.dimensional) {
+      this.snakeSprites.forEach((sprite) => sprite.setVisible(false));
+      this.hatSprite.setVisible(false);
+      if (!this.tube) {
+        this.tube = this.scene.add.graphics();
+        this.snakeLayer.add(this.tube);
+      }
+      const points = posed.map((segment, index) => {
+        const tile = this.getRenderTilePosition(segment, currentRoomId, room, roomPlacements);
+        if (!tile) return null;
+        return this.getPresentationTilePosition('snake:' + index) ?? tile;
+      });
+      drawTube(
+        this.tube.setAlpha(opts.ghostly ? 0.4 : 1),
+        points,
+        this.scaledPx(this.grid.cell),
+        opts.direction ?? { x: 1, y: 0 },
       );
     } else if (opts.snakeRenderStyle === 'retro-grid') {
       this.drawRetroGridSnake(
@@ -3538,8 +3568,14 @@ export class SnakeRenderer {
         this.drawRoadRashAppleTrail(x, y, snapshot);
       }
       const sprite = this.ensureAppleSprite(startIndex + index++);
+      const dimensional = snapshot?.typeId === 'dimensional';
+      if (dimensional) this.spinning.add(sprite);
       sprite
-        .setTexture(this.appleTextureKeys[this.resolveAppleVariant(snapshot)])
+        .setTexture(
+          dimensional
+            ? appleFrame(this.scene, this.scene.time.now)
+            : this.appleTextureKeys[this.resolveAppleVariant(snapshot)],
+        )
         .setPosition(this.scaledPx(x + this.grid.cell / 2), this.scaledPx(y + this.grid.cell / 2))
         .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
         .setTint(appleColor)
@@ -4042,6 +4078,8 @@ export class SnakeRenderer {
     const dx = projection.dx * this.grid.cell;
     const dy = projection.dy * this.grid.cell;
     if (shadow.frame !== source.frame) shadow.setTexture(source.texture.key, source.frame.name);
+    if (kind === 'apple' && source instanceof Phaser.GameObjects.Image && this.spinning.has(source))
+      this.spinning.add(shadow);
     if (shadow.depth !== this.shadowGraphics.depth) shadow.setDepth(this.shadowGraphics.depth);
     shadow
       .setPosition(source.x + this.scaledPx(dx), source.y + this.scaledPx(dy))

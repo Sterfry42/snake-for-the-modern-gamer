@@ -62,6 +62,7 @@ export class AppleService {
     private readonly world: WorldService,
     private readonly rng: RandomGenerator,
     private readonly getSpecialStats: () => SpecialStats = createDefaultSpecialStats,
+    private readonly getLifetimeScore: () => number = () => 0,
   ) {
     this.registry = new AppleRegistry(config);
   }
@@ -356,6 +357,7 @@ export class AppleService {
   ): AppleTypeConfig | null {
     const eligible = getEligibleAppleWeights(this.config, this.getSpecialStats(), {
       score,
+      lifetimeScore: this.getLifetimeScore(),
       waterOnly,
     });
 

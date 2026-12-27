@@ -200,7 +200,7 @@ export class SpecialStatsService {
       hasPreviewChanges:
         this.previewUnspentPoints !== this.committed.unspentPoints ||
         !areSpecialStatsEqual(this.previewStats, this.committed.stats),
-      sections: this.buildChanceSections(context, stats),
+      sections: this.buildChanceSections(context, stats, progression.lifetimeScore),
       progression,
     };
   }
@@ -228,9 +228,11 @@ export class SpecialStatsService {
   private buildChanceSections(
     context: SpecialChanceContext,
     stats: SpecialStats,
+    lifetimeScore: number,
   ): ChanceBreakdownSectionView[] {
     const appleSummary = getAppleChanceSummary(context.apples, stats, {
       score: context.score,
+      lifetimeScore,
       waterOnly: context.isWaterTile,
     });
     const fishing = getFishingSpecialModifiers(stats);

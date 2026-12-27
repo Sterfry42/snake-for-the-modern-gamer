@@ -3,6 +3,7 @@ import type { SpecialStats } from './specialTypes.js';
 import { getStatDelta } from './specialStats.js';
 
 const SPECIAL_APPLES = new Set([
+  'dimensional',
   'shielded',
   'gold',
   'skittish',
@@ -17,6 +18,7 @@ const SPECIAL_APPLES = new Set([
 ]);
 
 const RARE_APPLES = new Set([
+  'dimensional',
   'gold',
   'roadRash',
   'mochi',
@@ -30,6 +32,7 @@ const RARE_APPLES = new Set([
 
 export interface AppleChanceContext {
   score: number;
+  lifetimeScore?: number;
   waterOnly?: boolean;
 }
 
@@ -64,7 +67,12 @@ export function getEligibleAppleWeights(
   }
 
   return config.types
-    .filter((type) => type.id !== 'pearl' && (type.spawn.scoreThreshold ?? 0) <= context.score)
+    .filter(
+      (type) =>
+        type.id !== 'pearl' &&
+        (type.spawn.scoreThreshold ?? 0) <= context.score &&
+        (type.spawn.lifetimeScoreThreshold ?? 0) <= (context.lifetimeScore ?? 0),
+    )
     .map((type) => ({
       type,
       weight: Math.max(0, type.spawn.base * getAppleWeightScalar(type.id, stats)),
