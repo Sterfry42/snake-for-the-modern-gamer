@@ -5,6 +5,8 @@
  * purpose so the journal entries stay owned by their source module.
  */
 
+import { filterBySearch } from '../input/textSearch.js';
+
 export interface ActorJournalEntryLike {
   name: string;
   role: string;
@@ -18,17 +20,12 @@ export function filterActors(
   entries: readonly ActorJournalEntryLike[],
   query: string,
 ): ActorJournalEntryLike[] {
-  const needle = query.trim().toLowerCase();
-  if (!needle) return [...entries];
-  return entries.filter((entry) => {
-    const haystacks = [
-      entry.name,
-      entry.role,
-      entry.faction ?? '',
-      entry.mood,
-      ...entry.memories,
-      ...entry.knownFacts,
-    ];
-    return haystacks.some((field) => field.toLowerCase().includes(needle));
-  });
+  return filterBySearch(entries, query, (entry) => [
+    entry.name,
+    entry.role,
+    entry.faction,
+    entry.mood,
+    ...entry.memories,
+    ...entry.knownFacts,
+  ]);
 }

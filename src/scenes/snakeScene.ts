@@ -1,4 +1,5 @@
 import { filterShopOffers } from '../shops/shopSearch.js';
+import { TextSearchState } from '../input/textSearch.js';
 import { DiscoveryDisplay } from '../ui/discoveryDisplay.js';
 import { feedKey, phone } from '../inventory/discoveries.js';
 import { developer, horseLicense, donation } from '../dlc/store.js';
@@ -1423,7 +1424,7 @@ export default class SnakeScene extends Phaser.Scene {
   /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
    *  rebuilds the deck so the action diamond tracks the current mode. */
   private mobileControlsMode: boolean | null = null;
-  private actorShopQuery = '';
+  private readonly actorShopSearch = new TextSearchState();
   private actorShopSearchContext: {
     actorId: string;
     category: ActorShopOfferCategory;
@@ -20169,7 +20170,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private showActorShopRoot(shop: ActorShopView, guildTownId?: string): void {
-    this.actorShopQuery = '';
+    this.actorShopSearch.reset();
     this.paused = true;
     const options: NormalizedChoiceOption[] = shop.categories.map((category) => ({
       id: `actor-category:${category}`,
@@ -20306,22 +20307,11 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private handleActorKey(event: KeyboardEvent): boolean {
-    if (event.key === 'Backspace') {
-      this.actorShopQuery = this.actorShopQuery.slice(0, -1);
-      this.refreshActorSearch();
-      return true;
+    if (!this.actorShopSearch.handleKey(event.key)) {
+      return false;
     }
-    if (event.key === 'Escape' && this.actorShopQuery) {
-      this.actorShopQuery = '';
-      this.refreshActorSearch();
-      return true;
-    }
-    if (event.key.length === 1 && this.actorShopQuery.length < 40) {
-      this.actorShopQuery += event.key;
-      this.refreshActorSearch();
-      return true;
-    }
-    return false;
+    this.refreshActorSearch();
+    return true;
   }
 
   private refreshActorSearch(): void {
@@ -20346,7 +20336,7 @@ export default class SnakeScene extends Phaser.Scene {
     }
     const offers = filterShopOffers(
       shop.offers.filter((offer) => offer.category === category),
-      this.actorShopQuery,
+      this.actorShopSearch.query,
     );
     const pageSize = 5;
     const pageCount = Math.max(1, Math.ceil(offers.length / pageSize));
@@ -20381,16 +20371,16 @@ export default class SnakeScene extends Phaser.Scene {
       });
     }
     options.push({ id: 'back', title: 'Back', description: 'Return to the shop counter.' });
-    if (this.actorShopQuery) {
+    if (this.actorShopSearch.query) {
       options.push({
         id: 'actor-clear-search',
         title: 'Clear search',
-        description: `Clearing search: ${this.actorShopQuery}`,
+        description: `Clearing search: ${this.actorShopSearch.query}`,
       });
     }
     this.villageShopPopup.show(shop.title, options, async (id) => {
       if (id === 'actor-clear-search') {
-        this.actorShopQuery = '';
+        this.actorShopSearch.reset();
         this.showActorShopCategory(actorId, category, 0, guildTownId);
         return;
       }

@@ -4,6 +4,7 @@
  * Pure over plain entries so the tab stays a dumb renderer: the overlay
  * maps registry items to entries, this decides what shows and in what order.
  */
+import { filterBySearch } from '../input/textSearch.js';
 
 export type InventorySortMode = 'name' | 'count-desc' | 'count-asc' | 'category';
 
@@ -38,15 +39,11 @@ export function filterInventoryItems(
   query: string,
   sort: InventorySortMode,
 ): InventorySearchEntry[] {
-  const needle = query.trim().toLowerCase();
-  const filtered = needle
-    ? entries.filter(
-        (entry) =>
-          entry.name.toLowerCase().includes(needle) ||
-          entry.id.toLowerCase().includes(needle) ||
-          entry.category.toLowerCase().includes(needle),
-      )
-    : [...entries];
+  const filtered = filterBySearch(entries, query, (entry) => [
+    entry.name,
+    entry.id,
+    entry.category,
+  ]);
   switch (sort) {
     case 'name':
       return filtered.sort((a, b) => a.name.localeCompare(b.name));

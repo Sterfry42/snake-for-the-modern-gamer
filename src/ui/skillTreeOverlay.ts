@@ -99,6 +99,7 @@ import {
   type InputModeId,
 } from '../input/controlActions.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { TextSearchState } from '../input/textSearch.js';
 import { filterActors } from '../actors/journalFilter.js';
 import {
   filterInventoryItems,
@@ -439,8 +440,8 @@ export class SkillTreeOverlay {
   private detailButtonObjects: Phaser.GameObjects.GameObject[] = [];
   private readonly inventoryItemsText: Phaser.GameObjects.Text;
   private inventoryIndex: string[] = [];
-  private inventoryQuery = '';
-  private peopleQuery = '';
+  private readonly inventorySearch = new TextSearchState();
+  private readonly peopleSearch = new TextSearchState();
   private inventorySort: InventorySortMode = 'name';
   private selectedInventoryItemId: string | null = null;
   private equipmentSlotFilter: EquipmentSlot | 'all' = 'all';
@@ -3833,7 +3834,7 @@ export class SkillTreeOverlay {
             count,
           };
         }),
-      this.inventoryQuery,
+      this.inventorySearch.query,
       this.inventorySort,
     );
     this.inventoryIndex = items.map((entry) => entry.id);
@@ -3864,7 +3865,7 @@ export class SkillTreeOverlay {
       this.structuredContainer,
       filterCard.x + 10,
       filterCard.y + 6,
-      `Sort: ${INVENTORY_SORT_LABELS[this.inventorySort]}${this.inventoryQuery ? ` · Search: ${JSON.stringify(this.inventoryQuery)}` : ' · type to search'}`,
+      `Sort: ${INVENTORY_SORT_LABELS[this.inventorySort]}${this.inventorySearch.query ? ` · Search: ${JSON.stringify(this.inventorySearch.query)}` : ' · type to search'}`,
       { color: uiColors.textSecondary, fontSize: '11px', wordWrapWidth: filterCard.width - 20 },
     );
     this.addStructuredZone(filterCard, () => {
@@ -3879,7 +3880,7 @@ export class SkillTreeOverlay {
         this.structuredContainer,
         content.x,
         y,
-        this.inventoryQuery
+        this.inventorySearch.query
           ? 'No items match that search.'
           : i18n.getFeatureString('noItemsInInventory'),
         { color: uiColors.textMuted, fontSize: '13px' },
@@ -4564,7 +4565,7 @@ export class SkillTreeOverlay {
   }
 
   private buildPeopleCards(rect: UiRect): void {
-    const views = filterActors(this.handlers.getPeopleView?.() ?? [], this.peopleQuery);
+    const views = filterActors(this.handlers.getPeopleView?.() ?? [], this.peopleSearch.query);
     const content = insetRect(rect, 14);
     addUiText(this.scene, this.structuredContainer, content.x, content.y, 'PEOPLE', {
       color: uiColors.textPrimary,
@@ -4576,8 +4577,8 @@ export class SkillTreeOverlay {
       this.structuredContainer,
       content.x,
       content.y + 18,
-      this.peopleQuery
-        ? `Search: ${JSON.stringify(this.peopleQuery)}`
+      this.peopleSearch.query
+        ? `Search: ${JSON.stringify(this.peopleSearch.query)}`
         : 'Type to search people by name, faction, role, or memory.',
       { color: uiColors.textMuted, fontSize: '11px' },
     );
@@ -6273,35 +6274,13 @@ export class SkillTreeOverlay {
       return this.handleControlRebindKeyDown(event);
     }
     if (this.visible && this.activeTab === 'items') {
-      if (event.key === 'Backspace') {
-        this.inventoryQuery = this.inventoryQuery.slice(0, -1);
-        this.refresh();
-        return true;
-      }
-      if (event.key === 'Escape' && this.inventoryQuery) {
-        this.inventoryQuery = '';
-        this.refresh();
-        return true;
-      }
-      if (event.key.length === 1 && this.inventoryQuery.length < 40) {
-        this.inventoryQuery += event.key;
+      if (this.inventorySearch.handleKey(event.key)) {
         this.refresh();
         return true;
       }
     }
     if (this.visible && this.activeTab === 'people') {
-      if (event.key === 'Backspace') {
-        this.peopleQuery = this.peopleQuery.slice(0, -1);
-        this.refresh();
-        return true;
-      }
-      if (event.key === 'Escape' && this.peopleQuery) {
-        this.peopleQuery = '';
-        this.refresh();
-        return true;
-      }
-      if (event.key.length === 1 && this.peopleQuery.length < 40) {
-        this.peopleQuery += event.key;
+      if (this.peopleSearch.handleKey(event.key)) {
         this.refresh();
         return true;
       }
