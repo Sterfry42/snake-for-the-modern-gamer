@@ -26,6 +26,8 @@ export interface PlayerSettings {
   /** Preference only; the minimap still requires the unlock flag. */
   showMinimap: boolean;
   qualityPreset: QualityPreset;
+  /** Opacity of the mobile touch deck shell, 0.4–1. */
+  touchDeckOpacity: number;
 }
 
 export const PLAYER_SETTINGS_STORAGE_KEY = 'snake.playerSettings';
@@ -38,6 +40,7 @@ export const DEFAULT_PLAYER_SETTINGS: PlayerSettings = {
   showQuestHud: true,
   showMinimap: true,
   qualityPreset: 'high',
+  touchDeckOpacity: 1,
 };
 
 const QUALITY_PRESETS: readonly QualityPreset[] = ['low', 'medium', 'high'];
@@ -67,6 +70,13 @@ function asBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === 'boolean' ? value : fallback;
 }
 
+function clampTouchDeckOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return DEFAULT_PLAYER_SETTINGS.touchDeckOpacity;
+  }
+  return Math.max(0.4, Math.min(1, value));
+}
+
 function asQualityPreset(value: unknown): QualityPreset {
   return QUALITY_PRESETS.includes(value as QualityPreset)
     ? (value as QualityPreset)
@@ -85,12 +95,11 @@ export function normalizePlayerSettings(raw: unknown): PlayerSettings {
     showQuestHud: asBoolean(raw.showQuestHud, DEFAULT_PLAYER_SETTINGS.showQuestHud),
     showMinimap: asBoolean(raw.showMinimap, DEFAULT_PLAYER_SETTINGS.showMinimap),
     qualityPreset: asQualityPreset(raw.qualityPreset),
+    touchDeckOpacity: clampTouchDeckOpacity(raw.touchDeckOpacity),
   };
 }
 
-export function loadPlayerSettings(
-  storage: SettingsStorage = safeLocalStorage(),
-): PlayerSettings {
+export function loadPlayerSettings(storage: SettingsStorage = safeLocalStorage()): PlayerSettings {
   if (cachedSettings) {
     return cachedSettings;
   }
@@ -174,6 +183,13 @@ export function nextCycledVolume(current: number): number {
   return next;
 }
 
+/** Opacity cycle for the touch-deck Settings row: 1 → 0.75 → 0.5 → 1. */
+export function nextCycledTouchDeckOpacity(current: number): number {
+  const steps = [1, 0.75, 0.5];
+  const index = steps.indexOf(current);
+  return steps[index === -1 ? 0 : (index + 1) % steps.length] ?? steps[0]!;
+}
+
 /** Minimal structural subset of `document` needed to toggle fullscreen. */
 export interface FullscreenDocumentLike {
   fullscreenElement: unknown;
@@ -185,9 +201,7 @@ export interface FullscreenDocumentLike {
  * Toggle fullscreen; returns true when the document is fullscreen after the
  * call, false when it is not (or the browser refused). Never throws.
  */
-export async function toggleDocumentFullscreen(
-  doc: FullscreenDocumentLike,
-): Promise<boolean> {
+export async function toggleDocumentFullscreen(doc: FullscreenDocumentLike): Promise<boolean> {
   try {
     if (doc.fullscreenElement) {
       await doc.exitFullscreen?.();

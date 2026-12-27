@@ -16297,6 +16297,7 @@ export default class SnakeScene extends Phaser.Scene {
     const settings = loadPlayerSettings();
     this.sound.mute = settings.muted;
     this.sound.volume = effectiveMasterVolume(settings);
+    this.mobileControls?.setDeckOpacity(settings.touchDeckOpacity);
   }
 
   purchaseOrToggleMinimap(): { ok: boolean; message: string; color: string } {

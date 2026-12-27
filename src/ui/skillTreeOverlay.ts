@@ -109,6 +109,7 @@ import {
 import {
   cycleQualityPreset,
   loadPlayerSettings,
+  nextCycledTouchDeckOpacity,
   nextCycledVolume,
   resetPlayerSettings,
   toggleDocumentFullscreen,
@@ -5319,6 +5320,9 @@ export class SkillTreeOverlay {
     );
     row(`Effects quality: ${settings.qualityPreset}  →  next`, () =>
       apply({ qualityPreset: cycleQualityPreset(settings.qualityPreset) }),
+    );
+    row(`Touch deck opacity: ${Math.round(settings.touchDeckOpacity * 100)}%  →  next`, () =>
+      apply({ touchDeckOpacity: nextCycledTouchDeckOpacity(settings.touchDeckOpacity) }),
     );
     row('Reset all settings', () => {
       resetPlayerSettings();

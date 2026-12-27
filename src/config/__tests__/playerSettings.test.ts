@@ -6,6 +6,7 @@ import {
   cycleQualityPreset,
   effectiveMasterVolume,
   loadPlayerSettings,
+  nextCycledTouchDeckOpacity,
   nextCycledVolume,
   normalizePlayerSettings,
   qualityParticleScale,
@@ -94,6 +95,9 @@ describe('playerSettings', () => {
     expect(nextCycledVolume(0.5)).toBe(0.75);
     expect(nextCycledVolume(1)).toBe(0);
     expect(nextCycledVolume(0.3)).toBe(0.5);
+    expect(nextCycledTouchDeckOpacity(1)).toBe(0.75);
+    expect(nextCycledTouchDeckOpacity(0.5)).toBe(1);
+    expect(normalizePlayerSettings({ touchDeckOpacity: 0.1 }).touchDeckOpacity).toBe(0.4);
   });
 });
 
