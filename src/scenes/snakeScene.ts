@@ -59,6 +59,12 @@ import {
   saveResolutionSetting,
   type ResolutionSettingId,
 } from '../config/resolutionSettings.js';
+import {
+  effectiveMasterVolume,
+  loadPlayerSettings,
+  scaledShakeIntensity,
+  shouldReduceShake,
+} from '../config/playerSettings.js';
 import { ArchipelagoClient } from '../archipelago/archipelagoClient.js';
 import { ArchipelagoCheckTracker } from '../archipelago/archipelagoCheckTracker.js';
 import {
@@ -1935,6 +1941,7 @@ export default class SnakeScene extends Phaser.Scene {
       this,
     );
     this.juice = new JuiceManager(this);
+    this.applyPlayerSettings();
     this.skillTree = new SkillTreeManager(this, this.juice, {
       baseActionStepIntervalMs: this.baseActionStepIntervalMs,
     });
@@ -2768,7 +2775,11 @@ export default class SnakeScene extends Phaser.Scene {
         this.playRuntimeSoundCue(event.soundId);
       }
       if (event.type === 'screen.shake') {
-        this.cameras.main.shake(event.durationMs, event.intensity);
+        const reduced = shouldReduceShake(loadPlayerSettings());
+        this.cameras.main.shake(
+          reduced ? Math.max(30, Math.floor(event.durationMs / 2)) : event.durationMs,
+          scaledShakeIntensity(event.intensity, reduced),
+        );
       }
     });
   }
@@ -15195,7 +15206,7 @@ export default class SnakeScene extends Phaser.Scene {
       });
     }
     this.questHud.update(this.snakeGame.getActiveQuests(), this.grid.cols * this.grid.cell);
-    this.questHud.setVisible(!this.isInHouse());
+    this.questHud.setVisible(!this.isInHouse() && loadPlayerSettings().showQuestHud);
     this.saveUI.updateVisibility();
     this.pauseUI.updateVisibility();
     const health = snapshot.ui.health ?? this.snakeGame.getPlayerHealth();
@@ -16203,7 +16214,20 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   isMinimapEnabled(): boolean {
-    return this.isMinimapUnlocked() && Boolean(this.getFlag<boolean>('ui.minimap.enabled'));
+    return (
+      this.isMinimapUnlocked() &&
+      Boolean(this.getFlag<boolean>('ui.minimap.enabled')) &&
+      loadPlayerSettings().showMinimap
+    );
+  }
+
+  /** Apply persisted player preferences to live audio (and anything else
+   *  that reads them imperatively). HUD/minimap toggles are read per frame
+   *  from the cached settings, so they take effect without a restart. */
+  applyPlayerSettings(): void {
+    const settings = loadPlayerSettings();
+    this.sound.mute = settings.muted;
+    this.sound.volume = effectiveMasterVolume(settings);
   }
 
   purchaseOrToggleMinimap(): { ok: boolean; message: string; color: string } {

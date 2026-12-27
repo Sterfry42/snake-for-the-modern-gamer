@@ -3,6 +3,12 @@ import type SnakeScene from '../scenes/snakeScene.js';
 import type { ManeuverId } from '../maneuvers/maneuverTypes.js';
 import { buildBossMusic } from './juice/bossMusic.js';
 import { batchParticleValue, type BatchParticleSpec } from './juice/batchParticle.js';
+import {
+  loadPlayerSettings,
+  qualityParticleScale,
+  scaledShakeIntensity,
+  shouldReduceShake,
+} from '../config/playerSettings.js';
 
 type TweenState = Record<string, number>;
 
@@ -130,7 +136,7 @@ export class JuiceManager {
           count: burstCount + 10,
           radius: 18 + level * 9,
         });
-        this.scene.cameras.main.flash(100, 255, 140, 140, true);
+        this.flashCamera(100, 255, 140, 140, true);
         break;
       case 'wasabi':
         baseColor = 0xc77dff;
@@ -154,7 +160,7 @@ export class JuiceManager {
           count: burstCount + 12,
           radius: 20 + level * 10,
         });
-        this.scene.cameras.main.flash(50, 150, 255, 150, true);
+        this.flashCamera(50, 150, 255, 150, true);
         break;
       case 'yuzu':
         baseColor = 0xff6b6b;
@@ -177,7 +183,7 @@ export class JuiceManager {
           count: burstCount + 10,
           radius: 18 + level * 9,
         });
-        this.scene.cameras.main.flash(90, 255, 255, 253, true);
+        this.flashCamera(90, 255, 255, 253, true);
         break;
       case 'skittish':
         baseColor = 0xff8c42;
@@ -189,7 +195,7 @@ export class JuiceManager {
           count: burstCount + 8,
           radius: 16 + level * 8,
         });
-        this.scene.cameras.main.flash(80, 255, 140, 140, true);
+        this.flashCamera(80, 255, 140, 140, true);
         break;
       default:
         baseColor = 0xfff3a8;
@@ -261,7 +267,7 @@ export class JuiceManager {
       );
     }
     if (Math.abs(amount) >= 20) {
-      this.scene.cameras.main.flash(90, gain ? 255 : 255, gain ? 230 : 90, gain ? 120 : 90, true);
+      this.flashCamera(90, gain ? 255 : 255, gain ? 230 : 90, gain ? 120 : 90, true);
       this.punchZoom(1.025, 120);
     }
   }
@@ -359,7 +365,7 @@ export class JuiceManager {
         volume: 0.08,
       });
       this.kickCamera(0.01 + capped * 0.0015, 90 + capped * 8);
-      this.scene.cameras.main.flash(100, 255, 200, 100, true);
+      this.flashCamera(100, 255, 200, 100, true);
     }
     this.blastWave(worldX, worldY, colors, 14 + capped * 2);
     this.floatingLabel(worldX, worldY - 18, `x${streak}`, labelColor, 18 + Math.min(8, capped));
@@ -389,7 +395,7 @@ export class JuiceManager {
       type: 'sine',
       volume: 0.14,
     });
-    this.scene.cameras.main.flash(130, 130, 255, 160, true);
+    this.flashCamera(130, 130, 255, 160, true);
     this.punchZoom(1.02, 100);
   }
 
@@ -405,7 +411,7 @@ export class JuiceManager {
       type: 'triangle',
       volume: 0.16,
     });
-    this.scene.cameras.main.flash(180, 90, 255, 150, false);
+    this.flashCamera(180, 90, 255, 150, false);
     const cam = this.scene.cameras.main;
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0x5dd6a2, 14, 3, 260);
   }
@@ -438,14 +444,14 @@ export class JuiceManager {
         () => this.playTone({ frequency: 783.99, duration: 0.28, type: 'sine', volume: 0.16 }),
         150,
       );
-      this.scene.cameras.main.flash(170, 255, 243, 168, true);
+      this.flashCamera(170, 255, 243, 168, true);
     } else {
       this.playTone({ frequency: 220, duration: 0.16, type: 'square', volume: 0.13 });
       globalThis.setTimeout(
         () => this.playTone({ frequency: 164.81, duration: 0.22, type: 'sawtooth', volume: 0.11 }),
         90,
       );
-      this.scene.cameras.main.flash(150, 255, 110, 110, true);
+      this.flashCamera(150, 255, 110, 110, true);
     }
 
     this.kickCamera(triumphant ? 0.048 : 0.04, triumphant ? 300 : 240);
@@ -513,7 +519,7 @@ export class JuiceManager {
     );
     this.kickCamera(0.04, 460);
     this.punchZoom(1.06, 240);
-    this.scene.cameras.main.flash(110, 230, 230, 210, true);
+    this.flashCamera(110, 230, 230, 210, true);
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xfff3a8, 42, 3, 360);
   }
 
@@ -611,7 +617,7 @@ export class JuiceManager {
       type: 'square',
       volume: 0.1,
     });
-    this.scene.cameras.main.flash(110, 110, 210, 255, true);
+    this.flashCamera(110, 110, 210, 255, true);
     this.punchZoom(1.03 + Math.min(0.02, multiplier * 0.01), 120);
   }
 
@@ -1200,7 +1206,7 @@ export class JuiceManager {
       volume: 0.08,
     });
     this.kickCamera(0.018 + Math.min(0.02, count * 0.001), 180);
-    this.scene.cameras.main.flash(130, 255, 196, 92, true);
+    this.flashCamera(130, 255, 196, 92, true);
   }
 
   archaeologyPop(index: number, total: number): void {
@@ -1332,7 +1338,7 @@ export class JuiceManager {
       });
     }
     this.scene.cameras.main.shake(760, 0.028 + power * 0.006);
-    this.scene.cameras.main.flash(300, 255, 244, 170, true);
+    this.flashCamera(300, 255, 244, 170, true);
     this.punchZoom(1.08, 300);
   }
 
@@ -1361,7 +1367,7 @@ export class JuiceManager {
   archaeologyCache(): void {
     this.playTone({ frequency: 660, duration: 0.1, type: 'triangle', volume: 0.08 });
     this.playTone({ frequency: 990, duration: 0.16, type: 'sine', volume: 0.07 });
-    this.scene.cameras.main.flash(90, 183, 132, 255, true);
+    this.flashCamera(90, 183, 132, 255, true);
   }
 
   archaeologyReward(): void {
@@ -1434,7 +1440,7 @@ export class JuiceManager {
     });
     if (rare) {
       this.playTone({ frequency: 1174.66, duration: 0.18, type: 'sine', volume: 0.08 });
-      this.scene.cameras.main.flash(120, 255, 220, 120, true);
+      this.flashCamera(120, 255, 220, 120, true);
     }
     this.spawnBurst(worldX, worldY, {
       colors,
@@ -1476,7 +1482,7 @@ export class JuiceManager {
       type: 'triangle',
       volume: 0.1,
     });
-    this.scene.cameras.main.flash(80, 255, 230, 120, true);
+    this.flashCamera(80, 255, 230, 120, true);
     this.punchZoom(1.025, 110);
   }
 
@@ -1513,7 +1519,7 @@ export class JuiceManager {
     if (won) {
       this.playTone({ frequency: 523.25, duration: 0.12, type: 'triangle', volume: 0.11 });
       this.playTone({ frequency: 783.99, duration: 0.2, type: 'sine', volume: 0.1 });
-      this.scene.cameras.main.flash(130, 255, 190, 120, true);
+      this.flashCamera(130, 255, 190, 120, true);
     } else {
       this.playTone({
         frequency: 220,
@@ -1636,7 +1642,7 @@ export class JuiceManager {
       this.playTone({ frequency: 392, duration: 0.1, type: 'triangle', volume: 0.11 });
       this.playTone({ frequency: 587.33, duration: 0.14, type: 'triangle', volume: 0.1 });
       this.playTone({ frequency: 783.99, duration: 0.22, type: 'sine', volume: 0.11 });
-      this.scene.cameras.main.flash(170, 255, 220, 120, true);
+      this.flashCamera(170, 255, 220, 120, true);
       this.punchZoom(1.06, 200);
       this.blastWave(cam.midPoint.x, cam.midPoint.y, [0x5dd6a2, 0xfff3a8, 0xffd166], 38);
       this.floatingLabel(
@@ -1654,7 +1660,7 @@ export class JuiceManager {
         type: 'sawtooth',
         volume: 0.1,
       });
-      this.scene.cameras.main.flash(120, 255, 80, 80, true);
+      this.flashCamera(120, 255, 80, 80, true);
       this.kickCamera(0.014, 180);
       this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xff6b6b, 28, 2, 280);
       this.floatingLabel(cam.midPoint.x, 76, 'MATCH LOST', '#ffb3a8', 18);
@@ -1674,7 +1680,7 @@ export class JuiceManager {
       type: 'sine',
       volume: 0.12,
     });
-    this.scene.cameras.main.flash(140, 160, 110, 255, true);
+    this.flashCamera(140, 160, 110, 255, true);
   }
 
   arcaneVeilPrimed() {
@@ -1707,7 +1713,7 @@ export class JuiceManager {
       type: 'sawtooth',
       volume: 0.18,
     });
-    this.scene.cameras.main.flash(220, 140, 255, 210, true);
+    this.flashCamera(220, 140, 255, 210, true);
     this.kickCamera(0.028, 160);
   }
 
@@ -1809,7 +1815,7 @@ export class JuiceManager {
   predationApex(worldX: number, worldY: number) {
     this.playTone({ frequency: 360, duration: 0.2, type: 'triangle', volume: 0.14 });
     this.playTone({ frequency: 720, duration: 0.24, type: 'sine', volume: 0.16 });
-    this.scene.cameras.main.flash(140, 255, 160, 80, true);
+    this.flashCamera(140, 255, 160, 80, true);
     this.kickCamera(0.026, 160);
     this.punchZoom(1.06, 140);
     this.blastWave(worldX, worldY, [0xff8450, 0xfff3a8], 42);
@@ -1838,7 +1844,7 @@ export class JuiceManager {
       volume: 0.14,
     });
     this.kickCamera(0.018, 180);
-    this.scene.cameras.main.flash(160, 255, 80, 80, true);
+    this.flashCamera(160, 255, 80, 80, true);
     this.ringPulse(worldX, worldY, 0xff2d2d, 20, 3, 300);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xfff3a8],
@@ -1859,7 +1865,7 @@ export class JuiceManager {
       volume: 0.15,
     });
     this.kickCamera(0.022, 200);
-    this.scene.cameras.main.flash(100, 255, 50, 50, true);
+    this.flashCamera(100, 255, 50, 50, true);
     this.ringPulse(worldX, worldY, 0xffd166, 12, 2, 240);
     this.spawnBurst(worldX, worldY, {
       colors: [0xffd166, 0xff8c42, 0xff2d2d],
@@ -1914,7 +1920,7 @@ export class JuiceManager {
     });
     this.kickCamera(0.05, 400);
     this.scene.cameras.main.shake(340, 0.035);
-    this.scene.cameras.main.flash(260, 255, 255, 255, true);
+    this.flashCamera(260, 255, 255, 255, true);
     this.blastWave(worldX, worldY, [0xff2d2d, 0xff8c42, 0xffd166, 0xfff3a8], 48);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xffd166, 0xfff3a8, 0xc27dff],
@@ -1947,7 +1953,7 @@ export class JuiceManager {
       volume: 0.1,
     });
     this.kickCamera(0.03, 260);
-    this.scene.cameras.main.flash(200, 255, 145, 30, true);
+    this.flashCamera(200, 255, 145, 30, true);
     this.blastWave(worldX, worldY, [0xff7b24, 0xffa726, 0xffd166, 0x6b3f1d], 38);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff7b24, 0xffa726, 0xffd166, 0x6b3f1d, 0xfff3a8],
@@ -1969,7 +1975,7 @@ export class JuiceManager {
       volume: 0.15,
     });
     this.kickCamera(0.02, 200);
-    this.scene.cameras.main.flash(180, 255, 166, 38, true);
+    this.flashCamera(180, 255, 166, 38, true);
     this.ringPulse(worldX, worldY, 0xffa726, 22, 3, 300);
     this.spawnBurst(worldX, worldY, {
       colors: [0xffa726, 0xff7b24, 0xfff3a8, 0x6b3f1d],
@@ -1990,7 +1996,7 @@ export class JuiceManager {
       volume: 0.15,
     });
     this.kickCamera(0.022, 200);
-    this.scene.cameras.main.flash(110, 255, 123, 36, true);
+    this.flashCamera(110, 255, 123, 36, true);
     this.ringPulse(worldX, worldY, 0xffa726, 14, 2, 240);
     this.spawnBurst(worldX, worldY, {
       colors: [0xffa726, 0xff7b24, 0xffd166],
@@ -2118,7 +2124,7 @@ export class JuiceManager {
     });
     this.kickCamera(0.055, 420);
     this.scene.cameras.main.shake(360, 0.04);
-    this.scene.cameras.main.flash(280, 255, 220, 120, true);
+    this.flashCamera(280, 255, 220, 120, true);
     this.blastWave(worldX, worldY, [0xff7b24, 0xffa726, 0xffd166, 0xfff3a8, 0xc27dff], 52);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff7b24, 0xffa726, 0xffd166, 0xfff3a8, 0xc27dff],
@@ -2216,12 +2222,12 @@ export class JuiceManager {
     this.spawnTreasureChest(worldX, worldY);
 
     if (itemRarity === 'rare') {
-      this.scene.cameras.main.flash(100, 255, 220, 100, true);
+      this.flashCamera(100, 255, 220, 100, true);
       this.kickCamera(0.04, 180);
       this.punchZoom(1.06, 180);
       this.scene.cameras.main.shake(50, 0.01);
     } else if (itemRarity === 'uncommon') {
-      this.scene.cameras.main.flash(100, 150, 255, 150, true);
+      this.flashCamera(100, 150, 255, 150, true);
       this.kickCamera(0.02, 120);
     }
   }
@@ -2431,7 +2437,7 @@ export class JuiceManager {
         this.spawnBurst(worldX, worldY, { colors, count: 48, radius: 50 });
         this.kickCamera(0.045, 240);
         this.punchZoom(1.095, 240);
-        this.scene.cameras.main.flash(200, 246, 189, 96, true);
+        this.flashCamera(200, 246, 189, 96, true);
         this.blastWave(worldX, worldY, colors, 48);
         this.ringPulse(worldX, worldY, 0xf6bd60, 20, 3, 320);
         globalThis.setTimeout(() => this.ringPulse(worldX, worldY, 0xffe0a3, 24, 3, 300), 100);
@@ -2456,7 +2462,7 @@ export class JuiceManager {
         this.spawnBurst(worldX, worldY, { colors, count: 42, radius: 48 });
         this.kickCamera(0.04, 230);
         this.punchZoom(1.09, 230);
-        this.scene.cameras.main.flash(155, 110, 255, 255, true);
+        this.flashCamera(155, 110, 255, 255, true);
         this.blastWave(worldX, worldY, colors, 44);
         this.ringPulse(worldX, worldY, 0x9b5de5, 18, 3, 320);
         globalThis.setTimeout(() => this.ringPulse(worldX, worldY, 0xc77dff, 22, 3, 300), 100);
@@ -2479,7 +2485,7 @@ export class JuiceManager {
         this.spawnBurst(worldX, worldY, { colors, count: 44, radius: 46 });
         this.kickCamera(0.04, 230);
         this.punchZoom(1.09, 230);
-        this.scene.cameras.main.flash(100, 255, 220, 220, true);
+        this.flashCamera(100, 255, 220, 220, true);
         this.blastWave(worldX, worldY, colors, 46);
         this.ringPulse(worldX, worldY, 0x9b5de5, 18, 3, 320);
         globalThis.setTimeout(() => this.ringPulse(worldX, worldY, 0xc77dff, 22, 3, 300), 100);
@@ -2496,7 +2502,7 @@ export class JuiceManager {
         this.spawnBurst(worldX, worldY, { colors, count: 36, radius: 40 });
         this.kickCamera(0.038, 220);
         this.punchZoom(1.085, 220);
-        this.scene.cameras.main.flash(200, 155, 110, 255, true);
+        this.flashCamera(200, 155, 110, 255, true);
         this.blastWave(worldX, worldY, colors, 42);
         this.ringPulse(worldX, worldY, 0x9b5de5, 16, 2, 300);
         globalThis.setTimeout(() => this.ringPulse(worldX, worldY, 0xc77dff, 20, 2, 280), 100);
@@ -2546,7 +2552,7 @@ export class JuiceManager {
   wandererReveal(worldX: number, worldY: number) {
     this.playTone({ frequency: 240, duration: 0.18, type: 'triangle', volume: 0.11 });
     this.playTone({ frequency: 480, duration: 0.24, type: 'sine', volume: 0.09 });
-    this.scene.cameras.main.flash(140, 185, 130, 255, true);
+    this.flashCamera(140, 185, 130, 255, true);
     this.kickCamera(0.016, 130);
     this.spawnBurst(worldX, worldY, {
       colors: [0x8c6fff, 0xcfb8ff, 0x90e0ff],
@@ -2594,7 +2600,7 @@ export class JuiceManager {
     this.playTone({ frequency: 660, duration: 0.24, type: 'triangle', volume: 0.12 });
     this.kickCamera(0.028, 180);
     this.punchZoom(1.06, 180);
-    this.scene.cameras.main.flash(160, 255, 90, 90, true);
+    this.flashCamera(160, 255, 90, 90, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xffd166, 0xfff3a8],
       count: 24,
@@ -2613,7 +2619,7 @@ export class JuiceManager {
       () => this.playTone({ frequency: 392, duration: 0.36, type: 'triangle', volume: 0.08 }),
       180,
     );
-    this.scene.cameras.main.flash(220, 246, 214, 164, true);
+    this.flashCamera(220, 246, 214, 164, true);
     this.kickCamera(0.02, 180);
     this.punchZoom(1.05, 200);
     this.spawnBurst(worldX, worldY, {
@@ -2913,7 +2919,7 @@ export class JuiceManager {
       type: 'sawtooth',
       volume: 0.12,
     });
-    this.scene.cameras.main.flash(120, 255, 70, 70, true);
+    this.flashCamera(120, 255, 70, 70, true);
     this.kickCamera(0.024, 150);
     this.spawnBurst(worldX, worldY, { colors, count: 14, radius: 18 });
     this.ringPulse(worldX, worldY, colors[0], 10, 2, 180);
@@ -3595,7 +3601,7 @@ export class JuiceManager {
   }
   questOffered() {
     this.playTone({ frequency: 660, duration: 0.16, type: 'triangle', volume: 0.12 });
-    this.scene.cameras.main.flash(120, 80, 130, 255, true);
+    this.flashCamera(120, 80, 130, 255, true);
   }
 
   questAccepted() {
@@ -3616,7 +3622,7 @@ export class JuiceManager {
     this.playTone({ frequency: 520, duration: 0.18, volume: 0.2 });
     this.playTone({ frequency: 780, duration: 0.22, volume: 0.15 });
     this.playTone({ frequency: 1046, duration: 0.24, volume: 0.12 });
-    this.scene.cameras.main.flash(160, 120, 200, 255, true);
+    this.flashCamera(160, 120, 200, 255, true);
     this.scene.cameras.main.shake(80, 0.01);
     const cam = this.scene.cameras.main;
     this.punchZoom(1.055, 180);
@@ -3631,7 +3637,7 @@ export class JuiceManager {
 
     // Additional celebration effects
     globalThis.setTimeout(() => {
-      this.scene.cameras.main.flash(80, 255, 200, 200, true);
+      this.flashCamera(80, 255, 200, 200, true);
       this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xfff3a8, 16, 2, 280);
       this.spawnBurst(cam.midPoint.x, cam.midPoint.y - 40, {
         colors: [0xffd166, 0xfff3a8, 0xffc25f],
@@ -3653,7 +3659,7 @@ export class JuiceManager {
       });
       this.playTone({ frequency: 880, duration: 0.12, type: 'triangle', volume: 0.09 });
       this.punchZoom(1.035, 130);
-      this.scene.cameras.main.flash(90, 255, 190, 235, true);
+      this.flashCamera(90, 255, 190, 235, true);
       this.blastWave(cam.midPoint.x, cam.midPoint.y, [0xffbdfd, 0xfff3a8, 0x9ad1ff], 24);
       return;
     }
@@ -3695,7 +3701,7 @@ export class JuiceManager {
         volume: 0.08,
       });
       this.scene.cameras.main.shake(280, 0.018);
-      this.scene.cameras.main.flash(140, 255, 70, 70, true);
+      this.flashCamera(140, 255, 70, 70, true);
       return;
     }
     this.playTone({ frequency: 300, duration: 0.08, type: 'sine', volume: 0.045 });
@@ -3711,7 +3717,7 @@ export class JuiceManager {
       volume: 0.18,
     });
     this.scene.cameras.main.shake(260, 0.02);
-    this.scene.cameras.main.flash(180, 255, 50, 50, true);
+    this.flashCamera(180, 255, 50, 50, true);
   }
 
   maneuverUse(
@@ -3841,7 +3847,7 @@ export class JuiceManager {
       volume: 0.18,
     });
     this.stopBombFuseAudio();
-    this.scene.cameras.main.flash(140, 255, 216, 140, true);
+    this.flashCamera(140, 255, 216, 140, true);
     this.kickCamera(0.055, 260);
     this.punchZoom(1.055, 180);
 
@@ -3916,7 +3922,28 @@ export class JuiceManager {
   }
 
   private kickCamera(intensity: number, duration: number) {
-    this.scene.cameras.main.shake(duration, intensity);
+    const reduced = shouldReduceShake(loadPlayerSettings());
+    this.scene.cameras.main.shake(
+      reduced ? Math.max(30, Math.floor(duration / 2)) : duration,
+      scaledShakeIntensity(intensity, reduced),
+    );
+  }
+
+  /** Camera flash honoring the reduce-flash / reduced-motion preference. */
+  private flashCamera(
+    duration: number,
+    red: number,
+    green: number,
+    blue: number,
+    force: boolean,
+  ): void {
+    const settings = loadPlayerSettings();
+    if (settings.reduceFlash || settings.reducedMotion) {
+      // A brief, dim flash instead of none: feedback stays, strobing goes.
+      this.flashCamera(Math.max(30, Math.floor(duration / 3)), red, green, blue, false);
+      return;
+    }
+    this.flashCamera(duration, red, green, blue, force);
   }
 
   // Quick temporary zoom that eases back to 1
@@ -3949,6 +3976,7 @@ export class JuiceManager {
     worldY: number,
     { colors, count, radius }: { colors: number[]; count: number; radius: number },
   ) {
+    count = Math.max(1, Math.round(count * qualityParticleScale(loadPlayerSettings().qualityPreset)));
     if (count <= 0) {
       return;
     }
@@ -4297,7 +4325,7 @@ export class JuiceManager {
     );
     this.kickCamera(urgent ? 0.034 : 0.018, urgent ? 230 : 120);
     this.punchZoom(urgent ? 1.045 : 1.02, urgent ? 180 : 110);
-    this.scene.cameras.main.flash(
+    this.flashCamera(
       urgent ? 160 : 80,
       urgent ? 255 : 120,
       urgent ? 210 : 190,
@@ -4388,7 +4416,7 @@ export class JuiceManager {
 
     // Special effects for corner hits
     if (wallKind === 'corner') {
-      this.scene.cameras.main.flash(100, 255, 150, 150, true);
+      this.flashCamera(100, 255, 150, 150, true);
       this.kickCamera(0.05, 200);
       this.punchZoom(1.08, 200);
       this.scene.cameras.main.shake(100, 0.02);
@@ -4416,7 +4444,7 @@ export class JuiceManager {
       });
     } else {
       // Standard wall impact
-      this.scene.cameras.main.flash(100, 150, 255, 150, true);
+      this.flashCamera(100, 150, 255, 150, true);
       this.kickCamera(0.03, 150);
       this.punchZoom(1.04, 150);
 
@@ -4457,7 +4485,7 @@ export class JuiceManager {
     this.playTone({ frequency: 660, duration: 0.24, type: 'sine', volume: 0.14 });
     this.playTone({ frequency: 880, duration: 0.2, type: 'triangle', volume: 0.12 });
 
-    this.scene.cameras.main.flash(100, 255, 220, 220, true);
+    this.flashCamera(100, 255, 220, 220, true);
     this.kickCamera(0.04, 200);
     this.punchZoom(1.06, 200);
     this.scene.cameras.main.shake(80, 0.015);
@@ -4489,7 +4517,7 @@ export class JuiceManager {
     this.playTone({ frequency: 880, duration: 0.28, type: 'triangle', volume: 0.16 });
     this.playTone({ frequency: 1320, duration: 0.2, type: 'sine', volume: 0.12 });
 
-    this.scene.cameras.main.flash(100, 255, 210, 100, true);
+    this.flashCamera(100, 255, 210, 100, true);
     this.kickCamera(0.06, 240);
     this.punchZoom(1.08, 240);
     this.scene.cameras.main.shake(60, 0.02);
@@ -4774,7 +4802,7 @@ export class JuiceManager {
   }
 
   coldBodyDamage(worldX: number, worldY: number) {
-    this.scene.cameras.main.flash(130, 194, 232, 255, true);
+    this.flashCamera(130, 194, 232, 255, true);
     this.scene.cameras.main.shake(110, 0.004);
     this.playTone({
       frequency: 420,
@@ -4866,7 +4894,7 @@ export class JuiceManager {
   }
 
   heatBodyDamage(worldX: number, worldY: number) {
-    this.scene.cameras.main.flash(130, 255, 180, 92, true);
+    this.flashCamera(130, 255, 180, 92, true);
     this.scene.cameras.main.shake(120, 0.005);
     this.playTone({
       frequency: 95,
@@ -5152,7 +5180,7 @@ export class JuiceManager {
       radius: 14,
     });
     this.ringPulse(worldX, worldY, 0x9ad1ff, 8, 2, 200);
-    this.scene.cameras.main.flash(60, 154, 209, 255, true);
+    this.flashCamera(60, 154, 209, 255, true);
   }
 
   fishingCatch(
@@ -5202,7 +5230,7 @@ export class JuiceManager {
       isLegendary ? 4 : 2,
       isLegendary ? 360 : 280,
     );
-    this.scene.cameras.main.flash(
+    this.flashCamera(
       isLegendary ? 200 : isRare ? 140 : 80,
       isLegendary ? 255 : 200,
       isLegendary ? 220 : isRare ? 229 : 150,
@@ -5230,7 +5258,7 @@ export class JuiceManager {
       radius: 18,
     });
     this.ringPulse(worldX, worldY, 0x4da3ff, 10, 2, 220);
-    this.scene.cameras.main.flash(80, 77, 163, 255, true);
+    this.flashCamera(80, 77, 163, 255, true);
   }
 
   fishingTensionWarning(worldX: number, worldY: number) {
@@ -5242,7 +5270,7 @@ export class JuiceManager {
       volume: 0.08,
     });
     this.kickCamera(0.008, 60);
-    this.scene.cameras.main.flash(40, 255, 200, 80, true);
+    this.flashCamera(40, 255, 200, 80, true);
     this.ringPulse(worldX, worldY, 0xffd166, 8, 2, 160);
   }
 
@@ -5255,7 +5283,7 @@ export class JuiceManager {
       volume: 0.12,
     });
     this.kickCamera(0.016, 100);
-    this.scene.cameras.main.flash(60, 255, 140, 80, true);
+    this.flashCamera(60, 255, 140, 80, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xffd166, 0xff8c42, 0xff6b6b],
       count: 8,
@@ -5267,7 +5295,7 @@ export class JuiceManager {
     this.playTone({ frequency: 520, duration: 0.14, type: 'triangle', volume: 0.12 });
     this.playTone({ frequency: 780, duration: 0.2, type: 'sine', volume: 0.1 });
     this.playTone({ frequency: 1040, duration: 0.26, type: 'sine', volume: 0.08 });
-    this.scene.cameras.main.flash(160, 255, 200, 255, true);
+    this.flashCamera(160, 255, 200, 255, true);
     this.kickCamera(0.03, 200);
     this.punchZoom(1.05, 200);
     this.spawnBurst(worldX, worldY, {
@@ -5302,7 +5330,7 @@ export class JuiceManager {
       radius: isFriendly ? 28 : 22,
     });
     this.ringPulse(worldX, worldY, colors[0]!, 12, 2, 260);
-    this.scene.cameras.main.flash(100, 93, 214, 162, true);
+    this.flashCamera(100, 93, 214, 162, true);
   }
 
   animalHuntFail(worldX: number, worldY: number) {
@@ -5335,7 +5363,7 @@ export class JuiceManager {
       count: 8,
       radius: 14,
     });
-    this.scene.cameras.main.flash(60, 255, 209, 164, true);
+    this.flashCamera(60, 255, 209, 164, true);
   }
 
   animalFed(worldX: number, worldY: number) {
@@ -5365,7 +5393,7 @@ export class JuiceManager {
       radius: 30,
     });
     this.ringPulse(worldX, worldY, 0xffbdfd, 14, 2, 300);
-    this.scene.cameras.main.flash(120, 255, 189, 253, true);
+    this.flashCamera(120, 255, 189, 253, true);
   }
 
   animalBirth(worldX: number, worldY: number) {
@@ -5378,7 +5406,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0xc8ffe1, 10, 2, 280);
-    this.scene.cameras.main.flash(80, 200, 255, 225, true);
+    this.flashCamera(80, 200, 255, 225, true);
   }
 
   animalDeath(worldX: number, worldY: number) {
@@ -5390,7 +5418,7 @@ export class JuiceManager {
       volume: 0.12,
     });
     this.kickCamera(0.018, 200);
-    this.scene.cameras.main.flash(100, 255, 100, 100, true);
+    this.flashCamera(100, 255, 100, 100, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0x7b5f8f, 0xb8865e, 0x5d3d7d],
       count: 12,
@@ -5419,7 +5447,7 @@ export class JuiceManager {
       radius: 14,
     });
     this.ringPulse(worldX, worldY, 0xc77dff, 8, 1, 200);
-    this.scene.cameras.main.flash(50, 199, 125, 255, true);
+    this.flashCamera(50, 199, 125, 255, true);
   }
 
   actorPersonalReveal(worldX: number, worldY: number) {
@@ -5432,7 +5460,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0xffbdfd, 12, 2, 280);
-    this.scene.cameras.main.flash(80, 255, 189, 253, true);
+    this.flashCamera(80, 255, 189, 253, true);
   }
 
   actorGift(worldX: number, worldY: number, accepted: boolean) {
@@ -5445,7 +5473,7 @@ export class JuiceManager {
         radius: 24,
       });
       this.ringPulse(worldX, worldY, 0xffbdfd, 12, 2, 260);
-      this.scene.cameras.main.flash(100, 255, 189, 253, true);
+      this.flashCamera(100, 255, 189, 253, true);
     } else {
       this.playTone({
         frequency: 240,
@@ -5470,7 +5498,7 @@ export class JuiceManager {
       count: 6,
       radius: 10,
     });
-    this.scene.cameras.main.flash(40, 93, 214, 162, true);
+    this.flashCamera(40, 93, 214, 162, true);
   }
 
   actorPickpocketFail(worldX: number, worldY: number) {
@@ -5482,7 +5510,7 @@ export class JuiceManager {
       volume: 0.12,
     });
     this.kickCamera(0.02, 140);
-    this.scene.cameras.main.flash(100, 255, 100, 100, true);
+    this.flashCamera(100, 255, 100, 100, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xff8c42],
       count: 10,
@@ -5500,7 +5528,7 @@ export class JuiceManager {
     });
     this.playTone({ frequency: 240, duration: 0.16, type: 'square', volume: 0.1 });
     this.kickCamera(0.024, 160);
-    this.scene.cameras.main.flash(80, 255, 80, 80, true);
+    this.flashCamera(80, 255, 80, 80, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xffd166],
       count: 12,
@@ -5529,7 +5557,7 @@ export class JuiceManager {
       radius: 26,
     });
     this.ringPulse(worldX, worldY, 0x5dd6a2, 14, 2, 300);
-    this.scene.cameras.main.flash(100, 93, 214, 162, true);
+    this.flashCamera(100, 93, 214, 162, true);
   }
 
   actorApologyAccepted(worldX: number, worldY: number) {
@@ -5543,7 +5571,7 @@ export class JuiceManager {
       radius: 28,
     });
     this.ringPulse(worldX, worldY, 0xfff3a8, 14, 2, 320);
-    this.scene.cameras.main.flash(120, 255, 243, 168, true);
+    this.flashCamera(120, 255, 243, 168, true);
   }
 
   actorApologyRejected(worldX: number, worldY: number) {
@@ -5574,7 +5602,7 @@ export class JuiceManager {
     });
     this.playTone({ frequency: 320, duration: 0.14, type: 'square', volume: 0.08 });
     this.kickCamera(0.02, 180);
-    this.scene.cameras.main.flash(100, 255, 80, 80, true);
+    this.flashCamera(100, 255, 80, 80, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xffd166],
       count: 16,
@@ -5594,7 +5622,7 @@ export class JuiceManager {
     this.playTone({ frequency: 200, duration: 0.2, type: 'square', volume: 0.12 });
     this.playTone({ frequency: 400, duration: 0.16, type: 'triangle', volume: 0.08 });
     this.kickCamera(0.035, 240);
-    this.scene.cameras.main.flash(140, 255, 45, 45, true);
+    this.flashCamera(140, 255, 45, 45, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xffd166, 0xfff3a8],
       count: 24,
@@ -5618,7 +5646,7 @@ export class JuiceManager {
       count: 10,
       radius: 18,
     });
-    this.scene.cameras.main.flash(80, 123, 95, 143, true);
+    this.flashCamera(80, 123, 95, 143, true);
   }
 
   factionSkirmish(worldX: number, worldY: number) {
@@ -5647,7 +5675,7 @@ export class JuiceManager {
       volume: 0.12,
     });
     this.kickCamera(0.02, 140);
-    this.scene.cameras.main.flash(80, 154, 167, 255, true);
+    this.flashCamera(80, 154, 167, 255, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0x4da3ff, 0x9ad1ff, 0xcfe5ff],
       count: 12,
@@ -5669,7 +5697,7 @@ export class JuiceManager {
         radius: 26,
       });
       this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0x5dd6a2, 14, 2, 280);
-      this.scene.cameras.main.flash(100, 93, 214, 162, true);
+      this.flashCamera(100, 93, 214, 162, true);
     } else if (worsened) {
       this.playTone({
         frequency: 160,
@@ -5679,7 +5707,7 @@ export class JuiceManager {
         volume: 0.14,
       });
       this.kickCamera(0.022, 160);
-      this.scene.cameras.main.flash(100, 255, 80, 80, true);
+      this.flashCamera(100, 255, 80, 80, true);
       this.spawnBurst(cam.midPoint.x, cam.midPoint.y, {
         colors: [0xff6b6b, 0xff8c42, 0xffd166],
         count: 16,
@@ -5698,7 +5726,7 @@ export class JuiceManager {
     this.playTone({ frequency: 440, duration: 0.16, type: 'sine', volume: 0.12 });
     this.playTone({ frequency: 660, duration: 0.22, type: 'triangle', volume: 0.1 });
     this.playTone({ frequency: 880, duration: 0.28, type: 'sine', volume: 0.08 });
-    this.scene.cameras.main.flash(140, 199, 125, 255, true);
+    this.flashCamera(140, 199, 125, 255, true);
     this.kickCamera(0.024, 180);
     this.punchZoom(1.05, 200);
     this.spawnBurst(worldX, worldY, {
@@ -5720,7 +5748,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0xc77dff, 10, 2, 240);
-    this.scene.cameras.main.flash(80, 199, 125, 255, true);
+    this.flashCamera(80, 199, 125, 255, true);
   }
 
   artifactActivate(worldX: number, worldY: number) {
@@ -5738,7 +5766,7 @@ export class JuiceManager {
       type: 'triangle',
       volume: 0.12,
     });
-    this.scene.cameras.main.flash(160, 199, 125, 255, true);
+    this.flashCamera(160, 199, 125, 255, true);
     this.kickCamera(0.03, 200);
     this.punchZoom(1.06, 200);
     this.spawnBurst(worldX, worldY, {
@@ -5761,7 +5789,7 @@ export class JuiceManager {
       radius: 26,
     });
     this.ringPulse(worldX, worldY, 0xc77dff, 12, 2, 280);
-    this.scene.cameras.main.flash(80, 199, 125, 255, true);
+    this.flashCamera(80, 199, 125, 255, true);
   }
 
   artifactDecay(worldX: number, worldY: number) {
@@ -5778,7 +5806,7 @@ export class JuiceManager {
       count: 12,
       radius: 20,
     });
-    this.scene.cameras.main.flash(80, 123, 95, 143, true);
+    this.flashCamera(80, 123, 95, 143, true);
   }
 
   // ─── Shop Juice ───────────────────────────────────────────────────────
@@ -5798,7 +5826,7 @@ export class JuiceManager {
       radius: isBig ? 24 : 18,
     });
     this.ringPulse(worldX, worldY, isBig ? 0xffd166 : 0x5dd6a2, 10, 2, isBig ? 240 : 200);
-    this.scene.cameras.main.flash(60, 255, 209, 164, true);
+    this.flashCamera(60, 255, 209, 164, true);
   }
 
   shopSell(worldX: number, worldY: number, price: number) {
@@ -5821,7 +5849,7 @@ export class JuiceManager {
   shopWardPurchase(worldX: number, worldY: number) {
     this.playTone({ frequency: 440, duration: 0.14, type: 'triangle', volume: 0.12 });
     this.playTone({ frequency: 660, duration: 0.2, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(100, 255, 200, 255, true);
+    this.flashCamera(100, 255, 200, 255, true);
     this.kickCamera(0.02, 140);
     this.spawnBurst(worldX, worldY, {
       colors: [0x9ad1ff, 0xcfe5ff, 0xc77dff],
@@ -5849,7 +5877,7 @@ export class JuiceManager {
     this.playTone({ frequency: 520, duration: 0.14, type: 'triangle', volume: 0.14 });
     this.playTone({ frequency: 780, duration: 0.2, type: 'sine', volume: 0.12 });
     this.playTone({ frequency: 1040, duration: 0.28, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(180, 255, 200, 120, true);
+    this.flashCamera(180, 255, 200, 120, true);
     this.kickCamera(0.035, 240);
     this.punchZoom(1.06, 240);
     this.blastWave(cam.midPoint.x, cam.midPoint.y, [0xffd166, 0xfff3a8, 0x5dd6a2], 36);
@@ -5899,7 +5927,7 @@ export class JuiceManager {
     this.playTone({ frequency: 520, duration: 0.16, type: 'triangle', volume: 0.14 });
     this.playTone({ frequency: 780, duration: 0.22, type: 'sine', volume: 0.12 });
     this.playTone({ frequency: 1040, duration: 0.28, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(140, 93, 214, 162, true);
+    this.flashCamera(140, 93, 214, 162, true);
     this.kickCamera(0.028, 200);
     this.punchZoom(1.05, 200);
     this.blastWave(cam.midPoint.x, cam.midPoint.y, [0x5dd6a2, 0xfff3a8], 30);
@@ -5918,7 +5946,7 @@ export class JuiceManager {
     this.playTone({ frequency: 220, duration: 0.2, type: 'sine', volume: 0.1 });
     this.playTone({ frequency: 330, duration: 0.28, type: 'triangle', volume: 0.08 });
     this.playTone({ frequency: 440, duration: 0.34, type: 'sine', volume: 0.07 });
-    this.scene.cameras.main.flash(80, 155, 110, 255, true);
+    this.flashCamera(80, 155, 110, 255, true);
   }
 
   starforgedDiscovery(worldX: number, worldY: number) {
@@ -5931,7 +5959,7 @@ export class JuiceManager {
       radius: 28,
     });
     this.ringPulse(worldX, worldY, 0x4da3ff, 14, 2, 300);
-    this.scene.cameras.main.flash(100, 77, 163, 255, true);
+    this.flashCamera(100, 77, 163, 255, true);
     this.kickCamera(0.02, 160);
   }
 
@@ -5940,7 +5968,7 @@ export class JuiceManager {
     this.playTone({ frequency: 660, duration: 0.24, type: 'sine', volume: 0.1 });
     this.playTone({ frequency: 880, duration: 0.3, type: 'sine', volume: 0.08 });
     this.punchZoom(1.04, 220);
-    this.scene.cameras.main.flash(120, 77, 163, 255, true);
+    this.flashCamera(120, 77, 163, 255, true);
   }
 
   starforgedSceneEnd() {
@@ -5959,7 +5987,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0xffd166, 10, 2, 240);
-    this.scene.cameras.main.flash(80, 255, 209, 164, true);
+    this.flashCamera(80, 255, 209, 164, true);
   }
 
   apItemReceived(itemId: string) {
@@ -5974,7 +6002,7 @@ export class JuiceManager {
       radius: 26,
     });
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xffd166, 14, 2, 280);
-    this.scene.cameras.main.flash(100, 255, 209, 164, true);
+    this.flashCamera(100, 255, 209, 164, true);
   }
 
   apLocationSent(locationId: string) {
@@ -6014,7 +6042,7 @@ export class JuiceManager {
       volume: 0.1,
     });
     this.kickCamera(0.016, 140);
-    this.scene.cameras.main.flash(80, 255, 80, 80, true);
+    this.flashCamera(80, 255, 80, 80, true);
   }
 
   // ─── Cave Juice ───────────────────────────────────────────────────────
@@ -6041,7 +6069,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0x7b5f8f, 12, 2, 280);
-    this.scene.cameras.main.flash(80, 123, 95, 143, true);
+    this.flashCamera(80, 123, 95, 143, true);
   }
 
   caveDiscover(worldX: number, worldY: number) {
@@ -6054,14 +6082,14 @@ export class JuiceManager {
       radius: 24,
     });
     this.ringPulse(worldX, worldY, 0x9ad1ff, 12, 2, 260);
-    this.scene.cameras.main.flash(80, 123, 95, 143, true);
+    this.flashCamera(80, 123, 95, 143, true);
   }
 
   caveReward(worldX: number, worldY: number) {
     this.playTone({ frequency: 520, duration: 0.14, type: 'triangle', volume: 0.14 });
     this.playTone({ frequency: 780, duration: 0.2, type: 'sine', volume: 0.12 });
     this.playTone({ frequency: 1040, duration: 0.26, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(140, 255, 200, 120, true);
+    this.flashCamera(140, 255, 200, 120, true);
     this.kickCamera(0.03, 200);
     this.punchZoom(1.05, 200);
     this.spawnBurst(worldX, worldY, {
@@ -6084,7 +6112,7 @@ export class JuiceManager {
       volume: 0.12,
     });
     this.kickCamera(0.02, 160);
-    this.scene.cameras.main.flash(100, 255, 80, 80, true);
+    this.flashCamera(100, 255, 80, 80, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xff8c42, 0xffd166],
       count: 14,
@@ -6120,7 +6148,7 @@ export class JuiceManager {
     this.playTone({ frequency: 440, duration: 0.14, type: 'triangle', volume: 0.12 });
     this.playTone({ frequency: 660, duration: 0.2, type: 'sine', volume: 0.1 });
     this.playTone({ frequency: 880, duration: 0.26, type: 'sine', volume: 0.08 });
-    this.scene.cameras.main.flash(100, 199, 125, 255, true);
+    this.flashCamera(100, 199, 125, 255, true);
     this.kickCamera(0.02, 160);
     this.spawnBurst(cam.midPoint.x, cam.midPoint.y, {
       colors: [0x5dd6a2, 0xfff3a8, 0xc77dff],
@@ -6137,7 +6165,7 @@ export class JuiceManager {
     this.playTone({ frequency: 780, duration: 0.2, type: 'sine', volume: 0.14 });
     this.playTone({ frequency: 1040, duration: 0.28, type: 'sine', volume: 0.12 });
     this.playTone({ frequency: 1320, duration: 0.34, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(200, 255, 200, 120, true);
+    this.flashCamera(200, 255, 200, 120, true);
     this.kickCamera(0.04, 280);
     this.punchZoom(1.07, 280);
     this.scene.cameras.main.shake(100, 0.02);
@@ -6166,14 +6194,14 @@ export class JuiceManager {
       radius: 28,
     });
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xffbdfd, 14, 2, 280);
-    this.scene.cameras.main.flash(120, 255, 189, 253, true);
+    this.flashCamera(120, 255, 189, 253, true);
   }
 
   datingSceneStart(candidateId: string) {
     void candidateId;
     this.playTone({ frequency: 440, duration: 0.18, type: 'sine', volume: 0.1 });
     this.playTone({ frequency: 660, duration: 0.24, type: 'triangle', volume: 0.08 });
-    this.scene.cameras.main.flash(80, 255, 189, 253, true);
+    this.flashCamera(80, 255, 189, 253, true);
   }
 
   datingSceneEnd(candidateId: string, outcome: 'good' | 'bad' | 'neutral') {
@@ -6187,7 +6215,7 @@ export class JuiceManager {
         count: 16,
         radius: 24,
       });
-      this.scene.cameras.main.flash(100, 255, 189, 253, true);
+      this.flashCamera(100, 255, 189, 253, true);
     } else if (outcome === 'bad') {
       this.playTone({
         frequency: 200,
@@ -6204,7 +6232,7 @@ export class JuiceManager {
     void candidateId;
     this.playTone({ frequency: 520, duration: 0.14, type: 'triangle', volume: 0.12 });
     this.playTone({ frequency: 780, duration: 0.2, type: 'sine', volume: 0.1 });
-    this.scene.cameras.main.flash(100, 255, 189, 253, true);
+    this.flashCamera(100, 255, 189, 253, true);
   }
 
   giftRejected(candidateId: string) {
@@ -6231,7 +6259,7 @@ export class JuiceManager {
       radius: 32,
     });
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xffbdfd, 16, 2, 300);
-    this.scene.cameras.main.flash(120, 255, 189, 253, true);
+    this.flashCamera(120, 255, 189, 253, true);
   }
 
   breakup(candidateId: string) {
@@ -6244,7 +6272,7 @@ export class JuiceManager {
       volume: 0.14,
     });
     this.kickCamera(0.024, 200);
-    this.scene.cameras.main.flash(100, 255, 80, 80, true);
+    this.flashCamera(100, 255, 80, 80, true);
   }
 
   makeup(candidateId: string) {
@@ -6260,7 +6288,7 @@ export class JuiceManager {
       radius: 30,
     });
     this.ringPulse(cam.midPoint.x, cam.midPoint.y, 0xffbdfd, 14, 2, 300);
-    this.scene.cameras.main.flash(120, 255, 189, 253, true);
+    this.flashCamera(120, 255, 189, 253, true);
   }
 
   // ─── Combat Juice ─────────────────────────────────────────────────────
@@ -6292,7 +6320,7 @@ export class JuiceManager {
       isBoss ? 300 : 220,
     );
     if (isBoss) {
-      this.scene.cameras.main.flash(140, 255, 45, 45, true);
+      this.flashCamera(140, 255, 45, 45, true);
       this.scene.cameras.main.shake(80, 0.02);
     }
   }
@@ -6320,7 +6348,7 @@ export class JuiceManager {
       isDangerous ? 240 : 200,
     );
     if (isDangerous) {
-      this.scene.cameras.main.flash(60, 255, 45, 45, true);
+      this.flashCamera(60, 255, 45, 45, true);
     }
   }
 
@@ -6333,7 +6361,7 @@ export class JuiceManager {
       type: 'sawtooth',
       volume: isBig ? 0.14 : 0.1,
     });
-    this.scene.cameras.main.flash(isBig ? 140 : 80, 255, 50, 50, true);
+    this.flashCamera(isBig ? 140 : 80, 255, 50, 50, true);
     this.kickCamera(isBig ? 0.028 : 0.016, isBig ? 160 : 100);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xff9e7a],
@@ -6351,7 +6379,7 @@ export class JuiceManager {
       radius: 16,
     });
     this.ringPulse(worldX, worldY, 0x9ad1ff, 10, 2, 200);
-    this.scene.cameras.main.flash(60, 154, 209, 255, true);
+    this.flashCamera(60, 154, 209, 255, true);
   }
 
   criticalHit(worldX: number, worldY: number) {
@@ -6364,7 +6392,7 @@ export class JuiceManager {
     });
     this.playTone({ frequency: 1046, duration: 0.2, type: 'sine', volume: 0.12 });
     this.kickCamera(0.03, 160);
-    this.scene.cameras.main.flash(120, 255, 255, 255, true);
+    this.flashCamera(120, 255, 255, 255, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xffffff, 0xfff3a8, 0xffd166],
       count: 20,
@@ -6388,7 +6416,7 @@ export class JuiceManager {
       radius: isBig ? 28 : 20,
     });
     this.ringPulse(worldX, worldY, 0x5dd6a2, isBig ? 14 : 10, 2, isBig ? 280 : 220);
-    this.scene.cameras.main.flash(isBig ? 100 : 60, 93, 214, 162, true);
+    this.flashCamera(isBig ? 100 : 60, 93, 214, 162, true);
   }
 
   statusEffectApplied(worldX: number, worldY: number, effectId: string) {
@@ -6437,7 +6465,7 @@ export class JuiceManager {
       type: 'sawtooth',
       volume: 0.08,
     });
-    this.scene.cameras.main.flash(40, 255, 50, 50, true);
+    this.flashCamera(40, 255, 50, 50, true);
     this.kickCamera(0.008, 60);
   }
 
@@ -6472,7 +6500,7 @@ export class JuiceManager {
     });
     this.kickCamera(0.028, 200);
     this.punchZoom(1.06, 200);
-    this.scene.cameras.main.flash(140, 199, 125, 255, true);
+    this.flashCamera(140, 199, 125, 255, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xc77dff, 0x9ad1ff, 0x4dfbff, 0xfff3a8],
       count: 32,
@@ -6500,7 +6528,7 @@ export class JuiceManager {
       radius: 26,
     });
     this.ringPulse(worldX, worldY, 0xffd166, 12, 2, 280);
-    this.scene.cameras.main.flash(80, 255, 209, 164, true);
+    this.flashCamera(80, 255, 209, 164, true);
   }
 
   gateClose(worldX: number, worldY: number) {
@@ -6544,7 +6572,7 @@ export class JuiceManager {
       isDangerous ? 220 : 180,
     );
     if (isDangerous) {
-      this.scene.cameras.main.flash(80, 255, 45, 45, true);
+      this.flashCamera(80, 255, 45, 45, true);
     }
   }
 
@@ -6558,7 +6586,7 @@ export class JuiceManager {
       radius: 24,
     });
     this.ringPulse(worldX, worldY, 0x5dd6a2, 12, 2, 260);
-    this.scene.cameras.main.flash(80, 93, 214, 162, true);
+    this.flashCamera(80, 93, 214, 162, true);
   }
 
   teleport(worldX: number, worldY: number) {
@@ -6576,7 +6604,7 @@ export class JuiceManager {
       type: 'triangle',
       volume: 0.1,
     });
-    this.scene.cameras.main.flash(100, 199, 125, 255, true);
+    this.flashCamera(100, 199, 125, 255, true);
     this.kickCamera(0.02, 120);
     this.spawnBurst(worldX, worldY, {
       colors: [0xc77dff, 0x9ad1ff, 0x4dfbff, 0xfff3a8],
@@ -6598,7 +6626,7 @@ export class JuiceManager {
       radius: 32,
     });
     this.ringPulse(worldX, worldY, 0x5dd6a2, 16, 3, 320);
-    this.scene.cameras.main.flash(120, 93, 214, 162, true);
+    this.flashCamera(120, 93, 214, 162, true);
   }
 
   // ─── UI Juice ─────────────────────────────────────────────────────────
@@ -6621,7 +6649,7 @@ export class JuiceManager {
   uiDialogConfirm() {
     this.playTone({ frequency: 520, duration: 0.1, type: 'triangle', volume: 0.08 });
     this.playTone({ frequency: 780, duration: 0.14, type: 'sine', volume: 0.07 });
-    this.scene.cameras.main.flash(40, 93, 214, 162, true);
+    this.flashCamera(40, 93, 214, 162, true);
   }
 
   uiDialogCancel() {
@@ -6688,7 +6716,7 @@ export class JuiceManager {
     });
     this.ringPulse(worldX, worldY, isRare ? 0xffd166 : 0x5dd6a2, 10, 2, isRare ? 260 : 220);
     if (isRare) {
-      this.scene.cameras.main.flash(80, 255, 209, 164, true);
+      this.flashCamera(80, 255, 209, 164, true);
     }
   }
 
@@ -6701,7 +6729,7 @@ export class JuiceManager {
       radius: 22,
     });
     this.ringPulse(worldX, worldY, 0xffd166, 10, 2, 240);
-    this.scene.cameras.main.flash(60, 255, 209, 164, true);
+    this.flashCamera(60, 255, 209, 164, true);
   }
 
   // ─── Save / Session Juice ─────────────────────────────────────────────
@@ -6709,13 +6737,13 @@ export class JuiceManager {
   gameSaved() {
     this.playTone({ frequency: 520, duration: 0.1, type: 'triangle', volume: 0.08 });
     this.playTone({ frequency: 780, duration: 0.14, type: 'sine', volume: 0.07 });
-    this.scene.cameras.main.flash(40, 93, 214, 162, true);
+    this.flashCamera(40, 93, 214, 162, true);
   }
 
   gameLoaded() {
     this.playTone({ frequency: 440, duration: 0.12, type: 'triangle', volume: 0.08 });
     this.playTone({ frequency: 660, duration: 0.16, type: 'sine', volume: 0.07 });
-    this.scene.cameras.main.flash(40, 154, 209, 255, true);
+    this.flashCamera(40, 154, 209, 255, true);
   }
 
   gameAutoSaved() {
@@ -6731,7 +6759,7 @@ export class JuiceManager {
   screenFlash(color: number, duration: number, alpha: number = 0.5) {
     void alpha;
     const c = Phaser.Math.RND.pick([color]);
-    this.scene.cameras.main.flash(duration, c, c, c, true);
+    this.flashCamera(duration, c, c, c, true);
   }
 
   cameraZoom(targetZoom: number, duration: number) {
@@ -6952,7 +6980,7 @@ export class JuiceManager {
     });
     this.kickCamera(0.06, 400);
     this.scene.cameras.main.shake(200, 0.03);
-    this.scene.cameras.main.flash(260, 255, 255, 255, true);
+    this.flashCamera(260, 255, 255, 255, true);
     this.blastWave(worldX, worldY, [0xff2d2d, 0xff8c42, 0xffd166, 0xfff3a8], 48);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff2d2d, 0xff8c42, 0xffd166, 0xfff3a8, 0xc77dff],
@@ -6982,7 +7010,7 @@ export class JuiceManager {
       () => this.playTone({ frequency: 1046.5, duration: 0.34, type: 'sine', volume: 0.14 }),
       450,
     );
-    this.scene.cameras.main.flash(200, 255, 200, 120, true);
+    this.flashCamera(200, 255, 200, 120, true);
     this.kickCamera(0.04, 300);
     this.punchZoom(1.07, 300);
     this.scene.cameras.main.shake(100, 0.02);
@@ -7019,7 +7047,7 @@ export class JuiceManager {
     });
     this.kickCamera(0.04, 300);
     this.scene.cameras.main.shake(200, 0.025);
-    this.scene.cameras.main.flash(200, 255, 50, 50, true);
+    this.flashCamera(200, 255, 50, 50, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xff8c42, 0x7b5f8f],
       count: 30,
@@ -7037,7 +7065,7 @@ export class JuiceManager {
       volume: 0.14,
     });
     this.kickCamera(0.024, 160);
-    this.scene.cameras.main.flash(100, 255, 80, 80, true);
+    this.flashCamera(100, 255, 80, 80, true);
     this.spawnBurst(worldX, worldY, {
       colors: [0xff6b6b, 0xff8c42, 0xffd166],
       count: 18,
@@ -7050,7 +7078,7 @@ export class JuiceManager {
   // ─── Time / Slow Effects ──────────────────────────────────────────────
 
   slowMoFlash(duration: number = 200) {
-    this.scene.cameras.main.flash(duration, 255, 255, 255, true);
+    this.flashCamera(duration, 255, 255, 255, true);
     this.playTone({
       frequency: 600,
       frequencyEnd: 200,
@@ -7095,7 +7123,7 @@ export class JuiceManager {
       volume: 0.08,
     });
     this.movementTrail(worldX, worldY, 0x4da3ff, 5);
-    this.scene.cameras.main.flash(30, 77, 163, 255, true);
+    this.flashCamera(30, 77, 163, 255, true);
   }
 
   // ─── Ambient / Atmospheric Juice ──────────────────────────────────────
@@ -7173,7 +7201,7 @@ export class JuiceManager {
     void angle;
     void duration;
     // Quick flash for impact
-    this.scene.cameras.main.flash(40, 255, 255, 255, true);
+    this.flashCamera(40, 255, 255, 255, true);
     this.playTone({
       frequency: 400,
       frequencyEnd: 600,
@@ -7216,7 +7244,7 @@ export class JuiceManager {
     this.kickCamera(0.025, 200);
 
     // Screen edges blur effect
-    this.scene.cameras.main.flash(80, 100, 100, 100, true);
+    this.flashCamera(80, 100, 100, 100, true);
 
     // Dust cloud particles
     this.spawnBurst(worldX, worldY, {
@@ -7327,7 +7355,7 @@ export class JuiceManager {
 
     // Camera stabilizes
     if (this.scene.cameras?.main) {
-      this.scene.cameras.main.flash(150, 255, 255, 255, true);
+      this.flashCamera(150, 255, 255, 255, true);
     }
 
     // Cherry blossom petals
@@ -7414,7 +7442,7 @@ export class JuiceManager {
     // Screen shake
     if (this.scene.cameras?.main) {
       this.scene.cameras.main.shake(200, 0.01);
-      this.scene.cameras.main.flash(100, 255, 200, 100, true);
+      this.flashCamera(100, 255, 200, 100, true);
     }
 
     // Speed particles
