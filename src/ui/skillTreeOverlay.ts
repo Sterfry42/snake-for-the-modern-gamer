@@ -99,6 +99,7 @@ import {
   type InputModeId,
 } from '../input/controlActions.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { filterActors } from '../actors/journalFilter.js';
 import {
   filterInventoryItems,
   nextInventorySortMode,
@@ -438,6 +439,7 @@ export class SkillTreeOverlay {
   private readonly inventoryItemsText: Phaser.GameObjects.Text;
   private inventoryIndex: string[] = [];
   private inventoryQuery = '';
+  private peopleQuery = '';
   private inventorySort: InventorySortMode = 'name';
   private selectedInventoryItemId: string | null = null;
   private equipmentSlotFilter: EquipmentSlot | 'all' = 'all';
@@ -4561,14 +4563,24 @@ export class SkillTreeOverlay {
   }
 
   private buildPeopleCards(rect: UiRect): void {
-    const views = this.handlers.getPeopleView?.() ?? [];
+    const views = filterActors(this.handlers.getPeopleView?.() ?? [], this.peopleQuery);
     const content = insetRect(rect, 14);
     addUiText(this.scene, this.structuredContainer, content.x, content.y, 'PEOPLE', {
       color: uiColors.textPrimary,
       fontSize: '14px',
       fontStyle: 'bold',
     });
-    let y = content.y + 30;
+    addUiText(
+      this.scene,
+      this.structuredContainer,
+      content.x,
+      content.y + 18,
+      this.peopleQuery
+        ? `Search: ${JSON.stringify(this.peopleQuery)}`
+        : 'Type to search people by name, faction, role, or memory.',
+      { color: uiColors.textMuted, fontSize: '11px' },
+    );
+    let y = content.y + 44;
     if (views.length === 0) {
       addUiText(this.scene, this.structuredContainer, content.x, y, 'No people known yet.', {
         color: uiColors.textMuted,
@@ -6269,6 +6281,23 @@ export class SkillTreeOverlay {
       }
       if (event.key.length === 1 && this.inventoryQuery.length < 40) {
         this.inventoryQuery += event.key;
+        this.refresh();
+        return true;
+      }
+    }
+    if (this.visible && this.activeTab === 'people') {
+      if (event.key === 'Backspace') {
+        this.peopleQuery = this.peopleQuery.slice(0, -1);
+        this.refresh();
+        return true;
+      }
+      if (event.key === 'Escape' && this.peopleQuery) {
+        this.peopleQuery = '';
+        this.refresh();
+        return true;
+      }
+      if (event.key.length === 1 && this.peopleQuery.length < 40) {
+        this.peopleQuery += event.key;
         this.refresh();
         return true;
       }
