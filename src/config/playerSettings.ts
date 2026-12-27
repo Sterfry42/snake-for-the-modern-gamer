@@ -155,6 +155,39 @@ export function shouldReduceFlash(settings: PlayerSettings): boolean {
   return settings.reduceFlash || settings.reducedMotion;
 }
 
+export interface CameraFlashParams {
+  duration: number;
+  red: number;
+  green: number;
+  blue: number;
+  force: boolean;
+}
+
+/**
+ * Final flash arguments for a camera flash: halved and thirded when flash
+ * reduction applies, untouched otherwise. Pure so the JuiceManager leaf
+ * stays a single call into the camera instead of branching on settings.
+ */
+export function resolveCameraFlash(
+  settings: PlayerSettings,
+  duration: number,
+  red: number,
+  green: number,
+  blue: number,
+  force: boolean,
+): CameraFlashParams {
+  if (shouldReduceFlash(settings)) {
+    return {
+      duration: Math.max(30, Math.floor(duration / 3)),
+      red: Math.floor(red / 2),
+      green: Math.floor(green / 2),
+      blue: Math.floor(blue / 2),
+      force: false,
+    };
+  }
+  return { duration, red, green, blue, force };
+}
+
 /** Intensity after the reduced-motion scale; durations are halved by callers. */
 export function scaledShakeIntensity(intensity: number, reduced: boolean): number {
   return reduced ? intensity * 0.25 : intensity;
