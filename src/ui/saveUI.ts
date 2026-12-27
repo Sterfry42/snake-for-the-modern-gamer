@@ -25,6 +25,7 @@ export class SaveUI {
   private saveLoadBg?: Phaser.GameObjects.Rectangle;
   private saveLoadLabelText?: Phaser.GameObjects.Text;
   private seedLabel?: Phaser.GameObjects.Text;
+  private currentSeed = '';
   private autosaveLabel?: Phaser.GameObjects.Text;
   private saveFlash?: Phaser.GameObjects.Graphics;
   private scene: SnakeScene;
@@ -127,7 +128,9 @@ export class SaveUI {
         color: '#6b7380',
       })
       .setOrigin(0, 1)
-      .setDepth(39);
+      .setDepth(39)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.copySeed());
     const autosaveLabel = this.scene.add
       .text(x, y - SAVE_GAP * 2, '', {
         fontFamily: 'monospace',
@@ -233,7 +236,13 @@ export class SaveUI {
   }
 
   setSeed(seed: string): void {
-    this.seedLabel?.setText(`Seed: ${seed}`);
+    this.currentSeed = seed;
+    this.seedLabel?.setText(`Seed: ${seed} · click to copy`);
+  }
+
+  private copySeed(): void {
+    if (!this.currentSeed || !navigator.clipboard?.writeText) return;
+    void navigator.clipboard.writeText(this.currentSeed).catch(() => undefined);
   }
 
   setInputMode(mode: InputModeId): void {

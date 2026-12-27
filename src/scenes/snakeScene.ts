@@ -1413,6 +1413,11 @@ export default class SnakeScene extends Phaser.Scene {
   getLastAutosaveAt(): number | null {
     return this.lastAutosaveAt;
   }
+
+  /** Latest first, for the pause menu's Info tab. */
+  getLines(): string[] {
+    return [...this.recentEventLog].reverse();
+  }
   private mobileControls: MobileControls | null = null;
   /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
    *  rebuilds the deck so the action diamond tracks the current mode. */
@@ -1626,6 +1631,7 @@ export default class SnakeScene extends Phaser.Scene {
   private maxVisibleNotificationCount = 0;
   private currentNotificationTransactionId: string | null = null;
   private actionStepTransactionCounter = 0;
+  private readonly recentEventLog: string[] = [];
   private readonly pendingNotificationGroups = new Map<string, PendingNotificationGroup>();
   private readonly seenNotificationDedupeKeys = new Map<string, number>();
   private persistentAutosaveFailureKey: string | null = null;
@@ -1926,6 +1932,8 @@ export default class SnakeScene extends Phaser.Scene {
       new URLSearchParams(window.location.search).get('lifecycle') === '1';
     recordSnakeSceneCreate(this.game);
     this.game.events.on(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.autoHidden);
+    this.game.events.on(Phaser.Core.Events.HIDDEN, this.autoHidden);
     this.game.events.on(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.on(Phaser.Scenes.Events.RENDER, this.countRenderCall);
@@ -6202,6 +6210,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.queueGroupedNotification(notification);
       return;
     }
+    this.recentEventLog.push(normalizedMessage);
+    if (this.recentEventLog.length > 20) this.recentEventLog.shift();
     this.renderQuestHintPopup(notification);
   }
 
@@ -8226,6 +8236,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.sceneReady = false;
     this.discoveries.reset();
     this.game.events.off(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.off(Phaser.Core.Events.BLUR, this.autoHidden);
+    this.game.events.off(Phaser.Core.Events.HIDDEN, this.autoHidden);
     this.game.events.off(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.off(Phaser.Scenes.Events.RENDER, this.countRenderCall);
@@ -9270,6 +9282,12 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly manualHold = new ManualHold();
   // Phaser starts with hasFocus=false even when the tab already accepts keyboard input.
   private readonly clearManualHold = () => this.manualHold.release();
+  /** Pause offline when the tab loses focus. Connected runs keep their clocks. */
+  private readonly autoHidden = () => {
+    if (this.sceneClient || this.titleVisible || this.paused || this.deathCutscene) return;
+    if (this.skillTree?.isOverlayVisible()) return;
+    this.togglePauseMenu(true);
+  };
   private readonly stepBudget = new StepBudget();
   private pendingSteps = 0;
   private takeManualTurn(direction: Vector2Like): void {

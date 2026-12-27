@@ -166,6 +166,7 @@ interface OverlayHandlers {
   onAchievementZoomExtreme?: (extreme: AchievementZoomExtreme) => void;
   /** Re-apply persisted player preferences after a Settings row changes them. */
   onPlayerSettingsChanged?: () => void;
+  getRecent?: () => readonly string[];
 }
 
 interface FooterHint {
@@ -3101,13 +3102,20 @@ export class SkillTreeOverlay {
           .setText('Load a YouTube URL here, then resume to keep the video above the game UI.')
           .setVisible(true);
         break;
-      case 'info':
-        this.buildLineCards(renderRect, 'SYSTEM INFO', [
-          'Growth manages skills, SPECIAL, and spells.',
-          'Gear manages inventory, cosmetics, cards, and artifacts.',
-          'World manages map, relationships, quests, and factions.',
-          'System stores technical and meta tools.',
-        ]);
+      case 'info': {
+        const recent = this.handlers.getRecent?.() ?? [];
+        this.buildLineCards(
+          renderRect,
+          recent.length > 0 ? 'RECENT HAPPENINGS' : 'SYSTEM INFO',
+          recent.length > 0
+            ? recent
+            : [
+                'Growth manages skills, SPECIAL, and spells.',
+                'Gear manages inventory, cosmetics, cards, and artifacts.',
+                'World manages map, relationships, quests, and factions.',
+                'System stores technical and meta tools.',
+              ],
+        );
         this.detailTitle.setText('Info').setVisible(true);
         this.detailSubtitle.setText(i18n.getFeatureString('detailMenu')).setVisible(true);
         this.detailRankText.setText('').setVisible(false);
@@ -3115,6 +3123,7 @@ export class SkillTreeOverlay {
           .setText('The pause menu is the command center for the current run.')
           .setVisible(true);
         break;
+      }
       default:
         this.buildLineCards(
           renderRect,

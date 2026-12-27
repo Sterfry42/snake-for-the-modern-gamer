@@ -85,6 +85,7 @@ export class SkillTreeManager implements SkillTreeRuntime {
       getAchievementManager: () => this.scene.getAchievementManager(),
       onAchievementZoomExtreme: (extreme) => this.handleAchievementZoomExtreme(extreme),
       onPlayerSettingsChanged: () => this.scene.applyPlayerSettings(),
+      getRecent: () => this.scene.getLines(),
     });
     this.overlay.hide();
   }
