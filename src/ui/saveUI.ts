@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import type SnakeScene from '../scenes/snakeScene.js';
 import { i18n } from '../i18n/i18nManager.js';
 import { getPrimaryBindingLabelForDisplay, type InputModeId } from '../input/controlActions.js';
+import { formatLastAutosaveLabel } from '../game/autosavePolicy.js';
 
 const SAVE_BUTTON_WIDTH = 110;
 const SAVE_BUTTON_HEIGHT = 36;
@@ -24,6 +25,7 @@ export class SaveUI {
   private saveLoadBg?: Phaser.GameObjects.Rectangle;
   private saveLoadLabelText?: Phaser.GameObjects.Text;
   private seedLabel?: Phaser.GameObjects.Text;
+  private autosaveLabel?: Phaser.GameObjects.Text;
   private saveFlash?: Phaser.GameObjects.Graphics;
   private scene: SnakeScene;
   private inputMode: InputModeId = 'keyboardMouse';
@@ -126,6 +128,14 @@ export class SaveUI {
       })
       .setOrigin(0, 1)
       .setDepth(39);
+    const autosaveLabel = this.scene.add
+      .text(x, y - SAVE_GAP * 2, '', {
+        fontFamily: 'monospace',
+        fontSize: '10px',
+        color: '#5dd6a2',
+      })
+      .setOrigin(0, 1)
+      .setDepth(39);
 
     // Flash graphics for save confirmation
     const flash = this.scene.add.graphics().setDepth(41).setVisible(false);
@@ -138,6 +148,7 @@ export class SaveUI {
     this.saveLoadBg = saveLoadBg;
     this.saveLoadLabelText = saveLoadLabel;
     this.seedLabel = seedLabel;
+    this.autosaveLabel = autosaveLabel;
     this.saveFlash = flash;
   }
 
@@ -215,6 +226,10 @@ export class SaveUI {
     this.saveLoadButton?.setVisible(!suppressed && this.scene.canManageWorld);
     this.saveLoadBg?.setInteractive(!suppressed && this.scene.canManageWorld);
     this.seedLabel?.setVisible(!suppressed);
+    this.autosaveLabel?.setText(
+      formatLastAutosaveLabel(this.scene.getLastAutosaveAt(), Date.now()),
+    );
+    this.autosaveLabel?.setVisible(!suppressed && Boolean(this.autosaveLabel.text));
   }
 
   setSeed(seed: string): void {

@@ -188,6 +188,7 @@ import { SaveUI } from '../ui/saveUI.js';
 import { PauseUI } from '../ui/pauseUI.js';
 import { SaveLoadMenu } from '../ui/saveLoadMenu.js';
 import { saveManagerV2, type GameSaveData } from '../game/saveManagerV2.js';
+import { shouldEventAutosave } from '../game/autosavePolicy.js';
 import { PositionalAudio } from '../audio/positionalAudio.js';
 import { createPoliceSiren } from '../audio/policeSiren.js';
 import { AtmosphereAudioManager } from './atmosphereAudioManager.js';
@@ -1404,6 +1405,12 @@ export default class SnakeScene extends Phaser.Scene {
   private saveUI!: SaveUI;
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
+  private lastEventAutosaveAt: number | null = null;
+  private lastAutosaveAt: number | null = null;
+
+  getLastAutosaveAt(): number | null {
+    return this.lastAutosaveAt;
+  }
   private mobileControls: MobileControls | null = null;
   /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
    *  rebuilds the deck so the action diamond tracks the current mode. */
@@ -2763,13 +2770,16 @@ export default class SnakeScene extends Phaser.Scene {
           }
         }
       }
-      if (event.type === 'room.changed' && event.playerId === this.snakeGame.getLocalPlayerId())
+      if (event.type === 'room.changed' && event.playerId === this.snakeGame.getLocalPlayerId()) {
         this.presentRoomTransition(event.toRoomId, event.head);
+        this.triggerEventAutosave();
+      }
       if (event.type === 'toast') {
         this.showQuestHintPopup(event.message, '#9ad1ff');
       }
       if (event.type === 'quest.completed') {
         this.showQuestHintPopup(`Quest complete: ${event.label}`, '#fff3a8');
+        this.triggerEventAutosave();
       }
       if (event.type === 'sound.play') {
         this.playRuntimeSoundCue(event.soundId);
@@ -8060,6 +8070,20 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.titleVisible || this.deathCutscene) {
       return;
     }
+    this.lastAutosaveAt = Date.now();
+    this.persistSessionProgress();
+  }
+
+  /** Autosave on room changes and quest completions, throttled by autosavePolicy. */
+  private triggerEventAutosave(): void {
+    if (this.paused || this.titleVisible || this.deathCutscene) {
+      return;
+    }
+    if (!shouldEventAutosave(this.time.now, this.lastEventAutosaveAt)) {
+      return;
+    }
+    this.lastEventAutosaveAt = this.time.now;
+    this.lastAutosaveAt = Date.now();
     this.persistSessionProgress();
   }
 
