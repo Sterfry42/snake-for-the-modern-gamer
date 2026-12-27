@@ -154,6 +154,7 @@ import { QuestPopup } from '../ui/questPopup.js';
 import { ChoicePopup } from '../ui/choicePopup.js';
 import { isVillageFarmPlot } from '../world/village.js';
 import type { NormalizedChoiceOption } from '../ui/choicePopupModel.js';
+import { pageNavOptions, paginate } from '../ui/pagination.js';
 import { FarmingMenu } from '../ui/farmingMenu.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
 import { FarmOverlayRenderer } from '../ui/farmOverlayRenderer.js';
@@ -20105,11 +20106,8 @@ export default class SnakeScene extends Phaser.Scene {
     } else {
       const collection = this.getCardCollection();
       const cardOffers = this.getCurrentMarketCardOffers();
-      const pageSize = 5;
-      const pageCount = Math.max(1, Math.ceil(cardOffers.length / pageSize));
-      const safePage = Math.max(0, Math.min(page, pageCount - 1));
-      const pageOffers = cardOffers.slice(safePage * pageSize, safePage * pageSize + pageSize);
-      for (const cardId of pageOffers) {
+      const paged = paginate(cardOffers, page);
+      for (const cardId of paged.items) {
         const card = getCardDefinition(cardId);
         const owned = Number(collection[card.id] ?? 0);
         options.push({
@@ -20118,20 +20116,15 @@ export default class SnakeScene extends Phaser.Scene {
           description: `${card.suit} / ${card.chips} chips / ${card.rarity}. ${card.description}`,
         });
       }
-      if (safePage > 0) {
-        options.push({
-          id: `cards-page:${safePage - 1}`,
-          title: 'Previous Cards',
-          description: 'Browse the previous shelf.',
-        });
-      }
-      if (safePage < pageCount - 1) {
-        options.push({
-          id: `cards-page:${safePage + 1}`,
-          title: 'More Cards',
-          description: 'Browse the next shelf.',
-        });
-      }
+      options.push(
+        ...pageNavOptions({
+          prefix: 'cards-page',
+          page: paged.page,
+          pageCount: paged.pageCount,
+          previousTitle: 'Previous Cards',
+          nextTitle: 'More Cards',
+        }),
+      );
     }
     options.push({ id: 'back', title: 'Back', description: 'Return to the shop counter.' });
     this.villageShopPopup.show(shopkeeperName, options, (id) => {
@@ -20240,30 +20233,21 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const offers = this.snakeGame.getMerchantSellOffers(actorId);
-    const pageSize = 5;
-    const pages = Math.max(1, Math.ceil(offers.length / pageSize));
-    const index = Math.max(0, Math.min(page, pages - 1));
-    const options: NormalizedChoiceOption[] = offers
-      .slice(index * pageSize, (index + 1) * pageSize)
-      .map((offer) => ({
-        id: `sell:${offer.itemId}`,
-        title: `${offer.label} ×${offer.count} — ${offer.price} score each`,
-        description: offer.specialty
-          ? 'Specialty merchant bonus included.'
-          : 'General resale price.',
-      }));
-    if (index > 0)
-      options.push({
-        id: `page:${index - 1}`,
-        title: 'Previous',
-        description: 'Earlier goods.',
-      });
-    if (index < pages - 1)
-      options.push({
-        id: `page:${index + 1}`,
-        title: 'More',
-        description: 'More goods.',
-      });
+    const paged = paginate(offers, page);
+    const options: NormalizedChoiceOption[] = paged.items.map((offer) => ({
+      id: `sell:${offer.itemId}`,
+      title: `${offer.label} ×${offer.count} — ${offer.price} score each`,
+      description: offer.specialty ? 'Specialty merchant bonus included.' : 'General resale price.',
+    }));
+    options.push(
+      ...pageNavOptions({
+        prefix: 'page',
+        page: paged.page,
+        pageCount: paged.pageCount,
+        previousDescription: 'Earlier goods.',
+        nextDescription: 'More goods.',
+      }),
+    );
     options.push({ id: 'back', title: 'Back', description: 'Return to merchant.' });
     this.villageShopPopup.show(`${shop.title} — Sell`, options, (id) => {
       if (id === 'back') {
@@ -20289,7 +20273,7 @@ export default class SnakeScene extends Phaser.Scene {
         ],
         (choice) => {
           if (choice === 'back') {
-            this.showActorShopSelling(actorId, index, guildTownId);
+            this.showActorShopSelling(actorId, paged.page, guildTownId);
             return;
           }
           const count = Number(choice);
@@ -20299,7 +20283,7 @@ export default class SnakeScene extends Phaser.Scene {
               result.message ?? result.reason ?? 'Sale complete.',
               result.ok ? '#5dd6a2' : '#ff6b6b',
             );
-            this.showActorShopSelling(actorId, index, guildTownId);
+            this.showActorShopSelling(actorId, paged.page, guildTownId);
           });
         },
       );
@@ -20338,10 +20322,8 @@ export default class SnakeScene extends Phaser.Scene {
       shop.offers.filter((offer) => offer.category === category),
       this.actorShopSearch.query,
     );
-    const pageSize = 5;
-    const pageCount = Math.max(1, Math.ceil(offers.length / pageSize));
-    const safePage = Math.max(0, Math.min(page, pageCount - 1));
-    const pageOffers = offers.slice(safePage * pageSize, safePage * pageSize + pageSize);
+    const paged = paginate(offers, page);
+    const pageOffers = paged.items;
     const ownedCosmetics = new Set([
       ...this.snakeCosmetics.unlockedThemes.map((id) => 'styles:' + id),
       ...this.snakeCosmetics.unlockedHats.map((id) => 'hats:' + id),
@@ -20356,20 +20338,13 @@ export default class SnakeScene extends Phaser.Scene {
       description:
         offer.quantity === undefined ? offer.note : `${offer.quantity} in stock · ${offer.note}`,
     }));
-    if (safePage > 0) {
-      options.push({
-        id: `actor-page:${safePage - 1}`,
-        title: 'Previous',
-        description: 'Browse the previous shelf.',
-      });
-    }
-    if (safePage < pageCount - 1) {
-      options.push({
-        id: `actor-page:${safePage + 1}`,
-        title: 'More',
-        description: 'Browse the next shelf.',
-      });
-    }
+    options.push(
+      ...pageNavOptions({
+        prefix: 'actor-page',
+        page: paged.page,
+        pageCount: paged.pageCount,
+      }),
+    );
     options.push({ id: 'back', title: 'Back', description: 'Return to the shop counter.' });
     if (this.actorShopSearch.query) {
       options.push({
@@ -20418,7 +20393,7 @@ export default class SnakeScene extends Phaser.Scene {
                 ? this.toggleCowbell()
                 : this.handleEmoticonPurchase(value, catalog);
         this.showQuestHintPopup(purchase.message, purchase.color);
-        this.showActorShopCategory(actorId, category, safePage, guildTownId);
+        this.showActorShopCategory(actorId, category, paged.page, guildTownId);
         return;
       }
       if (
@@ -20426,7 +20401,7 @@ export default class SnakeScene extends Phaser.Scene {
         !guildTownId &&
         (chosenOffer.quantity ?? 1) > 1
       ) {
-        this.showActorShopSeedQuantity(actorId, category, chosenOffer, safePage, guildTownId);
+        this.showActorShopSeedQuantity(actorId, category, chosenOffer, paged.page, guildTownId);
         return;
       }
       const result = await this.gameConnection.send(
@@ -20446,7 +20421,7 @@ export default class SnakeScene extends Phaser.Scene {
         result.ok ? '#5dd6a2' : '#ff6b6b',
       );
       this.skillTree.getOverlay().refresh();
-      this.showActorShopCategory(actorId, category, safePage, guildTownId);
+      this.showActorShopCategory(actorId, category, paged.page, guildTownId);
     });
   }
 
