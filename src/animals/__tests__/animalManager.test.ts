@@ -288,6 +288,89 @@ describe('AnimalManager', () => {
       expect(animals[0].position.x).toBe(10);
       expect(animals[0].position.y).toBe(10);
     });
+
+    it('faces the direction a tamed animal steps', () => {
+      const room = createTestRoom();
+      const testManager = new AnimalManager(grid, () => 0.5);
+      const rabbit: AnimalInstance = {
+        id: 'facing-rabbit',
+        type: 'rabbit',
+        roomId: '0,0,0',
+        position: { x: 10, y: 10 },
+        direction: { x: 1, y: 0 },
+        moveCooldown: 0,
+        isTamed: true,
+        flashTicks: 0,
+      };
+      testManager['animals'].set('0,0,0', [rabbit]);
+
+      // Snake head to the left: the preferred step is left, so the
+      // animal must turn left even though it spawned facing right.
+      testManager.step({
+        getRoom: () => room,
+        snake: makeSnake(8, 10),
+        currentRoomId: '0,0,0',
+        snakeDirection: { x: 1, y: 0 },
+      });
+
+      const [animal] = testManager.getAnimalsInRoom('0,0,0');
+      expect(animal.position).toEqual({ x: 9, y: 10 });
+      expect(animal.direction).toEqual({ x: -1, y: 0 });
+    });
+
+    it('faces up when a tamed animal steps up', () => {
+      const room = createTestRoom();
+      const testManager = new AnimalManager(grid, () => 0.5);
+      const rabbit: AnimalInstance = {
+        id: 'facing-rabbit-up',
+        type: 'rabbit',
+        roomId: '0,0,0',
+        position: { x: 10, y: 10 },
+        direction: { x: 1, y: 0 },
+        moveCooldown: 0,
+        isTamed: true,
+        flashTicks: 0,
+      };
+      testManager['animals'].set('0,0,0', [rabbit]);
+
+      testManager.step({
+        getRoom: () => room,
+        snake: makeSnake(10, 7),
+        currentRoomId: '0,0,0',
+        snakeDirection: { x: 1, y: 0 },
+      });
+
+      const [animal] = testManager.getAnimalsInRoom('0,0,0');
+      expect(animal.position).toEqual({ x: 10, y: 9 });
+      expect(animal.direction).toEqual({ x: 0, y: -1 });
+    });
+
+    it('keeps its last facing when it does not move', () => {
+      const room = createTestRoom({ biomeId: 'gloam-garden' });
+      const testManager = new AnimalManager(grid, () => 0.5);
+      const bird: AnimalInstance = {
+        id: 'facing-bird',
+        type: 'bird',
+        roomId: '0,0,0',
+        position: { x: 10, y: 10 },
+        direction: { x: 0, y: 1 },
+        moveCooldown: 0,
+        isTamed: false,
+        flashTicks: 0,
+      };
+      testManager['animals'].set('0,0,0', [bird]);
+
+      testManager.step({
+        getRoom: () => room,
+        snake: makeSnake(20, 20),
+        currentRoomId: '0,0,0',
+        snakeDirection: { x: 1, y: 0 },
+      });
+
+      const [animal] = testManager.getAnimalsInRoom('0,0,0');
+      expect(animal.position).toEqual({ x: 10, y: 10 });
+      expect(animal.direction).toEqual({ x: 0, y: 1 });
+    });
   });
 
   describe('handleSnakeOverlap', () => {

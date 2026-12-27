@@ -1,3 +1,5 @@
+import { filterShopOffers } from '../shops/shopSearch.js';
+import { TextSearchState } from '../input/textSearch.js';
 import { DiscoveryDisplay } from '../ui/discoveryDisplay.js';
 import { feedKey, phone } from '../inventory/discoveries.js';
 import { developer, horseLicense, donation } from '../dlc/store.js';
@@ -6,6 +8,8 @@ import { activeConditions, sip, words } from '../status/statusView.js';
 import { hydration, tier, cooldown } from '../status/conditions.js';
 import { drawStatus } from '../status/statusArt.js';
 import { readSign, type Destination } from '../world/wayfinding.js';
+import { addMapPin, hasMapPin, normalizeMapPins, removeMapPin } from '../world/mapPins.js';
+import { questBearing } from '../world/questBearing.js';
 import { vehicleLights } from '../ui/worldLights.js';
 import { realtorTexture } from '../realty/art.js';
 import { isRealtor } from '../realty/realtor.js';
@@ -59,6 +63,12 @@ import {
   saveResolutionSetting,
   type ResolutionSettingId,
 } from '../config/resolutionSettings.js';
+import {
+  effectiveMasterVolume,
+  loadPlayerSettings,
+  scaledShakeIntensity,
+  shouldReduceShake,
+} from '../config/playerSettings.js';
 import { ArchipelagoClient } from '../archipelago/archipelagoClient.js';
 import { ArchipelagoCheckTracker } from '../archipelago/archipelagoCheckTracker.js';
 import {
@@ -144,6 +154,7 @@ import { QuestPopup } from '../ui/questPopup.js';
 import { ChoicePopup } from '../ui/choicePopup.js';
 import { isVillageFarmPlot } from '../world/village.js';
 import type { NormalizedChoiceOption } from '../ui/choicePopupModel.js';
+import { pageNavOptions, paginate } from '../ui/pagination.js';
 import { FarmingMenu } from '../ui/farmingMenu.js';
 import { CROPS, FARM_TOOLS } from '../farming/cropCatalog.js';
 import { FarmOverlayRenderer } from '../ui/farmOverlayRenderer.js';
@@ -182,6 +193,7 @@ import { SaveUI } from '../ui/saveUI.js';
 import { PauseUI } from '../ui/pauseUI.js';
 import { SaveLoadMenu } from '../ui/saveLoadMenu.js';
 import { saveManagerV2, type GameSaveData } from '../game/saveManagerV2.js';
+import { shouldEventAutosave } from '../game/autosavePolicy.js';
 import { PositionalAudio } from '../audio/positionalAudio.js';
 import { createPoliceSiren } from '../audio/policeSiren.js';
 import { AtmosphereAudioManager } from './atmosphereAudioManager.js';
@@ -1398,10 +1410,27 @@ export default class SnakeScene extends Phaser.Scene {
   private saveUI!: SaveUI;
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
+  private lastEventAutosaveAt: number | null = null;
+  private lastAutosaveAt: number | null = null;
+
+  getLastAutosaveAt(): number | null {
+    return this.lastAutosaveAt;
+  }
+
+  /** Latest first, for the pause menu's Info tab. */
+  getLines(): string[] {
+    return [...this.recentEventLog].reverse();
+  }
   private mobileControls: MobileControls | null = null;
   /** The Minecraft-mode state the mounted touch deck was built for; a mismatch
    *  rebuilds the deck so the action diamond tracks the current mode. */
   private mobileControlsMode: boolean | null = null;
+  private readonly actorShopSearch = new TextSearchState();
+  private actorShopSearchContext: {
+    actorId: string;
+    category: ActorShopOfferCategory;
+    guildTownId?: string;
+  } | null = null;
   private runtimeTouchUnsubscribe: (() => void) | null = null;
   private dynamicLighting = loadDynamicLighting();
   private titleTouchControlsButton: Phaser.GameObjects.Container | null = null;
@@ -1612,6 +1641,7 @@ export default class SnakeScene extends Phaser.Scene {
   private maxVisibleNotificationCount = 0;
   private currentNotificationTransactionId: string | null = null;
   private actionStepTransactionCounter = 0;
+  private readonly recentEventLog: string[] = [];
   private readonly pendingNotificationGroups = new Map<string, PendingNotificationGroup>();
   private readonly seenNotificationDedupeKeys = new Map<string, number>();
   private persistentAutosaveFailureKey: string | null = null;
@@ -1912,6 +1942,8 @@ export default class SnakeScene extends Phaser.Scene {
       new URLSearchParams(window.location.search).get('lifecycle') === '1';
     recordSnakeSceneCreate(this.game);
     this.game.events.on(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.on(Phaser.Core.Events.BLUR, this.autoHidden);
+    this.game.events.on(Phaser.Core.Events.HIDDEN, this.autoHidden);
     this.game.events.on(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.on(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.on(Phaser.Scenes.Events.RENDER, this.countRenderCall);
@@ -1936,6 +1968,7 @@ export default class SnakeScene extends Phaser.Scene {
       this,
     );
     this.juice = new JuiceManager(this);
+    this.applyPlayerSettings();
     this.skillTree = new SkillTreeManager(this, this.juice, {
       baseActionStepIntervalMs: this.baseActionStepIntervalMs,
     });
@@ -2759,19 +2792,26 @@ export default class SnakeScene extends Phaser.Scene {
           }
         }
       }
-      if (event.type === 'room.changed' && event.playerId === this.snakeGame.getLocalPlayerId())
+      if (event.type === 'room.changed' && event.playerId === this.snakeGame.getLocalPlayerId()) {
         this.presentRoomTransition(event.toRoomId, event.head);
+        this.triggerEventAutosave();
+      }
       if (event.type === 'toast') {
         this.showQuestHintPopup(event.message, '#9ad1ff');
       }
       if (event.type === 'quest.completed') {
         this.showQuestHintPopup(`Quest complete: ${event.label}`, '#fff3a8');
+        this.triggerEventAutosave();
       }
       if (event.type === 'sound.play') {
         this.playRuntimeSoundCue(event.soundId);
       }
       if (event.type === 'screen.shake') {
-        this.cameras.main.shake(event.durationMs, event.intensity);
+        const reduced = shouldReduceShake(loadPlayerSettings());
+        this.cameras.main.shake(
+          reduced ? Math.max(30, Math.floor(event.durationMs / 2)) : event.durationMs,
+          scaledShakeIntensity(event.intensity, reduced),
+        );
       }
     });
   }
@@ -2877,6 +2917,12 @@ export default class SnakeScene extends Phaser.Scene {
           event.preventDefault();
         }
         return;
+      }
+      if (this.villageShopPopup.isVisible()) {
+        if (this.handleActorKey(event)) {
+          event.preventDefault();
+          return;
+        }
       }
       if (
         this.datingScenePopup?.handleKeyboardEvent(event) ||
@@ -6183,6 +6229,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.queueGroupedNotification(notification);
       return;
     }
+    this.recentEventLog.push(normalizedMessage);
+    if (this.recentEventLog.length > 20) this.recentEventLog.shift();
     this.renderQuestHintPopup(notification);
   }
 
@@ -6823,6 +6871,15 @@ export default class SnakeScene extends Phaser.Scene {
       cutscene.phase = 'afterlife';
       this.startAfterlifeCutscene();
     } else if (encounter.stage === 'ledger') {
+      if (!cutscene.afterlifeDialogueShown) {
+        // The server already walked past the afterlife stage, but the
+        // Light/Dark ending still owes the player a showing before the
+        // ledger and any resume — present it now, then the ledger follows
+        // when the player accepts it.
+        cutscene.phase = 'afterlife';
+        this.startAfterlifeCutscene();
+        return;
+      }
       cutscene.phase = 'final';
       this.showFinalDialogue();
     }
@@ -7025,7 +7082,14 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     if (this.sceneClient && this.remoteDeath) {
-      void this.submitDeathChoice(this.remoteDeath.terminal ? 'continue' : 'return');
+      // Lock advancement while the choice is in flight: a second advance
+      // before the stage sync arrives would submit 'continue' twice and
+      // walk the server past the afterlife straight to the ledger, leaving
+      // the pending Light/Dark fade to fire after the resume choice.
+      cutscene.canAdvance = false;
+      void this.submitDeathChoice(this.remoteDeath.terminal ? 'continue' : 'return').then((ok) => {
+        if (!ok && this.deathCutscene === cutscene) cutscene.canAdvance = true;
+      });
       return;
     }
 
@@ -7043,6 +7107,13 @@ export default class SnakeScene extends Phaser.Scene {
     }
 
     if (phase === 'afterlife') {
+      if (!cutscene.afterlifeDialogueShown) {
+        // The Light/Dark ending must be presented before the ledger and
+        // before any resume/menu resolution — never skip ahead past it.
+        cutscene.canAdvance = false;
+        this.startAfterlifeCutscene();
+        return;
+      }
       cutscene.phase = 'final';
       cutscene.canAdvance = false;
       this.showFinalDialogue();
@@ -7054,6 +7125,7 @@ export default class SnakeScene extends Phaser.Scene {
         this.finalizeDeathCutscene(cutscene);
         return;
       }
+      cutscene.canAdvance = false;
       void this.showDeathContinueChoice(cutscene);
       return;
     }
@@ -7156,14 +7228,19 @@ export default class SnakeScene extends Phaser.Scene {
   private async showDeathContinueChoice(cutscene: DeathCutsceneState): Promise<void> {
     if (cutscene.continueChoiceShown || cutscene.completed) return;
     cutscene.continueChoiceShown = true;
+    // Lock advancement and dismiss the ledger up front so a second accept
+    // during the async save lookup cannot re-enter the cutscene or
+    // re-show the afterlife after the choice is already on screen.
+    cutscene.canAdvance = false;
+    this.questPopup.hide();
     const saved = await saveManagerV2.loadLatestPlayableSaveForRun(this.currentSessionId);
-    if (this.deathCutscene !== cutscene || cutscene.completed) return;
+    if (this.deathCutscene !== cutscene || cutscene.completed || cutscene.phase !== 'final') {
+      return;
+    }
     if (!saved) {
       this.finalizeDeathCutscene(cutscene);
       return;
     }
-    cutscene.canAdvance = false;
-    this.questPopup.hide();
     this.setChoicePopupVisible(true);
     this.villageShopPopup.show(
       cutscene.rescuer === 'goblin-angel' ? 'The Goblin Angel' : 'The Angel',
@@ -7196,6 +7273,12 @@ export default class SnakeScene extends Phaser.Scene {
     if (cutscene.completed) return;
     cutscene.completed = true;
     this.deathCutscene = null;
+    // Kill the cutscene's tweens before destroying it: a surviving
+    // afterlife fade tween would otherwise fire its Light/Dark dialogue
+    // over the freshly loaded save.
+    for (const child of [...cutscene.container.list]) this.tweens.killTweensOf(child);
+    this.tweens.killTweensOf(cutscene.container);
+    this.questPopup.hide();
     cutscene.container.destroy(true);
     this.questPopup.setDepth(70);
     this.juice.stopHeavenMusic();
@@ -7211,6 +7294,7 @@ export default class SnakeScene extends Phaser.Scene {
     const cutscene = this.deathCutscene;
     if (!cutscene) return;
 
+    this.questPopup.hide();
     this.questPopup.setDepth(90);
     cutscene.canAdvance = false;
     const pages = this.composeRunSummary();
@@ -7770,6 +7854,15 @@ export default class SnakeScene extends Phaser.Scene {
 
     const destination = cutscene.afterlifeDestination;
     if (!destination) return;
+    // Slot the ending between the angel and the ledger: dismiss the
+    // previous dialogue before the fade begins, so the Light/Dark never
+    // rises on top of the angel's lines.
+    this.questPopup.hide();
+    cutscene.afterlifeDialogueShown = false;
+    // The ending is on its way; nothing may advance past it until the
+    // fade completes and the Light/Dark dialogue actually is shown.
+    cutscene.canAdvance = false;
+    cutscene.phase = 'afterlife';
 
     this.juice.stopHeavenMusic();
     if (destination === 'hell') {
@@ -7780,11 +7873,12 @@ export default class SnakeScene extends Phaser.Scene {
     const width = this.grid.cols * this.grid.cell;
     const height = this.grid.rows * this.grid.cell;
 
-    (
-      container as unknown as Record<string, Phaser.GameObjects.GameObject[] | undefined>
-    ).children?.forEach((child: Phaser.GameObjects.GameObject) => {
-      child.destroy();
-    });
+    // Kill a previous fade before replacing it: a re-presented ending
+    // (for instance, the server already moved to the ledger) must not
+    // leave two fade tweens racing, one of which pops the dialogue late.
+    for (const child of [...container.list]) this.tweens.killTweensOf(child);
+    this.tweens.killTweensOf(container);
+    for (const child of [...container.list]) child.destroy();
 
     let snakeKey: string;
     let snakeTint: number;
@@ -7825,6 +7919,9 @@ export default class SnakeScene extends Phaser.Scene {
     container.add(glow);
 
     container.setAlpha(0);
+    // Restore the container itself: the children fade in on their own,
+    // but a container left at alpha 0 hides the whole Light/Dark scene.
+    this.tweens.add({ targets: container, alpha: 1, duration: 1100, ease: 'Cubic.easeIn' });
     const fadeOverlay = this.add
       .rectangle(0, 0, width, height, backgroundColor, 1)
       .setOrigin(0, 0)
@@ -7866,8 +7963,11 @@ export default class SnakeScene extends Phaser.Scene {
       ease: 'Cubic.easeInOut',
       delay: 550,
       onComplete: () => {
-        const cutscene = this.deathCutscene;
-        if (!cutscene) return;
+        // Only the cutscene that started this afterlife, still in the
+        // afterlife phase, may present the Light/Dark ending. A tween
+        // outliving its phase (or teardown) must never surface the
+        // ending after the ledger, the resume choice, or a loaded save.
+        if (this.deathCutscene !== cutscene || cutscene.phase !== 'afterlife') return;
         const dialog =
           destination === 'heaven'
             ? this.pickDialogueBranch(HEAVEN_DIALOGUE_BRANCHES)
@@ -8001,6 +8101,20 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused || this.titleVisible || this.deathCutscene) {
       return;
     }
+    this.lastAutosaveAt = Date.now();
+    this.persistSessionProgress();
+  }
+
+  /** Autosave on room changes and quest completions, throttled by autosavePolicy. */
+  private triggerEventAutosave(): void {
+    if (this.paused || this.titleVisible || this.deathCutscene) {
+      return;
+    }
+    if (!shouldEventAutosave(this.time.now, this.lastEventAutosaveAt)) {
+      return;
+    }
+    this.lastEventAutosaveAt = this.time.now;
+    this.lastAutosaveAt = Date.now();
     this.persistSessionProgress();
   }
 
@@ -8141,6 +8255,8 @@ export default class SnakeScene extends Phaser.Scene {
     this.sceneReady = false;
     this.discoveries.reset();
     this.game.events.off(Phaser.Core.Events.BLUR, this.clearManualHold);
+    this.game.events.off(Phaser.Core.Events.BLUR, this.autoHidden);
+    this.game.events.off(Phaser.Core.Events.HIDDEN, this.autoHidden);
     this.game.events.off(Phaser.Core.Events.HIDDEN, this.clearManualHold);
     this.game.events.off(Phaser.Core.Events.PRE_RENDER, this.resetRenderCount);
     this.events.off(Phaser.Scenes.Events.RENDER, this.countRenderCall);
@@ -9185,6 +9301,12 @@ export default class SnakeScene extends Phaser.Scene {
   private readonly manualHold = new ManualHold();
   // Phaser starts with hasFocus=false even when the tab already accepts keyboard input.
   private readonly clearManualHold = () => this.manualHold.release();
+  /** Pause offline when the tab loses focus. Connected runs keep their clocks. */
+  private readonly autoHidden = () => {
+    if (this.sceneClient || this.titleVisible || this.paused || this.deathCutscene) return;
+    if (this.skillTree?.isOverlayVisible()) return;
+    this.togglePauseMenu(true);
+  };
   private readonly stepBudget = new StepBudget();
   private pendingSteps = 0;
   private takeManualTurn(direction: Vector2Like): void {
@@ -12009,12 +12131,36 @@ export default class SnakeScene extends Phaser.Scene {
     return this.snakeGame.getDatingCandidateViews();
   }
 
+  /** Persistent signpost pins, migrating the old single ui.signpostPin flag once. */
+  getMapPins() {
+    const pins = normalizeMapPins(this.getFlag<unknown>('ui.mapPins'));
+    if (pins.length > 0) return pins;
+    const legacy = this.getFlag<Destination>('ui.signpostPin');
+    if (legacy) {
+      this.setFlag('ui.mapPins', [legacy]);
+      return [legacy];
+    }
+    return pins;
+  }
+
   getQuestMapMarkers() {
     const markers = this.snakeGame.getQuestMapMarkers();
-    const pin = this.getFlag<Destination>('ui.signpostPin');
-    return pin
-      ? [...markers, { ...pin, questId: 'signpost', kind: 'target' as const, color: 0xffc279 }]
-      : markers;
+    return [
+      ...markers,
+      ...this.getMapPins().map((pin) => ({
+        ...pin,
+        questId: 'signpost',
+        kind: 'target' as const,
+        color: 0xffc279,
+      })),
+    ];
+  }
+
+  /** Bearing to the tracked quest's marker, e.g. "↗ 3 rooms", or null. */
+  getTrackedQuestBearing(): string | null {
+    const marker = this.snakeGame.getQuestMapMarkers()[0];
+    if (!marker) return null;
+    return questBearing(this.snakeGame.getCurrentRoom().id, marker.roomId)?.label ?? null;
   }
 
   getQuestObjectiveSummaries(questId: string): QuestObjectiveSummary[] {
@@ -15082,6 +15228,7 @@ export default class SnakeScene extends Phaser.Scene {
             : undefined,
         thermalBody: temperature,
         lightningStrike: binocularsView ? null : this.snakeGame.getLightningStrikeView(room.id),
+        wallCollisionHold: binocularsView ? null : this.snakeGame.getWallCollisionHold(),
         renderTimeMs: this.time.now,
         renderRooms: binocularsView?.rooms,
         renderScale: binocularsView?.scale ?? 1,
@@ -15148,6 +15295,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.minimapRenderer?.render({
         localPlayerId: this.snakeGame.getLocalPlayerId(),
         claims: this.snakeGame.getRoomClaims(),
+        pins: this.getMapPins().map((pin) => pin.roomId),
         farmRoomIds: this.snakeGame.getFarmRoomIds(),
         currentRoomId: room.id,
         snakeSegments: renderedSnakeBody,
@@ -15160,7 +15308,7 @@ export default class SnakeScene extends Phaser.Scene {
       });
     }
     this.questHud.update(this.snakeGame.getActiveQuests(), this.grid.cols * this.grid.cell);
-    this.questHud.setVisible(!this.isInHouse());
+    this.questHud.setVisible(!this.isInHouse() && loadPlayerSettings().showQuestHud);
     this.saveUI.updateVisibility();
     this.pauseUI.updateVisibility();
     const health = snapshot.ui.health ?? this.snakeGame.getPlayerHealth();
@@ -16168,7 +16316,21 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   isMinimapEnabled(): boolean {
-    return this.isMinimapUnlocked() && Boolean(this.getFlag<boolean>('ui.minimap.enabled'));
+    return (
+      this.isMinimapUnlocked() &&
+      Boolean(this.getFlag<boolean>('ui.minimap.enabled')) &&
+      loadPlayerSettings().showMinimap
+    );
+  }
+
+  /** Apply persisted player preferences to live audio (and anything else
+   *  that reads them imperatively). HUD/minimap toggles are read per frame
+   *  from the cached settings, so they take effect without a restart. */
+  applyPlayerSettings(): void {
+    const settings = loadPlayerSettings();
+    this.sound.mute = settings.muted;
+    this.sound.volume = effectiveMasterVolume(settings);
+    this.mobileControls?.setDeckOpacity(settings.touchDeckOpacity);
   }
 
   purchaseOrToggleMinimap(): { ok: boolean; message: string; color: string } {
@@ -19962,11 +20124,8 @@ export default class SnakeScene extends Phaser.Scene {
     } else {
       const collection = this.getCardCollection();
       const cardOffers = this.getCurrentMarketCardOffers();
-      const pageSize = 5;
-      const pageCount = Math.max(1, Math.ceil(cardOffers.length / pageSize));
-      const safePage = Math.max(0, Math.min(page, pageCount - 1));
-      const pageOffers = cardOffers.slice(safePage * pageSize, safePage * pageSize + pageSize);
-      for (const cardId of pageOffers) {
+      const paged = paginate(cardOffers, page);
+      for (const cardId of paged.items) {
         const card = getCardDefinition(cardId);
         const owned = Number(collection[card.id] ?? 0);
         options.push({
@@ -19975,20 +20134,15 @@ export default class SnakeScene extends Phaser.Scene {
           description: `${card.suit} / ${card.chips} chips / ${card.rarity}. ${card.description}`,
         });
       }
-      if (safePage > 0) {
-        options.push({
-          id: `cards-page:${safePage - 1}`,
-          title: 'Previous Cards',
-          description: 'Browse the previous shelf.',
-        });
-      }
-      if (safePage < pageCount - 1) {
-        options.push({
-          id: `cards-page:${safePage + 1}`,
-          title: 'More Cards',
-          description: 'Browse the next shelf.',
-        });
-      }
+      options.push(
+        ...pageNavOptions({
+          prefix: 'cards-page',
+          page: paged.page,
+          pageCount: paged.pageCount,
+          previousTitle: 'Previous Cards',
+          nextTitle: 'More Cards',
+        }),
+      );
     }
     options.push({ id: 'back', title: 'Back', description: 'Return to the shop counter.' });
     this.villageShopPopup.show(shopkeeperName, options, (id) => {
@@ -20027,6 +20181,7 @@ export default class SnakeScene extends Phaser.Scene {
   }
 
   private showActorShopRoot(shop: ActorShopView, guildTownId?: string): void {
+    this.actorShopSearch.reset();
     this.paused = true;
     const options: NormalizedChoiceOption[] = shop.categories.map((category) => ({
       id: `actor-category:${category}`,
@@ -20096,30 +20251,21 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
     const offers = this.snakeGame.getMerchantSellOffers(actorId);
-    const pageSize = 5;
-    const pages = Math.max(1, Math.ceil(offers.length / pageSize));
-    const index = Math.max(0, Math.min(page, pages - 1));
-    const options: NormalizedChoiceOption[] = offers
-      .slice(index * pageSize, (index + 1) * pageSize)
-      .map((offer) => ({
-        id: `sell:${offer.itemId}`,
-        title: `${offer.label} ×${offer.count} — ${offer.price} score each`,
-        description: offer.specialty
-          ? 'Specialty merchant bonus included.'
-          : 'General resale price.',
-      }));
-    if (index > 0)
-      options.push({
-        id: `page:${index - 1}`,
-        title: 'Previous',
-        description: 'Earlier goods.',
-      });
-    if (index < pages - 1)
-      options.push({
-        id: `page:${index + 1}`,
-        title: 'More',
-        description: 'More goods.',
-      });
+    const paged = paginate(offers, page);
+    const options: NormalizedChoiceOption[] = paged.items.map((offer) => ({
+      id: `sell:${offer.itemId}`,
+      title: `${offer.label} ×${offer.count} — ${offer.price} score each`,
+      description: offer.specialty ? 'Specialty merchant bonus included.' : 'General resale price.',
+    }));
+    options.push(
+      ...pageNavOptions({
+        prefix: 'page',
+        page: paged.page,
+        pageCount: paged.pageCount,
+        previousDescription: 'Earlier goods.',
+        nextDescription: 'More goods.',
+      }),
+    );
     options.push({ id: 'back', title: 'Back', description: 'Return to merchant.' });
     this.villageShopPopup.show(`${shop.title} — Sell`, options, (id) => {
       if (id === 'back') {
@@ -20145,7 +20291,7 @@ export default class SnakeScene extends Phaser.Scene {
         ],
         (choice) => {
           if (choice === 'back') {
-            this.showActorShopSelling(actorId, index, guildTownId);
+            this.showActorShopSelling(actorId, paged.page, guildTownId);
             return;
           }
           const count = Number(choice);
@@ -20155,11 +20301,26 @@ export default class SnakeScene extends Phaser.Scene {
               result.message ?? result.reason ?? 'Sale complete.',
               result.ok ? '#5dd6a2' : '#ff6b6b',
             );
-            this.showActorShopSelling(actorId, index, guildTownId);
+            this.showActorShopSelling(actorId, paged.page, guildTownId);
           });
         },
       );
     });
+  }
+
+  private handleActorKey(event: KeyboardEvent): boolean {
+    if (!this.actorShopSearch.handleKey(event.key)) {
+      return false;
+    }
+    this.refreshActorSearch();
+    return true;
+  }
+
+  private refreshActorSearch(): void {
+    if (this.actorShopSearchContext) {
+      const ctx = this.actorShopSearchContext;
+      this.showActorShopCategory(ctx.actorId, ctx.category, 0, ctx.guildTownId);
+    }
   }
 
   private showActorShopCategory(
@@ -20168,17 +20329,19 @@ export default class SnakeScene extends Phaser.Scene {
     page = 0,
     guildTownId?: string,
   ): void {
+    this.actorShopSearchContext = { actorId, category, guildTownId };
     this.paused = true;
     const shop = this.snakeGame.getActorShopView(actorId);
     if (!shop?.open) {
       this.closeVillageShop();
       return;
     }
-    const offers = shop.offers.filter((offer) => offer.category === category);
-    const pageSize = 5;
-    const pageCount = Math.max(1, Math.ceil(offers.length / pageSize));
-    const safePage = Math.max(0, Math.min(page, pageCount - 1));
-    const pageOffers = offers.slice(safePage * pageSize, safePage * pageSize + pageSize);
+    const offers = filterShopOffers(
+      shop.offers.filter((offer) => offer.category === category),
+      this.actorShopSearch.query,
+    );
+    const paged = paginate(offers, page);
+    const pageOffers = paged.items;
     const ownedCosmetics = new Set([
       ...this.snakeCosmetics.unlockedThemes.map((id) => 'styles:' + id),
       ...this.snakeCosmetics.unlockedHats.map((id) => 'hats:' + id),
@@ -20193,22 +20356,27 @@ export default class SnakeScene extends Phaser.Scene {
       description:
         offer.quantity === undefined ? offer.note : `${offer.quantity} in stock · ${offer.note}`,
     }));
-    if (safePage > 0) {
-      options.push({
-        id: `actor-page:${safePage - 1}`,
-        title: 'Previous',
-        description: 'Browse the previous shelf.',
-      });
-    }
-    if (safePage < pageCount - 1) {
-      options.push({
-        id: `actor-page:${safePage + 1}`,
-        title: 'More',
-        description: 'Browse the next shelf.',
-      });
-    }
+    options.push(
+      ...pageNavOptions({
+        prefix: 'actor-page',
+        page: paged.page,
+        pageCount: paged.pageCount,
+      }),
+    );
     options.push({ id: 'back', title: 'Back', description: 'Return to the shop counter.' });
+    if (this.actorShopSearch.query) {
+      options.push({
+        id: 'actor-clear-search',
+        title: 'Clear search',
+        description: `Clearing search: ${this.actorShopSearch.query}`,
+      });
+    }
     this.villageShopPopup.show(shop.title, options, async (id) => {
+      if (id === 'actor-clear-search') {
+        this.actorShopSearch.reset();
+        this.showActorShopCategory(actorId, category, 0, guildTownId);
+        return;
+      }
       if (id === 'back') {
         this.showActorShopRoot(shop, guildTownId);
         return;
@@ -20243,7 +20411,7 @@ export default class SnakeScene extends Phaser.Scene {
                 ? this.toggleCowbell()
                 : this.handleEmoticonPurchase(value, catalog);
         this.showQuestHintPopup(purchase.message, purchase.color);
-        this.showActorShopCategory(actorId, category, safePage, guildTownId);
+        this.showActorShopCategory(actorId, category, paged.page, guildTownId);
         return;
       }
       if (
@@ -20251,7 +20419,7 @@ export default class SnakeScene extends Phaser.Scene {
         !guildTownId &&
         (chosenOffer.quantity ?? 1) > 1
       ) {
-        this.showActorShopSeedQuantity(actorId, category, chosenOffer, safePage, guildTownId);
+        this.showActorShopSeedQuantity(actorId, category, chosenOffer, paged.page, guildTownId);
         return;
       }
       const result = await this.gameConnection.send(
@@ -20271,7 +20439,7 @@ export default class SnakeScene extends Phaser.Scene {
         result.ok ? '#5dd6a2' : '#ff6b6b',
       );
       this.skillTree.getOverlay().refresh();
-      this.showActorShopCategory(actorId, category, safePage, guildTownId);
+      this.showActorShopCategory(actorId, category, paged.page, guildTownId);
     });
   }
 
@@ -25670,30 +25838,31 @@ export default class SnakeScene extends Phaser.Scene {
     )
       return false;
     const routes = readSign(room, (id) => this.snakeGame.peekCachedRoom(id));
-    const pin = this.getFlag<Destination>('ui.signpostPin');
+    const pins = this.getMapPins();
     const choices: NormalizedChoiceOption[] = routes.map(({ label, arrow, distance, roomId }) => ({
       id: roomId,
       title: `${arrow} ${label} · ${distance} room${distance === 1 ? '' : 's'}`,
-      description: pin?.roomId === roomId ? 'Remove map pin' : 'Mark on map',
+      description: hasMapPin(pins, roomId) ? 'Remove map pin' : 'Mark on map',
     }));
-    if (pin && !routes.some((r) => r.roomId === pin.roomId))
+    if (pins.length > 0)
       choices.push({
         id: 'clear',
-        title: 'Remove pin · ' + pin.label,
-        description: 'Clear the signpost marker.',
+        title: `Remove all pins (${pins.length})`,
+        description: 'Clear every signpost marker.',
       });
     choices.push({ id: 'leave', title: 'Leave', description: 'Keep walking.' });
     this.paused = true;
     this.setChoicePopupVisible(true);
     this.villageShopPopup.show('Signpost', choices, (id) => {
       const target = routes.find((r) => r.roomId === id);
-      if (id === 'clear' || target)
-        this.setFlag(
-          'ui.signpostPin',
-          target && target.roomId !== pin?.roomId
-            ? { roomId: target.roomId, label: target.label }
-            : undefined,
-        );
+      if (id === 'clear') {
+        this.setFlag('ui.mapPins', []);
+      } else if (target) {
+        const next = hasMapPin(pins, target.roomId)
+          ? removeMapPin(pins, target.roomId)
+          : addMapPin(pins, { roomId: target.roomId, label: target.label });
+        this.setFlag('ui.mapPins', next);
+      }
       this.paused = false;
       this.setChoicePopupVisible(false);
       this.isDirty = true;

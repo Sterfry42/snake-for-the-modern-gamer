@@ -194,6 +194,7 @@ import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
   getUnifiedInvulnerabilityTicks as getUnifiedProtectionTicks,
+  hasCheatImmortality,
   hasCollisionInvulnerability,
 } from '../systems/protection.js';
 import {
@@ -1389,6 +1390,14 @@ export interface LightningStrikeState {
   radius: number;
   ticksRemaining: number;
   phase: 'warning' | 'strike';
+}
+
+/** Presentation-only view of the wall lethal-step hold, for the head progress bar. */
+export interface WallCollisionHoldView {
+  ticksElapsed: number;
+  graceTicks: number;
+  /** 1 on the first held step, draining one segment per held step. */
+  fractionRemaining: number;
 }
 
 export interface DebugPlayerStepResult {
@@ -4962,6 +4971,23 @@ export class SnakeGame implements QuestRuntime {
       'player.revivalGhostActive',
       sources && Object.keys(sources).length > 0 ? true : undefined,
     );
+  }
+
+  /**
+   * Wall-only lethal-step hold state, or null when the snake is not currently
+   * held in front of a wall. Other lethal holds (water, self, shielded
+   * apples, enemy snakes) intentionally report null: the head bar is a
+   * wall warning, not a generic death timer.
+   */
+  getWallCollisionHold(): WallCollisionHoldView | null {
+    if (!this.lethalStepHoldKey?.startsWith('wall:')) return null;
+    const { lethalStepHoldTicks: ticksElapsed, lethalStepHoldGraceTicks: graceTicks } = this;
+    if (ticksElapsed <= 0 || graceTicks <= 0) return null;
+    return {
+      ticksElapsed,
+      graceTicks,
+      fractionRemaining: Math.min(1, Math.max(0, (graceTicks - ticksElapsed + 1) / graceTicks)),
+    };
   }
 
   private getImminentLethalStep(): { key: string; graceTicks: number } | null {
@@ -36039,7 +36065,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isImmortal(): boolean {
-    return Boolean(this.getFlag<boolean>('cheat.immortal'));
+    return hasCheatImmortality(this.snake.flags);
   }
 
   private tickFortitudeStates(): void {

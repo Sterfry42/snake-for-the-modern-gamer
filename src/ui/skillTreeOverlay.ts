@@ -99,6 +99,23 @@ import {
   type InputModeId,
 } from '../input/controlActions.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import { TextSearchState } from '../input/textSearch.js';
+import { filterActors } from '../actors/journalFilter.js';
+import {
+  filterInventoryItems,
+  nextInventorySortMode,
+  INVENTORY_SORT_LABELS,
+  type InventorySortMode,
+} from '../inventory/inventorySearch.js';
+import {
+  cycleQualityPreset,
+  loadPlayerSettings,
+  nextCycledTouchDeckOpacity,
+  nextCycledVolume,
+  resetPlayerSettings,
+  toggleDocumentFullscreen,
+  updatePlayerSettings,
+} from '../config/playerSettings.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import { TreeViewportController, type TreePoint } from './core/TreeViewportController.js';
@@ -150,6 +167,9 @@ interface OverlayHandlers {
     | Promise<{ ok: boolean; message: string; color: string }>;
   getAchievementManager?: () => AchievementManager;
   onAchievementZoomExtreme?: (extreme: AchievementZoomExtreme) => void;
+  /** Re-apply persisted player preferences after a Settings row changes them. */
+  onPlayerSettingsChanged?: () => void;
+  getRecent?: () => readonly string[];
 }
 
 interface FooterHint {
@@ -223,6 +243,7 @@ export type TabId =
   | 'graph'
   | 'achievements'
   | 'controls'
+  | 'settings'
   | 'calendar'
   | 'cheats'
   | 'spotify'
@@ -269,6 +290,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { id: 'graph', i18nKey: 'tabGraph', group: 'system' },
   { id: 'achievements', i18nKey: 'tabInfo', label: 'Progress', group: 'system' },
   { id: 'controls', i18nKey: 'tabInfo', label: 'Controls', group: 'system' },
+  { id: 'settings', i18nKey: 'tabInfo', label: 'Settings', group: 'system' },
   { id: 'calendar', i18nKey: 'tabInfo', label: 'Calendar', group: 'system' },
   {
     id: 'cheats',
@@ -314,6 +336,7 @@ const TAB_ICON_KEYS: Record<TabId, string> = {
   graph: uiTabIconKeys.graph,
   achievements: uiTabIconKeys.info,
   controls: uiTabIconKeys.info,
+  settings: uiTabIconKeys.info,
   calendar: uiTabIconKeys.info,
   cheats: uiTabIconKeys.cheats,
   spotify: uiTabIconKeys.info,
@@ -417,6 +440,9 @@ export class SkillTreeOverlay {
   private detailButtonObjects: Phaser.GameObjects.GameObject[] = [];
   private readonly inventoryItemsText: Phaser.GameObjects.Text;
   private inventoryIndex: string[] = [];
+  private readonly inventorySearch = new TextSearchState();
+  private readonly peopleSearch = new TextSearchState();
+  private inventorySort: InventorySortMode = 'name';
   private selectedInventoryItemId: string | null = null;
   private equipmentSlotFilter: EquipmentSlot | 'all' = 'all';
   private inventoryHighlight?: Phaser.GameObjects.Rectangle;
@@ -3050,6 +3076,9 @@ export class SkillTreeOverlay {
       case 'controls':
         this.buildControlsCards(renderRect);
         break;
+      case 'settings':
+        this.buildSettingsCards(renderRect);
+        break;
       case 'calendar':
         this.buildCalendarPanel(renderRect);
         break;
@@ -3077,13 +3106,20 @@ export class SkillTreeOverlay {
           .setText('Load a YouTube URL here, then resume to keep the video above the game UI.')
           .setVisible(true);
         break;
-      case 'info':
-        this.buildLineCards(renderRect, 'SYSTEM INFO', [
-          'Growth manages skills, SPECIAL, and spells.',
-          'Gear manages inventory, cosmetics, cards, and artifacts.',
-          'World manages map, relationships, quests, and factions.',
-          'System stores technical and meta tools.',
-        ]);
+      case 'info': {
+        const recent = this.handlers.getRecent?.() ?? [];
+        this.buildLineCards(
+          renderRect,
+          recent.length > 0 ? 'RECENT HAPPENINGS' : 'SYSTEM INFO',
+          recent.length > 0
+            ? recent
+            : [
+                'Growth manages skills, SPECIAL, and spells.',
+                'Gear manages inventory, cosmetics, cards, and artifacts.',
+                'World manages map, relationships, quests, and factions.',
+                'System stores technical and meta tools.',
+              ],
+        );
         this.detailTitle.setText('Info').setVisible(true);
         this.detailSubtitle.setText(i18n.getFeatureString('detailMenu')).setVisible(true);
         this.detailRankText.setText('').setVisible(false);
@@ -3091,6 +3127,7 @@ export class SkillTreeOverlay {
           .setText('The pause menu is the command center for the current run.')
           .setVisible(true);
         break;
+      }
       default:
         this.buildLineCards(
           renderRect,
@@ -3784,9 +3821,23 @@ export class SkillTreeOverlay {
       fontSize: '14px',
       fontStyle: 'bold',
     });
-    const items = this.scene.inventory
-      .getAllItems()
-      .filter(([itemId]) => (getItem(itemId) as Item | undefined)?.kind !== 'equipment');
+    const items = filterInventoryItems(
+      this.scene.inventory
+        .getAllItems()
+        .filter(([itemId]) => (getItem(itemId) as Item | undefined)?.kind !== 'equipment')
+        .map(([itemId, count]) => {
+          const item = getItem(itemId) as Item | undefined;
+          return {
+            id: itemId,
+            name: item?.name ?? itemId,
+            category: item?.category ?? item?.kind ?? 'misc',
+            count,
+          };
+        }),
+      this.inventorySearch.query,
+      this.inventorySort,
+    );
+    this.inventoryIndex = items.map((entry) => entry.id);
     addUiBadge(
       this.scene,
       this.structuredContainer,
@@ -3796,19 +3847,46 @@ export class SkillTreeOverlay {
       uiColors.accentGear,
       uiColors.accentGear,
     );
-    let y = content.y + 30 - offset;
-    let unscrolledBottom = content.y + 30;
+    const filterCard: UiRect = {
+      x: content.x,
+      y: content.y + 28,
+      width: content.width,
+      height: 26,
+    };
+    drawUiCard(this.structuredGraphics, {
+      rect: filterCard,
+      fill: uiColors.panelBgInset,
+      stroke: uiColors.panelBorderMuted,
+      alpha: 0.48,
+      strokeAlpha: 0.5,
+    });
+    addUiText(
+      this.scene,
+      this.structuredContainer,
+      filterCard.x + 10,
+      filterCard.y + 6,
+      `Sort: ${INVENTORY_SORT_LABELS[this.inventorySort]}${this.inventorySearch.query ? ` · Search: ${JSON.stringify(this.inventorySearch.query)}` : ' · type to search'}`,
+      { color: uiColors.textSecondary, fontSize: '11px', wordWrapWidth: filterCard.width - 20 },
+    );
+    this.addStructuredZone(filterCard, () => {
+      this.inventorySort = nextInventorySortMode(this.inventorySort);
+      this.refresh();
+    });
+    let y = content.y + 60 - offset;
+    let unscrolledBottom = content.y + 60;
     if (items.length === 0) {
       addUiText(
         this.scene,
         this.structuredContainer,
         content.x,
         y,
-        i18n.getFeatureString('noItemsInInventory'),
+        this.inventorySearch.query
+          ? 'No items match that search.'
+          : i18n.getFeatureString('noItemsInInventory'),
         { color: uiColors.textMuted, fontSize: '13px' },
       );
     }
-    for (const [itemId, count] of items) {
+    for (const { id: itemId, count } of items) {
       const item = getItem(itemId) as Item | undefined;
       const card: UiRect = { x: content.x, y, width: content.width, height: 48 };
       const visible = this.isStructuredRectVisible(card, rect);
@@ -4487,14 +4565,24 @@ export class SkillTreeOverlay {
   }
 
   private buildPeopleCards(rect: UiRect): void {
-    const views = this.handlers.getPeopleView?.() ?? [];
+    const views = filterActors(this.handlers.getPeopleView?.() ?? [], this.peopleSearch.query);
     const content = insetRect(rect, 14);
     addUiText(this.scene, this.structuredContainer, content.x, content.y, 'PEOPLE', {
       color: uiColors.textPrimary,
       fontSize: '14px',
       fontStyle: 'bold',
     });
-    let y = content.y + 30;
+    addUiText(
+      this.scene,
+      this.structuredContainer,
+      content.x,
+      content.y + 18,
+      this.peopleSearch.query
+        ? `Search: ${JSON.stringify(this.peopleSearch.query)}`
+        : 'Type to search people by name, faction, role, or memory.',
+      { color: uiColors.textMuted, fontSize: '11px' },
+    );
+    let y = content.y + 44;
     if (views.length === 0) {
       addUiText(this.scene, this.structuredContainer, content.x, y, 'No people known yet.', {
         color: uiColors.textMuted,
@@ -5176,6 +5264,79 @@ export class SkillTreeOverlay {
           'Controller: A selects, B backs out, LB/RB move primary tabs, LT/RT move subtabs, Start opens menu.',
           'Inspect is intentionally contextual through hover, focus, or touch-hold.',
         ].join('\n\n'),
+      )
+      .setVisible(true);
+  }
+
+  private buildSettingsCards(rect: UiRect): void {
+    const content = insetRect(rect, 14);
+    const settings = loadPlayerSettings();
+    addUiText(this.scene, this.structuredContainer, content.x, content.y, 'SETTINGS', {
+      color: uiColors.textPrimary,
+      fontSize: '14px',
+      fontStyle: 'bold',
+    });
+    const apply = (patch: Parameters<typeof updatePlayerSettings>[0]) => {
+      updatePlayerSettings(patch);
+      this.handlers.onPlayerSettingsChanged?.();
+      this.refresh();
+    };
+    let y = content.y + 30 - this.getStructuredScrollOffset();
+    const row = (label: string, action: () => void) => {
+      const card: UiRect = { x: content.x, y, width: content.width, height: 40 };
+      drawUiCard(this.structuredGraphics, {
+        rect: card,
+        fill: uiColors.panelBgInset,
+        stroke: TAB_ACCENTS[this.activePrimaryTab],
+        alpha: 0.56,
+        strokeAlpha: 0.5,
+      });
+      addUiText(this.scene, this.structuredContainer, card.x + 10, card.y + 12, label, {
+        color: uiColors.textPrimary,
+        fontSize: '12px',
+        wordWrapWidth: card.width - 20,
+      });
+      this.addStructuredZone(card, action);
+      y += 46;
+    };
+    row(
+      `Volume: ${Math.round(settings.masterVolume * 100)}%${settings.muted ? ' (muted)' : ''}  →  next`,
+      () => apply({ masterVolume: nextCycledVolume(settings.masterVolume) }),
+    );
+    row(`Muted: ${settings.muted ? 'Yes' : 'No'}`, () => apply({ muted: !settings.muted }));
+    row('Fullscreen: toggle', () => {
+      if (typeof document !== 'undefined') void toggleDocumentFullscreen(document);
+    });
+    row(`Reduced motion (shake): ${settings.reducedMotion ? 'On' : 'Off'}`, () =>
+      apply({ reducedMotion: !settings.reducedMotion }),
+    );
+    row(`Reduce screen flashes: ${settings.reduceFlash ? 'On' : 'Off'}`, () =>
+      apply({ reduceFlash: !settings.reduceFlash }),
+    );
+    row(`Quest HUD: ${settings.showQuestHud ? 'On' : 'Off'}`, () =>
+      apply({ showQuestHud: !settings.showQuestHud }),
+    );
+    row(`Minimap: ${settings.showMinimap ? 'On' : 'Off'} (needs unlock)`, () =>
+      apply({ showMinimap: !settings.showMinimap }),
+    );
+    row(`Effects quality: ${settings.qualityPreset}  →  next`, () =>
+      apply({ qualityPreset: cycleQualityPreset(settings.qualityPreset) }),
+    );
+    row(`Touch deck opacity: ${Math.round(settings.touchDeckOpacity * 100)}%  →  next`, () =>
+      apply({ touchDeckOpacity: nextCycledTouchDeckOpacity(settings.touchDeckOpacity) }),
+    );
+    row('Reset all settings', () => {
+      resetPlayerSettings();
+      this.handlers.onPlayerSettingsChanged?.();
+      this.refresh();
+    });
+    this.setStructuredContentHeight(content, y + this.getStructuredScrollOffset());
+    this.detailTitle.setText('Settings').setVisible(true);
+    this.detailSubtitle.setText('Saved across runs').setVisible(true);
+    this.detailRankText.setText('').setVisible(false);
+    this.detailBody
+      .setText(
+        'Preferences are stored locally, not in the save file. Volume and the HUD toggles apply immediately; reduced motion and effects quality apply on the next shake, flash, or burst.',
       )
       .setVisible(true);
   }
@@ -6111,6 +6272,18 @@ export class SkillTreeOverlay {
   handleCheatKeyDown(event: KeyboardEvent): boolean {
     if (this.visible && this.activeTab === 'controls') {
       return this.handleControlRebindKeyDown(event);
+    }
+    if (this.visible && this.activeTab === 'items') {
+      if (this.inventorySearch.handleKey(event.key)) {
+        this.refresh();
+        return true;
+      }
+    }
+    if (this.visible && this.activeTab === 'people') {
+      if (this.peopleSearch.handleKey(event.key)) {
+        this.refresh();
+        return true;
+      }
     }
 
     if (!this.visible || this.activeTab !== 'cheats') {

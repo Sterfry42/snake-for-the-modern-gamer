@@ -14,6 +14,8 @@ export const RESOLUTION_SETTINGS: readonly ResolutionSetting[] = [
   { id: 'quarter', label: '192 x 144', width: 192, height: 144, zoom: 0.25 },
 ] as const;
 
+import { readLocalStorageValue, writeLocalStorageValue } from '../storage/localStorage.js';
+
 const RESOLUTION_STORAGE_KEY = 'snake.resolution';
 
 export function getResolutionSetting(id: string | null | undefined): ResolutionSetting {
@@ -21,15 +23,9 @@ export function getResolutionSetting(id: string | null | undefined): ResolutionS
 }
 
 export function loadResolutionSetting(): ResolutionSetting {
-  if (typeof window === 'undefined') {
-    return RESOLUTION_SETTINGS[0]!;
-  }
-  return getResolutionSetting(window.localStorage.getItem(RESOLUTION_STORAGE_KEY));
+  return getResolutionSetting(readLocalStorageValue(RESOLUTION_STORAGE_KEY));
 }
 
 export function saveResolutionSetting(id: ResolutionSettingId): void {
-  if (typeof window === 'undefined') {
-    return;
-  }
-  window.localStorage.setItem(RESOLUTION_STORAGE_KEY, id);
+  writeLocalStorageValue(RESOLUTION_STORAGE_KEY, id);
 }

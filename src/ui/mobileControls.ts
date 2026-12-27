@@ -1,7 +1,9 @@
 import type { Vector2Like } from '../core/math.js';
+import { loadPlayerSettings } from '../config/playerSettings.js';
 import type { ControlActionId } from '../input/controlActions.js';
 
 export interface MobileControls {
+  setDeckOpacity(opacity: number): void;
   setAccessory(action: import('../inventory/item.js').EquipmentModifiers['accessoryAction']): void;
   destroy(): void;
 }
@@ -262,10 +264,14 @@ export function createMobileControls(
   shell.appendChild(dpadPanel);
   shell.appendChild(centerPanel);
   shell.appendChild(actionPanel);
+  container.style.opacity = String(loadPlayerSettings().touchDeckOpacity);
   container.appendChild(shell);
   document.body.appendChild(container);
 
   return {
+    setDeckOpacity: (opacity: number) => {
+      container.style.opacity = String(opacity);
+    },
     setAccessory: (action) => {
       const hidden = !action || minecraftMode;
       if (accessoryButton.hidden !== hidden) accessoryButton.hidden = hidden;

@@ -9,6 +9,7 @@ import {
 } from '../game/saveManagerV2.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import { keyboardEventToNavCommand } from '../input/navigationCommands.js';
+import { serializeSaveExport, type SaveExportFile } from '../game/saveExportImport.js';
 
 type SaveMetadata = Pick<GameSaveData, 'score'>;
 type SaveEntry<Data extends SaveMetadata> = { timestamp: number; kind?: SaveKind; data: Data };
@@ -21,6 +22,8 @@ export type SaveLoadBackend<Data extends SaveMetadata> = Pick<
   renameSession?(sessionId: string, name: string): Promise<void>;
   setSessionStarred?(sessionId: string, starred: boolean): Promise<void>;
   loadLatestSave?(sessionId: string): Promise<Data | null>;
+  exportLatestSave?(sessionId: string): Promise<SaveExportFile | null>;
+  importSave?(text: string): Promise<{ sessionId: string; data: Data }>;
   getStorageSizeBytes?(): number | undefined;
 };
 
@@ -1071,6 +1074,14 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
         });
       if (this.backend.renameSession)
         actions.push({ label: 'Rename', color: '#9ad1ff', click: () => this.renameRun(run) });
+      if (this.backend.exportLatestSave)
+        actions.push({
+          label: 'Export latest',
+          color: '#9ad1ff',
+          click: () => void this.exportRun(run),
+        });
+      if (this.backend.importSave)
+        actions.push({ label: 'Import…', color: '#9ad1ff', click: () => this.importFromFile() });
       actions.push({
         label: 'Delete run',
         color: '#ff9d9d',
@@ -1104,6 +1115,51 @@ export class SaveLoadMenu<Data extends SaveMetadata = GameSaveData> {
       );
     }
     this.statusText?.setPosition(0, this.headerHeight - 9);
+  }
+
+  private async exportRun(run: SessionInfo): Promise<void> {
+    if (!this.backend.exportLatestSave) return;
+    try {
+      const file = await this.backend.exportLatestSave(run.sessionId);
+      if (!file) {
+        this.statusText?.setText('No save to export for this run.');
+        return;
+      }
+      if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+      const url = URL.createObjectURL(
+        new Blob([serializeSaveExport(file)], { type: 'application/json' }),
+      );
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `snake-save-${run.sessionId}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      this.statusText?.setText('Exported latest save.');
+    } catch {
+      this.statusText?.setText('Export failed. Try again.');
+    }
+  }
+
+  private importFromFile(): void {
+    if (!this.backend.importSave || typeof document === 'undefined') return;
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'application/json,.json';
+    input.onchange = () => {
+      const file = input.files?.[0];
+      if (!file) return;
+      void file.text().then(async (text) => {
+        try {
+          await this.backend.importSave!(text);
+          this.statusText?.setText('Imported as a new run.');
+          const onLoad = this.currentOnLoad;
+          if (onLoad) await this.show(onLoad, this.onBack);
+        } catch (error) {
+          this.statusText?.setText(error instanceof Error ? error.message : 'Import failed.');
+        }
+      });
+    };
+    input.click();
   }
 
   private handleWheel(

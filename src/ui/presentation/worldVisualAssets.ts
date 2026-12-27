@@ -11,7 +11,11 @@ import type { BulletInstance } from '../../systems/enemies.js';
 import type { VegetationInstance } from '../../world/types.js';
 import { RuntimeSpriteFactory } from '../runtimeSpriteFactory.js';
 import { appleSpriteRecipe, type AppleSpriteVariant } from '../spriteRecipes/appleRecipe.js';
-import { animalSpriteRecipe, type AnimalSpriteVariant } from '../spriteRecipes/animalRecipe.js';
+import {
+  ANIMAL_PALETTES,
+  animalSpriteRecipe,
+  animalSpriteVariantFor,
+} from '../spriteRecipes/animalRecipe.js';
 import { enemySpriteRecipe, type EnemySpriteVariant } from '../spriteRecipes/enemyRecipe.js';
 import {
   furnitureSpriteRecipe,
@@ -161,15 +165,10 @@ export class WorldVisualAssets implements WorldVisualAssetResolver {
 
   getAnimalTexture(animal: AnimalInstance): RenderSpriteVisual {
     const keys = this.spriteFactory.ensureRecipe(animalSpriteRecipe, 64, {
-      bodyColor: '#d7b98c',
-      accentColor: '#f2d2a2',
-      outlineColor: '#4a3422',
-      eyeColor: '#101820',
-      flashColor: '#ffffff',
+      ...ANIMAL_PALETTES[animal.type],
       threatColor: animalThreatColor(animal),
     });
-    const variant = `${animal.type}-down` as AnimalSpriteVariant;
-    const key = keys[variant] ?? keys['rabbit-down'];
+    const key = keys[animalSpriteVariantFor(animal)];
     return { defaultTextureKey: key, firstPersonTextureKey: key };
   }
 

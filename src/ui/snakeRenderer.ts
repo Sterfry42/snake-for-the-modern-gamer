@@ -67,7 +67,9 @@ import {
   type FurnitureSpriteVariant,
 } from './spriteRecipes/furnitureRecipe.js';
 import {
+  ANIMAL_PALETTES,
   animalSpriteRecipe,
+  animalSpriteVariantFor,
   type AnimalSpritePalette,
   type AnimalSpriteVariant,
 } from './spriteRecipes/animalRecipe.js';
@@ -259,6 +261,8 @@ interface SnakeRenderOptions {
     ticksRemaining: number;
     phase: 'warning' | 'strike';
   } | null;
+  /** Wall lethal-step hold (SnakeGame.getWallCollisionHold); null hides the bar. */
+  wallCollisionHold?: { fractionRemaining: number } | null;
   renderTimeMs?: number;
   arcaneAction?: {
     sequence: number;
@@ -863,6 +867,13 @@ export class SnakeRenderer {
       opts.activeEmoticon ?? null,
       opts.direction ?? { x: 1, y: 0 },
       opts.ghostly ?? false,
+      room,
+      currentRoomId,
+      roomPlacements,
+    );
+    this.drawWallCollisionHoldBar(
+      snakeBody,
+      opts.wallCollisionHold ?? null,
       room,
       currentRoomId,
       roomPlacements,
@@ -4733,13 +4744,7 @@ export class SnakeRenderer {
   }
 
   private buildAnimalPalette(): AnimalSpritePalette {
-    return {
-      bodyColor: '#808080',
-      accentColor: '#a0a0a0',
-      outlineColor: '#404040',
-      eyeColor: '#101010',
-      flashColor: '#ffffff',
-    };
+    return ANIMAL_PALETTES.rabbit;
   }
 
   private toCssColor(hex: number): string {
@@ -5422,152 +5427,11 @@ export class SnakeRenderer {
   }
 
   private resolveAnimalVariant(animal: AnimalInstance): AnimalSpriteVariant {
-    const direction = animal.direction;
-    const suffix =
-      direction.x > 0 ? 'right' : direction.x < 0 ? 'left' : direction.y < 0 ? 'up' : 'down';
-    const flashSuffix = animal.flashTicks > 0 ? 'flash-' : '';
-    return `${animal.type}-${flashSuffix}${suffix}` as AnimalSpriteVariant;
+    return animalSpriteVariantFor(animal);
   }
 
   private paletteForAnimal(animal: AnimalInstance): AnimalSpritePalette {
-    switch (animal.type) {
-      case 'rabbit':
-        return {
-          bodyColor: '#f0d0a0',
-          accentColor: '#c08060',
-          outlineColor: '#5a3a20',
-          eyeColor: '#202020',
-          flashColor: '#ffffff',
-        };
-      case 'deer':
-        return {
-          bodyColor: '#b07040',
-          accentColor: '#d0a070',
-          outlineColor: '#3a2010',
-          eyeColor: '#202020',
-          flashColor: '#ffffff',
-        };
-      case 'fox':
-        return {
-          bodyColor: '#e08030',
-          accentColor: '#f0c080',
-          outlineColor: '#4a2010',
-          eyeColor: '#202020',
-          flashColor: '#ffffff',
-        };
-      case 'wolf':
-        return {
-          bodyColor: '#a0a0a0',
-          accentColor: '#d0d0d0',
-          outlineColor: '#202020',
-          eyeColor: '#ff4040',
-          flashColor: '#ffffff',
-        };
-      case 'bear':
-        return {
-          bodyColor: '#604020',
-          accentColor: '#806040',
-          outlineColor: '#201008',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      case 'fish':
-        return {
-          bodyColor: '#60b0e0',
-          accentColor: '#a0d8f0',
-          outlineColor: '#204060',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      case 'bird':
-        return {
-          bodyColor: '#4080c0',
-          accentColor: '#60a0e0',
-          outlineColor: '#102040',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      case 'snake':
-        return {
-          bodyColor: '#60a040',
-          accentColor: '#80c060',
-          outlineColor: '#203010',
-          eyeColor: '#ffff00',
-          flashColor: '#ffffff',
-        };
-      case 'eagle':
-        return {
-          bodyColor: '#5a3b22',
-          accentColor: '#f2f0df',
-          outlineColor: '#20140c',
-          eyeColor: '#ffe88a',
-          flashColor: '#ffd166',
-        };
-      case 'jackalope':
-        return {
-          bodyColor: '#c49a6c',
-          accentColor: '#e8d7b8',
-          outlineColor: '#4b2d17',
-          eyeColor: '#201008',
-          flashColor: '#ffffff',
-        };
-      case 'raccoon':
-        return {
-          bodyColor: '#747474',
-          accentColor: '#c7c7c7',
-          outlineColor: '#252525',
-          eyeColor: '#fff0c8',
-          flashColor: '#ffffff',
-        };
-      case 'coyote':
-        return {
-          bodyColor: '#b9864c',
-          accentColor: '#efd0a2',
-          outlineColor: '#3c2414',
-          eyeColor: '#ffe08a',
-          flashColor: '#ffffff',
-        };
-      case 'bison':
-        return {
-          bodyColor: '#5a351f',
-          accentColor: '#d0c2a0',
-          outlineColor: '#1f1008',
-          eyeColor: '#fff0c8',
-          flashColor: '#ffffff',
-        };
-      case 'bass':
-        return {
-          bodyColor: '#5f8f67',
-          accentColor: '#c8e6a0',
-          outlineColor: '#1f3f2a',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      case 'possum':
-        return {
-          bodyColor: '#b9b5ad',
-          accentColor: '#f1c9d0',
-          outlineColor: '#4d4a46',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      case 'armadillo':
-        return {
-          bodyColor: '#9a816d',
-          accentColor: '#d2bea6',
-          outlineColor: '#3d3028',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-      default:
-        return {
-          bodyColor: '#808080',
-          accentColor: '#a0a0a0',
-          outlineColor: '#404040',
-          eyeColor: '#101010',
-          flashColor: '#ffffff',
-        };
-    }
+    return ANIMAL_PALETTES[animal.type];
   }
 
   private resolveEnemyVariant(enemy: EnemyInstance): EnemySpriteVariant {
@@ -5907,6 +5771,42 @@ export class SnakeRenderer {
 
   consumeExpiredMasonryBlocks(now: number): MasonryBlock[] {
     return this.masonryExpiry.consumeExpired(now);
+  }
+
+  /**
+   * Small countdown bar above the head while a wall lethal-step hold is active.
+   * The fill drains (amber to red) as the hold spends its grace ticks; it is
+   * cleared with the rest of the overlay whenever the hold ends.
+   */
+  private drawWallCollisionHoldBar(
+    snakeBody: readonly Vector2Like[],
+    hold: SnakeRenderOptions['wallCollisionHold'],
+    room: RoomSnapshot,
+    currentRoomId: string,
+    roomPlacements?: ReadonlyMap<string, RoomPlacement>,
+  ): void {
+    if (!hold || snakeBody.length === 0) return;
+    const head = snakeBody[0];
+    const renderHead = this.getRenderTilePosition(head, currentRoomId, room, roomPlacements);
+    if (!renderHead) return;
+    const cell = this.grid.cell;
+    const fraction = Phaser.Math.Clamp(hold.fractionRemaining, 0, 1);
+    const width = Math.max(8, Math.round(cell * 0.84));
+    const height = Math.max(3, Math.round(cell * 0.16));
+    const x = renderHead.x * cell + (cell - width) / 2;
+    // Keep the bar on screen when the head is in the top row.
+    const y = Math.max(1, renderHead.y * cell - cell * 0.55 - height);
+    const g = this.overlayGraphics;
+    g.fillStyle(0x10131c, 0.85).fillRect(x, y, width, height);
+    if (fraction > 0) {
+      g.fillStyle(this.lerpHexColor(0xff4444, 0xffd166, fraction), 1).fillRect(
+        x,
+        y,
+        Math.max(1, Math.round(width * fraction)),
+        height,
+      );
+    }
+    g.lineStyle(1, 0xffffff, 0.85).strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
   }
 
   /**
