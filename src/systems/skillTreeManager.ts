@@ -84,6 +84,7 @@ export class SkillTreeManager implements SkillTreeRuntime {
       onEquipManeuver: (id) => this.scene.equipManeuver(id),
       getAchievementManager: () => this.scene.getAchievementManager(),
       onAchievementZoomExtreme: (extreme) => this.handleAchievementZoomExtreme(extreme),
+      onPlayerSettingsChanged: () => this.scene.applyPlayerSettings(),
     });
     this.overlay.hide();
   }

@@ -99,6 +99,14 @@ import {
   type InputModeId,
 } from '../input/controlActions.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
+import {
+  cycleQualityPreset,
+  loadPlayerSettings,
+  nextCycledVolume,
+  resetPlayerSettings,
+  toggleDocumentFullscreen,
+  updatePlayerSettings,
+} from '../config/playerSettings.js';
 import type { ResolvedAtmosphereView } from '../world/atmosphereTypes.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import { TreeViewportController, type TreePoint } from './core/TreeViewportController.js';
@@ -150,6 +158,8 @@ interface OverlayHandlers {
     | Promise<{ ok: boolean; message: string; color: string }>;
   getAchievementManager?: () => AchievementManager;
   onAchievementZoomExtreme?: (extreme: AchievementZoomExtreme) => void;
+  /** Re-apply persisted player preferences after a Settings row changes them. */
+  onPlayerSettingsChanged?: () => void;
 }
 
 interface FooterHint {
@@ -223,6 +233,7 @@ export type TabId =
   | 'graph'
   | 'achievements'
   | 'controls'
+  | 'settings'
   | 'calendar'
   | 'cheats'
   | 'spotify'
@@ -269,6 +280,7 @@ const TAB_DEFINITIONS: readonly TabDefinition[] = [
   { id: 'graph', i18nKey: 'tabGraph', group: 'system' },
   { id: 'achievements', i18nKey: 'tabInfo', label: 'Progress', group: 'system' },
   { id: 'controls', i18nKey: 'tabInfo', label: 'Controls', group: 'system' },
+  { id: 'settings', i18nKey: 'tabInfo', label: 'Settings', group: 'system' },
   { id: 'calendar', i18nKey: 'tabInfo', label: 'Calendar', group: 'system' },
   {
     id: 'cheats',
@@ -314,6 +326,7 @@ const TAB_ICON_KEYS: Record<TabId, string> = {
   graph: uiTabIconKeys.graph,
   achievements: uiTabIconKeys.info,
   controls: uiTabIconKeys.info,
+  settings: uiTabIconKeys.info,
   calendar: uiTabIconKeys.info,
   cheats: uiTabIconKeys.cheats,
   spotify: uiTabIconKeys.info,
@@ -3050,6 +3063,9 @@ export class SkillTreeOverlay {
       case 'controls':
         this.buildControlsCards(renderRect);
         break;
+      case 'settings':
+        this.buildSettingsCards(renderRect);
+        break;
       case 'calendar':
         this.buildCalendarPanel(renderRect);
         break;
@@ -5176,6 +5192,76 @@ export class SkillTreeOverlay {
           'Controller: A selects, B backs out, LB/RB move primary tabs, LT/RT move subtabs, Start opens menu.',
           'Inspect is intentionally contextual through hover, focus, or touch-hold.',
         ].join('\n\n'),
+      )
+      .setVisible(true);
+  }
+
+  private buildSettingsCards(rect: UiRect): void {
+    const content = insetRect(rect, 14);
+    const settings = loadPlayerSettings();
+    addUiText(this.scene, this.structuredContainer, content.x, content.y, 'SETTINGS', {
+      color: uiColors.textPrimary,
+      fontSize: '14px',
+      fontStyle: 'bold',
+    });
+    const apply = (patch: Parameters<typeof updatePlayerSettings>[0]) => {
+      updatePlayerSettings(patch);
+      this.handlers.onPlayerSettingsChanged?.();
+      this.refresh();
+    };
+    let y = content.y + 30 - this.getStructuredScrollOffset();
+    const row = (label: string, action: () => void) => {
+      const card: UiRect = { x: content.x, y, width: content.width, height: 40 };
+      drawUiCard(this.structuredGraphics, {
+        rect: card,
+        fill: uiColors.panelBgInset,
+        stroke: TAB_ACCENTS[this.activePrimaryTab],
+        alpha: 0.56,
+        strokeAlpha: 0.5,
+      });
+      addUiText(this.scene, this.structuredContainer, card.x + 10, card.y + 12, label, {
+        color: uiColors.textPrimary,
+        fontSize: '12px',
+        wordWrapWidth: card.width - 20,
+      });
+      this.addStructuredZone(card, action);
+      y += 46;
+    };
+    row(
+      `Volume: ${Math.round(settings.masterVolume * 100)}%${settings.muted ? ' (muted)' : ''}  →  next`,
+      () => apply({ masterVolume: nextCycledVolume(settings.masterVolume) }),
+    );
+    row(`Muted: ${settings.muted ? 'Yes' : 'No'}`, () => apply({ muted: !settings.muted }));
+    row('Fullscreen: toggle', () => {
+      if (typeof document !== 'undefined') void toggleDocumentFullscreen(document);
+    });
+    row(`Reduced motion (shake): ${settings.reducedMotion ? 'On' : 'Off'}`, () =>
+      apply({ reducedMotion: !settings.reducedMotion }),
+    );
+    row(`Reduce screen flashes: ${settings.reduceFlash ? 'On' : 'Off'}`, () =>
+      apply({ reduceFlash: !settings.reduceFlash }),
+    );
+    row(`Quest HUD: ${settings.showQuestHud ? 'On' : 'Off'}`, () =>
+      apply({ showQuestHud: !settings.showQuestHud }),
+    );
+    row(`Minimap: ${settings.showMinimap ? 'On' : 'Off'} (needs unlock)`, () =>
+      apply({ showMinimap: !settings.showMinimap }),
+    );
+    row(`Effects quality: ${settings.qualityPreset}  →  next`, () =>
+      apply({ qualityPreset: cycleQualityPreset(settings.qualityPreset) }),
+    );
+    row('Reset all settings', () => {
+      resetPlayerSettings();
+      this.handlers.onPlayerSettingsChanged?.();
+      this.refresh();
+    });
+    this.setStructuredContentHeight(content, y + this.getStructuredScrollOffset());
+    this.detailTitle.setText('Settings').setVisible(true);
+    this.detailSubtitle.setText('Saved across runs').setVisible(true);
+    this.detailRankText.setText('').setVisible(false);
+    this.detailBody
+      .setText(
+        'Preferences are stored locally, not in the save file. Volume and the HUD toggles apply immediately; reduced motion and effects quality apply on the next shake, flash, or burst.',
       )
       .setVisible(true);
   }
