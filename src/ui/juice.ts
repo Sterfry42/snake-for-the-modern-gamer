@@ -6,6 +6,7 @@ import { batchParticleValue, type BatchParticleSpec } from './juice/batchParticl
 import {
   loadPlayerSettings,
   qualityParticleScale,
+  resolveCameraFlash,
   scaledShakeIntensity,
   shouldReduceShake,
 } from '../config/playerSettings.js';
@@ -3937,13 +3938,14 @@ export class JuiceManager {
     blue: number,
     force: boolean,
   ): void {
-    const settings = loadPlayerSettings();
-    if (settings.reduceFlash || settings.reducedMotion) {
-      // A brief, dim flash instead of none: feedback stays, strobing goes.
-      this.flashCamera(Math.max(30, Math.floor(duration / 3)), red, green, blue, false);
-      return;
-    }
-    this.flashCamera(duration, red, green, blue, force);
+    const params = resolveCameraFlash(loadPlayerSettings(), duration, red, green, blue, force);
+    this.scene.cameras.main.flash(
+      params.duration,
+      params.red,
+      params.green,
+      params.blue,
+      params.force,
+    );
   }
 
   // Quick temporary zoom that eases back to 1

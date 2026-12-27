@@ -10,6 +10,7 @@ import {
   nextCycledVolume,
   normalizePlayerSettings,
   qualityParticleScale,
+  resolveCameraFlash,
   resetPlayerSettings,
   scaledShakeIntensity,
   savePlayerSettings,
@@ -84,6 +85,39 @@ describe('playerSettings', () => {
     expect(scaledShakeIntensity(0.04, false)).toBe(0.04);
     expect(shouldReduceFlash({ ...DEFAULT_PLAYER_SETTINGS, reducedMotion: true })).toBe(true);
     expect(shouldReduceFlash(DEFAULT_PLAYER_SETTINGS)).toBe(false);
+  });
+
+  it('resolves camera flashes untouched when reduction is off', () => {
+    expect(resolveCameraFlash(DEFAULT_PLAYER_SETTINGS, 100, 255, 140, 140, true)).toEqual({
+      duration: 100,
+      red: 255,
+      green: 140,
+      blue: 140,
+      force: true,
+    });
+  });
+
+  it('dims and shortens camera flashes when reduction is on', () => {
+    expect(
+      resolveCameraFlash(
+        { ...DEFAULT_PLAYER_SETTINGS, reduceFlash: true },
+        90,
+        255,
+        255,
+        253,
+        true,
+      ),
+    ).toEqual({ duration: 30, red: 127, green: 127, blue: 126, force: false });
+    expect(
+      resolveCameraFlash(
+        { ...DEFAULT_PLAYER_SETTINGS, reducedMotion: true },
+        200,
+        10,
+        20,
+        30,
+        false,
+      ),
+    ).toEqual({ duration: 66, red: 5, green: 10, blue: 15, force: false });
   });
 
   it('scales particles and cycles quality and volume', () => {
