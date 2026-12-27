@@ -121,10 +121,12 @@ export class QuestHud {
       return objective ? `${prefix} ${name}: ${objective.slice(3).trim()}` : `${prefix} ${name}`;
     });
     const remaining = quests.length - visibleQuests.length;
+    const bearing = tracked ? this.scene.getTrackedQuestBearing() : null;
     const content = [
       i18n.getFeatureString('questsHeader'),
       ...lines,
       ...(remaining > 0 ? [`+${remaining} more`] : []),
+      ...(bearing ? [`${bearing} to tracked quest`] : []),
     ].join('\n');
 
     this.text.setWordWrapWidth(Math.max(100, Math.floor(gridWidth * 0.65)));

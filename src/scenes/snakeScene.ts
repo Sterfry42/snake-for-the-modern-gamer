@@ -6,6 +6,8 @@ import { activeConditions, sip, words } from '../status/statusView.js';
 import { hydration, tier, cooldown } from '../status/conditions.js';
 import { drawStatus } from '../status/statusArt.js';
 import { readSign, type Destination } from '../world/wayfinding.js';
+import { addMapPin, hasMapPin, normalizeMapPins, removeMapPin } from '../world/mapPins.js';
+import { questBearing } from '../world/questBearing.js';
 import { vehicleLights } from '../ui/worldLights.js';
 import { realtorTexture } from '../realty/art.js';
 import { isRealtor } from '../realty/realtor.js';
@@ -12092,12 +12094,36 @@ export default class SnakeScene extends Phaser.Scene {
     return this.snakeGame.getDatingCandidateViews();
   }
 
+  /** Persistent signpost pins, migrating the old single ui.signpostPin flag once. */
+  getMapPins() {
+    const pins = normalizeMapPins(this.getFlag<unknown>('ui.mapPins'));
+    if (pins.length > 0) return pins;
+    const legacy = this.getFlag<Destination>('ui.signpostPin');
+    if (legacy) {
+      this.setFlag('ui.mapPins', [legacy]);
+      return [legacy];
+    }
+    return pins;
+  }
+
   getQuestMapMarkers() {
     const markers = this.snakeGame.getQuestMapMarkers();
-    const pin = this.getFlag<Destination>('ui.signpostPin');
-    return pin
-      ? [...markers, { ...pin, questId: 'signpost', kind: 'target' as const, color: 0xffc279 }]
-      : markers;
+    return [
+      ...markers,
+      ...this.getMapPins().map((pin) => ({
+        ...pin,
+        questId: 'signpost',
+        kind: 'target' as const,
+        color: 0xffc279,
+      })),
+    ];
+  }
+
+  /** Bearing to the tracked quest's marker, e.g. "↗ 3 rooms", or null. */
+  getTrackedQuestBearing(): string | null {
+    const marker = this.snakeGame.getQuestMapMarkers()[0];
+    if (!marker) return null;
+    return questBearing(this.snakeGame.getCurrentRoom().id, marker.roomId)?.label ?? null;
   }
 
   getQuestObjectiveSummaries(questId: string): QuestObjectiveSummary[] {
@@ -15218,6 +15244,7 @@ export default class SnakeScene extends Phaser.Scene {
       this.minimapRenderer?.render({
         localPlayerId: this.snakeGame.getLocalPlayerId(),
         claims: this.snakeGame.getRoomClaims(),
+        pins: this.getMapPins().map((pin) => pin.roomId),
         farmRoomIds: this.snakeGame.getFarmRoomIds(),
         currentRoomId: room.id,
         snakeSegments: renderedSnakeBody,
@@ -25753,30 +25780,31 @@ export default class SnakeScene extends Phaser.Scene {
     )
       return false;
     const routes = readSign(room, (id) => this.snakeGame.peekCachedRoom(id));
-    const pin = this.getFlag<Destination>('ui.signpostPin');
+    const pins = this.getMapPins();
     const choices: NormalizedChoiceOption[] = routes.map(({ label, arrow, distance, roomId }) => ({
       id: roomId,
       title: `${arrow} ${label} · ${distance} room${distance === 1 ? '' : 's'}`,
-      description: pin?.roomId === roomId ? 'Remove map pin' : 'Mark on map',
+      description: hasMapPin(pins, roomId) ? 'Remove map pin' : 'Mark on map',
     }));
-    if (pin && !routes.some((r) => r.roomId === pin.roomId))
+    if (pins.length > 0)
       choices.push({
         id: 'clear',
-        title: 'Remove pin · ' + pin.label,
-        description: 'Clear the signpost marker.',
+        title: `Remove all pins (${pins.length})`,
+        description: 'Clear every signpost marker.',
       });
     choices.push({ id: 'leave', title: 'Leave', description: 'Keep walking.' });
     this.paused = true;
     this.setChoicePopupVisible(true);
     this.villageShopPopup.show('Signpost', choices, (id) => {
       const target = routes.find((r) => r.roomId === id);
-      if (id === 'clear' || target)
-        this.setFlag(
-          'ui.signpostPin',
-          target && target.roomId !== pin?.roomId
-            ? { roomId: target.roomId, label: target.label }
-            : undefined,
-        );
+      if (id === 'clear') {
+        this.setFlag('ui.mapPins', []);
+      } else if (target) {
+        const next = hasMapPin(pins, target.roomId)
+          ? removeMapPin(pins, target.roomId)
+          : addMapPin(pins, { roomId: target.roomId, label: target.label });
+        this.setFlag('ui.mapPins', next);
+      }
       this.paused = false;
       this.setChoicePopupVisible(false);
       this.isDirty = true;

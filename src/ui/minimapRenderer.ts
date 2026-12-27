@@ -17,6 +17,8 @@ export interface MinimapRendererOptions {
 export interface MinimapSnapshot {
   localPlayerId?: string;
   claims?: readonly { roomId: string; ownerId: string }[];
+  /** Signpost pin room ids; dotted in the 3×3 view. */
+  pins?: readonly string[];
   farmRoomIds?: readonly string[];
   currentRoomId: string;
   snakeSegments: readonly Vector2Like[];
@@ -124,6 +126,8 @@ export class MinimapRenderer {
           .strokeRect(x + 2, y + 2, this.roomWidth - 4, this.roomHeight - 4);
       if (snapshot.farmRoomIds?.includes(id))
         this.snakeGraphics.fillStyle(0xe6cf61, 1).fillRect(x + 5, y + 5, 5, 5);
+      if (snapshot.pins?.includes(id))
+        this.snakeGraphics.fillStyle(0xffc279, 1).fillRect(x + this.roomWidth - 8, y + 5, 4, 4);
     }
     for (const player of snapshot.otherPlayers ?? []) {
       const room = parseCoordinateRoomId(player.roomId);
