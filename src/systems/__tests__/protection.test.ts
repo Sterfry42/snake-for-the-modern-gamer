@@ -5,11 +5,17 @@ import {
   canSwimWithoutBreath,
   getPositiveChargeCount,
   getUnifiedInvulnerabilityTicks,
+  hasCheatImmortality,
   hasCollisionInvulnerability,
   type GameplayFlags,
 } from '../protection.js';
 
 describe('collision protection helpers', () => {
+  it('reports cheat immortality separately from timed invulnerability', () => {
+    expect(hasCheatImmortality({ 'cheat.immortal': true })).toBe(true);
+    expect(hasCheatImmortality({ 'fortitude.invulnerabilityTicks': 5 })).toBe(false);
+    expect(hasCheatImmortality({})).toBe(false);
+  });
   it('unifies legacy bullet and fortitude invulnerability timers', () => {
     const flags: GameplayFlags = {
       'fortitude.invulnerabilityTicks': 4,

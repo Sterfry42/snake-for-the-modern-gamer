@@ -23,9 +23,14 @@ export function getUnifiedInvulnerabilityTicks(flags: GameplayFlags): number {
   );
 }
 
+/** The cheat-only immortality flag; distinct from timed invulnerability. */
+export function hasCheatImmortality(flags: GameplayFlags): boolean {
+  return booleanFlag(flags, 'cheat.immortal');
+}
+
 export function getCollisionProtection(flags: GameplayFlags): CollisionProtection {
   return {
-    cheatImmortal: booleanFlag(flags, 'cheat.immortal'),
+    cheatImmortal: hasCheatImmortality(flags),
     invulnerabilityTicks: getUnifiedInvulnerabilityTicks(flags),
     phaseTicks: Math.max(0, numericFlag(flags, 'traversal.phaseTicks')),
   };

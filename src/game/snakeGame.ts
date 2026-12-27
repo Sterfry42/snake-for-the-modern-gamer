@@ -194,6 +194,7 @@ import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
   getUnifiedInvulnerabilityTicks as getUnifiedProtectionTicks,
+  hasCheatImmortality,
   hasCollisionInvulnerability,
 } from '../systems/protection.js';
 import {
@@ -36063,7 +36064,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private isImmortal(): boolean {
-    return Boolean(this.getFlag<boolean>('cheat.immortal'));
+    return hasCheatImmortality(this.snake.flags);
   }
 
   private tickFortitudeStates(): void {
