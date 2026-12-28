@@ -81,6 +81,11 @@ export function clamp01(value: number): number {
   return clamp(value, 0, 1);
 }
 
+/** Coerce `value` to a number, clamp it to [min, max], and floor it. Missing or non-finite values fall back to `min`. */
+export function clampInt(value: unknown, min: number, max: number): number {
+  return Math.floor(clamp(Number(value ?? min), min, max));
+}
+
 /** Linear interpolation between a and b by t (t is not clamped). */
 export function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;

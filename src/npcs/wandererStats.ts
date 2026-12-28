@@ -1,4 +1,4 @@
-import { stableStringHashUnsigned } from '../core/math.js';
+import { clamp, stableStringHashUnsigned } from '../core/math.js';
 import { inferNpcNameArchetype } from './npcNames.js';
 
 export interface WandererStats {
@@ -8,10 +8,6 @@ export interface WandererStats {
   int: number;
   wis: number;
   cha: number;
-}
-
-function clampStat(value: number): number {
-  return Math.max(1, Math.min(10, value));
 }
 
 function tuneForNameArchetype(
@@ -50,12 +46,12 @@ function tuneForNameArchetype(
     next.dex += 1;
   }
   return {
-    str: clampStat(next.str),
-    dex: clampStat(next.dex),
-    con: clampStat(next.con),
-    int: clampStat(next.int),
-    wis: clampStat(next.wis),
-    cha: clampStat(next.cha),
+    str: clamp(next.str, 1, 10),
+    dex: clamp(next.dex, 1, 10),
+    con: clamp(next.con, 1, 10),
+    int: clamp(next.int, 1, 10),
+    wis: clamp(next.wis, 1, 10),
+    cha: clamp(next.cha, 1, 10),
   };
 }
 
