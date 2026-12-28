@@ -168,6 +168,50 @@ export function randomIntInRange(
   return minInclusive + Math.floor(rng() * Math.max(1, maxExclusive - minInclusive));
 }
 
+/** Half-width of a house doorway (in tiles) for a cube of the given width. */
+export function houseDoorHalf(width: number): number {
+  return Math.max(1, Math.floor(Math.min(3, Math.floor(width / 6)) / 2));
+}
+
+/** Stamp a house cube: '#' border walls with a 'W' wood interior. */
+export function drawHouseCube(
+  layout: string[][],
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void {
+  const right = left + width - 1;
+  const bottom = top + height - 1;
+  for (let y = top; y <= bottom; y += 1) {
+    for (let x = left; x <= right; x += 1) {
+      const isBorder = x === left || x === right || y === top || y === bottom;
+      setTile(layout, x, y, isBorder ? '#' : 'W');
+    }
+  }
+}
+
+/** Carve a doorway in the south wall, a rug just inside it, and a 'T' trim row above. */
+export function carveHouseDoor(
+  layout: string[][],
+  left: number,
+  top: number,
+  width: number,
+  height: number,
+): void {
+  const bottom = top + height - 1;
+  const cx = Math.floor(left + width / 2);
+  const doorHalf = houseDoorHalf(width);
+  for (let x = cx - doorHalf; x <= cx + doorHalf; x += 1) {
+    setTile(layout, x, bottom, '.');
+    if (bottom - 1 > top) setTile(layout, x, bottom - 1, 'E');
+  }
+  const trimY = Math.max(top + 1, bottom - 2);
+  for (let x = cx - doorHalf; x <= cx + doorHalf; x += 1) {
+    setTile(layout, x, trimY, 'T');
+  }
+}
+
 function canClearRect(
   layout: string[][],
   bounds: StructureBounds,

@@ -2,7 +2,14 @@ import type { GridConfig } from '../config/gameConfig.js';
 import { vectorKey } from '../core/math.js';
 import type { RandomGenerator } from '../core/rng.js';
 import { createHumanoidIdentity } from './humanoidSpawn.js';
-import { canPlaceRect, pickOne, setTile } from './structurePlacement.js';
+import {
+  canPlaceRect,
+  carveHouseDoor,
+  drawHouseCube,
+  houseDoorHalf,
+  pickOne,
+  setTile,
+} from './structurePlacement.js';
 import type { WorldHumanoidSpawn } from './types.js';
 
 export type QuestGiverInfo = WorldHumanoidSpawn;
@@ -16,43 +23,6 @@ const SAFE_INTERIOR_TILES = new Set(['W', 'E', 'T']);
 const SAGE_NAMES = ['Aurex', 'Belisar', 'Cyrene', 'Thalestra', 'Ozym', 'Ilyra', 'Ryan'] as const;
 const SAGE_PORTRAITS = ['sage-1', 'sage-2', 'sage-3'] as const;
 
-function drawHouseCube(
-  layout: string[][],
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-): void {
-  const right = left + width - 1;
-  const bottom = top + height - 1;
-  for (let y = top; y <= bottom; y += 1) {
-    for (let x = left; x <= right; x += 1) {
-      const isBorder = x === left || x === right || y === top || y === bottom;
-      setTile(layout, x, y, isBorder ? '#' : 'W');
-    }
-  }
-}
-
-function carveHouseDoor(
-  layout: string[][],
-  left: number,
-  top: number,
-  width: number,
-  height: number,
-): void {
-  const bottom = top + height - 1;
-  const cx = Math.floor(left + width / 2);
-  const doorHalf = Math.max(1, Math.floor(Math.min(3, Math.floor(width / 6)) / 2));
-  for (let x = cx - doorHalf; x <= cx + doorHalf; x += 1) {
-    setTile(layout, x, bottom, '.');
-    if (bottom - 1 > top) setTile(layout, x, bottom - 1, 'E');
-  }
-  const trimY = Math.max(top + 1, bottom - 2);
-  for (let x = cx - doorHalf; x <= cx + doorHalf; x += 1) {
-    setTile(layout, x, trimY, 'T');
-  }
-}
-
 function carveHouseApproach(
   layout: string[][],
   left: number,
@@ -63,7 +33,7 @@ function carveHouseApproach(
 ): void {
   const bottom = top + height - 1;
   const cx = Math.floor(left + width / 2);
-  const doorHalf = Math.max(1, Math.floor(Math.min(3, Math.floor(width / 6)) / 2));
+  const doorHalf = houseDoorHalf(width);
   for (let y = bottom + 1; y <= bottom + 4; y += 1) {
     for (let x = cx - doorHalf; x <= cx + doorHalf; x += 1) {
       if (forbiddenCells?.has(vectorKey({ x, y }))) continue;
