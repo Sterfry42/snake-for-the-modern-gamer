@@ -44,3 +44,12 @@ export function withFallback(rng?: RandomGenerator): RandomGenerator {
 export function randomInt(rng: RandomGenerator, maxExclusive: number): number {
   return Math.floor(rng() * maxExclusive);
 }
+
+/** Random integer in [minInclusive, maxExclusive). Falls back to a span of 1 when the range is empty or inverted. */
+export function randomIntInRange(
+  rng: RandomGenerator,
+  minInclusive: number,
+  maxExclusive: number,
+): number {
+  return minInclusive + randomInt(rng, Math.max(1, maxExclusive - minInclusive));
+}

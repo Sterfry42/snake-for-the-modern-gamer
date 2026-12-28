@@ -1,6 +1,6 @@
 import type { GridConfig } from '../config/gameConfig.js';
 import { clamp, vectorKey, type Rect, type Vector2Like } from '../core/math.js';
-import type { RandomGenerator } from '../core/rng.js';
+import { randomIntInRange, type RandomGenerator } from '../core/rng.js';
 
 export type StructureBounds = Rect;
 
@@ -158,14 +158,6 @@ export function findFallbackRectPlacement(
 
 export function pickOne<T>(values: readonly T[], rng: RandomGenerator): T {
   return values[Math.floor(rng() * values.length)] ?? values[0]!;
-}
-
-export function randomIntInRange(
-  rng: RandomGenerator,
-  minInclusive: number,
-  maxExclusive: number,
-): number {
-  return minInclusive + Math.floor(rng() * Math.max(1, maxExclusive - minInclusive));
 }
 
 /** Half-width of a house doorway (in tiles) for a cube of the given width. */

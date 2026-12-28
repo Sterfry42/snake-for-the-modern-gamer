@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createRng, isStatefulRandomGenerator, withFallback } from '../rng.js';
+import {
+  createRng,
+  isStatefulRandomGenerator,
+  randomInt,
+  randomIntInRange,
+  withFallback,
+} from '../rng.js';
 
 describe('RNG unit tests', () => {
   it('createRng produces the same sequence for the same seed', () => {
@@ -168,6 +174,23 @@ describe('RNG unit tests', () => {
       }
     }
     expect(values1).toEqual(values2);
+  });
+
+  it('randomIntInRange stays in [min, max) and consumes one draw like randomInt', () => {
+    const rngA = createRng('range-in-range');
+    const rngB = createRng('range-in-range');
+    for (let i = 0; i < 200; i++) {
+      const value = randomIntInRange(rngA, 4, 9);
+      expect(value).toBeGreaterThanOrEqual(4);
+      expect(value).toBeLessThan(9);
+      expect(Number.isInteger(value)).toBe(true);
+      expect(randomInt(rngB, 5)).toBe(value - 4);
+    }
+  });
+
+  it('randomIntInRange with an empty or inverted range returns min', () => {
+    expect(randomIntInRange(createRng('degenerate'), 5, 5)).toBe(5);
+    expect(randomIntInRange(createRng('degenerate'), 5, 2)).toBe(5);
   });
 
   it('long seed strings produce deterministic output', () => {
