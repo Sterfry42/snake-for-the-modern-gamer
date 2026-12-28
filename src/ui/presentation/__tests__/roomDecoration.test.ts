@@ -92,6 +92,24 @@ describe('semantic structure decorations', () => {
     expect(roomDecorationAt(ordinary, mc.cashier.x, mc.cashier.y)).toBeUndefined();
   });
 
+  it('uses Japan archetype context without remapping legacy glyphs globally', () => {
+    const layout = blank();
+    layout[0][0] = 'C';
+    layout[0][1] = 'B';
+    layout[0][2] = 'T';
+    const jadeFields = { biomeId: 'jade-peak-province' } as const;
+    const cherry = roomWith(layout, { ...jadeFields, archetypeId: 'cherry-garden' });
+    const bamboo = roomWith(layout, { ...jadeFields, archetypeId: 'bamboo-thicket' });
+    const shrine = roomWith(layout, { ...jadeFields, archetypeId: 'shrine-courtyard' });
+    expect(roomDecorationAt(cherry, 0, 0)?.variant).toBe('cherryTree');
+    expect(roomDecorationAt(bamboo, 1, 0)?.variant).toBe('bamboo');
+    expect(roomDecorationAt(shrine, 2, 0)?.variant).toBe('torii');
+
+    const ordinary = roomWith(layout);
+    expect(roomDecorationAt(ordinary, 0, 0)).toBeUndefined();
+    expect(furnitureVariantForTile('C')).toBe('couch');
+  });
+
   it('does not turn Cane’s sign into a cave entrance in either visual mode', () => {
     const layout = blank();
     const canes = tryPlaceSnakeCanes(layout, grid, createRng('canes-decoration'))!;
@@ -344,7 +362,7 @@ describe('semantic structure decorations', () => {
     for (const variant of STRUCTURE_PROP_VARIANTS) {
       const rows = STRUCTURE_PROP_PATTERNS[variant].split('/');
       expect(rows).toHaveLength(6);
-      expect(rows.every((row) => row.length === 6 && /^[.owWdsShbBgGrRyYpPk]+$/.test(row))).toBe(
+      expect(rows.every((row) => row.length === 6 && /^[.owWdsShbBgGrRyYpPkfF]+$/.test(row))).toBe(
         true,
       );
       const draws: number[][] = [];

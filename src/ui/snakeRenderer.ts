@@ -1900,7 +1900,7 @@ export class SnakeRenderer {
           }
         } else if (tile === 'A') {
           this.drawMarketCounterTile(rectX, rectY, x, y);
-        } else if (tile === 'C') {
+        } else if (tile === 'C' && decoration?.variant !== 'cherryTree') {
           const color = 0x6d5845;
           const outline = darkenColor(color, 0.35);
           this.graphics.fillStyle(color, 1).fillRect(rectX, rectY, this.grid.cell, this.grid.cell);
@@ -1947,7 +1947,7 @@ export class SnakeRenderer {
               .lineStyle(1, outline, 0.35)
               .strokeRect(rectX + 0.5, rectY + 0.5, this.grid.cell - 1, this.grid.cell - 1);
           }
-        } else if (tile === 'C') {
+        } else if (tile === 'C' && decoration?.variant === 'cherryTree') {
           // Cherry blossom tree
           this.drawCherryTreeTile(rectX, rectY, x, y);
         } else if (tile === 'P') {
