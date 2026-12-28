@@ -196,6 +196,12 @@ import {
   type RadialBlastRequest,
 } from '../systems/blast.js';
 import {
+  isCatchableFootballTile,
+  stepFootballs,
+  type FootballInstance,
+} from '../systems/footballs.js';
+export type { FootballInstance } from '../systems/footballs.js';
+import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
   consumePhoenixCharge,
@@ -970,17 +976,6 @@ interface ActorConversationRuntime {
 
 const ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS = 4;
 const ACTOR_TRAVEL_MOVE_COOLDOWN_MS = 400;
-
-export interface FootballInstance {
-  id: string;
-  roomId: string;
-  position: Vector2Like;
-  direction: Vector2Like;
-  age: number;
-  maxAge: number;
-  state: 'flying' | 'grounded' | 'returning';
-  target?: Vector2Like;
-}
 
 export interface BombInstance {
   enemiesOnly?: boolean;
@@ -7251,72 +7246,35 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
 
-    const nextFootballs: FootballInstance[] = [];
-    for (const football of footballs) {
-      if (football.position.x === headLocal.x && football.position.y === headLocal.y) {
-        this.completeFootballCatch(roomId, headLocal);
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      const aged = { ...football, age: football.age + 1 };
-      if (aged.age > aged.maxAge) {
-        continue;
-      }
-
-      if (aged.state === 'grounded') {
-        nextFootballs.push(aged);
-        continue;
-      }
-
-      const nextPosition = {
-        x: aged.position.x + aged.direction.x,
-        y: aged.position.y + aged.direction.y,
-      };
-      if (!this.isCatchableFootballTile(room, nextPosition)) {
-        const fumbleWorld = this.localToWorld(roomId, aged.position);
-        this.setFlag('ui.footballFumble', { roomId, x: fumbleWorld.x, y: fumbleWorld.y });
-        nextFootballs.push({ ...aged, state: 'grounded', age: 0, maxAge: 3 });
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      if (nextPosition.x === headLocal.x && nextPosition.y === headLocal.y) {
-        this.completeFootballCatch(roomId, headLocal);
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      const receiver = this.findGridironReceiverAt(room, nextPosition);
-      if (receiver && aged.state !== 'returning') {
-        const returnDirection = this.resolveStepDirection(nextPosition, headLocal);
-        nextFootballs.push({
-          ...aged,
-          position: nextPosition,
-          direction: returnDirection,
-          state: 'returning',
-          target: headLocal,
-          age: 0,
-          maxAge: 9,
-        });
-        this.setFlag('ui.footballPass', {
-          roomId,
-          from: this.localToWorld(roomId, nextPosition),
-          to: this.localToWorld(roomId, headLocal),
-        });
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      nextFootballs.push({ ...aged, position: nextPosition });
-      roomsChanged.add(roomId);
-    }
-
-    if (nextFootballs.length > 0) {
-      this.footballs.set(roomId, nextFootballs);
+    // Pure stepping in systems/footballs; translate events into flags here.
+    const { next, events, changed } = stepFootballs(
+      footballs,
+      room,
+      headLocal,
+      this.config.grid.cols,
+      this.config.grid.rows,
+    );
+    if (next.length > 0) {
+      this.footballs.set(roomId, next);
     } else {
       this.footballs.delete(roomId);
     }
+    for (const event of events) {
+      if (event.kind === 'catch') {
+        this.completeFootballCatch(roomId, event.position);
+      } else if (event.kind === 'fumble') {
+        const fumbleWorld = this.localToWorld(roomId, event.position);
+        this.setFlag('ui.footballFumble', { roomId, x: fumbleWorld.x, y: fumbleWorld.y });
+      } else {
+        this.setFlag('ui.footballPass', {
+          roomId,
+          from: this.localToWorld(roomId, event.from),
+          to: this.localToWorld(roomId, event.to),
+        });
+      }
+      roomsChanged.add(roomId);
+    }
+    if (changed) roomsChanged.add(roomId);
   }
 
   private tickBombs(roomsChanged: Set<string>): boolean {
@@ -7660,30 +7618,6 @@ export class SnakeGame implements QuestRuntime {
     )
       recordLivingEvent(this, 'combat:ownMagic');
     return result.killed;
-  }
-
-  private isCatchableFootballTile(room: RoomSnapshot, position: Vector2Like): boolean {
-    return (
-      position.x >= 0 &&
-      position.x < this.config.grid.cols &&
-      position.y >= 0 &&
-      position.y < this.config.grid.rows &&
-      room.layout[position.y]?.[position.x] !== '#'
-    );
-  }
-
-  private findGridironReceiverAt(room: RoomSnapshot, position: Vector2Like): Vector2Like | null {
-    const actors = room.gridironYard ? [room.gridironYard.coach, ...room.gridironYard.players] : [];
-    return actors.find((actor) => actor.x === position.x && actor.y === position.y) ?? null;
-  }
-
-  private resolveStepDirection(from: Vector2Like, to: Vector2Like): Vector2Like {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      return { x: Math.sign(dx), y: 0 };
-    }
-    return { x: 0, y: Math.sign(dy) };
   }
 
   private recordRoomTravelMetrics(previousRoom: string): void {
@@ -27860,7 +27794,7 @@ export class SnakeGame implements QuestRuntime {
       y: origin.y + direction.y,
     };
     const room = this.world.getRoom(roomId);
-    if (!this.isCatchableFootballTile(room, spawn)) {
+    if (!isCatchableFootballTile(room, spawn, this.config.grid.cols, this.config.grid.rows)) {
       return null;
     }
     const football: FootballInstance = {
