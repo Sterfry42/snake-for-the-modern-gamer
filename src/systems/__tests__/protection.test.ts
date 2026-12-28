@@ -3,6 +3,8 @@ import {
   canPhaseThroughBody,
   canPhaseThroughWalls,
   canSwimWithoutBreath,
+  consumePhoenixCharge,
+  getPhoenixCharges,
   getPositiveChargeCount,
   getUnifiedInvulnerabilityTicks,
   hasCheatImmortality,
@@ -40,6 +42,36 @@ describe('collision protection helpers', () => {
     expect(canPhaseThroughWalls(flags, true)).toBe(true);
     expect(canPhaseThroughBody(flags)).toBe(false);
     expect(hasCollisionInvulnerability(flags)).toBe(false);
+  });
+
+  it('splits Phoenix charges by source and clamps them to non-negative integers', () => {
+    expect(getPhoenixCharges({})).toEqual({ skill: 0, equipment: 0, total: 0 });
+    expect(
+      getPhoenixCharges({
+        'fortitude.phoenix': { charges: 2.7 },
+        'equipment.phoenixCharges': -1,
+      }),
+    ).toEqual({ skill: 2, equipment: 0, total: 2 });
+    expect(
+      getPhoenixCharges({ 'equipment.phoenixCharges': 'nope', 'fortitude.phoenix': {} }),
+    ).toEqual({ skill: 0, equipment: 0, total: 0 });
+  });
+
+  it('consumes Phoenix charges skill-first and reports the source', () => {
+    const flags: GameplayFlags = {
+      'fortitude.phoenix': { charges: 1 },
+      'equipment.phoenixCharges': 2,
+    };
+    expect(consumePhoenixCharge(flags)).toEqual({
+      skill: 0,
+      equipment: 2,
+      total: 2,
+      consumedType: 'skill-phoenix',
+    });
+    expect(
+      consumePhoenixCharge({ 'equipment.phoenixCharges': 1 }).consumedType,
+    ).toBe('equipment-phoenix');
+    expect(consumePhoenixCharge({}).consumedType).toBeNull();
   });
 
   it('normalizes shield charges before collision predictors use them', () => {

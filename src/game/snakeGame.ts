@@ -198,6 +198,8 @@ import {
 import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
+  consumePhoenixCharge,
+  getPhoenixCharges,
   getUnifiedInvulnerabilityTicks as getUnifiedProtectionTicks,
   hasCheatImmortality,
   hasCollisionInvulnerability,
@@ -38901,10 +38903,11 @@ export class SnakeGame implements QuestRuntime {
     if (this.hasWardForDeath(outcome.reason)) {
       return false;
     }
-    const state = this.getFlag<{ charges?: number }>('fortitude.phoenix');
-    const eqCharges = this.getFlag<number>('equipment.phoenixCharges') ?? 0;
-    const charges = (state?.charges ?? 0) + eqCharges;
-    if (charges <= 0) {
+    // Phoenix is step 4 of the lethal-hit ordering (see systems/protection.ts):
+    // callers have already gated cheat immortality / collision protection, and
+    // hasWardForDeath above short-circuits ward-eligible reasons.
+    const charges = getPhoenixCharges(this.snake.flags);
+    if (charges.total <= 0) {
       return false;
     }
 
@@ -38920,7 +38923,7 @@ export class SnakeGame implements QuestRuntime {
       data: {
         source: 'phoenix',
         reason: originalReason,
-        livesBefore: charges,
+        livesBefore: charges.total,
       },
     });
     getDebugBus()?.emit({
@@ -38934,11 +38937,12 @@ export class SnakeGame implements QuestRuntime {
       },
     });
 
-    if ((state?.charges ?? 0) > 0) {
-      const remaining = (state?.charges ?? 0) - 1;
-      this.setFlag('fortitude.phoenix', { ...state, charges: remaining });
-    } else {
-      this.setFlag('equipment.phoenixCharges', Math.max(0, eqCharges - 1));
+    const consumed = consumePhoenixCharge(this.snake.flags);
+    if (consumed.consumedType === 'skill-phoenix') {
+      const state = this.getFlag<{ charges?: number }>('fortitude.phoenix');
+      this.setFlag('fortitude.phoenix', { ...state, charges: consumed.skill });
+    } else if (consumed.consumedType === 'equipment-phoenix') {
+      this.setFlag('equipment.phoenixCharges', consumed.equipment);
       this.consumeEquippedPhoenixItem();
     }
     this.snake.restorePreviousSnapshot();
@@ -38957,15 +38961,15 @@ export class SnakeGame implements QuestRuntime {
       roomId: this.snake.currentRoomId,
       data: {
         source: 'phoenix',
-        consumedChargeType: (state?.charges ?? 0) > 0 ? 'skill-phoenix' : 'equipment-phoenix',
+        consumedChargeType: consumed.consumedType ?? 'skill-phoenix',
         reason: originalReason,
         originalDeathReason: originalReason,
         healthBefore,
         healthAfter: maxHealth,
         health: maxHealth,
         maxHealth,
-        livesBefore: charges,
-        livesAfter: Math.max(0, charges - 1),
+        livesBefore: charges.total,
+        livesAfter: consumed.total,
         skillPhoenixCharges: this.getFlag<{ charges?: number }>('fortitude.phoenix')?.charges ?? 0,
         equipmentPhoenixCharges: this.getFlag<number>('equipment.phoenixCharges') ?? 0,
         room: this.snake.currentRoomId,
