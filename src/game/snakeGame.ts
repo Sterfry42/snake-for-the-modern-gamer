@@ -407,7 +407,11 @@ import type {
   CustomerServiceNextOutcome,
   CustomerServiceTickOutcome,
 } from '../npcs/customerService/customerServiceTypes.js';
-import { getBiomeDefinition, getBiomeForRoom } from '../world/biomes.js';
+import {
+  getBiomeDefinition,
+  getBiomeForRoom,
+  getTemperatureHazardForRoom,
+} from '../world/biomes.js';
 import { createHumanoidIdentity } from '../world/humanoidSpawn.js';
 import {
   isLocatorItemId,
@@ -27938,7 +27942,7 @@ export class SnakeGame implements QuestRuntime {
     }
     const currentRoom = this.getCurrentRoom();
     const biome = getBiomeDefinition(currentRoom.biomeId);
-    const hazard = biome.temperatureHazard;
+    const hazard = getTemperatureHazardForRoom(biome, currentRoom.id);
     const thresholdMs = Math.max(
       1,
       Number(this.getFlag<number>('player.temperatureThresholdMs') ?? 10000),
@@ -34671,7 +34675,8 @@ export class SnakeGame implements QuestRuntime {
       15,
       31,
       (candidate) =>
-        candidate !== giverRoomId && getBiomeForRoom(candidate).temperatureHazard === 'cold',
+        candidate !== giverRoomId &&
+        getTemperatureHazardForRoom(getBiomeForRoom(candidate), candidate) === 'cold',
     );
     this.setStagedQuestInstances([
       ...this.getStagedQuestInstances(),
@@ -36355,7 +36360,11 @@ export class SnakeGame implements QuestRuntime {
 
   private tickTemperatureState(): boolean {
     const room = this.getCurrentRoom();
-    const biome = getBiomeDefinition(room.biomeId);
+    const baseBiome = getBiomeDefinition(room.biomeId);
+    const biome = {
+      ...baseBiome,
+      temperatureHazard: getTemperatureHazardForRoom(baseBiome, room.id),
+    };
     const head = this.snake.bodySegments[0];
     if (!head) {
       return false;

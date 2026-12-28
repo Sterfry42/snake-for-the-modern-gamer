@@ -71,6 +71,25 @@ describe('SnakeGame thermal body state', () => {
     );
   });
 
+  it('activates Jade Peak cold at the configured peak altitude', () => {
+    const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
+    const room = game.getCurrentRoom();
+    room.id = '0,0,-3';
+    room.biomeId = 'jade-peak-province';
+    room.layout = room.layout.map((row) => '.'.repeat(row.length));
+    const thermal = game as unknown as { tickTemperatureState(): boolean };
+
+    game.setFlag('timeMs', 1000);
+    thermal.tickTemperatureState();
+    game.setFlag('timeMs', 7000);
+    thermal.tickTemperatureState();
+
+    expect(game.getFlag('player.temperatureHazard')).toBe('cold');
+    expect(Number(game.getFlag<number>('player.temperatureColdExposureMs') ?? 0)).toBeGreaterThan(
+      0,
+    );
+  });
+
   it('migrates legacy exposure into the active HUD track', () => {
     const game = new SnakeGame(defaultGameConfig, new QuestRegistry(), {});
     game.getCurrentRoom().biomeId = 'ember-waste';

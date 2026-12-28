@@ -1257,7 +1257,9 @@ export class StructureOperations {
         ? 'warm'
         : biomeId === 'ember-waste' || biomeId === 'liberty-badlands'
           ? 'cool'
-          : null;
+          : biomeId === 'jade-peak-province'
+            ? 'onsen'
+            : null;
     if (!kind) {
       return undefined;
     }
