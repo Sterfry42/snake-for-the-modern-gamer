@@ -397,6 +397,12 @@ import {
   AP_ITEM_LOCATION_KEY_BY_ITEM_ID,
 } from '../archipelago/archipelagoCheckManifest.js';
 import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
+import {
+  normalizeStagedInstances,
+  updateStagedInstance,
+  type StagedQuestInstance,
+  type StagedQuestStage,
+} from '../quests/stagedQuest.js';
 import type { CatchEntry } from '../fishing/types.js';
 import { persistentPartyName, pickNpcName } from '../npcs/npcNames.js';
 import { getQuestCompletionLines } from '../quests/questDialogue.js';
@@ -995,47 +1001,6 @@ const BOMB_FUSE_TICKS = 30;
 const BOMB_RADIUS_TILES = 5;
 const BOMB_DAMAGE_HEARTS = 2;
 const BOMB_SLINGSHOT_RANGE_TILES = 10;
-
-type StagedQuestStage =
-  | 'visit-offices'
-  | 'return-to-giver'
-  | 'find-baby'
-  | 'carry-baby'
-  | 'find-bouquet'
-  | 'carry-bouquet'
-  | 'find-goblin-stamp'
-  | 'carry-goblin-stamp'
-  | 'survive-freak-you'
-  | 'find-forest-teleporter'
-  | 'find-heliopause-artifact'
-  | 'buy-substance'
-  | 'escape-radiation'
-  | 'completed'
-  | 'failed';
-
-interface StagedQuestOffice {
-  id: string;
-  roomId: string;
-  paid: boolean;
-  method?: 'score' | 'length' | 'duel';
-}
-
-interface StagedQuestInstance {
-  questId: string;
-  giverRoomId: string;
-  stage: StagedQuestStage;
-  targetRoomId?: string;
-  deepRoomId?: string;
-  merchantRoomId?: string;
-  returnTeleporterRoomId?: string;
-  offices?: StagedQuestOffice[];
-  carriedItemId?: string;
-  remainingRadiationMs?: number;
-  totalRadiationMs?: number;
-  bossId?: string;
-  relationshipId?: string;
-  failureReason?: string;
-}
 
 export interface FollowerInstance {
   id: string;
@@ -34482,8 +34447,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private getStagedQuestInstances(): StagedQuestInstance[] {
-    const value = this.getFlag<StagedQuestInstance[]>('quest.staged.instances');
-    return Array.isArray(value) ? value : [];
+    return normalizeStagedInstances(this.getFlag<unknown>('quest.staged.instances'));
   }
 
   private setStagedQuestInstances(instances: StagedQuestInstance[]): void {
@@ -34495,9 +34459,7 @@ export class SnakeGame implements QuestRuntime {
     updater: (instance: StagedQuestInstance) => StagedQuestInstance,
   ): void {
     this.setStagedQuestInstances(
-      this.getStagedQuestInstances().map((instance) =>
-        instance.questId === questId ? updater(instance) : instance,
-      ),
+      updateStagedInstance(this.getStagedQuestInstances(), questId, updater),
     );
   }
 
