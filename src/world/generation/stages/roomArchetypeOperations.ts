@@ -1,6 +1,6 @@
 import type { WorldConfig } from '../../../config/gameConfig.js';
 import { vectorKey } from '../../../core/math.js';
-import type { RandomGenerator } from '../../../core/rng.js';
+import { randomInt, randomIntInRange, type RandomGenerator } from '../../../core/rng.js';
 import { createHumanoidIdentity, createHumanoidSpawn } from '../../humanoidSpawn.js';
 import type { RoomArchetype, RoomArchetypeId, RoomGenerationContext } from '../types.js';
 
@@ -240,8 +240,8 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 5);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    const width = this.randomIntInRange(4, 7);
-    const height = this.randomIntInRange(3, 5);
+    const width = randomIntInRange(this.rng, 4, 7);
+    const height = randomIntInRange(this.rng, 3, 5);
     const inset = 6;
     const anchors = [
       { left: inset, top: inset },
@@ -258,11 +258,11 @@ export class RoomArchetypeOperations {
   private applyChokePoint(context: RoomGenerationContext): void {
     const safe = this.createEntranceRunupCells(context, 5);
     const vertical = this.rng() < 0.5;
-    const gapSize = 5 + this.randomInt(3);
+    const gapSize = 5 + randomInt(this.rng, 3);
 
     if (vertical) {
-      const wallX = Math.floor(context.grid.cols / 2) - 1 + this.randomInt(3);
-      const gapTop = 7 + this.randomInt(Math.max(1, context.grid.rows - 14 - gapSize));
+      const wallX = Math.floor(context.grid.cols / 2) - 1 + randomInt(this.rng, 3);
+      const gapTop = 7 + randomInt(this.rng, Math.max(1, context.grid.rows - 14 - gapSize));
       for (let y = 5; y < context.grid.rows - 5; y += 1) {
         if (y >= gapTop && y < gapTop + gapSize) {
           continue;
@@ -272,8 +272,8 @@ export class RoomArchetypeOperations {
       return;
     }
 
-    const wallY = Math.floor(context.grid.rows / 2) - 1 + this.randomInt(3);
-    const gapLeft = 7 + this.randomInt(Math.max(1, context.grid.cols - 14 - gapSize));
+    const wallY = Math.floor(context.grid.rows / 2) - 1 + randomInt(this.rng, 3);
+    const gapLeft = 7 + randomInt(this.rng, Math.max(1, context.grid.cols - 14 - gapSize));
     for (let x = 5; x < context.grid.cols - 5; x += 1) {
       if (x >= gapLeft && x < gapLeft + gapSize) {
         continue;
@@ -288,12 +288,13 @@ export class RoomArchetypeOperations {
     const roomHeight = context.grid.rows;
 
     // Place cherry blossom trees (3-5 depending on room size)
-    const treeCount = 3 + this.randomInt(Math.min(3, Math.floor((roomWidth * roomHeight) / 500)));
+    const treeCount =
+      3 + randomInt(this.rng, Math.min(3, Math.floor((roomWidth * roomHeight) / 500)));
     let treesPlaced = 0;
     let treeAttempts = 0;
     while (treesPlaced < treeCount && treeAttempts < treeCount * 20) {
-      const x = 4 + this.randomInt(Math.max(1, roomWidth - 8));
-      const y = 4 + this.randomInt(Math.max(1, roomHeight - 8));
+      const x = 4 + randomInt(this.rng, Math.max(1, roomWidth - 8));
+      const y = 4 + randomInt(this.rng, Math.max(1, roomHeight - 8));
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, 'C');
@@ -307,8 +308,8 @@ export class RoomArchetypeOperations {
     let placed = 0;
     let attempts = 0;
     while (placed < petalCount && attempts < petalCount * 5) {
-      const x = 2 + this.randomInt(Math.max(1, roomWidth - 4));
-      const y = 2 + this.randomInt(Math.max(1, roomHeight - 4));
+      const x = 2 + randomInt(this.rng, Math.max(1, roomWidth - 4));
+      const y = 2 + randomInt(this.rng, Math.max(1, roomHeight - 4));
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, 'P');
@@ -318,12 +319,12 @@ export class RoomArchetypeOperations {
     }
 
     // Place paper lanterns
-    const lanternCount = 1 + this.randomInt(2);
+    const lanternCount = 1 + randomInt(this.rng, 2);
     let lanternsPlaced = 0;
     let lanternAttempts = 0;
     while (lanternsPlaced < lanternCount && lanternAttempts < 50) {
-      const x = 3 + this.randomInt(Math.max(1, roomWidth - 6));
-      const y = 3 + this.randomInt(Math.max(1, roomHeight - 6));
+      const x = 3 + randomInt(this.rng, Math.max(1, roomWidth - 6));
+      const y = 3 + randomInt(this.rng, Math.max(1, roomHeight - 6));
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, 'L');
@@ -337,19 +338,19 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 4);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    const wallCount = 2 + this.randomInt(3);
+    const wallCount = 2 + randomInt(this.rng, 3);
     for (let w = 0; w < wallCount; w++) {
-      const startX = 3 + this.randomInt(Math.max(1, roomWidth - 8));
-      const wallLength = 3 + this.randomInt(3);
+      const startX = 3 + randomInt(this.rng, Math.max(1, roomWidth - 8));
+      const wallLength = 3 + randomInt(this.rng, 3);
       for (let i = 0; i < wallLength && startX + i < roomWidth - 2; i++) {
-        const y = 3 + this.randomInt(Math.max(1, roomHeight - 8));
+        const y = 3 + randomInt(this.rng, Math.max(1, roomHeight - 8));
         const key = vectorKey({ x: startX + i, y });
         if (!safe.has(key)) {
           context.canvas.set(startX + i, y, 'B');
         }
       }
     }
-    const corridorWidth = 2 + this.randomInt(2);
+    const corridorWidth = 2 + randomInt(this.rng, 2);
     const corridorX = Math.floor(roomWidth / 2) - Math.floor(corridorWidth / 2);
     for (let x = corridorX; x < corridorX + corridorWidth; x++) {
       const key = vectorKey({ x, y: Math.floor(roomHeight / 2) });
@@ -363,8 +364,8 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 4);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    const shrineWidth = 6 + this.randomInt(3);
-    const shrineHeight = 4 + this.randomInt(2);
+    const shrineWidth = 6 + randomInt(this.rng, 3);
+    const shrineHeight = 4 + randomInt(this.rng, 2);
     const shrineLeft = Math.floor((roomWidth - shrineWidth) / 2);
     const shrineTop = 2;
     const courtyardTop = shrineTop + shrineHeight + 2;
@@ -415,7 +416,7 @@ export class RoomArchetypeOperations {
     const roomHeight = context.grid.rows;
     const poolCenterX = Math.floor(roomWidth / 2);
     const poolCenterY = Math.floor(roomHeight / 2);
-    const poolRadius = 3 + this.randomInt(2);
+    const poolRadius = 3 + randomInt(this.rng, 2);
     for (let y = 0; y < roomHeight; y++) {
       for (let x = 0; x < roomWidth; x++) {
         const dx = x - poolCenterX;
@@ -447,7 +448,7 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 4);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    const corridorWidth = 2 + this.randomInt(2);
+    const corridorWidth = 2 + randomInt(this.rng, 2);
     const corridorX = Math.floor(roomWidth / 2) - Math.floor(corridorWidth / 2);
     for (let y = 0; y < roomHeight; y++) {
       for (let x = 0; x < roomWidth; x++) {
@@ -515,8 +516,8 @@ export class RoomArchetypeOperations {
     let placed = 0;
     let attempts = 0;
     while (placed < debrisCount && attempts < debrisCount * 8) {
-      const x = 3 + this.randomInt(Math.max(1, roomWidth - 6));
-      const y = 3 + this.randomInt(Math.max(1, roomHeight - 6));
+      const x = 3 + randomInt(this.rng, Math.max(1, roomWidth - 6));
+      const y = 3 + randomInt(this.rng, Math.max(1, roomHeight - 6));
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, this.rng() < 0.28 ? 'F' : this.rng() < 0.5 ? 'P' : 'L');
@@ -525,16 +526,16 @@ export class RoomArchetypeOperations {
       attempts += 1;
     }
 
-    const crateClusters = 2 + this.randomInt(3);
+    const crateClusters = 2 + randomInt(this.rng, 3);
     for (let i = 0; i < crateClusters; i += 1) {
-      const left = 5 + this.randomInt(Math.max(1, roomWidth - 12));
-      const top = 5 + this.randomInt(Math.max(1, roomHeight - 10));
+      const left = 5 + randomInt(this.rng, Math.max(1, roomWidth - 12));
+      const top = 5 + randomInt(this.rng, Math.max(1, roomHeight - 10));
       this.fillVisualRect(
         context,
         left,
         top,
-        2 + this.randomInt(2),
-        1 + this.randomInt(2),
+        2 + randomInt(this.rng, 2),
+        1 + randomInt(this.rng, 2),
         'F',
         safe,
       );
@@ -549,13 +550,13 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 5);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    const wallCount = 3 + this.randomInt(3);
+    const wallCount = 3 + randomInt(this.rng, 3);
     for (let i = 0; i < wallCount; i += 1) {
       const vertical = this.rng() < 0.5;
       if (vertical) {
-        const x = 7 + this.randomInt(Math.max(1, roomWidth - 14));
-        const top = 5 + this.randomInt(Math.max(1, roomHeight - 13));
-        const height = 5 + this.randomInt(5);
+        const x = 7 + randomInt(this.rng, Math.max(1, roomWidth - 14));
+        const top = 5 + randomInt(this.rng, Math.max(1, roomHeight - 13));
+        const height = 5 + randomInt(this.rng, 5);
         for (let y = top; y < Math.min(roomHeight - 5, top + height); y += 1) {
           const key = vectorKey({ x, y });
           if (!safe.has(key)) {
@@ -566,9 +567,9 @@ export class RoomArchetypeOperations {
           }
         }
       } else {
-        const y = 6 + this.randomInt(Math.max(1, roomHeight - 12));
-        const left = 5 + this.randomInt(Math.max(1, roomWidth - 16));
-        const width = 7 + this.randomInt(6);
+        const y = 6 + randomInt(this.rng, Math.max(1, roomHeight - 12));
+        const left = 5 + randomInt(this.rng, Math.max(1, roomWidth - 16));
+        const width = 7 + randomInt(this.rng, 6);
         for (let x = left; x < Math.min(roomWidth - 5, left + width); x += 1) {
           const key = vectorKey({ x, y });
           if (!safe.has(key)) {
@@ -824,8 +825,8 @@ export class RoomArchetypeOperations {
     let flowers = 0;
     let attempts = 0;
     while (flowers < 4 && attempts < 40) {
-      const x = 9 + this.randomInt(Math.max(1, roomWidth - 12));
-      const y = aisleTop + this.randomInt(3);
+      const x = 9 + randomInt(this.rng, Math.max(1, roomWidth - 12));
+      const y = aisleTop + randomInt(this.rng, 3);
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, 'P');
@@ -919,7 +920,7 @@ export class RoomArchetypeOperations {
       for (let x = block.left; x < block.left + block.w; x += 1) {
         const key = vectorKey({ x, y: block.top });
         if (!safe.has(key) && context.layout[block.top]?.[x] === '#') {
-          context.canvas.set(x, block.top, roofTiles[this.randomInt(roofTiles.length)] ?? 'N');
+          context.canvas.set(x, block.top, roofTiles[randomInt(this.rng, roofTiles.length)] ?? 'N');
         }
       }
     }
@@ -932,8 +933,8 @@ export class RoomArchetypeOperations {
 
     // Rain-slick puddles on the sidewalk.
     for (let p = 0; p < 3; p += 1) {
-      const px = 4 + this.randomInt(Math.max(1, roomWidth - 8));
-      const py = this.rng() < 0.5 ? 13 + this.randomInt(2) : 16 + this.randomInt(3);
+      const px = 4 + randomInt(this.rng, Math.max(1, roomWidth - 8));
+      const py = this.rng() < 0.5 ? 13 + randomInt(this.rng, 2) : 16 + randomInt(this.rng, 3);
       if (px > 12 && px < 17 && py >= 16 && py < 19) {
         continue;
       }
@@ -1028,8 +1029,8 @@ export class RoomArchetypeOperations {
     let cups = 0;
     let attempts = 0;
     while (cups < 3 && attempts < 30) {
-      const x = left + this.randomInt(w);
-      const y = top + h + 1 + this.randomInt(4);
+      const x = left + randomInt(this.rng, w);
+      const y = top + h + 1 + randomInt(this.rng, 4);
       const key = vectorKey({ x, y });
       if (context.layout[y]?.[x] === '.' && !safe.has(key)) {
         context.canvas.set(x, y, 'F');
@@ -1053,7 +1054,7 @@ export class RoomArchetypeOperations {
     const roomHeight = context.grid.rows;
 
     // A stream trickles down the bluff, wandering as it goes.
-    let streamX = 8 + this.randomInt(6);
+    let streamX = 8 + randomInt(this.rng, 6);
     for (let y = 0; y < roomHeight; y += 1) {
       if (this.rng() < 0.25) {
         streamX = Math.max(4, Math.min(roomWidth - 7, streamX + (this.rng() < 0.5 ? -1 : 1)));
@@ -1084,8 +1085,8 @@ export class RoomArchetypeOperations {
     let trees = 0;
     let attempts = 0;
     while (trees < treeCount && attempts < treeCount * 12) {
-      const x = 2 + this.randomInt(Math.max(1, roomWidth - 4));
-      const y = 2 + this.randomInt(Math.max(1, roomHeight - 4));
+      const x = 2 + randomInt(this.rng, Math.max(1, roomWidth - 4));
+      const y = 2 + randomInt(this.rng, Math.max(1, roomHeight - 4));
       const key = vectorKey({ x, y });
       if (!safe.has(key) && context.layout[y]?.[x] === '.') {
         context.canvas.set(x, y, 'C');
@@ -1098,8 +1099,8 @@ export class RoomArchetypeOperations {
     let ferns = 0;
     attempts = 0;
     while (ferns < 5 && attempts < 50) {
-      const x = 2 + this.randomInt(Math.max(1, roomWidth - 4));
-      const y = 2 + this.randomInt(Math.max(1, roomHeight - 4));
+      const x = 2 + randomInt(this.rng, Math.max(1, roomWidth - 4));
+      const y = 2 + randomInt(this.rng, Math.max(1, roomHeight - 4));
       const key = vectorKey({ x, y });
       if (!safe.has(key) && context.layout[y]?.[x] === '.') {
         context.canvas.set(x, y, 'P');
@@ -1161,8 +1162,8 @@ export class RoomArchetypeOperations {
     let placed = 0;
     let attempts = 0;
     while (placed < count && attempts < count * 12) {
-      const x = 4 + this.randomInt(Math.max(1, context.grid.cols - 8));
-      const y = 4 + this.randomInt(Math.max(1, context.grid.rows - 8));
+      const x = 4 + randomInt(this.rng, Math.max(1, context.grid.cols - 8));
+      const y = 4 + randomInt(this.rng, Math.max(1, context.grid.rows - 8));
       const key = vectorKey({ x, y });
       if (!safe.has(key) && context.layout[y]?.[x] === '.') {
         context.canvas.set(x, y, 'L');
@@ -1178,8 +1179,8 @@ export class RoomArchetypeOperations {
     margin: number,
   ): { x: number; y: number } | null {
     for (let attempt = 0; attempt < 80; attempt += 1) {
-      const x = margin + this.randomInt(Math.max(1, context.grid.cols - margin * 2));
-      const y = margin + this.randomInt(Math.max(1, context.grid.rows - margin * 2));
+      const x = margin + randomInt(this.rng, Math.max(1, context.grid.cols - margin * 2));
+      const y = margin + randomInt(this.rng, Math.max(1, context.grid.rows - margin * 2));
       if (safe.has(vectorKey({ x, y })) || context.layout[y]?.[x] !== '.') {
         continue;
       }
@@ -1199,15 +1200,23 @@ export class RoomArchetypeOperations {
     const roomHeight = context.grid.rows;
     const attempts = 18;
     for (let i = 0; i < attempts; i += 1) {
-      const x = 4 + this.randomInt(Math.max(1, roomWidth - 8));
-      const y = 4 + this.randomInt(Math.max(1, roomHeight - 8));
+      const x = 4 + randomInt(this.rng, Math.max(1, roomWidth - 8));
+      const y = 4 + randomInt(this.rng, Math.max(1, roomHeight - 8));
       const inRoad = horizontal
         ? y >= roadStart - 1 && y < roadStart + roadSize + 1
         : x >= roadStart - 1 && x < roadStart + roadSize + 1;
       if (inRoad || safe.has(vectorKey({ x, y })) || context.layout[y]?.[x] !== '.') {
         continue;
       }
-      this.fillRect(context, x, y, 1 + this.randomInt(2), 1 + this.randomInt(2), '#', safe);
+      this.fillRect(
+        context,
+        x,
+        y,
+        1 + randomInt(this.rng, 2),
+        1 + randomInt(this.rng, 2),
+        '#',
+        safe,
+      );
     }
   }
 
@@ -1241,14 +1250,6 @@ export class RoomArchetypeOperations {
       }
     }
     return pool[pool.length - 1]?.id ?? 'classic';
-  }
-
-  private randomInt(maxExclusive: number): number {
-    return Math.floor(this.rng() * maxExclusive);
-  }
-
-  private randomIntInRange(minInclusive: number, maxExclusive: number): number {
-    return minInclusive + this.randomInt(Math.max(1, maxExclusive - minInclusive));
   }
 
   private isStartingNeighborhood(roomId: string): boolean {

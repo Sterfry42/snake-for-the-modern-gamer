@@ -1,7 +1,7 @@
 import type { GridConfig, WorldConfig } from '../../../config/gameConfig.js';
 import { vectorKey, type Vector2Like } from '../../../core/math.js';
 import { findActorGridPath } from '../../../actors/actorNavigation.js';
-import type { RandomGenerator } from '../../../core/rng.js';
+import { randomInt, randomIntInRange, type RandomGenerator } from '../../../core/rng.js';
 import { tryPlaceQuestHouse } from '../../questHouse.js';
 import type { RoomSnapshot } from '../../types.js';
 import { isSolidTile } from '../../tiles.js';
@@ -1156,18 +1156,20 @@ export class StructureOperations {
     modern = false,
   ): void {
     const radiusX = modern
-      ? Math.min(Math.floor((grid.cols - 14) / 2), this.randomIntInRange(5, 10))
-      : this.randomIntInRange(3, 7);
+      ? Math.min(Math.floor((grid.cols - 14) / 2), randomIntInRange(this.rng, 5, 10))
+      : randomIntInRange(this.rng, 3, 7);
     const radiusY = modern
-      ? Math.min(Math.floor((grid.rows - 14) / 2), this.randomIntInRange(3, 7))
-      : this.randomIntInRange(2, 5);
+      ? Math.min(Math.floor((grid.rows - 14) / 2), randomIntInRange(this.rng, 3, 7))
+      : randomIntInRange(this.rng, 2, 5);
     if (radiusX < 2 || radiusY < 2) return;
     const runupMargin = 5;
-    const centerX = this.randomIntInRange(
+    const centerX = randomIntInRange(
+      this.rng,
       radiusX + runupMargin,
       Math.max(radiusX + runupMargin + 1, grid.cols - radiusX - runupMargin),
     );
-    const centerY = this.randomIntInRange(
+    const centerY = randomIntInRange(
+      this.rng,
       radiusY + runupMargin,
       Math.max(radiusY + runupMargin + 1, grid.rows - radiusY - runupMargin),
     );
@@ -1267,8 +1269,8 @@ export class StructureOperations {
     const count = 2;
     const reliefs: NonNullable<RoomSnapshot['temperatureReliefs']> = [];
     for (let attempt = 0; attempt < 60 && reliefs.length < count; attempt++) {
-      const x = this.randomInt(grid.cols);
-      const y = this.randomInt(grid.rows);
+      const x = randomInt(this.rng, grid.cols);
+      const y = randomInt(this.rng, grid.rows);
       if (layout[y]?.[x] !== '.') {
         continue;
       }
@@ -1278,14 +1280,6 @@ export class StructureOperations {
       reliefs.push({ x, y, kind });
     }
     return reliefs.length > 0 ? reliefs : undefined;
-  }
-
-  private randomInt(maxExclusive: number): number {
-    return Math.floor(this.rng() * maxExclusive);
-  }
-
-  private randomIntInRange(minInclusive: number, maxExclusive: number): number {
-    return minInclusive + this.randomInt(Math.max(1, maxExclusive - minInclusive));
   }
 
   private createEntranceRunupCells(grid: GridConfig, length: number): ReadonlySet<string> {

@@ -1,6 +1,6 @@
 import { vectorKey } from '../../../core/math.js';
 import type { WorldConfig } from '../../../config/gameConfig.js';
-import { randomInt, type RandomGenerator } from '../../../core/rng.js';
+import { randomInt, randomIntInRange, type RandomGenerator } from '../../../core/rng.js';
 import type { RoomGenerationContext } from '../types.js';
 
 export function placeRandomObstacles(
@@ -69,12 +69,4 @@ export function placeRandomObstacles(
       }
     }
   }
-}
-
-function randomIntInRange(
-  rng: RandomGenerator,
-  minInclusive: number,
-  maxExclusive: number,
-): number {
-  return minInclusive + randomInt(rng, Math.max(1, maxExclusive - minInclusive));
 }

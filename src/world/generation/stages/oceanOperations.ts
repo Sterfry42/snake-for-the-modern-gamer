@@ -1,5 +1,5 @@
 import type { GridConfig } from '../../../config/gameConfig.js';
-import type { RandomGenerator } from '../../../core/rng.js';
+import { randomIntInRange, type RandomGenerator } from '../../../core/rng.js';
 import { biomeCountsAs } from '../../biomes.js';
 import type { BiomeMap } from '../biomeMap.js';
 import { hashRoomCoordinates } from '../worldHash.js';
@@ -70,7 +70,7 @@ export class OceanOperations {
       this.placeOceanShips(layout, grid, roomId);
       return;
     }
-    const shoreWidth = this.randomIntInRange(4, 7);
+    const shoreWidth = randomIntInRange(this.rng, 4, 7);
     const shores = this.getOceanTransitionShores(roomId);
     for (let y = 0; y < grid.rows; y += 1) {
       for (let x = 0; x < grid.cols; x += 1) {
@@ -209,13 +209,5 @@ export class OceanOperations {
         layout[y][x] = 'O';
       }
     }
-  }
-
-  private randomInt(maxExclusive: number): number {
-    return Math.floor(this.rng() * maxExclusive);
-  }
-
-  private randomIntInRange(minInclusive: number, maxExclusive: number): number {
-    return minInclusive + this.randomInt(Math.max(1, maxExclusive - minInclusive));
   }
 }

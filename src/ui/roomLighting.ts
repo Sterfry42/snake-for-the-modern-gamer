@@ -9,10 +9,11 @@ import type {
 import type { RoomSnapshot } from '../world/types.js';
 import { isSolidTile } from '../world/tiles.js';
 import { isTownBuildingExterior } from '../world/town.js';
+import { clamp01 } from '../core/math.js';
 
 // A filtered texel spans a third of a tile, independent of display scale.
 export const SAMPLES = 3;
-const clamp = (v: number) => Math.max(0, Math.min(1, v));
+const clamp = clamp01;
 
 export function sunlight(
   state: Pick<AtmosphereState, 'dayPhase' | 'phaseProgress' | 'globalWeather' | 'skyEvent'> &

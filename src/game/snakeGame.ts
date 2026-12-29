@@ -176,7 +176,6 @@ import {
 import { defaultRoamingSnakeConfig } from '../config/roamingSnakeConfig.js';
 import {
   CARDINAL_DIRECTIONS,
-  isWithinEuclideanRadius,
   manhattanDistance,
   stableStringHashPositive,
   vectorKey,
@@ -191,8 +190,22 @@ import {
   type SnakeStepOutcome,
 } from '../systems/snakeState.js';
 import {
+  blastCellsInRoom,
+  blastFromBomb,
+  isWithinBlastRadius,
+  type RadialBlastRequest,
+} from '../systems/blast.js';
+import {
+  isCatchableFootballTile,
+  stepFootballs,
+  type FootballInstance,
+} from '../systems/footballs.js';
+export type { FootballInstance } from '../systems/footballs.js';
+import {
   canPhaseThroughBody,
   canSwimWithoutBreath,
+  consumePhoenixCharge,
+  getPhoenixCharges,
   getUnifiedInvulnerabilityTicks as getUnifiedProtectionTicks,
   hasCheatImmortality,
   hasCollisionInvulnerability,
@@ -238,7 +251,8 @@ import { ManeuverController } from '../maneuvers/maneuverController.js';
 import type { ManeuverId, ManeuverUseResult } from '../maneuvers/maneuverTypes.js';
 import { BossManager, type BossEvent } from '../systems/boss.js';
 import {
-  BOSS_HEALTH_PER_HEART,
+  bossHealthForHearts,
+  resolveCombatHearts,
   type CombatTarget,
   type CombatDamageSource,
   type CombatDamageRequest,
@@ -358,6 +372,7 @@ import {
   dayMs,
 } from '../status/conditions.js';
 import { CHEST_LOOT_ITEMS, getItem } from '../inventory/itemRegistry.js';
+import { resolveSimpleFoodEffect } from '../inventory/foodEffects.js';
 import { SpellbookService, type LearnSpellResult } from '../systems/spells/spellbookService.js';
 import { getSpellTome } from '../systems/spells/spellTomes.js';
 import { spellRegistry } from '../systems/spells/spellRegistry.js';
@@ -383,6 +398,12 @@ import {
   AP_ITEM_LOCATION_KEY_BY_ITEM_ID,
 } from '../archipelago/archipelagoCheckManifest.js';
 import type { CatchJournalAccess, QuestRuntime } from '../quests/quest.js';
+import {
+  normalizeStagedInstances,
+  updateStagedInstance,
+  type StagedQuestInstance,
+  type StagedQuestStage,
+} from '../quests/stagedQuest.js';
 import type { CatchEntry } from '../fishing/types.js';
 import { persistentPartyName, pickNpcName } from '../npcs/npcNames.js';
 import { getQuestCompletionLines } from '../quests/questDialogue.js';
@@ -600,7 +621,6 @@ import type { Rumor, RumorSaveData, RumorSourceKind } from '../rumors/rumorTypes
 import type { WardDeathSource } from '../shops/goblinShop.js';
 import {
   createFoodConsumptionResult,
-  getRestaurantFoodHunger,
   type FoodConsumptionResult,
   type RestaurantId,
 } from '../shops/restaurants.js';
@@ -968,17 +988,6 @@ interface ActorConversationRuntime {
 const ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS = 4;
 const ACTOR_TRAVEL_MOVE_COOLDOWN_MS = 400;
 
-export interface FootballInstance {
-  id: string;
-  roomId: string;
-  position: Vector2Like;
-  direction: Vector2Like;
-  age: number;
-  maxAge: number;
-  state: 'flying' | 'grounded' | 'returning';
-  target?: Vector2Like;
-}
-
 export interface BombInstance {
   enemiesOnly?: boolean;
   ignitedBySpell?: boolean;
@@ -997,47 +1006,6 @@ const BOMB_FUSE_TICKS = 30;
 const BOMB_RADIUS_TILES = 5;
 const BOMB_DAMAGE_HEARTS = 2;
 const BOMB_SLINGSHOT_RANGE_TILES = 10;
-
-type StagedQuestStage =
-  | 'visit-offices'
-  | 'return-to-giver'
-  | 'find-baby'
-  | 'carry-baby'
-  | 'find-bouquet'
-  | 'carry-bouquet'
-  | 'find-goblin-stamp'
-  | 'carry-goblin-stamp'
-  | 'survive-freak-you'
-  | 'find-forest-teleporter'
-  | 'find-heliopause-artifact'
-  | 'buy-substance'
-  | 'escape-radiation'
-  | 'completed'
-  | 'failed';
-
-interface StagedQuestOffice {
-  id: string;
-  roomId: string;
-  paid: boolean;
-  method?: 'score' | 'length' | 'duel';
-}
-
-interface StagedQuestInstance {
-  questId: string;
-  giverRoomId: string;
-  stage: StagedQuestStage;
-  targetRoomId?: string;
-  deepRoomId?: string;
-  merchantRoomId?: string;
-  returnTeleporterRoomId?: string;
-  offices?: StagedQuestOffice[];
-  carriedItemId?: string;
-  remainingRadiationMs?: number;
-  totalRadiationMs?: number;
-  bossId?: string;
-  relationshipId?: string;
-  failureReason?: string;
-}
 
 export interface FollowerInstance {
   id: string;
@@ -2505,9 +2473,7 @@ export class SnakeGame implements QuestRuntime {
       ...this.collectEnemyOccupancy(room.id),
       ...this.collectBossOccupancy(room.id),
       ...this.getBombs(room.id).flatMap((bomb) =>
-        room.layout.flatMap((row, y) =>
-          [...row].flatMap((_, x) => (this.isWithinBombRadius({ x, y }, bomb) ? [{ x, y }] : [])),
-        ),
+        blastCellsInRoom(room.layout, blastFromBomb(bomb)),
       ),
       ...(this.getApple(room.id) ? [this.getApple(room.id)!.position] : []),
       ...(room.apples ?? []),
@@ -7250,72 +7216,35 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
 
-    const nextFootballs: FootballInstance[] = [];
-    for (const football of footballs) {
-      if (football.position.x === headLocal.x && football.position.y === headLocal.y) {
-        this.completeFootballCatch(roomId, headLocal);
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      const aged = { ...football, age: football.age + 1 };
-      if (aged.age > aged.maxAge) {
-        continue;
-      }
-
-      if (aged.state === 'grounded') {
-        nextFootballs.push(aged);
-        continue;
-      }
-
-      const nextPosition = {
-        x: aged.position.x + aged.direction.x,
-        y: aged.position.y + aged.direction.y,
-      };
-      if (!this.isCatchableFootballTile(room, nextPosition)) {
-        const fumbleWorld = this.localToWorld(roomId, aged.position);
-        this.setFlag('ui.footballFumble', { roomId, x: fumbleWorld.x, y: fumbleWorld.y });
-        nextFootballs.push({ ...aged, state: 'grounded', age: 0, maxAge: 3 });
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      if (nextPosition.x === headLocal.x && nextPosition.y === headLocal.y) {
-        this.completeFootballCatch(roomId, headLocal);
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      const receiver = this.findGridironReceiverAt(room, nextPosition);
-      if (receiver && aged.state !== 'returning') {
-        const returnDirection = this.resolveStepDirection(nextPosition, headLocal);
-        nextFootballs.push({
-          ...aged,
-          position: nextPosition,
-          direction: returnDirection,
-          state: 'returning',
-          target: headLocal,
-          age: 0,
-          maxAge: 9,
-        });
-        this.setFlag('ui.footballPass', {
-          roomId,
-          from: this.localToWorld(roomId, nextPosition),
-          to: this.localToWorld(roomId, headLocal),
-        });
-        roomsChanged.add(roomId);
-        continue;
-      }
-
-      nextFootballs.push({ ...aged, position: nextPosition });
-      roomsChanged.add(roomId);
-    }
-
-    if (nextFootballs.length > 0) {
-      this.footballs.set(roomId, nextFootballs);
+    // Pure stepping in systems/footballs; translate events into flags here.
+    const { next, events, changed } = stepFootballs(
+      footballs,
+      room,
+      headLocal,
+      this.config.grid.cols,
+      this.config.grid.rows,
+    );
+    if (next.length > 0) {
+      this.footballs.set(roomId, next);
     } else {
       this.footballs.delete(roomId);
     }
+    for (const event of events) {
+      if (event.kind === 'catch') {
+        this.completeFootballCatch(roomId, event.position);
+      } else if (event.kind === 'fumble') {
+        const fumbleWorld = this.localToWorld(roomId, event.position);
+        this.setFlag('ui.footballFumble', { roomId, x: fumbleWorld.x, y: fumbleWorld.y });
+      } else {
+        this.setFlag('ui.footballPass', {
+          roomId,
+          from: this.localToWorld(roomId, event.from),
+          to: this.localToWorld(roomId, event.to),
+        });
+      }
+      roomsChanged.add(roomId);
+    }
+    if (changed) roomsChanged.add(roomId);
   }
 
   private tickBombs(roomsChanged: Set<string>): boolean {
@@ -7331,7 +7260,7 @@ export class SnakeGame implements QuestRuntime {
           roomsChanged.add(roomId);
           continue;
         }
-        if (this.explodeBomb(ticking, roomsChanged)) {
+        if (this.explodeBlast(blastFromBomb(ticking), roomsChanged)) {
           playerDied = true;
         }
       }
@@ -7342,186 +7271,186 @@ export class SnakeGame implements QuestRuntime {
     return playerDied;
   }
 
-  private explodeBomb(bomb: BombInstance, roomsChanged: Set<string>): boolean {
-    if (bomb.enemiesOnly) {
-      this.withProjectileOwner(bomb.ownerPlayerId, () => {
-        this.damageBombedEnemies(bomb);
+  private explodeBlast(blast: RadialBlastRequest, roomsChanged: Set<string>): boolean {
+    if (blast.enemiesOnly) {
+      this.withProjectileOwner(blast.ownerPlayerId, () => {
+        this.damageBlastedEnemies(blast);
         this.damageBossesMatching(
-          bomb.roomId,
-          (cell) => this.isWithinBombRadius(cell, bomb),
-          bomb.damage,
+          blast.roomId,
+          (cell) => isWithinBlastRadius(cell, blast),
+          blast.damage,
           undefined,
           'bomb',
           'player',
         );
         this.setFlag('ui.bombExplosion', {
-          roomId: bomb.roomId,
-          ...bomb.position,
-          radius: bomb.radius,
-          damage: bomb.damage,
+          roomId: blast.roomId,
+          ...blast.position,
+          radius: blast.radius,
+          damage: blast.damage,
         });
       });
-      roomsChanged.add(bomb.roomId);
+      roomsChanged.add(blast.roomId);
       return false;
     }
-    const room = this.world.getRoom(bomb.roomId);
+    const room = this.world.getRoom(blast.roomId);
     let terrainChanged = false;
     for (let y = 0; y < room.layout.length; y += 1) {
       const row = room.layout[y];
       if (!row) continue;
       for (let x = 0; x < row.length; x += 1) {
-        if (!this.isWithinBombRadius({ x, y }, bomb)) continue;
+        if (!isWithinBlastRadius({ x, y }, blast)) continue;
         const tile = row[x];
-        if (isDestructibleTile(tile) && this.setRoomTile(bomb.roomId, x, y, '.')) {
+        if (isDestructibleTile(tile) && this.setRoomTile(blast.roomId, x, y, '.')) {
           terrainChanged = true;
         }
       }
     }
 
-    this.clearBombedPickups(bomb);
-    this.withProjectileOwner(bomb.ownerPlayerId, () => {
-      this.damageBombedEnemies(bomb);
-      this.damageBombedAnimals(bomb);
+    this.clearBlastedPickups(blast);
+    this.withProjectileOwner(blast.ownerPlayerId, () => {
+      this.damageBlastedEnemies(blast);
+      this.damageBlastedAnimals(blast);
       this.damageBossesMatching(
-        bomb.roomId,
-        (position) => this.isWithinBombRadius(position, bomb),
-        bomb.damage,
+        blast.roomId,
+        (position) => isWithinBlastRadius(position, blast),
+        blast.damage,
         undefined,
         'bomb',
-        bomb.attribution,
+        blast.attribution,
       );
-      this.damageBombedNpcActors(bomb);
+      this.damageBlastedNpcActors(blast);
     });
-    const blastCells = room.layout.flatMap((row, y) =>
-      [...row].flatMap((_, x) => (this.isWithinBombRadius({ x, y }, bomb) ? [{ x, y }] : [])),
-    );
-    this.withProjectileOwner(bomb.ownerPlayerId, () => {
+    const blastCells = blastCellsInRoom(room.layout, blast);
+    this.withProjectileOwner(blast.ownerPlayerId, () => {
       this.damageVehiclesAt(
-        bomb.roomId,
+        blast.roomId,
         blastCells,
-        bomb.damage,
+        blast.damage,
         undefined,
         new Set(),
         true,
-        bomb.attribution,
+        blast.attribution,
       );
     });
-    const playerDied = this.damagePlayerFromBomb(bomb);
+    const playerDied = this.damagePlayerFromBlast(blast);
     for (const player of this.getPlayers()) {
       if (
         player.id === this.localPlayerId ||
         !isPlayerInWorld(player) ||
-        player.snake.currentRoomId !== bomb.roomId
+        player.snake.currentRoomId !== blast.roomId
       )
         continue;
       this.runForPlayer(player.id, () => {
         this.setFlag('ui.bombExplosion', {
-          roomId: bomb.roomId,
-          x: bomb.position.x,
-          y: bomb.position.y,
-          radius: bomb.radius,
-          damage: bomb.damage,
+          roomId: blast.roomId,
+          x: blast.position.x,
+          y: blast.position.y,
+          radius: blast.radius,
+          damage: blast.damage,
         });
-        if (!this.damagePlayerFromBomb(bomb)) return;
+        if (!this.damagePlayerFromBlast(blast)) return;
         this.markDeathAtCurrentHead('bomb');
         const result = this.createDeathStepResult('bomb', {
-          roomsChanged: new Set([bomb.roomId]),
+          roomsChanged: new Set([blast.roomId]),
           roomHasChanged: false,
           appleEaten: false,
-          appleSnapshot: this.apples.getSnapshot(bomb.roomId),
+          appleSnapshot: this.apples.getSnapshot(blast.roomId),
           appleStateChanged: true,
         });
         this.pendingCombatResults.set(player.id, result);
         player.alive = false;
       });
     }
-    if (bomb.roomId === this.snake.currentRoomId)
+    if (blast.roomId === this.snake.currentRoomId)
       this.setFlag('ui.bombExplosion', {
-        roomId: bomb.roomId,
-        x: bomb.position.x,
-        y: bomb.position.y,
-        radius: bomb.radius,
-        damage: bomb.damage,
+        roomId: blast.roomId,
+        x: blast.position.x,
+        y: blast.position.y,
+        radius: blast.radius,
+        damage: blast.damage,
       });
     this.emitWorldEvent({
       type: 'bomb-exploded',
-      roomId: bomb.roomId,
+      roomId: blast.roomId,
       severity: 26,
       loudness: 18,
       tags: ['bomb', 'explosion', terrainChanged ? 'terrain' : 'blast'],
       summary: 'A bomb exploded nearby.',
       createdAtRoomNumber: this.getRoomsVisitedCount(),
       data: {
-        x: bomb.position.x,
-        y: bomb.position.y,
-        radius: bomb.radius,
-        damage: bomb.damage,
+        x: blast.position.x,
+        y: blast.position.y,
+        radius: blast.radius,
+        damage: blast.damage,
         terrainChanged,
       },
     });
-    roomsChanged.add(bomb.roomId);
+    roomsChanged.add(blast.roomId);
     if (playerDied) {
       this.markDeathAtCurrentHead('bomb');
     }
     return playerDied;
   }
 
-  private clearBombedPickups(bomb: BombInstance): void {
-    const room = this.world.getRoom(bomb.roomId);
-    if (room.apple && this.isWithinBombRadius(room.apple, bomb)) {
-      this.world.setApple(bomb.roomId, undefined);
-      this.apples.clearApple(bomb.roomId);
+  private clearBlastedPickups(blast: RadialBlastRequest): void {
+    const room = this.world.getRoom(blast.roomId);
+    if (room.apple && isWithinBlastRadius(room.apple, blast)) {
+      this.world.setApple(blast.roomId, undefined);
+      this.apples.clearApple(blast.roomId);
     }
-    if (room.treasure && this.isWithinBombRadius(room.treasure, bomb)) {
-      this.world.setTreasure(bomb.roomId, undefined);
+    if (room.treasure && isWithinBlastRadius(room.treasure, blast)) {
+      this.world.setTreasure(blast.roomId, undefined);
     }
-    if (room.powerup && this.isWithinBombRadius(room.powerup, bomb)) {
-      this.world.setPowerup(bomb.roomId, undefined);
+    if (room.powerup && isWithinBlastRadius(room.powerup, blast)) {
+      this.world.setPowerup(blast.roomId, undefined);
     }
   }
 
-  private damageBombedEnemies(bomb: BombInstance): void {
+  private damageBlastedEnemies(blast: RadialBlastRequest): void {
     const targets = this.enemies
-      .getEnemiesInRoom(bomb.roomId)
+      .getEnemiesInRoom(blast.roomId)
       .filter((enemy) =>
         (enemy.body?.length ? enemy.body : [enemy.position]).some((part) =>
-          this.isWithinBombRadius(part, bomb),
+          isWithinBlastRadius(part, blast),
         ),
       );
     for (const enemy of targets) {
-      if (bomb.enemiesOnly) {
-        const actor = this.actors.getActor(enemy.actorId ?? actorIdForEnemy(bomb.roomId, enemy.id));
+      if (blast.enemiesOnly) {
+        const actor = this.actors.getActor(
+          enemy.actorId ?? actorIdForEnemy(blast.roomId, enemy.id),
+        );
         if (actor && !actorIsHostileToPlayer(actor, this.localPlayerId)) continue;
         if (!actor && !this.isHostileHumanoidEnemy(enemy) && enemy.encounterKind !== 'rival-snake')
           continue;
       }
       this.applyCombatDamage({
-        target: { kind: 'enemy', id: enemy.id, roomId: bomb.roomId, position: enemy.position },
-        hearts: bomb.damage,
+        target: { kind: 'enemy', id: enemy.id, roomId: blast.roomId, position: enemy.position },
+        hearts: blast.damage,
         source: 'bomb',
-        attribution: bomb.attribution,
+        attribution: blast.attribution,
       });
     }
   }
 
-  private damageBombedNpcActors(bomb: BombInstance): void {
-    const room = this.world.getRoom(bomb.roomId);
+  private damageBlastedNpcActors(blast: RadialBlastRequest): void {
+    const room = this.world.getRoom(blast.roomId);
     const shells = new Set(
       this.enemies
         .getEnemiesInRoom(room.id)
         .map((enemy) => enemy.actorId ?? actorIdForEnemy(room.id, enemy.id)),
     );
-    if (bomb.attribution === 'world') {
-      const source = bomb.sourceActorId ? this.actors.getActor(bomb.sourceActorId) : undefined;
+    if (blast.attribution === 'world') {
+      const source = blast.sourceActorId ? this.actors.getActor(blast.sourceActorId) : undefined;
       for (const actor of this.actors.getActorsInRoom(room.id)) {
         if (
           shells.has(actor.id) ||
           !actor.presence?.materialized ||
           !this.shouldMaterializeActorInRoom(actor, room.id) ||
-          !this.isWithinBombRadius(actor.presence.position, bomb)
+          !isWithinBlastRadius(actor.presence.position, blast)
         )
           continue;
-        this.applyActorCombatDamage(source, actor, room.id, bomb.damage);
+        this.applyActorCombatDamage(source, actor, room.id, blast.damage);
       }
       return;
     }
@@ -7536,21 +7465,21 @@ export class SnakeGame implements QuestRuntime {
         candidate.position,
         room.id,
       );
-      if (!this.isWithinBombRadius(position, bomb)) continue;
-      this.damageVisibleNpcFromCombat(candidate.profile, position, bomb.damage, 'blast', room.id);
+      if (!isWithinBlastRadius(position, blast)) continue;
+      this.damageVisibleNpcFromCombat(candidate.profile, position, blast.damage, 'blast', room.id);
     }
   }
 
-  private damageBombedAnimals(bomb: BombInstance): void {
+  private damageBlastedAnimals(blast: RadialBlastRequest): void {
     const targets = this.animals
-      .getAnimalsInRoom(bomb.roomId)
-      .filter((animal) => this.isWithinBombRadius(animal.position, bomb));
+      .getAnimalsInRoom(blast.roomId)
+      .filter((animal) => isWithinBlastRadius(animal.position, blast));
     for (const animal of targets) {
       this.applyCombatDamage({
-        target: { kind: 'animal', id: animal.id, roomId: bomb.roomId, position: animal.position },
-        hearts: bomb.damage,
+        target: { kind: 'animal', id: animal.id, roomId: blast.roomId, position: animal.position },
+        hearts: blast.damage,
         source: 'bomb',
-        attribution: bomb.attribution,
+        attribution: blast.attribution,
       });
     }
   }
@@ -7587,8 +7516,8 @@ export class SnakeGame implements QuestRuntime {
         const roomId = this.snake.currentRoomId;
         const position = this.worldToLocalInRoom(roomId, head);
         const bonus = Number(Boolean(this.getFlag('build.demo')));
-        const bomb: BombInstance = {
-          id: 'bomb-' + this.bombIdCounter++,
+        const blast: BombInstance = {
+          id: 'blast-' + this.bombIdCounter++,
           roomId,
           position,
           fuseTicks: 5,
@@ -7597,12 +7526,12 @@ export class SnakeGame implements QuestRuntime {
           ownerPlayerId: this.localPlayerId,
           enemiesOnly: true,
         };
-        this.bombs.set(roomId, [...(this.bombs.get(roomId) ?? []), bomb]);
+        this.bombs.set(roomId, [...(this.bombs.get(roomId) ?? []), blast]);
         this.setFlag('build.madMs', 10000);
         this.setFlag('ui.bombArmed', {
           roomId,
           ...position,
-          fuseTicks: bomb.fuseTicks,
+          fuseTicks: blast.fuseTicks,
           mode: 'drop',
         });
       }
@@ -7632,61 +7561,33 @@ export class SnakeGame implements QuestRuntime {
     return { previous, current, max, killed: current <= 0 };
   }
 
-  private damagePlayerFromBomb(bomb: BombInstance): boolean {
+  private damagePlayerFromBlast(blast: RadialBlastRequest): boolean {
     if (
       !this.isLocalPlayerInWorld() ||
       this.isAirborne() ||
-      bomb.roomId !== this.snake.currentRoomId
+      blast.roomId !== this.snake.currentRoomId
     ) {
       return false;
     }
     const hitSegment = this.snake.bodySegments.some((segment) =>
-      this.isWithinBombRadius(this.worldToLocal(bomb.roomId, segment), bomb),
+      isWithinBlastRadius(this.worldToLocal(blast.roomId, segment), blast),
     );
     if (!hitSegment) {
       return false;
     }
     const result = this.applyPlayerDamage({
-      amount: bomb.damage,
+      amount: blast.damage,
       source: 'bomb',
-      extra: { radius: bomb.radius },
+      extra: { radius: blast.radius },
     });
     if (
       result.previous > 0 &&
       result.killed &&
-      bomb.ignitedBySpell &&
-      bomb.ownerPlayerId === this.localPlayerId
+      blast.ignitedBySpell &&
+      blast.ownerPlayerId === this.localPlayerId
     )
       recordLivingEvent(this, 'combat:ownMagic');
     return result.killed;
-  }
-
-  private isWithinBombRadius(position: Vector2Like, bomb: BombInstance): boolean {
-    return isWithinEuclideanRadius(position, bomb.position, bomb.radius);
-  }
-
-  private isCatchableFootballTile(room: RoomSnapshot, position: Vector2Like): boolean {
-    return (
-      position.x >= 0 &&
-      position.x < this.config.grid.cols &&
-      position.y >= 0 &&
-      position.y < this.config.grid.rows &&
-      room.layout[position.y]?.[position.x] !== '#'
-    );
-  }
-
-  private findGridironReceiverAt(room: RoomSnapshot, position: Vector2Like): Vector2Like | null {
-    const actors = room.gridironYard ? [room.gridironYard.coach, ...room.gridironYard.players] : [];
-    return actors.find((actor) => actor.x === position.x && actor.y === position.y) ?? null;
-  }
-
-  private resolveStepDirection(from: Vector2Like, to: Vector2Like): Vector2Like {
-    const dx = to.x - from.x;
-    const dy = to.y - from.y;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      return { x: Math.sign(dx), y: 0 };
-    }
-    return { x: 0, y: Math.sign(dy) };
   }
 
   private recordRoomTravelMetrics(previousRoom: string): void {
@@ -24805,7 +24706,7 @@ export class SnakeGame implements QuestRuntime {
       this.bombs.set(roomId, [...(this.bombs.get(roomId) ?? []), bomb]);
       return;
     }
-    this.explodeBomb(bomb, new Set<string>());
+    this.explodeBlast(blastFromBomb(bomb, 'car'), new Set<string>());
   }
 
   consumeAppleAtForVehicle(
@@ -27863,7 +27764,7 @@ export class SnakeGame implements QuestRuntime {
       y: origin.y + direction.y,
     };
     const room = this.world.getRoom(roomId);
-    if (!this.isCatchableFootballTile(room, spawn)) {
+    if (!isCatchableFootballTile(room, spawn, this.config.grid.cols, this.config.grid.rows)) {
       return null;
     }
     const football: FootballInstance = {
@@ -30217,11 +30118,7 @@ export class SnakeGame implements QuestRuntime {
   /** Canonical identity-based damage for enemy, boss, animal and vehicle targets. */
   private applyCombatDamage(request: CombatDamageRequest): CombatDamageResult {
     const { target, source, attribution = 'player' } = request;
-    const hearts =
-      request.hearts *
-      (source === 'spell' && attribution === 'player'
-        ? spellMoonMultiplier(this.getAtmosphereState())
-        : 1);
+    const hearts = resolveCombatHearts(request, spellMoonMultiplier(this.getAtmosphereState()));
     if (!Number.isFinite(hearts) || hearts <= 0) return { hit: false, defeated: false };
     if (target.kind === 'animal') {
       const hit = this.animals.damageAnimalTarget(target.roomId, target.id, hearts);
@@ -30274,7 +30171,7 @@ export class SnakeGame implements QuestRuntime {
     if (target.kind === 'boss') {
       const boss = this.bosses.getBoss(target.id);
       if (!boss || boss.health <= 0) return { hit: false, defeated: false };
-      const hit = this.bosses.damageBoss(boss.id, hearts * BOSS_HEALTH_PER_HEART);
+      const hit = this.bosses.damageBoss(boss.id, bossHealthForHearts(hearts));
       if (hit.applied > 0 && (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey')) {
         const score =
           hit.defeated && attribution === 'player'
@@ -32179,24 +32076,6 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: `${item.name} fizzled.`, color: '#ff6b6b' };
     }
 
-    const effects: Record<
-      string,
-      { hunger?: number; heal?: number; temperatureRelief?: number; disorientTicks?: number }
-    > = {
-      'raw-meat': { hunger: 35 },
-      'fish-meat': { hunger: 30 },
-      'cooked-meat': { hunger: 70, heal: 1 },
-      'cooked-fish': { hunger: 65, temperatureRelief: 1200 },
-      honey: { heal: 1, temperatureRelief: 1800 },
-      ramen: { hunger: 999, heal: 1, temperatureRelief: 3500 },
-      senbei: { hunger: 30 },
-      egg: { hunger: 25 },
-      'chicken-fried': { hunger: 55 },
-      'healing-potion': { heal: 2 },
-      beer: { disorientTicks: 100 },
-      wine: { disorientTicks: 140 },
-    };
-
     if (itemId === 'life-tonic' || itemId === 'ofuda') {
       const charges = Math.max(0, Number(this.getFlag<number>('equipment.phoenixCharges') ?? 0));
       this.setFlag('equipment.phoenixCharges', charges + 1);
@@ -32310,16 +32189,8 @@ export class SnakeGame implements QuestRuntime {
       };
     }
 
-    const restaurantHunger = getRestaurantFoodHunger(itemId);
-    const produce = resolveProduce(itemId);
-    const meal = FARM_RECIPES.find((recipe) => `food-${recipe.id}` === itemId);
-    const effect = meal
-      ? { hunger: 90, heal: 1 }
-      : produce && !produce.crop.contraband
-        ? { hunger: 25 }
-        : restaurantHunger === undefined
-          ? effects[itemId]
-          : { hunger: restaurantHunger };
+    const resolved = resolveSimpleFoodEffect(itemId);
+    const { effect, produce, isMeal: meal, restaurantHunger } = resolved;
     if (!effect) {
       return { ok: false, message: `${item.name} cannot be used right now.`, color: '#ffd166' };
     }
@@ -34577,8 +34448,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private getStagedQuestInstances(): StagedQuestInstance[] {
-    const value = this.getFlag<StagedQuestInstance[]>('quest.staged.instances');
-    return Array.isArray(value) ? value : [];
+    return normalizeStagedInstances(this.getFlag<unknown>('quest.staged.instances'));
   }
 
   private setStagedQuestInstances(instances: StagedQuestInstance[]): void {
@@ -34590,9 +34460,7 @@ export class SnakeGame implements QuestRuntime {
     updater: (instance: StagedQuestInstance) => StagedQuestInstance,
   ): void {
     this.setStagedQuestInstances(
-      this.getStagedQuestInstances().map((instance) =>
-        instance.questId === questId ? updater(instance) : instance,
-      ),
+      updateStagedInstance(this.getStagedQuestInstances(), questId, updater),
     );
   }
 
@@ -38911,10 +38779,11 @@ export class SnakeGame implements QuestRuntime {
     if (this.hasWardForDeath(outcome.reason)) {
       return false;
     }
-    const state = this.getFlag<{ charges?: number }>('fortitude.phoenix');
-    const eqCharges = this.getFlag<number>('equipment.phoenixCharges') ?? 0;
-    const charges = (state?.charges ?? 0) + eqCharges;
-    if (charges <= 0) {
+    // Phoenix is step 4 of the lethal-hit ordering (see systems/protection.ts):
+    // callers have already gated cheat immortality / collision protection, and
+    // hasWardForDeath above short-circuits ward-eligible reasons.
+    const charges = getPhoenixCharges(this.snake.flags);
+    if (charges.total <= 0) {
       return false;
     }
 
@@ -38930,7 +38799,7 @@ export class SnakeGame implements QuestRuntime {
       data: {
         source: 'phoenix',
         reason: originalReason,
-        livesBefore: charges,
+        livesBefore: charges.total,
       },
     });
     getDebugBus()?.emit({
@@ -38944,11 +38813,12 @@ export class SnakeGame implements QuestRuntime {
       },
     });
 
-    if ((state?.charges ?? 0) > 0) {
-      const remaining = (state?.charges ?? 0) - 1;
-      this.setFlag('fortitude.phoenix', { ...state, charges: remaining });
-    } else {
-      this.setFlag('equipment.phoenixCharges', Math.max(0, eqCharges - 1));
+    const consumed = consumePhoenixCharge(this.snake.flags);
+    if (consumed.consumedType === 'skill-phoenix') {
+      const state = this.getFlag<{ charges?: number }>('fortitude.phoenix');
+      this.setFlag('fortitude.phoenix', { ...state, charges: consumed.skill });
+    } else if (consumed.consumedType === 'equipment-phoenix') {
+      this.setFlag('equipment.phoenixCharges', consumed.equipment);
       this.consumeEquippedPhoenixItem();
     }
     this.snake.restorePreviousSnapshot();
@@ -38967,15 +38837,15 @@ export class SnakeGame implements QuestRuntime {
       roomId: this.snake.currentRoomId,
       data: {
         source: 'phoenix',
-        consumedChargeType: (state?.charges ?? 0) > 0 ? 'skill-phoenix' : 'equipment-phoenix',
+        consumedChargeType: consumed.consumedType ?? 'skill-phoenix',
         reason: originalReason,
         originalDeathReason: originalReason,
         healthBefore,
         healthAfter: maxHealth,
         health: maxHealth,
         maxHealth,
-        livesBefore: charges,
-        livesAfter: Math.max(0, charges - 1),
+        livesBefore: charges.total,
+        livesAfter: consumed.total,
         skillPhoenixCharges: this.getFlag<{ charges?: number }>('fortitude.phoenix')?.charges ?? 0,
         equipmentPhoenixCharges: this.getFlag<number>('equipment.phoenixCharges') ?? 0,
         room: this.snake.currentRoomId,

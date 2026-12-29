@@ -1,5 +1,5 @@
 import { createRng, type StatefulRandomGenerator, type RandomGenerator } from '../core/rng.js';
-import { clamp, clamp01, smoothstep } from '../core/math.js';
+import { clamp, clamp01, clampInt, smoothstep } from '../core/math.js';
 
 import type {
   AtmosphereConfig,
@@ -296,10 +296,6 @@ function pickWeighted<T extends string>(rng: RandomGenerator, weights: Record<T,
     if (roll <= 0) return value;
   }
   return entries[0]![0];
-}
-
-function clampInt(value: unknown, min: number, max: number): number {
-  return Math.floor(clamp(Number(value ?? min), min, max));
 }
 
 function isDayPhase(value: unknown): value is DayPhase {

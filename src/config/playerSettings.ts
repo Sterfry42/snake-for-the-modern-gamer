@@ -11,6 +11,7 @@
  */
 
 import { safeLocalStorage } from '../storage/localStorage.js';
+import { clamp } from '../core/math.js';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
 
@@ -63,7 +64,7 @@ function clampVolume(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return DEFAULT_PLAYER_SETTINGS.masterVolume;
   }
-  return Math.max(0, Math.min(1, value));
+  return clamp(value, 0, 1);
 }
 
 function asBoolean(value: unknown, fallback: boolean): boolean {
@@ -74,7 +75,7 @@ function clampTouchDeckOpacity(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
     return DEFAULT_PLAYER_SETTINGS.touchDeckOpacity;
   }
-  return Math.max(0.4, Math.min(1, value));
+  return clamp(value, 0.4, 1);
 }
 
 function asQualityPreset(value: unknown): QualityPreset {
