@@ -4175,6 +4175,13 @@ export default class SnakeScene extends Phaser.Scene {
       this.exitCar();
       return;
     }
+    // Menus own A/B: confirm/cancel through the controller path instead of
+    // performing a world interaction or only closing pause.
+    if (this.isDeckUiContext()) {
+      if (actionId === 'interact.confirm') this.handleControllerCommand('confirm');
+      else if (actionId === 'back.cancel') this.handleControllerCommand('cancel');
+      return;
+    }
     if (actionId === 'accessory.activate') {
       this.activateAccessory();
       return;
@@ -4342,6 +4349,11 @@ export default class SnakeScene extends Phaser.Scene {
           );
           return;
         }
+        // Under a menu, the D-pad navigates instead of turning the snake.
+        if (this.isDeckUiContext()) {
+          this.handleControllerCommand(y < 0 ? 'up' : y > 0 ? 'down' : x < 0 ? 'left' : 'right');
+          return;
+        }
         const mappedDirection = this.resolveFirstPersonDirection({ x, y });
         if (this.isFirstPersonPresentationRequested() && !mappedDirection) return;
         const direction = mappedDirection ?? { x, y };
@@ -4405,6 +4417,16 @@ export default class SnakeScene extends Phaser.Scene {
         this.handleMobileControlAction(actionId);
       },
     };
+  }
+
+  private isDeckUiContext(): boolean {
+    return Boolean(
+      this.skillTree?.isOverlayVisible() ||
+      this.getActiveChoicePopup() ||
+      this.questPopup.isVisible() ||
+      this.datingScenePopup?.isVisible() ||
+      this.saveLoadMenu?.isVisible(),
+    );
   }
 
   private syncTouchFishingPull(): void {
