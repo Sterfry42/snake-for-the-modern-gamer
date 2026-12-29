@@ -364,7 +364,6 @@ export class RoomArchetypeOperations {
     const safe = this.createEntranceRunupCells(context, 4);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
-    Math.floor(roomHeight / 2);
     const shrineWidth = 6 + randomInt(this.rng, 3);
     const shrineHeight = 4 + randomInt(this.rng, 2);
     const shrineLeft = Math.floor((roomWidth - shrineWidth) / 2);
@@ -412,7 +411,7 @@ export class RoomArchetypeOperations {
   }
 
   private applyOnsenVillage(context: RoomGenerationContext): void {
-    const safe = new Set<string>();
+    const safe = this.createEntranceRunupCells(context, 4);
     const roomWidth = context.grid.cols;
     const roomHeight = context.grid.rows;
     const poolCenterX = Math.floor(roomWidth / 2);

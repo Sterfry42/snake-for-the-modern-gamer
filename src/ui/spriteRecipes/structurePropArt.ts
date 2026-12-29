@@ -18,6 +18,8 @@ const COLORS: Record<string, string> = {
   p: '#9f72c7',
   P: '#d0a6ed',
   k: '#25282a',
+  f: '#f8a0c2',
+  F: '#f8d5e0',
 };
 
 export const STRUCTURE_PROP_PATTERNS = {
@@ -52,6 +54,8 @@ export const STRUCTURE_PROP_PATTERNS = {
   signCanes: 'rrrrrr/rhhhhr/rhrrrr/rhrrrr/rhhhhr/rrrrrr',
   lavender: '.P..P./pP.pP./.g..g./.g.gg./GgGggG/.dddd.',
   cheese: 'oooooo/oyYyYo/oyyyyo/oWWWWo/oyYyYo/oooooo',
+  cherryTree: '..ff../.fFFf./fFFFFf/.fFFf./..dd../..dd..',
+  bamboo: '..gG../.gGg../..gG../.gGg../..gG../.gGg..',
   torii: 'rrrrrr/RRRRRR/.r..r./rrrrrr/.r..r./.r..r.',
   offering: 'oooooo/oWWWWo/oddddo/owwwwo/owwwwo/oooooo',
   rope: '....../WWWWWW/dWdWdW/.h..h./.h..h./......',

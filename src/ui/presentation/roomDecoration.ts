@@ -36,6 +36,21 @@ function prop(variant: StructurePropVariant | null, floor?: number): RoomDecorat
   return { variant, floor };
 }
 
+function hasAuthoredFixture(room: RoomSnapshot): boolean {
+  return Boolean(
+    room.town ||
+    room.townPerimeter ||
+    room.layer ||
+    room.snakeMcDonalds ||
+    room.snakeCanes ||
+    room.garage ||
+    room.molemanDigSite ||
+    room.cheeseShop ||
+    room.bulletTrainStation ||
+    room.rollercoasterStation,
+  );
+}
+
 /**
  * Legacy layout characters are gameplay data, not globally unique art IDs.
  * Resolve their intended object using the authored structure and local position.
@@ -48,6 +63,18 @@ export function roomDecorationAt(
 ): RoomDecoration | undefined {
   const tile = room.layout[y]?.[x];
   if (!tile || isSolidTile(tile) || tile === 'G' || tile === 'v') return undefined;
+  if (room.archetypeId === 'cherry-garden' && tile === 'C' && !hasAuthoredFixture(room))
+    return prop('cherryTree');
+  if (
+    room.archetypeId === 'bamboo-thicket' &&
+    tile === 'B' &&
+    !room.town &&
+    !room.townPerimeter &&
+    !room.layer
+  )
+    return prop('bamboo');
+  if (room.archetypeId === 'shrine-courtyard' && tile === 'T' && !hasAuthoredFixture(room))
+    return prop('torii', STONE);
   const bench = room.ruinedTown?.bench;
   if (bench?.x === x && bench.y === y) return prop('workbench', 0xc79450);
   const ruin = tile === '.' ? room.ruinDecorations?.[`${x},${y}`] : undefined;
@@ -463,6 +490,7 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
     ruinDecorationSignature(room),
     room.ruins?.map((site) => [site.id, site.kind, site.bounds, site.condition]),
     room.ruinedTown?.id,
+    room.townPerimeter ? true : undefined,
     room.wizardTower?.floor,
     room.wildernessCamp,
     room.goblinCamp,
@@ -499,7 +527,13 @@ export function roomDecorationSignature(room: RoomSnapshot): string {
     room.temperatureReliefs,
     room.layer?.templateId,
     room.cave?.templateId,
-    room.archetypeId === 'tatami-dojo' || room.archetypeId === 'onsen-village'
+    [
+      'tatami-dojo',
+      'onsen-village',
+      'cherry-garden',
+      'bamboo-thicket',
+      'shrine-courtyard',
+    ].includes(room.archetypeId ?? '')
       ? room.archetypeId
       : undefined,
     room.bulletTrainStation && [

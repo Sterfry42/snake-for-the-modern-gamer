@@ -1466,6 +1466,20 @@ export function getBiomeAnimalSpawnBias(biome: BiomeDefinition, animalType: stri
   return biome.animalSpawnBias[animalType] ?? 0;
 }
 
+/** Resolve altitude-sensitive hazards without changing the biome's base climate. */
+export function getTemperatureHazardForRoom(
+  biome: BiomeDefinition,
+  roomId: string,
+): 'hot' | 'cold' | null {
+  if (biome.temperatureHazard) return biome.temperatureHazard;
+  const [, , z = 0] = roomId.split(',').map(Number);
+  return (biome.peakColdRate ?? 0) > 0 &&
+    biome.peakZThreshold !== undefined &&
+    z <= biome.peakZThreshold
+    ? 'cold'
+    : null;
+}
+
 export function getBiomeForRoom(roomId: string): BiomeDefinition {
   if (roomId === '0,-1,0') {
     return BIOMES['home-hearth'];

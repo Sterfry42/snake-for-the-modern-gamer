@@ -55,8 +55,9 @@ export function tryPlaceRamenStand(
   const poolY = standTop + 1;
   fillRect(layout, poolX, poolY, 2, 2, '~');
 
-  const chefX = standLeft + standWidth + 1;
-  const chefY = standTop + 2;
+  // Keep the chef on the dry safe area beside the pool, not in the water.
+  const chefX = poolX + 2;
+  const chefY = poolY + 1;
   setTile(layout, chefX, chefY, 'G');
 
   return {
