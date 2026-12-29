@@ -371,6 +371,7 @@ import {
   dayMs,
 } from '../status/conditions.js';
 import { CHEST_LOOT_ITEMS, getItem } from '../inventory/itemRegistry.js';
+import { resolveSimpleFoodEffect } from '../inventory/foodEffects.js';
 import { SpellbookService, type LearnSpellResult } from '../systems/spells/spellbookService.js';
 import { getSpellTome } from '../systems/spells/spellTomes.js';
 import { spellRegistry } from '../systems/spells/spellRegistry.js';
@@ -609,7 +610,6 @@ import type { Rumor, RumorSaveData, RumorSourceKind } from '../rumors/rumorTypes
 import type { WardDeathSource } from '../shops/goblinShop.js';
 import {
   createFoodConsumptionResult,
-  getRestaurantFoodHunger,
   type FoodConsumptionResult,
   type RestaurantId,
 } from '../shops/restaurants.js';
@@ -32110,24 +32110,6 @@ export class SnakeGame implements QuestRuntime {
       return { ok: false, message: `${item.name} fizzled.`, color: '#ff6b6b' };
     }
 
-    const effects: Record<
-      string,
-      { hunger?: number; heal?: number; temperatureRelief?: number; disorientTicks?: number }
-    > = {
-      'raw-meat': { hunger: 35 },
-      'fish-meat': { hunger: 30 },
-      'cooked-meat': { hunger: 70, heal: 1 },
-      'cooked-fish': { hunger: 65, temperatureRelief: 1200 },
-      honey: { heal: 1, temperatureRelief: 1800 },
-      ramen: { hunger: 999, heal: 1, temperatureRelief: 3500 },
-      senbei: { hunger: 30 },
-      egg: { hunger: 25 },
-      'chicken-fried': { hunger: 55 },
-      'healing-potion': { heal: 2 },
-      beer: { disorientTicks: 100 },
-      wine: { disorientTicks: 140 },
-    };
-
     if (itemId === 'life-tonic' || itemId === 'ofuda') {
       const charges = Math.max(0, Number(this.getFlag<number>('equipment.phoenixCharges') ?? 0));
       this.setFlag('equipment.phoenixCharges', charges + 1);
@@ -32241,16 +32223,8 @@ export class SnakeGame implements QuestRuntime {
       };
     }
 
-    const restaurantHunger = getRestaurantFoodHunger(itemId);
-    const produce = resolveProduce(itemId);
-    const meal = FARM_RECIPES.find((recipe) => `food-${recipe.id}` === itemId);
-    const effect = meal
-      ? { hunger: 90, heal: 1 }
-      : produce && !produce.crop.contraband
-        ? { hunger: 25 }
-        : restaurantHunger === undefined
-          ? effects[itemId]
-          : { hunger: restaurantHunger };
+    const resolved = resolveSimpleFoodEffect(itemId);
+    const { effect, produce, isMeal: meal, restaurantHunger } = resolved;
     if (!effect) {
       return { ok: false, message: `${item.name} cannot be used right now.`, color: '#ffd166' };
     }
