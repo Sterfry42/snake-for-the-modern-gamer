@@ -269,7 +269,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('G'),
       controller: bind('Left Bumper'),
-      mobile: [],
+      mobile: bind('Save Button'),
     },
     rebindable: true,
   },

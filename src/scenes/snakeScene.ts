@@ -140,6 +140,15 @@ import type { DeathEncounterView, DeathChoice } from '../players/playerLifecycle
 import type { ClientCommand, CommandResult } from '../session/ClientCommand.js';
 import { ServerConnectionMenu } from '../ui/serverConnectionMenu.js';
 import { FeatureManager } from '../systems/features.js';
+import type { Feature } from '../features/feature.js';
+
+/** Structural view of the Starforged feature's non-keyboard entry point. */
+interface StarforgedControlHandler extends Feature {
+  handleControl(
+    actionId: 'starforged.panel' | 'starforged.ability' | 'starforged.super',
+    scene: SnakeScene,
+  ): boolean;
+}
 import type { RadioFeature } from '../features/definitions/radio.js';
 import {
   SimulationScheduler,
@@ -4271,6 +4280,11 @@ export default class SnakeScene extends Phaser.Scene {
       if (result) {
         this.showQuestHintPopup(result.message ?? 'Unavailable.', result.color);
       }
+      return;
+    }
+
+    if (actionId === 'save.quick' && !this.titleVisible) {
+      this.saveUI?.save();
       return;
     }
 
@@ -13527,6 +13541,14 @@ export default class SnakeScene extends Phaser.Scene {
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
+        // Defaults are empty on controller; this makes rebinding them
+        // actually act instead of dead-ending in this fall-through.
+        return (
+          this.getFeature<StarforgedControlHandler>('starforgedVanguard')?.handleControl(
+            actionId,
+            this,
+          ) ?? false
+        );
       case 'move.up':
       case 'move.down':
       case 'move.left':

@@ -302,6 +302,16 @@ export function createMobileControls(
     }),
   );
 
+  centerPanel.appendChild(
+    createButton({
+      className: 'mobile-controls__utility-button mobile-controls__utility-button--save',
+      label: 'Save',
+      ariaLabel: 'Quick save',
+      onPress: createPressHandler(() => fireAction(options, 'save.quick')),
+      cleanupCallbacks,
+    }),
+  );
+
   const accessoryButton = createButton({
     className: 'mobile-controls__utility-button mobile-controls__utility-button--accessory',
     label: 'Accessory',

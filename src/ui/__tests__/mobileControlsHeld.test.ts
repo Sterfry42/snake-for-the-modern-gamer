@@ -144,6 +144,21 @@ describe('mobile deck held D-pad', () => {
     controls.destroy();
   });
 
+  it('has a quick-save utility button on the deck', () => {
+    const onAction = vi.fn();
+    const controls = createMobileControls({
+      onDirection: vi.fn(),
+      onTogglePause: vi.fn(),
+      onAction,
+    });
+    const saveButton = dom.body.findAll(
+      (element) => element.getAttribute('aria-label') === 'Quick save',
+    )[0]!;
+    saveButton.dispatch('pointerdown', makePointer());
+    expect(onAction).toHaveBeenCalledWith('save.quick');
+    controls.destroy();
+  });
+
   it('without a release callback the D-pad still presses only', () => {
     const onDirection = vi.fn();
     const controls = createMobileControls({ onDirection, onTogglePause: vi.fn() });
