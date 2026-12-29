@@ -27,3 +27,17 @@ export interface CombatDamageResult {
 }
 
 export const BOSS_HEALTH_PER_HEART = 10;
+
+/** Moon multiplier applies only to player-attributed spell damage. */
+export function resolveCombatHearts(request: CombatDamageRequest, moonMultiplier: number): number {
+  return (
+    request.hearts *
+    (request.source === 'spell' && (request.attribution ?? 'player') === 'player'
+      ? moonMultiplier
+      : 1)
+  );
+}
+
+export function bossHealthForHearts(hearts: number): number {
+  return hearts * BOSS_HEALTH_PER_HEART;
+}

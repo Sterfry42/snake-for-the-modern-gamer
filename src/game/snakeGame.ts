@@ -251,7 +251,8 @@ import { ManeuverController } from '../maneuvers/maneuverController.js';
 import type { ManeuverId, ManeuverUseResult } from '../maneuvers/maneuverTypes.js';
 import { BossManager, type BossEvent } from '../systems/boss.js';
 import {
-  BOSS_HEALTH_PER_HEART,
+  bossHealthForHearts,
+  resolveCombatHearts,
   type CombatTarget,
   type CombatDamageSource,
   type CombatDamageRequest,
@@ -30113,11 +30114,7 @@ export class SnakeGame implements QuestRuntime {
   /** Canonical identity-based damage for enemy, boss, animal and vehicle targets. */
   private applyCombatDamage(request: CombatDamageRequest): CombatDamageResult {
     const { target, source, attribution = 'player' } = request;
-    const hearts =
-      request.hearts *
-      (source === 'spell' && attribution === 'player'
-        ? spellMoonMultiplier(this.getAtmosphereState())
-        : 1);
+    const hearts = resolveCombatHearts(request, spellMoonMultiplier(this.getAtmosphereState()));
     if (!Number.isFinite(hearts) || hearts <= 0) return { hit: false, defeated: false };
     if (target.kind === 'animal') {
       const hit = this.animals.damageAnimalTarget(target.roomId, target.id, hearts);
@@ -30170,7 +30167,7 @@ export class SnakeGame implements QuestRuntime {
     if (target.kind === 'boss') {
       const boss = this.bosses.getBoss(target.id);
       if (!boss || boss.health <= 0) return { hit: false, defeated: false };
-      const hit = this.bosses.damageBoss(boss.id, hearts * BOSS_HEALTH_PER_HEART);
+      const hit = this.bosses.damageBoss(boss.id, bossHealthForHearts(hearts));
       if (hit.applied > 0 && (boss.kind === 'jason-statham' || boss.kind === 'freak-turkey')) {
         const score =
           hit.defeated && attribution === 'player'
