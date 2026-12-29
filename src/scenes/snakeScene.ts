@@ -1839,6 +1839,8 @@ export default class SnakeScene extends Phaser.Scene {
   // Fishing state
   private fishingRegistry!: FishingRegistry;
   private fishingActive = false;
+  /** D-pad axes currently held for touch inputs (fishing reel, held driving). */
+  private touchHeldAxes = new Set<string>();
   private fishingGameState: FishingGameState | null = null;
   private fishingMinigame!: FishingMinigame;
   // Baseball state
@@ -4215,8 +4217,30 @@ export default class SnakeScene extends Phaser.Scene {
       }
     }
 
+    // Minigames own the deck: A swings (baseball) and B backs out of either.
+    // Fishing reeling arrives through onDirection / onDirectionRelease.
+    if (this.fishingActive || this.baseballActive) {
+      this.routeMinigameControl(actionId);
+      return;
+    }
+    if (this.arcadeSnakeRenderer?.isOpen()) {
+      if (actionId === 'interact.confirm') this.arcadeSnakeRenderer.handleKeyDown(' ');
+      else if (actionId === 'back.cancel') this.arcadeSnakeRenderer.handleKeyDown('q');
+      return;
+    }
+    if (this.archaeologySession) {
+      this.handleArchaeologyControllerCommand(
+        actionId === 'interact.confirm'
+          ? 'confirm'
+          : actionId === 'back.cancel'
+            ? 'cancel'
+            : 'cancel',
+      );
+      return;
+    }
+
     if (actionId === 'interact.confirm') {
-      this.performInteractAction();
+      if (!this.tryStartContextualMinigame()) this.performInteractAction();
       return;
     }
 
@@ -4301,6 +4325,23 @@ export default class SnakeScene extends Phaser.Scene {
           this.updateCarInputFromDirection({ x, y });
           return;
         }
+        if (this.fishingActive) {
+          this.touchHeldAxes.add(x < 0 ? 'left' : x > 0 ? 'right' : y < 0 ? 'up' : 'down');
+          this.syncTouchFishingPull();
+          return;
+        }
+        if (this.arcadeSnakeRenderer?.isOpen()) {
+          this.arcadeSnakeRenderer.handleKeyDown(
+            y < 0 ? 'arrowup' : y > 0 ? 'arrowdown' : x < 0 ? 'arrowleft' : 'arrowright',
+          );
+          return;
+        }
+        if (this.archaeologySession) {
+          this.handleArchaeologyControllerCommand(
+            y < 0 ? 'up' : y > 0 ? 'down' : x < 0 ? 'left' : 'right',
+          );
+          return;
+        }
         const mappedDirection = this.resolveFirstPersonDirection({ x, y });
         if (this.isFirstPersonPresentationRequested() && !mappedDirection) return;
         const direction = mappedDirection ?? { x, y };
@@ -4324,6 +4365,10 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.drivingCar) {
           this.releaseCarInput(this.directionToCarInputKey({ x, y }));
         }
+        if (this.fishingActive) {
+          this.touchHeldAxes.delete(x < 0 ? 'left' : x > 0 ? 'right' : y < 0 ? 'up' : 'down');
+          this.syncTouchFishingPull();
+        }
       },
       onTogglePause: () => {
         if (this.titleVisible || !this.runtimeReady) return;
@@ -4331,6 +4376,19 @@ export default class SnakeScene extends Phaser.Scene {
         this.emitInputActionDebug('menu.pause', 'touch');
         if (this.phone?.isOpen()) {
           this.phone.close();
+          return;
+        }
+        // Minigames treat Start like their cancel/menu key, not a pause.
+        if (this.fishingActive || this.baseballActive) {
+          this.routeMinigameControl('menu.pause');
+          return;
+        }
+        if (this.arcadeSnakeRenderer?.isOpen()) {
+          this.arcadeSnakeRenderer.handleKeyDown(' ');
+          return;
+        }
+        if (this.archaeologySession) {
+          this.handleArchaeologyControllerCommand('menu');
           return;
         }
         if (this.snakeGame.getStructurePlacement()) {
@@ -4347,6 +4405,47 @@ export default class SnakeScene extends Phaser.Scene {
         this.handleMobileControlAction(actionId);
       },
     };
+  }
+
+  private syncTouchFishingPull(): void {
+    this.fishingMinigame?.setTouchPullHeld(
+      this.touchHeldAxes.has('left'),
+      this.touchHeldAxes.has('right'),
+    );
+  }
+
+  /** Fishing/baseball start has no deck action of its own; when the held
+   * rod/bat is the equipped glove, confirm is the natural start button.
+   * Returns true when the minigame claimed the press. */
+  private tryStartContextualMinigame(): boolean {
+    if (this.fishingActive || this.baseballActive || this.paused || this.titleVisible) {
+      return false;
+    }
+    const equipped = this.snakeGame.getInventory().getEquipped('gloves');
+    const item = equipped ? ((getItem(equipped) as Item | undefined) ?? null) : null;
+    if (!item || item.kind !== 'equipment' || !item.modifiers) return false;
+    const result = item.modifiers.fishingEnabled
+      ? this.startFishing()
+      : item.modifiers.baseballEnabled
+        ? this.startBaseball()
+        : null;
+    if (!result) return false;
+    if (!result.ok) this.showQuestHintPopup(result.message, result.color);
+    return true;
+  }
+
+  private routeMinigameControl(actionId: ControlActionId): void {
+    if (this.fishingActive) {
+      this.fishingMinigame?.handleControllerCommand(
+        actionId === 'back.cancel' || actionId === 'menu.pause' ? 'cancel' : 'confirm',
+      );
+      return;
+    }
+    if (this.baseballActive) {
+      this.baseballMinigame?.handleControllerCommand(
+        actionId === 'interact.confirm' ? 'confirm' : 'cancel',
+      );
+    }
   }
 
   private setTouchControlsPreference(preference: TouchControlsPreference): void {
@@ -13369,7 +13468,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.exitCar();
           return true;
         }
-        this.performInteractAction();
+        if (!this.tryStartContextualMinigame()) this.performInteractAction();
         return true;
       case 'back.cancel':
         if (!this.paused) return false;

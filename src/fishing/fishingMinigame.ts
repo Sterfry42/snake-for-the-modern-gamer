@@ -4,6 +4,7 @@ import type { FishingRegistry } from './fishingRegistry.js';
 import { i18n } from '../i18n/i18nManager.js';
 import type { ControllerNavCommand } from '../input/controllerNavigation.js';
 import type { InputModeId } from '../input/controlActions.js';
+import { pullDirectionFromHeld } from './touchPull.js';
 
 export interface FishingMinigameConfig {
   scene: Phaser.Scene;
@@ -73,6 +74,8 @@ export class FishingMinigame {
   stop(): void {
     if (!this.running) return;
     this.running = false;
+    // A finger may still be resting on the deck; it must not steer the next session.
+    this.controllerPullDirection = 0;
 
     this.config.scene.events.off('update', this.onSceneUpdate, this);
     this.cleanup();
@@ -102,6 +105,11 @@ export class FishingMinigame {
 
   setControllerPullDirection(direction: number): void {
     this.controllerPullDirection = direction < 0 ? -1 : direction > 0 ? 1 : 0;
+  }
+
+  /** Touch-deck equivalent: set the reel from which directions are held. */
+  setTouchPullHeld(leftHeld: boolean, rightHeld: boolean): void {
+    this.controllerPullDirection = pullDirectionFromHeld(leftHeld, rightHeld);
   }
 
   setInputMode(mode: InputModeId): void {
