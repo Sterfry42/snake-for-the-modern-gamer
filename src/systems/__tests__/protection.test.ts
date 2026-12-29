@@ -68,9 +68,9 @@ describe('collision protection helpers', () => {
       total: 2,
       consumedType: 'skill-phoenix',
     });
-    expect(
-      consumePhoenixCharge({ 'equipment.phoenixCharges': 1 }).consumedType,
-    ).toBe('equipment-phoenix');
+    expect(consumePhoenixCharge({ 'equipment.phoenixCharges': 1 }).consumedType).toBe(
+      'equipment-phoenix',
+    );
     expect(consumePhoenixCharge({}).consumedType).toBeNull();
   });
 
