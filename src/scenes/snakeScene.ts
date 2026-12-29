@@ -4166,6 +4166,13 @@ export default class SnakeScene extends Phaser.Scene {
       this.routePhoneAction(actionId);
       return;
     }
+    // While driving, A exits the car — the touch twin of keyboard E /
+    // controller confirm. The generic interact chain would only try to
+    // re-enter the car the player is already in.
+    if (this.drivingCar && actionId === 'interact.confirm') {
+      this.exitCar();
+      return;
+    }
     if (actionId === 'accessory.activate') {
       this.activateAccessory();
       return;
@@ -4257,6 +4264,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (shouldShow && (!this.mobileControls || this.mobileControlsMode !== this.minecraftMode)) {
       // Toggling Minecraft mode rebuilds the deck: the action diamond swaps
       // M (maneuver) for Y (place) so every MC action has a touch binding.
+      if (this.drivingCar) this.resetCarControls();
       this.mobileControls?.destroy();
       this.mobileControls = createMobileControls(
         this.buildMobileControlsCallbacks(),
@@ -4264,6 +4272,9 @@ export default class SnakeScene extends Phaser.Scene {
       );
       this.mobileControlsMode = this.minecraftMode;
     } else if (!shouldShow && this.mobileControls) {
+      // A destroyed deck must not leave a held axis live: the finger that
+      // pressed the button no longer exists.
+      if (this.drivingCar) this.resetCarControls();
       this.mobileControls.destroy();
       this.mobileControls = null;
       this.mobileControlsMode = null;
@@ -4283,6 +4294,13 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.awaitingLevelUpDirection && !this.resumeAfterLevelUpDirection()) {
           return;
         }
+        // Driving claims the D-pad first: the held axis is a car input,
+        // not a snake turn. Without this the touch deck silently steered
+        // nothing (setDir while driving) while keyboard users drove fine.
+        if (this.drivingCar) {
+          this.updateCarInputFromDirection({ x, y });
+          return;
+        }
         const mappedDirection = this.resolveFirstPersonDirection({ x, y });
         if (this.isFirstPersonPresentationRequested() && !mappedDirection) return;
         const direction = mappedDirection ?? { x, y };
@@ -4298,6 +4316,13 @@ export default class SnakeScene extends Phaser.Scene {
           this.takeManualTurn(direction);
         } else {
           this.setDir(direction.x, direction.y);
+        }
+      },
+      onDirectionRelease: (x: number, y: number) => {
+        if (this.titleVisible || !this.runtimeReady) return;
+        this.inputModeManager.markTouchInput();
+        if (this.drivingCar) {
+          this.releaseCarInput(this.directionToCarInputKey({ x, y }));
         }
       },
       onTogglePause: () => {
