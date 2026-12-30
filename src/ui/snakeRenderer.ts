@@ -1,3 +1,5 @@
+import { SnakeReactionView } from './presentation/snakeReactionView.js';
+import type { SnakeReactions } from './presentation/snakeReactions.js';
 import { appleFrame, drawTube } from './presentation/dimensional.js';
 import { townWell } from '../status/townWell.js';
 import { drawVenue } from '../disco/venue.js';
@@ -380,6 +382,12 @@ export class SnakeRenderer {
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
   private readonly defaultSnakeTextureKeys: Record<SnakeSpriteVariant, string>;
   private readonly appleTextureKeys: Record<AppleSpriteVariant, string>;
+  private readonly reactionView = new SnakeReactionView();
+
+  animateSnake(state: SnakeReactions): void {
+    this.reactionView.draw(state, this.snakeSprites, this.hatSprite, this.snakeLayer);
+  }
+
   private tube?: Phaser.GameObjects.Graphics;
   private readonly spinning = new Set<Phaser.GameObjects.Image>();
   spinApples(now: number): void {
@@ -554,6 +562,7 @@ export class SnakeRenderer {
     this.snakeLayer.setVisible(true);
     this.spinning.clear();
     this.tube?.clear();
+    this.reactionView.clear();
     this.graphics.clear();
     this.shadowGraphics.clear();
     this.baseTintGraphics.clear();
@@ -4147,6 +4156,15 @@ export class SnakeRenderer {
       this.grid.cell,
       paletteOverride ?? this.buildSnakePalette(),
     );
+    if (retained.sprites === this.snakeSprites && !presentationBody && !ghostly) {
+      this.reactionView.bind(
+        snakeBody.length,
+        this.scaledPx(this.grid.cell),
+        direction,
+        tintColor,
+        paletteOverride ?? this.buildSnakePalette(),
+      );
+    }
     retained.sprites.forEach((sprite) => sprite.setVisible(false));
     retained.hat.setVisible(false);
 
