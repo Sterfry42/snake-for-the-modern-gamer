@@ -360,6 +360,7 @@ import {
   type ChoiceWithMods,
   type GameSaveData,
 } from './saveManager.js';
+import { snakeClothing } from '../inventory/snakeClothing.js';
 import { InventorySystem } from '../inventory/inventory.js';
 import {
   BOTTLE,
@@ -2638,6 +2639,7 @@ export class SnakeGame implements QuestRuntime {
           alive: player.alive,
           isLocal: player.id === localPlayerId,
           appearance: player.cosmetics?.appearance,
+          clothing: snakeClothing(player.inventory),
           equippedWeaponId: player.inventory?.getEquipped('weapon') ?? null,
         },
       ]),

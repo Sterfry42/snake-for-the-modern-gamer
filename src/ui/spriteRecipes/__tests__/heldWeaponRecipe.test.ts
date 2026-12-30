@@ -11,6 +11,17 @@ describe('held weapon presentation', () => {
     expect(heldWeaponRecipe.variants).toEqual(expect.arrayContaining(variants));
   });
 
+  it('renders the slingshot and other swords and ignores unknown gear', () => {
+    for (const id of [
+      'weapon-bomb-slingshot',
+      'weapon-jade-katana',
+      'wooden_sword',
+      'stone_sword',
+      'iron_sword',
+    ])
+      expect(heldWeaponRecipe.variants).toContain(heldWeaponVariant(id));
+    expect(heldWeaponVariant('future-weapon')).toBeUndefined();
+  });
   it('includes the classic revolvers and sabre but excludes utility tools', () => {
     expect(heldWeaponVariant('weapon-revolver')).toBe('revolver');
     expect(heldWeaponVariant('weapon-market-revolver')).toBe('revolver');
