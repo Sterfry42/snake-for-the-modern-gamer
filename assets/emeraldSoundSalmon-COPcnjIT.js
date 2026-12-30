@@ -1,0 +1,1 @@
+import{Q as r}from"./index-C62sCWSM.js";class o extends r{constructor(){super("emerald-sound-salmon","The Great Run","Catch 3 fish in the Emerald Sound")}isCompleted(e){const n=e.getCatchJournal?.();return n?n.getEntries().filter(t=>t.biomeId==="emerald-sound").length>=3:!1}onReward(e){e.addScore(30),e.addItem("grilled-salmon",1)}}const l=new o;export{l as default};
