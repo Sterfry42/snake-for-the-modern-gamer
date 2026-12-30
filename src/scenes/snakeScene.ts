@@ -1,3 +1,4 @@
+import { snakeClothing } from '../inventory/snakeClothing.js';
 import { filterShopOffers } from '../shops/shopSearch.js';
 import { TextSearchState } from '../input/textSearch.js';
 import { DiscoveryDisplay } from '../ui/discoveryDisplay.js';
@@ -15247,6 +15248,7 @@ export default class SnakeScene extends Phaser.Scene {
         ghostly,
         direction,
         characterMode: this.snakeGame.getCharacterMode(),
+        clothing: localPlayer?.clothing ?? snakeClothing(this.snakeGame.getInventory()),
         equippedWeaponId: this.drivingCar
           ? undefined
           : this.snakeGame.getInventory().getEquipped('weapon'),
@@ -15269,6 +15271,7 @@ export default class SnakeScene extends Phaser.Scene {
             presentationBody: this.gameConnection.getPeerMovementPresentation?.(player.id)?.body,
             direction: player.direction,
             appearance: player.appearance,
+            clothing: player.clothing,
             equippedWeaponId: binocularsView ? null : player.equippedWeaponId,
             activeEmoticon: player.activeEmoticon,
           })),

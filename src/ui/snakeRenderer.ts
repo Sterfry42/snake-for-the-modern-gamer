@@ -1,3 +1,5 @@
+import { clothingFit, type SnakeClothing } from '../inventory/snakeClothing.js';
+import { SnakeClothingTextures } from './spriteRecipes/snakeClothingRecipe.js';
 import { SnakeReactionView } from './presentation/snakeReactionView.js';
 import type { SnakeReactions } from './presentation/snakeReactions.js';
 import { appleFrame, drawTube } from './presentation/dimensional.js';
@@ -220,6 +222,7 @@ interface SnakeRenderOptions {
   direction?: Vector2Like;
   dimensional?: boolean;
   snakeRenderStyle?: 'sprite' | 'retro-grid';
+  clothing?: SnakeClothing;
   equippedWeaponId?: string | null;
   characterMode?: 'snake' | 'raccoon';
   hiddenAppleTile?: Vector2Like;
@@ -233,6 +236,7 @@ interface SnakeRenderOptions {
     direction: Vector2Like;
     color?: number;
     appearance?: import('../players/playerTypes.js').PlayerAppearance;
+    clothing?: SnakeClothing;
     equippedWeaponId?: string | null;
   }[];
   localPlayerName?: string;
@@ -382,9 +386,11 @@ export class SnakeRenderer {
   private readonly staticRoomLayers = new Map<string, StaticRoomLayer>();
   private readonly defaultSnakeTextureKeys: Record<SnakeSpriteVariant, string>;
   private readonly appleTextureKeys: Record<AppleSpriteVariant, string>;
+  private readonly clothingTextures = new SnakeClothingTextures();
   private readonly reactionView = new SnakeReactionView();
 
   animateSnake(state: SnakeReactions): void {
+    this.clothingTextures.animate(this.scene.time?.now ?? performance.now());
     this.reactionView.draw(state, this.snakeSprites, this.hatSprite, this.snakeLayer);
   }
 
@@ -562,6 +568,7 @@ export class SnakeRenderer {
     this.snakeLayer.setVisible(true);
     this.spinning.clear();
     this.tube?.clear();
+    this.clothingTextures.beginFrame();
     this.reactionView.clear();
     this.graphics.clear();
     this.shadowGraphics.clear();
@@ -822,6 +829,7 @@ export class SnakeRenderer {
         undefined,
         'snake',
         dancing ? posed : undefined,
+        opts.clothing,
       );
     }
     const action = opts.arcaneAction;
@@ -4142,6 +4150,7 @@ export class SnakeRenderer {
     retained = { sprites: this.snakeSprites, hat: this.hatSprite },
     identity = 'snake',
     presentationBody?: readonly Vector2Like[],
+    clothing?: SnakeClothing,
   ): void {
     const now = (this.graphics.scene as Phaser.Scene).time?.now ?? performance.now();
     const pulse = poweredUp ? 0.85 + 0.15 * Math.sin(now / 180) : 1;
@@ -4151,18 +4160,16 @@ export class SnakeRenderer {
       : typeof overrideColor === 'number'
         ? overrideColor
         : this.resolveThermalSnakeTint(thermalBody);
-    const textureKeys = this.spriteFactory.ensureRecipe(
-      snakeSpriteRecipe,
-      this.grid.cell,
-      paletteOverride ?? this.buildSnakePalette(),
-    );
+    const palette = paletteOverride ?? this.buildSnakePalette();
+    const fit = clothing && clothingFit(snakeBody.length);
+    const textureKeys = this.spriteFactory.ensureRecipe(snakeSpriteRecipe, this.grid.cell, palette);
     if (retained.sprites === this.snakeSprites && !presentationBody && !ghostly) {
       this.reactionView.bind(
         snakeBody.length,
         this.scaledPx(this.grid.cell),
         direction,
         tintColor,
-        paletteOverride ?? this.buildSnakePalette(),
+        palette,
       );
     }
     retained.sprites.forEach((sprite) => sprite.setVisible(false));
@@ -4187,8 +4194,23 @@ export class SnakeRenderer {
       const y = (presentationPosition?.y ?? renderPosition.y) * this.grid.cell;
       const sprite = this.ensureSnakeSprite(index, retained.sprites);
       const variant = this.resolveVariant(snakeBody, index, direction);
+      const texture =
+        clothing && fit
+          ? this.clothingTextures.texture(
+              this.spriteFactory,
+              sprite,
+              textureKeys[variant],
+              this.grid.cell,
+              palette,
+              variant,
+              clothing,
+              fit,
+              snakeBody,
+              index,
+            )
+          : textureKeys[variant];
       sprite
-        .setTexture(textureKeys[variant])
+        .setTexture(texture)
         .setPosition(this.scaledPx(x + this.grid.cell / 2), this.scaledPx(y + this.grid.cell / 2))
         .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
         .setAlpha(alpha * pulse * ghostAlpha)
@@ -4199,19 +4221,19 @@ export class SnakeRenderer {
 
       if (activeHat && index === 0) {
         const hatTextures = this.getHatTextureKeys(activeHat);
+        const offset = clothing?.helm
+          ? { x: direction.x * this.grid.cell * 0.375, y: direction.y * this.grid.cell * 0.375 }
+          : { x: 0, y: -this.grid.cell * 0.12 };
         retained.hat
           .setTexture(hatTextures[this.hatVariantFor(direction)])
           .setPosition(
-            this.scaledPx(x + this.grid.cell / 2),
-            this.scaledPx(y + this.grid.cell / 2 - this.grid.cell * 0.12),
+            this.scaledPx(x + this.grid.cell / 2 + offset.x),
+            this.scaledPx(y + this.grid.cell / 2 + offset.y),
           )
           .setDisplaySize(this.scaledPx(this.grid.cell), this.scaledPx(this.grid.cell))
           .setAlpha(pulse * ghostAlpha)
           .setVisible(true);
-        this.registerRetainedPresentationTarget(`${identity}:0`, retained.hat, {
-          x: 0,
-          y: -this.grid.cell * 0.12,
-        });
+        this.registerRetainedPresentationTarget(`${identity}:0`, retained.hat, offset);
       }
     });
   }
@@ -4595,6 +4617,7 @@ export class SnakeRenderer {
         retained,
         `player:${player.id}`,
         player.presentationBody,
+        player.clothing,
       );
     }
   }
