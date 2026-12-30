@@ -2378,6 +2378,27 @@ export default class SnakeScene extends Phaser.Scene {
   private presentationFeedback: Map<string, unknown> | null = null;
   private localOutcomeSequence = 0;
   private lastRemoteOutcomeSequence = 0;
+  private readGearVisibility(): boolean {
+    try {
+      return globalThis.localStorage?.getItem('snake.hideEquipment') !== '1';
+    } catch {
+      return true;
+    }
+  }
+  private showEquipment = this.readGearVisibility();
+  get gearVisible() {
+    return this.showEquipment;
+  }
+  toggleGearVisibility(): void {
+    this.showEquipment = !this.showEquipment;
+    this.isDirty = true;
+    try {
+      globalThis.localStorage?.setItem('snake.hideEquipment', this.showEquipment ? '0' : '1');
+    } catch {
+      // Keep the session preference even when persistent storage is unavailable.
+    }
+  }
+
   private publishedAppearance = '';
 
   private presentAuthoritativeOutcome(outcome: GameplayOutcome): void {
@@ -15248,10 +15269,13 @@ export default class SnakeScene extends Phaser.Scene {
         ghostly,
         direction,
         characterMode: this.snakeGame.getCharacterMode(),
-        clothing: localPlayer?.clothing ?? snakeClothing(this.snakeGame.getInventory()),
-        equippedWeaponId: this.drivingCar
-          ? undefined
-          : this.snakeGame.getInventory().getEquipped('weapon'),
+        clothing: this.showEquipment
+          ? (localPlayer?.clothing ?? snakeClothing(this.snakeGame.getInventory()))
+          : undefined,
+        equippedWeaponId:
+          this.drivingCar || !this.showEquipment
+            ? undefined
+            : this.snakeGame.getInventory().getEquipped('weapon'),
         dimensional: this.dimensionalMs > 0,
         snakeRenderStyle: activeSnakeTheme.id === 'retro-grid' ? 'retro-grid' : 'sprite',
         otherPlayers: Object.values(snapshot.players)
@@ -15271,8 +15295,9 @@ export default class SnakeScene extends Phaser.Scene {
             presentationBody: this.gameConnection.getPeerMovementPresentation?.(player.id)?.body,
             direction: player.direction,
             appearance: player.appearance,
-            clothing: player.clothing,
-            equippedWeaponId: binocularsView ? null : player.equippedWeaponId,
+            clothing: this.showEquipment ? player.clothing : undefined,
+            equippedWeaponId:
+              binocularsView || !this.showEquipment ? null : player.equippedWeaponId,
             activeEmoticon: player.activeEmoticon,
           })),
         localPlayerName: this.sceneClient ? localPlayer?.name : undefined,

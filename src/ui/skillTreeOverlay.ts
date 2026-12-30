@@ -3630,6 +3630,28 @@ export class SkillTreeOverlay {
       fontSize: '11px',
       fontStyle: 'bold',
     });
+    const visibilityRect: UiRect = {
+      x: content.x + content.width - 146,
+      y: filterY - 48,
+      width: 134,
+      height: 24,
+    };
+    const gearVisible = this.scene.gearVisible;
+    addUiBadge(
+      this.scene,
+      this.structuredContainer,
+      this.structuredGraphics,
+      visibilityRect,
+      gearVisible ? 'GEAR VISUALS: ON' : 'GEAR VISUALS: OFF',
+      gearVisible ? uiColors.accentGear : uiColors.panelBorderMuted,
+      uiColors.accentGear,
+      gearVisible ? '#101824' : '#ffffff',
+    );
+    this.addStructuredZone(visibilityRect, () => {
+      this.scene.toggleGearVisibility();
+      this.refresh();
+    });
+
     const allFilterRect: UiRect = {
       x: content.x + content.width - 82,
       y: filterY - 4,

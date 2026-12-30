@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clothingFit, snakeClothing } from '../../../inventory/snakeClothing.js';
+import { clothingFit, footwearAt, snakeClothing } from '../../../inventory/snakeClothing.js';
 import { clothingPiece } from '../snakeClothingRecipe.js';
 
 describe('snake clothing', () => {
@@ -25,9 +25,17 @@ describe('snake clothing', () => {
     }
   });
 
+  it('overrides only the front pair and restores boots without gloves', () => {
+    const outfit = { gloves: 'gloves-mason', boots: 'boots-quick' };
+    expect(footwearAt(outfit, 0)).toBe('gloves-mason');
+    expect(footwearAt(outfit, 1)).toBe('boots-quick');
+    expect(footwearAt({ boots: outfit.boots }, 0)).toBe('boots-quick');
+    expect(footwearAt({ gloves: outfit.gloves }, 1)).toBeUndefined();
+    expect(snakeClothing({ getEquipped: () => 'unmapped' })).toBeUndefined();
+  });
   it('leaves unrelated equipment out of the sprite', () => {
     expect(
-      snakeClothing({ getEquipped: (slot) => (slot === 'cloak' ? 'rain-umbrella' : undefined) }),
+      snakeClothing({ getEquipped: (slot) => (slot === 'cloak' ? 'unknown-cloak' : undefined) }),
     ).toBeUndefined();
     expect(
       snakeClothing({ getEquipped: (slot) => (slot === 'belt' ? 'jeans-perfect-fit' : undefined) })

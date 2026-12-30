@@ -1,25 +1,56 @@
 import type { InventorySystem } from './inventory.js';
 
-export interface SnakeClothing {
-  helm?: string;
-  boots?: string;
-  cloak?: string;
-  jeans?: boolean;
-}
+// Explicit opt-in: an unknown item must not borrow a different item's pixels.
+const sprites: Record<string, readonly string[]> = {
+  accessory: ['weapon-snakephone', 'weapon-gopro', 'weapon-binoculars'],
+  boots: ['boots-quick', 'boots-heavy', 'boots-swim-fins', 'boots-lead-flippers', 'boots-geta'],
+  helm: ['helm-seer', 'helm-daggerfell', 'helm-sunshade', 'helm-hazard-halo', 'helm-cave-echo'],
+  ring: ['ring-seismic', 'ring-ledger', 'ring-back-alley-dividend'],
+  gloves: [
+    'gloves-mason',
+    'wooden_pickaxe',
+    'stone_pickaxe',
+    'iron_pickaxe',
+    'diamond_pickaxe',
+    'fishing-rod',
+    'fishing-rod-carpenter',
+    'fishing-rod-master',
+    'baseball-bat',
+    'baseball-bat-alder',
+    'baseball-bat-champion',
+  ],
+  cloak: ['cloak-veil', 'cloak-frostguard', 'cloak-firebreak', 'cloak-furoshiki', 'rain-umbrella'],
+  belt: ['belt-regenerator', 'jeans-perfect-fit', 'belt-smuggler-cache', 'belt-radio'],
+  amulet: [
+    'amulet-phoenix',
+    'amulet-baby-bottle',
+    'amulet-time-splinter',
+    'amulet-lantern',
+    'amulet-scavenger',
+  ],
+};
+type Slot = 'boots' | 'helm' | 'gloves' | 'cloak' | 'amulet' | 'ring' | 'belt' | 'accessory';
+export type SnakeClothing = Partial<Record<Slot, string>> & { jeans?: boolean; back?: string };
 
-// Only send items with sprite art. Never expose the rest of the player's inventory.
 export function snakeClothing(
   inventory?: Pick<InventorySystem, 'getEquipped'> | null,
 ): SnakeClothing | undefined {
   if (!inventory) return;
-  const helm = inventory.getEquipped('helm') ?? undefined;
-  const boots = inventory.getEquipped('boots') ?? undefined;
-  const id = inventory.getEquipped('cloak');
-  const cloak =
-    id === 'cloak-firebreak' || id === 'cloak-frostguard' || id === 'cloak-veil' ? id : undefined;
-  const jeans = inventory.getEquipped('belt') === 'jeans-perfect-fit';
-  if (!helm && !boots && !cloak && !jeans) return;
-  return { helm, boots, cloak, jeans };
+  const gear: SnakeClothing = {};
+  let worn = false;
+  for (const slot of Object.keys(sprites) as Slot[]) {
+    const id = inventory.getEquipped(slot);
+    if (!id || !sprites[slot].includes(id)) continue;
+    if (id === 'jeans-perfect-fit') gear.jeans = true;
+    else if (id === 'rain-umbrella' || id === 'cloak-furoshiki') gear.back = id;
+    else gear[slot] = id;
+    worn = true;
+  }
+  return worn ? gear : undefined;
+}
+
+export function footwearAt(gear: SnakeClothing, index: number) {
+  return index === 0 ? (gear.gloves ?? gear.boots) : gear.boots;
 }
 
 export function clothingFit(length: number) {

@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
 import type { Vector2Like } from '../../core/math.js';
-import { clothingFit, type SnakeClothing } from '../../inventory/snakeClothing.js';
+import { clothingFit, footwearAt, type SnakeClothing } from '../../inventory/snakeClothing.js';
 import type { RuntimeSpriteFactory } from '../runtimeSpriteFactory.js';
 import {
   snakeSpriteRecipe,
@@ -26,6 +26,7 @@ export function clothingPiece(fit: Fit, gear: SnakeClothing, i: number): Piece |
     if (i === fit.waist) return 'waist';
     return i === fit.end - 1 ? 'cuff' : 'denim';
   }
+  return undefined;
 }
 
 const steel = '#909ca5';
@@ -57,6 +58,151 @@ function helmet(c: Canvas, id: string) {
   c.fillRect(7, 3, 2, 3);
   c.fillRect(3, 9, 1, 1);
   c.fillRect(12, 9, 1, 1);
+}
+
+function gloves(c: Canvas, id: string) {
+  const pick = id.endsWith('_pickaxe');
+  const bat = id.startsWith('baseball-bat');
+  const mason = id === 'gloves-mason';
+  const accent =
+    id === 'diamond_pickaxe'
+      ? '#78cfc8'
+      : id.startsWith('wooden')
+        ? '#ad7958'
+        : id.startsWith('stone')
+          ? '#727379'
+          : id.endsWith('master') || id.endsWith('champion')
+            ? brass
+            : steel;
+  for (const x of [0, 12]) {
+    c.fillStyle = '#503e32';
+    c.fillRect(x, 10, 4, 5);
+    c.fillStyle = mason ? '#c99962' : '#956644';
+    c.fillRect(x, 10, 4, 3);
+    c.fillRect(x === 0 ? 3 : 12, 11, 1, 3);
+    c.fillStyle = brass;
+    c.fillRect(x, 13, 4, 1);
+  }
+  if (mason) return;
+  c.fillStyle = '#775439';
+  c.fillRect(15, 4, 1, 8);
+  if (pick) {
+    c.fillStyle = accent;
+    c.fillRect(12, 4, 4, 1);
+    c.fillRect(12, 5, 1, 1);
+  } else if (bat) {
+    c.fillStyle = id.endsWith('alder') ? '#ac7256' : '#c8a279';
+    c.fillRect(14, 2, 2, 6);
+    c.fillStyle = accent;
+    c.fillRect(14, 3, 2, 1);
+  } else {
+    c.fillStyle = id.endsWith('carpenter') ? '#be9369' : accent;
+    c.fillRect(14, 2, 2, 2);
+    c.fillRect(14, 4, 1, 4);
+    c.fillStyle = '#bd5545';
+    c.fillRect(13, 7, 2, 1);
+  }
+}
+
+function ornaments(
+  c: Canvas,
+  amulet?: string,
+  ring?: string,
+  belt?: string,
+  back?: string,
+  device?: string,
+) {
+  const ink = '#303239';
+  const box = (color: string, x: number, y: number, w: number, h: number) => {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  };
+  if (back === 'rain-umbrella') {
+    box('#805e46', 8, 7, 1, 8);
+    box(ink, 1, 5, 14, 5);
+    box(ink, 3, 3, 10, 3);
+    box(ink, 5, 2, 6, 2);
+    box('#545d70', 2, 6, 12, 3);
+    box('#545d70', 4, 4, 8, 3);
+    box('#828795', 7, 3, 2, 6);
+  } else if (back === 'cloak-furoshiki') {
+    box('#4c3c55', 3, 3, 10, 10);
+    box('#916b93', 4, 4, 8, 8);
+    box('#ceb9ae', 7, 3, 2, 10);
+    box('#ceb9ae', 3, 7, 10, 2);
+    box('#775078', 6, 6, 4, 4);
+  }
+  if (amulet) {
+    for (let i = 0; i < 5; i++) {
+      box(brass, 2 + i, 1 + i, 2, 1);
+      box(brass, 12 - i, 1 + i, 2, 1);
+    }
+    box(ink, 6, 5, 5, 5);
+    if (amulet === 'amulet-baby-bottle') {
+      box('#ebdfc8', 7, 5, 3, 5);
+      box('#d59395', 7, 4, 3, 2);
+    } else if (amulet === 'amulet-lantern') {
+      box('#f3ce79', 7, 6, 3, 3);
+      box(brass, 6, 9, 5, 1);
+    } else if (amulet === 'amulet-scavenger') {
+      box('#dbc79d', 7, 6, 3, 2);
+      box('#dbc79d', 8, 8, 1, 2);
+    } else {
+      const gem = amulet === 'amulet-phoenix' ? '#d36c40' : '#74cad0';
+      box(gem, 7, 6, 3, 3);
+      box(gem, 8, 5, 1, 5);
+    }
+  }
+  if (belt) {
+    box('#513d30', 2, 8, 12, 4);
+    box('#906448', 2, 9, 12, 2);
+    box(brass, 6, 8, 4, 4);
+    if (belt === 'belt-regenerator') box('#629967', 7, 9, 2, 2);
+    if (belt === 'belt-smuggler-cache')
+      for (const x of [2, 10]) {
+        box('#664735', x, 7, 4, 6);
+        box(brass, x + 1, 9, 2, 1);
+      }
+    if (belt === 'belt-radio') {
+      box(ink, 5, 7, 6, 6);
+      box(ink, 10, 4, 1, 3);
+      box(steel, 6, 8, 4, 1);
+      box(steel, 6, 10, 3, 2);
+    }
+  }
+  if (device) {
+    const x = back || amulet ? 1 : 5;
+    if (device === 'weapon-binoculars') {
+      for (const dx of [0, 4]) {
+        box(ink, x + dx, 5, 3, 6);
+        box('#7daeb8', x + dx, 5, 3, 2);
+      }
+      box(ink, x + 3, 7, 1, 2);
+    } else if (device === 'weapon-gopro') {
+      box(ink, x, 5, 6, 5);
+      box(steel, x + 1, 6, 4, 3);
+      box('#366079', x + 3, 6, 2, 2);
+    } else {
+      box(ink, x, 4, 5, 8);
+      box('#76a6ae', x + 1, 5, 3, 5);
+      box(steel, x + 2, 10, 1, 1);
+    }
+  }
+  if (ring) {
+    box(ink, 4, 3, 8, 4);
+    box(ring === 'ring-seismic' ? steel : brass, 4, 4, 8, 2);
+    box(
+      ring === 'ring-back-alley-dividend'
+        ? '#529079'
+        : ring === 'ring-ledger'
+          ? '#efcd81'
+          : '#ca7045',
+      7,
+      3,
+      2,
+      3,
+    );
+  }
 }
 
 function footwear(c: Canvas, id: string, variant: SnakeSpriteVariant, reverse: boolean) {
@@ -175,7 +321,14 @@ export class SnakeClothingTextures {
   ): string {
     const piece = clothingPiece(fit, gear, i);
     const helm = i === 0 ? gear.helm : undefined;
-    if (!piece && !helm && !gear.boots) return base;
+    const feet = footwearAt(gear, i);
+    const last = body.length - 1;
+    const amulet = i === 1 ? gear.amulet : undefined;
+    const ring = i === last && i > 0 ? gear.ring : undefined;
+    const belt = i === fit.waist && i > 0 ? gear.belt : undefined;
+    const back = i === Math.max(1, Math.min(2, last - 1)) ? gear.back : undefined;
+    const device = i === Math.max(1, Math.min(3, last - 1)) ? gear.accessory : undefined;
+    if (!piece && !helm && !feet && !amulet && !ring && !belt && !back && !device) return base;
     const cloak = i > 0 && i <= fit.span ? gear.cloak : undefined;
     const bend = bends.indexOf(variant);
     const turns =
@@ -195,7 +348,9 @@ export class SnakeClothingTextures {
       prev?.x < current.x,
     ][turns];
     const reverse = i > 0 && (variant.startsWith('tail') || !forward);
-    const key = [base, gear.boots, helm, cloak, piece, reverse].join('|');
+    const key = [base, feet, helm, cloak, piece, reverse, amulet, ring, belt, back, device].join(
+      '|',
+    );
     const frame = (wave: number) => {
       const id = key + ':' + wave;
       const cached = this.cache.get(id);
@@ -215,7 +370,11 @@ export class SnakeClothingTextures {
             c.translate(-8, -8);
             if (piece) garment(c, piece, cloak, bend >= 0, reverse, wave);
             if (helm) helmet(c, helm);
-            if (gear.boots) footwear(c, gear.boots, variant, reverse);
+            if (feet) {
+              if (!i && gear.gloves) gloves(c, feet);
+              else footwear(c, feet, variant, reverse);
+            }
+            ornaments(c, amulet, ring, belt, back, device);
             c.restore();
           },
         },
