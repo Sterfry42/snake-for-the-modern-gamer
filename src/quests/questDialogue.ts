@@ -105,6 +105,13 @@ const CUSTOM_DIALOGUES: Record<string, QuestDialogue> = {
       'A home is more than a box. Open the house decoration menu and install one upgrade. If you have already furnished your place, that counts too.',
     ],
   },
+  'michaelmas-feast': {
+    title: 'The Michaelmas Feast',
+    pages: [
+      'Michaelmas! The feast of St Michael, first day of autumn, when the harvest comes in and the dragon is remembered slain.',
+      'Bring five apples to the harvest table and I will bless the season. Eat them — the wise old snake once ate 999 in one sitting, so five should be no trouble at all.',
+    ],
+  },
   'mapped-treasure': {
     title: 'The Gilded Remains',
     pages: [

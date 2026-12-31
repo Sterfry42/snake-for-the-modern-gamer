@@ -123,6 +123,7 @@ export function readSign(room: RoomSnapshot, peek: (id: string) => RoomSnapshot 
         if (!nearby || nearby.town) continue;
         const label =
           nearby.village?.name ??
+          nearby.michelinRestaurant?.restaurantName ??
           nearby.allNiteDiner?.dinerName ??
           nearby.roadsideMonument?.monumentName ??
           (nearby.snakeCanes

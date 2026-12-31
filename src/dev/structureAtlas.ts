@@ -7,6 +7,7 @@ import type { RoomSnapshot } from '../world/types.js';
 import { isSolidTile } from '../world/tiles.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
 import { tryPlaceSnakeCanes } from '../world/snakeCanes.js';
+import { tryPlaceMichelinRestaurant } from '../world/michelinRestaurant.js';
 import { tryPlaceWildernessCamp } from '../world/wildernessCamp.js';
 import { tryPlaceGoblinCamp } from '../world/goblinCamp.js';
 import { tryPlaceTenguCamp } from '../world/tenguCamp.js';
@@ -112,6 +113,8 @@ function shoreCamp(
 const samples: Record<string, Placer> = {
   "McDonald's": (layout, rng) => field('snakeMcDonalds', tryPlaceSnakeMcDonalds(layout, grid, rng)),
   "Cane's": (layout, rng) => field('snakeCanes', tryPlaceSnakeCanes(layout, grid, rng)),
+  'Michelin (3 stars)': (layout, rng) =>
+    field('michelinRestaurant', tryPlaceMichelinRestaurant(layout, grid, rng)),
   'Hunting camp': (layout, rng, biome) =>
     field('wildernessCamp', tryPlaceWildernessCamp(layout, 'atlas', biome, rng, new Set())),
   'Fishing camp': (layout, rng, biome) => shoreCamp(layout, rng, biome, 'fishing'),

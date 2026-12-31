@@ -94,6 +94,7 @@ export interface RoomGenerationContext {
   townPerimeter?: RoomSnapshot['townPerimeter'];
   snakeMcDonalds?: RoomSnapshot['snakeMcDonalds'];
   snakeCanes?: RoomSnapshot['snakeCanes'];
+  michelinRestaurant?: RoomSnapshot['michelinRestaurant'];
   shrine?: RoomSnapshot['shrine'];
   ramenStand?: RoomSnapshot['ramenStand'];
   koiPond?: RoomSnapshot['koiPond'];

@@ -48,6 +48,7 @@ export function getManualMovementBounds(room: RoomSnapshot, grid: GridConfig): R
     room.village?.safeArea ??
     room.goblinCamp?.safeArea ??
     room.snakeMcDonalds?.bounds ??
+    room.michelinRestaurant?.bounds ??
     (room.town ? getTownTurnBasedBounds(grid) : undefined) ??
     room.molemanDigSite?.bounds ??
     room.garage?.bounds;

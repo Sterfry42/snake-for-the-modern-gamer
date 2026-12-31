@@ -208,6 +208,21 @@ export interface RoomSnapshot {
     };
     bounds: { left: number; top: number; width: number; height: number };
   };
+  michelinRestaurant?: {
+    host: {
+      name: string;
+      x: number;
+      y: number;
+    };
+    chef: {
+      name: string;
+      x: number;
+      y: number;
+    };
+    bounds: { left: number; top: number; width: number; height: number };
+    restaurantName: string;
+    stars: 3;
+  };
   shrine?: {
     maiden: WorldHumanoidSpawn;
     hasBlessings: boolean;

@@ -9,6 +9,7 @@ import { tryPlaceVillage } from '../../village.js';
 import { tryPlaceGoblinCamp } from '../../goblinCamp.js';
 import { tryPlaceSnakeMcDonalds } from '../../snakeMcDonalds.js';
 import { tryPlaceSnakeCanes } from '../../snakeCanes.js';
+import { tryPlaceMichelinRestaurant } from '../../michelinRestaurant.js';
 import {
   createTownDistrictRoom,
   createPhysicalHumanTown,
@@ -52,7 +53,7 @@ import {
 } from '../townStructureResolver.js';
 import { formatRoomId } from '../multiRoomStructures.js';
 import type { RoomGenerationContext } from '../types.js';
-import { hashRoomCoordinates, positiveMod } from '../worldHash.js';
+import { hashChance, hashRoomCoordinates, hashString, positiveMod } from '../worldHash.js';
 
 type SettlementKind =
   | 'village'
@@ -60,6 +61,7 @@ type SettlementKind =
   | 'quest-house'
   | 'snake-mcDonalds'
   | 'snake-canies'
+  | 'michelin-three-star'
   | 'shrine'
   | 'ramen-stand'
   | 'tengu-camp'
@@ -79,6 +81,9 @@ const MAX_MODULAR_TOWN_PLANS = 128;
 
 const SNAKE_MC_DONALDS_CHANCE = 0.01;
 const SNAKE_CANIES_CHANCE = 0.008;
+// Coordinate-hash gate (not the shared rng): a three-star house must not
+// shift the draw sequence the other settlements and seed audits rely on.
+const MICHELIN_THREE_STAR_CHANCE_PERCENT = 0.6;
 const VILLAGE_CHANCE = 0.09;
 const GOBLIN_CAMP_CHANCE = 0.06;
 const QUEST_HOUSE_CHANCE = 0.12;
@@ -194,6 +199,7 @@ export class StructureOperations {
       !context.questGiver &&
       !context.snakeMcDonalds &&
       !context.snakeCanes &&
+      !context.michelinRestaurant &&
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
@@ -227,6 +233,7 @@ export class StructureOperations {
       !context.questGiver &&
       !context.snakeMcDonalds &&
       !context.snakeCanes &&
+      !context.michelinRestaurant &&
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
@@ -252,6 +259,7 @@ export class StructureOperations {
       !context.questGiver &&
       !context.snakeMcDonalds &&
       !context.snakeCanes &&
+      !context.michelinRestaurant &&
       !context.shrine &&
       !context.ramenStand &&
       !context.tenguCamp &&
@@ -286,6 +294,7 @@ export class StructureOperations {
       !context.questGiver &&
       !context.snakeMcDonalds &&
       !context.snakeCanes &&
+      !context.michelinRestaurant &&
       !context.shrine &&
       !context.ramenStand &&
       !context.koiPond &&
@@ -344,6 +353,11 @@ export class StructureOperations {
     const isLibertyBadlands = context.palette.biomeId === 'liberty-badlands';
     const isProvenceValley = context.palette.biomeId === 'provence-valley';
     const isEmeraldSound = context.palette.biomeId === 'emerald-sound';
+
+    // Hash-gated, drawn before any rng so non-Michelin rooms are untouched.
+    if (allowSpecial && this.isMichelinThreeStarRoom(context)) {
+      return 'michelin-three-star';
+    }
 
     if (allowSpecial && this.rng() < SNAKE_MC_DONALDS_CHANCE) {
       return 'snake-mcDonalds';
@@ -628,6 +642,22 @@ export class StructureOperations {
           return false;
         }
         context.snakeCanes = canes;
+        return true;
+      }
+      case 'michelin-three-star': {
+        const michelinRestaurant = tryPlaceMichelinRestaurant(
+          context.layout,
+          context.grid,
+          this.rng,
+          {
+            forbiddenCells,
+            margin: 3,
+          },
+        );
+        if (!michelinRestaurant) {
+          return false;
+        }
+        context.michelinRestaurant = michelinRestaurant;
         return true;
       }
       case 'shrine': {
@@ -924,6 +954,7 @@ export class StructureOperations {
     context.goblinCamp = undefined;
     context.snakeMcDonalds = undefined;
     context.snakeCanes = undefined;
+    context.michelinRestaurant = undefined;
     context.shrine = undefined;
     context.ramenStand = undefined;
     context.koiPond = undefined;
@@ -1303,6 +1334,13 @@ export class StructureOperations {
     const [roomX = 0, roomY = 0, roomZ = 0] = roomId.split(',').map(Number);
     const [originX = 0, originY = 0, originZ = 0] = this.config.originRoomId.split(',').map(Number);
     return roomZ === originZ && Math.abs(roomX - originX) <= 1 && Math.abs(roomY - originY) <= 1;
+  }
+
+  private isMichelinThreeStarRoom(context: RoomGenerationContext): boolean {
+    return hashChance(
+      hashString(`${context.roomId}:michelin-three-star:v1`),
+      MICHELIN_THREE_STAR_CHANCE_PERCENT,
+    );
   }
 
   private isOriginRoom(roomId: string): boolean {

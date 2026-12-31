@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   createFoodConsumptionResult,
+  createMichelinDiningResult,
   getRestaurantDefinition,
   getRestaurantFoodHunger,
   getRestaurantFoods,
   isRestaurantFoodItemId,
+  MICHELIN_TASTING_MENU_REWARD,
 } from '../restaurants.js';
 
 describe('restaurant definitions', () => {
@@ -34,6 +36,73 @@ describe('restaurant definitions', () => {
       message: "Cane's sauce hits different! +10 length, 1800 ticks of invulnerability.",
       lengthGained: 10,
       invulnerabilityTicks: 1800,
+    });
+  });
+
+  it('charges every score for a Michelin tasting menu', () => {
+    expect(
+      createMichelinDiningResult({ currentRoomId: '1,2,0', roomsVisited: 1, score: 420 }),
+    ).toEqual({
+      ok: true,
+      spentScore: 420,
+      reward: MICHELIN_TASTING_MENU_REWARD,
+      message:
+        'The tasting menu is exquisite. You pay 420 score — every last bit of it — ' +
+        'for +15 length and 5 minutes of invulnerability.',
+    });
+    expect(
+      createMichelinDiningResult({ currentRoomId: '1,2,0', roomsVisited: 1, score: 0 }),
+    ).toMatchObject({
+      ok: false,
+      reason: 'no-money',
+      spentScore: 0,
+    });
+    expect(
+      createMichelinDiningResult({ currentRoomId: '1,2,0', roomsVisited: 1, score: -150 }),
+    ).toMatchObject({
+      ok: false,
+      reason: 'no-money',
+      spentScore: 0,
+    });
+  });
+
+  it('refuses a second seating in the same room, even after the cooldown', () => {
+    expect(
+      createMichelinDiningResult({
+        currentRoomId: '1,2,0',
+        dinedRoomIds: ['1,2,0'],
+        lastDinedAtRoomCount: 1,
+        roomsVisited: 101,
+        score: 420,
+      }),
+    ).toMatchObject({ ok: false, reason: 'same-room', spentScore: 0 });
+  });
+
+  it('imposes a 100-room cooldown in other rooms', () => {
+    const base = {
+      currentRoomId: '3,4,0',
+      dinedRoomIds: ['1,2,0'],
+      lastDinedAtRoomCount: 1,
+      score: 420,
+    };
+    expect(createMichelinDiningResult({ ...base, roomsVisited: 1 })).toMatchObject({
+      ok: false,
+      reason: 'cooldown',
+      spentScore: 0,
+      cooldownRemaining: 100,
+    });
+    expect(createMichelinDiningResult({ ...base, roomsVisited: 100 })).toMatchObject({
+      ok: false,
+      reason: 'cooldown',
+      cooldownRemaining: 1,
+    });
+    expect(createMichelinDiningResult({ ...base, roomsVisited: 101 })).toEqual({
+      ok: true,
+      spentScore: 420,
+      reward: MICHELIN_TASTING_MENU_REWARD,
+      message:
+        'The tasting menu is exquisite. You pay 420 score — every last bit of it — ' +
+        'for +15 length and 5 minutes of invulnerability.',
     });
   });
 

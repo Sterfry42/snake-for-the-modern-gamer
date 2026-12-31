@@ -5,6 +5,10 @@ export default defineConfig({
   test: {
     globals: true,
     environment: 'node',
+    // Cap test concurrency and each worker's heap so the full suite
+    // stays within reasonable memory. Override with `--maxWorkers`.
+    maxWorkers: 2,
+    execArgv: ['--max-old-space-size=1536'],
     include: ['**/*.test.ts', '**/*.spec.ts'],
     // Nested node_modules (e.g. local tooling trees) must stay excluded too.
     exclude: ['tests/e2e/**', '**/node_modules/**', 'dist/**'],

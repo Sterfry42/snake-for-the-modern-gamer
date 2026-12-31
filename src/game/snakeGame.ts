@@ -457,6 +457,12 @@ import {
   spellMoonMultiplier,
   rememberBloodMoon,
 } from '../world/moonEvents.js';
+import {
+  MICHAELMAS_QUEST_ID,
+  daysUntilMichaelmas,
+  isMichaelmasDay,
+  michaelmasAnnouncement,
+} from '../world/michaelmas.js';
 import { resolveBiomeAtmosphere } from '../world/atmosphereResolver.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import type {
@@ -526,6 +532,7 @@ import { tryPlaceGoblinCamp } from '../world/goblinCamp.js';
 import { tryPlaceQuestHouse } from '../world/questHouse.js';
 import { tryPlaceSnakeMcDonalds } from '../world/snakeMcDonalds.js';
 import { tryPlaceSnakeCanes } from '../world/snakeCanes.js';
+import { tryPlaceMichelinRestaurant } from '../world/michelinRestaurant.js';
 import { tryPlaceShrine } from '../world/shrine.js';
 import { tryPlaceRamenStand } from '../world/ramenStand.js';
 import { tryPlaceKoiPond } from '../world/koiPond.js';
@@ -622,7 +629,11 @@ import type { Rumor, RumorSaveData, RumorSourceKind } from '../rumors/rumorTypes
 import type { WardDeathSource } from '../shops/goblinShop.js';
 import {
   createFoodConsumptionResult,
+  createMichelinDiningResult,
+  MICHELIN_DINED_ROOMS_FLAG,
+  MICHELIN_LAST_DINED_FLAG,
   type FoodConsumptionResult,
+  type MichelinDiningResult,
   type RestaurantId,
 } from '../shops/restaurants.js';
 import {
@@ -22020,6 +22031,18 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
+  isMichaelmasDay(): boolean {
+    return isMichaelmasDay(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
+  daysUntilMichaelmas(): number {
+    return daysUntilMichaelmas(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
+  getMichaelmasAnnouncement() {
+    return michaelmasAnnouncement(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
   getAtmosphereState(): AtmosphereState {
     // The scene refreshes atmosphere state every frame; the guard view's
     // per-call detach replaces the old per-call structuredClone here.
@@ -22778,6 +22801,49 @@ export class SnakeGame implements QuestRuntime {
     return this.consumeRestaurantFood('snake-canes', itemId);
   }
 
+  /**
+   * Dine at a Michelin three-star restaurant: the tasting menu takes all of
+   * the snake's money (score), one seating per room, then a 100-room
+   * cooldown. Leaves the snake full and growing.
+   */
+  dineAtMichelinRestaurant(): MichelinDiningResult {
+    const dinedRooms = this.getMichelinDinedRooms();
+    const roomsVisited = this.getRoomsVisitedCount();
+    const result = createMichelinDiningResult({
+      currentRoomId: this.getCurrentRoom().id,
+      dinedRoomIds: dinedRooms,
+      lastDinedAtRoomCount: this.getMichelinLastDinedRoomCount(),
+      roomsVisited,
+      score: this.getScore(),
+    });
+    if (!result.ok) return result;
+
+    // addScore clamps a deduction at the current balance, so this leaves 0.
+    this.addScore(-result.spentScore);
+    this.setFlag(MICHELIN_DINED_ROOMS_FLAG, [...dinedRooms, this.getCurrentRoom().id]);
+    this.setFlag(MICHELIN_LAST_DINED_FLAG, roomsVisited);
+    this.growSnake(result.reward.lengthGained);
+    const currentInvuln = Number(this.getFlag<number>('fortitude.invulnerabilityTicks') ?? 0);
+    this.setFlag(
+      'fortitude.invulnerabilityTicks',
+      Math.max(currentInvuln, result.reward.invulnerabilityTicks),
+    );
+    this.restoreHunger(result.reward.hunger);
+    return result;
+  }
+
+  private getMichelinDinedRooms(): string[] {
+    const dinedRooms = this.getFlag<string[]>(MICHELIN_DINED_ROOMS_FLAG);
+    return Array.isArray(dinedRooms)
+      ? dinedRooms.filter((roomId): roomId is string => typeof roomId === 'string')
+      : [];
+  }
+
+  private getMichelinLastDinedRoomCount(): number | undefined {
+    const value = Number(this.getFlag<number>(MICHELIN_LAST_DINED_FLAG));
+    return Number.isFinite(value) ? value : undefined;
+  }
+
   private consumeRestaurantFood(restaurantId: RestaurantId, itemId: string): FoodConsumptionResult {
     const result = createFoodConsumptionResult(
       restaurantId,
@@ -22955,6 +23021,22 @@ export class SnakeGame implements QuestRuntime {
     }
     room.layout = this.layoutFrom2D(layout2d);
     room.snakeCanes = result;
+    return true;
+  }
+
+  /** Force-spawn a Michelin three-star restaurant in the current room. */
+  spawnMichelinRestaurant(): boolean {
+    const room = this.getCurrentRoom();
+    const layout2d = this.layoutTo2D(room.layout);
+    const result = tryPlaceMichelinRestaurant(layout2d, this.config.grid, this._rng, {
+      forbiddenCells: new Set(),
+      margin: 3,
+    });
+    if (!result) {
+      return false;
+    }
+    room.layout = this.layoutFrom2D(layout2d);
+    room.michelinRestaurant = result;
     return true;
   }
 
@@ -25499,6 +25581,7 @@ export class SnakeGame implements QuestRuntime {
     results.push({ name: 'goblin-camp', ok: this.spawnGoblinCamp() });
     results.push({ name: 'quest-house', ok: this.spawnQuestHouse() });
     results.push({ name: 'snake-mcdonalds', ok: this.spawnSnakeMcDonalds() });
+    results.push({ name: 'michelin-three-star', ok: this.spawnMichelinRestaurant() });
     results.push({ name: 'shrine', ok: this.spawnShrine() });
     results.push({ name: 'ramen-stand', ok: this.spawnRamenStand() });
     results.push({ name: 'koi-pond', ok: this.spawnKoiPond() });
@@ -25548,6 +25631,8 @@ export class SnakeGame implements QuestRuntime {
     room.town = undefined;
     room.townPerimeter = undefined;
     room.snakeMcDonalds = undefined;
+    room.snakeCanes = undefined;
+    room.michelinRestaurant = undefined;
     room.shrine = undefined;
     room.ramenStand = undefined;
     room.koiPond = undefined;
@@ -26288,6 +26373,7 @@ export class SnakeGame implements QuestRuntime {
       questId === FARM_HELP_ID ||
       questId === FARM_HARVEST_ID ||
       questId === FARM_ORDER_ID ||
+      questId === MICHAELMAS_QUEST_ID ||
       questId === MAPPED_TREASURE_ID ||
       questId === 'starforged-heliopause' ||
       getStoryQuestDefinition(questId) !== undefined
@@ -26328,6 +26414,10 @@ export class SnakeGame implements QuestRuntime {
             crop.seasons.includes(this.atmosphere.getState().season),
         )
       );
+    if (questId === MICHAELMAS_QUEST_ID) {
+      // The feast is only offered on Michaelmas itself, the first day of autumn.
+      return giverRoomId === this.snake.currentRoomId && this.isMichaelmasDay();
+    }
     if (questId === FISHING_DERBY_QUEST_ID) {
       return (
         giverRoomId === this.snake.currentRoomId &&
