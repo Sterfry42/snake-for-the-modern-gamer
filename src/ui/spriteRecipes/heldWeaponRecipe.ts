@@ -9,6 +9,11 @@ const VARIANTS = [
   'grenade-launcher',
   'rocket-launcher',
   'sabre',
+  'jade',
+  'wooden',
+  'stone',
+  'iron',
+  'slingshot',
 ] as const;
 
 export type HeldWeaponVariant = (typeof VARIANTS)[number];
@@ -33,6 +38,16 @@ export function heldWeaponVariant(id: string | null | undefined): HeldWeaponVari
       return 'rocket-launcher';
     case 'weapon-iron-sabre':
       return 'sabre';
+    case 'weapon-jade-katana':
+      return 'jade';
+    case 'wooden_sword':
+      return 'wooden';
+    case 'stone_sword':
+      return 'stone';
+    case 'iron_sword':
+      return 'iron';
+    case 'weapon-bomb-slingshot':
+      return 'slingshot';
     default:
       return undefined;
   }
@@ -54,7 +69,36 @@ export const heldWeaponRecipe: RuntimeSpriteRecipe<HeldWeaponVariant, null> = {
     const metal = '#b8c7d1';
     const steel = '#627380';
     const wood = '#92603c';
-    if (variant === 'sabre') {
+    if (variant === 'slingshot') {
+      rect(outline, 3, 6, 6, 4);
+      rect(wood, 4, 7, 5, 2);
+      for (const y of [4, 9]) {
+        rect(outline, 8, y, 3, 3);
+        rect(wood, 9, y, 1, 3);
+        rect('#d4b68c', 6, y + 1, 3, 1);
+      }
+      rect(outline, 5, 6, 4, 4);
+      rect(steel, 6, 7, 2, 2);
+    } else if (
+      variant === 'jade' ||
+      variant === 'wooden' ||
+      variant === 'stone' ||
+      variant === 'iron'
+    ) {
+      const blade =
+        variant === 'jade'
+          ? '#78b997'
+          : variant === 'wooden'
+            ? '#c89561'
+            : variant === 'stone'
+              ? steel
+              : metal;
+      rect(outline, 2, 7, 12, 3);
+      rect(wood, 2, 8, 4, 1);
+      rect(blade, 6, 7, 8, 2);
+      rect(blade, 14, variant === 'jade' ? 6 : 7, 1, 2);
+      rect('#cdab69', 5, 5, 1, 7);
+    } else if (variant === 'sabre') {
       rect(outline, 2, 6, 13, 4);
       rect(metal, 6, 7, 8, 2);
       rect('#f4e6ac', 5, 5, 1, 6);

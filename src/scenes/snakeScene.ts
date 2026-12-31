@@ -1,3 +1,4 @@
+import { snakeClothing } from '../inventory/snakeClothing.js';
 import { filterShopOffers } from '../shops/shopSearch.js';
 import { TextSearchState } from '../input/textSearch.js';
 import { DiscoveryDisplay } from '../ui/discoveryDisplay.js';
@@ -116,7 +117,7 @@ import type {
   TownBoardView,
 } from '../game/snakeGame.js';
 import type { HighlightClip } from '../systems/highlightReel.js';
-import type { BulletInstance, EnemyInstance } from '../systems/enemies.js';
+import { canEatEnemyKind, type BulletInstance, type EnemyInstance } from '../systems/enemies.js';
 import type { GameConnection } from '../session/GameConnection.js';
 import type {
   ClientRoomSnapshot,
@@ -135,7 +136,10 @@ import { setHudTextColor } from '../ui/hudTextColor.js';
 import { PartyOverlay } from '../ui/partyOverlay.js';
 import { WebSocketGameConnection } from '../session/WebSocketGameConnection.js';
 import { PlayerHoldSynchronizer } from '../session/PlayerHoldSynchronizer.js';
-import { AppleBitePresentation } from '../session/AppleBitePresentation.js';
+import { SnakeReactions, stepsAhead } from '../ui/presentation/snakeReactions.js';
+import { actorCanBeEatenOnContact } from '../actors/actorSpeech.js';
+import { tileHasTag } from '../world/tiles.js';
+import { AppleBitePresentation, guardedApproach } from '../session/AppleBitePresentation.js';
 import type { DeathEncounterView, DeathChoice } from '../players/playerLifecycle.js';
 import type { ClientCommand, CommandResult } from '../session/ClientCommand.js';
 import { ServerConnectionMenu } from '../ui/serverConnectionMenu.js';
@@ -222,7 +226,7 @@ import {
   questGiverSpriteRecipe,
   type QuestGiverSpritePalette,
 } from '../ui/spriteRecipes/questGiverRecipe.js';
-import { actorIdForTownResident } from '../actors/actorFactory.js';
+import { actorIdForEnemy, actorIdForTownResident } from '../actors/actorFactory.js';
 import { actorVisualIdentity } from '../actors/actorVisualIdentity.js';
 import { getActorPresentation } from '../actors/actorPresentation.js';
 import {
@@ -1472,6 +1476,7 @@ export default class SnakeScene extends Phaser.Scene {
   private drowningOverlay: Phaser.GameObjects.Rectangle | null = null;
   private revivalGhostVisualActive = false;
   private nextRevivalGhostWispAtMs = 0;
+  private reactions = new SnakeReactions();
   private dimensionalMs = 0;
   private caffeinatedAppleBoostExpirationsMs: number[] = [];
   private static readonly CAFFEINATED_APPLE_SPEED_SOURCE = 'apple:caffeinated';
@@ -2333,6 +2338,7 @@ export default class SnakeScene extends Phaser.Scene {
         ...context,
         playerId: this.snakeGame.getLocalPlayerId(),
       });
+      if (result.ok && action === 'eat') this.reactions.eat('enemy');
       if (!result.ok)
         this.showQuestHintPopup(
           result.reason ?? result.message ?? 'Interaction unavailable.',
@@ -2383,6 +2389,27 @@ export default class SnakeScene extends Phaser.Scene {
   private presentationFeedback: Map<string, unknown> | null = null;
   private localOutcomeSequence = 0;
   private lastRemoteOutcomeSequence = 0;
+  private readGearVisibility(): boolean {
+    try {
+      return globalThis.localStorage?.getItem('snake.hideEquipment') !== '1';
+    } catch {
+      return true;
+    }
+  }
+  private showEquipment = this.readGearVisibility();
+  get gearVisible() {
+    return this.showEquipment;
+  }
+  toggleGearVisibility(): void {
+    this.showEquipment = !this.showEquipment;
+    this.isDirty = true;
+    try {
+      globalThis.localStorage?.setItem('snake.hideEquipment', this.showEquipment ? '0' : '1');
+    } catch {
+      // Keep the session preference even when persistent storage is unavailable.
+    }
+  }
+
   private publishedAppearance = '';
 
   private presentAuthoritativeOutcome(outcome: GameplayOutcome): void {
@@ -2571,6 +2598,7 @@ export default class SnakeScene extends Phaser.Scene {
           if (status !== 'connected') {
             this.appleBites.reset();
             this.dimensionalMs = 0;
+            this.reactions = new SnakeReactions();
             this.predictedShots.clear();
           }
           this.partyOverlay?.setStatus(status);
@@ -5229,6 +5257,7 @@ export default class SnakeScene extends Phaser.Scene {
     // Reset equipment effects (no equipment contributes to tick delay until equipped)
     this.skillTree.applyActionStepIntervalScalar(1, 'equipment:boots');
     this.dimensionalMs = 0;
+    this.reactions = new SnakeReactions();
     this.caffeinatedAppleBoostExpirationsMs = [];
     this.skillTree.applyActionStepIntervalScalar(1, SnakeScene.CAFFEINATED_APPLE_SPEED_SOURCE);
     this.skillTree.applyActionStepIntervalScalar(1, SnakeScene.SWIMMING_TERRAIN_DRAG_SOURCE);
@@ -13238,6 +13267,8 @@ export default class SnakeScene extends Phaser.Scene {
       this.villageResidentRetainedTargets.values(),
       this.questGiverSprite,
     );
+    if (!this.paused) this.reactions.advance(delta);
+    if (!firstPersonActive) this.snakeRenderer.animateSnake(this.reactions);
     this.updateDlss5Reconstruction(dlss5TopDownRetainedActive);
     this.gameConnection?.recordAuthorityFrame?.();
   }
@@ -14454,6 +14485,7 @@ export default class SnakeScene extends Phaser.Scene {
       healed?: number;
     }>('ui.enemyEaten');
     if (enemyEaten) {
+      this.reactions.eat('enemy');
       const world = this.tileToWorldInRoom({ x: enemyEaten.x, y: enemyEaten.y }, enemyEaten.roomId);
       this.juice.enemyEaten(world.x, world.y);
       this.showRaccoonForageFeedbackAt(world.x, world.y);
@@ -14640,6 +14672,7 @@ export default class SnakeScene extends Phaser.Scene {
       source?: 'enemy' | 'npc-hostile' | 'duelist' | 'freak-joey' | 'player';
     }>('ui.playerHit');
     if (playerHit) {
+      this.reactions.hurt();
       const world = this.tileToWorldInRoom({ x: playerHit.x, y: playerHit.y }, playerHit.roomId);
       this.juice.playerHit(
         world.x,
@@ -14894,7 +14927,45 @@ export default class SnakeScene extends Phaser.Scene {
     this.lastJuicedLength = lengthAfter;
   }
 
+  private previewBite(
+    roomId: string,
+    head: Vector2Like,
+    facing: Vector2Like,
+    apples: readonly AppleSnapshot[],
+    enemies: readonly EnemyInstance[],
+  ): void {
+    let nearest = 3;
+    let meal: 'enemy' | 'apple' = 'apple';
+    for (const apple of apples) {
+      const steps = stepsAhead(head, facing, apple.position);
+      if (steps && steps < nearest && apple.roomId === roomId && !guardedApproach(apple, facing))
+        nearest = steps;
+    }
+    const actors = this.snakeGame.getActorSystem();
+    const player = this.snakeGame.getLocalPlayerId();
+    for (const enemy of enemies) {
+      const steps = stepsAhead(head, facing, enemy.position);
+      if (!steps || steps > nearest || !canEatEnemyKind(enemy.encounterKind)) continue;
+      const actor = actors.getActor(enemy.actorId ?? actorIdForEnemy(roomId, enemy.id));
+      if (actor && !actorCanBeEatenOnContact(actor, player)) continue;
+      nearest = steps;
+      meal = 'enemy';
+    }
+    // Some hostile residents have a physical presence without an enemy shell.
+    for (const actor of actors.registry.getByRoom(roomId, true)) {
+      const presence = actor.presence;
+      if (!presence?.materialized || presence.roomId !== roomId) continue;
+      const steps = stepsAhead(head, facing, presence.position);
+      if (steps && steps <= nearest && actorCanBeEatenOnContact(actor, player)) {
+        nearest = steps;
+        meal = 'enemy';
+      }
+    }
+    this.reactions.approach(nearest, meal);
+  }
+
   private showSpecialAppleEffectNotification(typeId?: string): void {
+    if (!this.drivingCar) this.reactions.eat('apple');
     if (typeId === 'dimensional') {
       this.dimensionalMs = 5000;
       this.isDirty = true;
@@ -15332,6 +15403,21 @@ export default class SnakeScene extends Phaser.Scene {
         : this.snakeGame.getTownDoorBanner(this.townBannerEntranceId);
       this.townBannerEntranceId = townDoorBanner?.entranceId;
 
+      const nose = renderedSnakeBody[0];
+      if (nose && !binocularsView) {
+        const [rx, ry] = this.parseRoomCoordinates(room.id);
+        const local = { x: nose.x - rx * this.grid.cols, y: nose.y - ry * this.grid.rows };
+        this.reactions.water(tileHasTag(room.layout[local.y]?.[local.x], 'liquid'));
+        this.reactions.climate =
+          temperature.active && temperature.current > 0 ? temperature.hazard : null;
+        this.previewBite(
+          room.id,
+          local,
+          direction,
+          visibleAppleSnapshots ?? (currentApple ? [currentApple] : []),
+          enemies,
+        );
+      }
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         dynamicLighting: this.dynamicLighting,
         townDoorBanner,
@@ -15351,9 +15437,13 @@ export default class SnakeScene extends Phaser.Scene {
         ghostly,
         direction,
         characterMode: this.snakeGame.getCharacterMode(),
-        equippedWeaponId: this.drivingCar
-          ? undefined
-          : this.snakeGame.getInventory().getEquipped('weapon'),
+        clothing: this.showEquipment
+          ? (localPlayer?.clothing ?? snakeClothing(this.snakeGame.getInventory()))
+          : undefined,
+        equippedWeaponId:
+          this.drivingCar || !this.showEquipment
+            ? undefined
+            : this.snakeGame.getInventory().getEquipped('weapon'),
         dimensional: this.dimensionalMs > 0,
         snakeRenderStyle: activeSnakeTheme.id === 'retro-grid' ? 'retro-grid' : 'sprite',
         otherPlayers: Object.values(snapshot.players)
@@ -15373,7 +15463,9 @@ export default class SnakeScene extends Phaser.Scene {
             presentationBody: this.gameConnection.getPeerMovementPresentation?.(player.id)?.body,
             direction: player.direction,
             appearance: player.appearance,
-            equippedWeaponId: binocularsView ? null : player.equippedWeaponId,
+            clothing: this.showEquipment ? player.clothing : undefined,
+            equippedWeaponId:
+              binocularsView || !this.showEquipment ? null : player.equippedWeaponId,
             activeEmoticon: player.activeEmoticon,
           })),
         localPlayerName: this.sceneClient ? localPlayer?.name : undefined,

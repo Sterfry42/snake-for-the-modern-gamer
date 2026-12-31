@@ -220,7 +220,7 @@ function globalToLocal(roomId: string, position: Vector2Like, grid: GridConfig):
   };
 }
 
-function canEatEnemyKind(kind: EnemyInstance['encounterKind']): boolean {
+export function canEatEnemyKind(kind: EnemyInstance['encounterKind']): boolean {
   return (
     kind === 'enemy' ||
     kind === 'npc-hostile' ||

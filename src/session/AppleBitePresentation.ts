@@ -2,6 +2,23 @@ import type { AppleSnapshot } from '../apples/types.js';
 import { isRecord } from '../core/saveNormalize.js';
 import type { Vector2Like } from '../core/math.js';
 
+export function guardedApproach(apple: AppleSnapshot, approach?: Vector2Like): boolean {
+  const shields = apple.metadata?.protectedDirs;
+  const shielded = apple.typeId === 'shielded' || shields !== undefined;
+  return (
+    shielded &&
+    (!approach ||
+      !Array.isArray(shields) ||
+      shields.some(
+        (entry: unknown) =>
+          !isRecord(entry) ||
+          typeof entry.x !== 'number' ||
+          typeof entry.y !== 'number' ||
+          (entry.x === approach.x && entry.y === approach.y),
+      ))
+  );
+}
+
 /** Presentation-only. Epoch, spawn and step identify one bite across both delivery paths. */
 export class AppleBitePresentation {
   private epoch?: number;
@@ -53,21 +70,8 @@ export class AppleBitePresentation {
     now: number,
     approach?: Vector2Like,
   ): boolean {
-    const shields = apple.metadata?.protectedDirs;
-    const shielded = apple.typeId === 'shielded' || shields !== undefined;
-    const guarded =
-      shielded &&
-      (!approach ||
-        !Array.isArray(shields) ||
-        shields.some(
-          (entry: unknown) =>
-            !isRecord(entry) ||
-            typeof entry.x !== 'number' ||
-            typeof entry.y !== 'number' ||
-            (entry.x === approach.x && entry.y === approach.y),
-        ));
     if (
-      guarded ||
+      guardedApproach(apple, approach) ||
       apple.spawnId === undefined ||
       apple.position.x !== tile.x ||
       apple.position.y !== tile.y ||
