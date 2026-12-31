@@ -74,7 +74,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('W', 'Arrow Up'),
       controller: bind('D-pad Up', 'Left Stick Up'),
-      mobile: bind('Swipe Up', 'Virtual D-pad Up'),
+      mobile: bind('Swipe Up', 'Virtual D-pad Up (hold)'),
     },
     rebindable: true,
   },
@@ -86,7 +86,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('S', 'Arrow Down'),
       controller: bind('D-pad Down', 'Left Stick Down'),
-      mobile: bind('Swipe Down', 'Virtual D-pad Down'),
+      mobile: bind('Swipe Down', 'Virtual D-pad Down (hold)'),
     },
     rebindable: true,
   },
@@ -98,7 +98,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('A', 'Arrow Left'),
       controller: bind('D-pad Left', 'Left Stick Left'),
-      mobile: bind('Swipe Left', 'Virtual D-pad Left'),
+      mobile: bind('Swipe Left', 'Virtual D-pad Left (hold)'),
     },
     rebindable: true,
   },
@@ -110,7 +110,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('D', 'Arrow Right'),
       controller: bind('D-pad Right', 'Left Stick Right'),
-      mobile: bind('Swipe Right', 'Virtual D-pad Right'),
+      mobile: bind('Swipe Right', 'Virtual D-pad Right (hold)'),
     },
     rebindable: true,
   },
@@ -269,7 +269,7 @@ export const CONTROL_ACTIONS: readonly ControlAction[] = [
     defaultBindings: {
       keyboardMouse: bind('G'),
       controller: bind('Left Bumper'),
-      mobile: [],
+      mobile: bind('Save Button'),
     },
     rebindable: true,
   },
