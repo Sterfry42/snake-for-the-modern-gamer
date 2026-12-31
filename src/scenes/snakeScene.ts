@@ -304,6 +304,7 @@ import { RollercoasterRenderer } from '../world/rollercoasterRenderer.js';
 import type { EquipmentModifiers, EquipmentSlot } from '../inventory/item.js';
 import type { McDonaldsData } from '../world/snakeMcDonalds.js';
 import type { SnakeCanesData } from '../world/snakeCanes.js';
+import type { MichelinRestaurantData } from '../world/michelinRestaurant.js';
 import { ComboSpinner } from '../ui/comboSpinner.js';
 import { Booth } from '../disco/booth.js';
 import { onFloor } from '../disco/performance.js';
@@ -4570,6 +4571,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.tryInteractMcDonaldsCashier()) return;
     if (this.tryInteractMcDonaldsToilet()) return;
     if (this.tryInteractSnakeCanesCashier()) return;
+    if (this.tryInteractMichelinRestaurant()) return;
     const bank = this.snakeGame.getNearbyBank();
     if (bank && !this.paused && !this.choicePopupVisible && !this.offeredQuest) {
       this.openBank(bank);
@@ -18415,6 +18417,10 @@ export default class SnakeScene extends Phaser.Scene {
     if (sc && this.distanceFromHeadToLocal(sc.cashier) <= 1) {
       return { text: `Talk to ${sc.cashier.name} (${interact})` };
     }
+    const michelin = room.michelinRestaurant;
+    if (michelin && this.distanceFromHeadToLocal(michelin.host) <= 1) {
+      return { text: `Dine at ${michelin.restaurantName} — all your money (${interact})` };
+    }
     if (this.isInHouse() && this.arcadeSnakeSaveData.hasHomeCabinet && this.isNearTile('Z')) {
       return { text: `Play home arcade (${interact})` };
     }
@@ -23277,6 +23283,58 @@ export default class SnakeScene extends Phaser.Scene {
 
     this.openSnakeCanesSpinner(sc);
     return true;
+  }
+
+  private tryInteractMichelinRestaurant(): boolean {
+    if (this.paused || this.offeredQuest || this.choicePopupVisible) {
+      return false;
+    }
+    const room = this.snakeGame.getCurrentRoom();
+    const michelin = room.michelinRestaurant;
+    if (!michelin) {
+      return false;
+    }
+    if (this.distanceFromHeadToLocal(michelin.host) > 1) {
+      return false;
+    }
+
+    this.openMichelinDiningMenu(michelin);
+    return true;
+  }
+
+  private openMichelinDiningMenu(michelin: MichelinRestaurantData): void {
+    this.paused = true;
+    this.skillTree.hideOverlay();
+
+    const score = this.snakeGame.getScore();
+    const options: NormalizedChoiceOption[] = [
+      {
+        id: 'dine',
+        title: `Dine — the tasting menu takes ALL your money (${score} score)`,
+        description:
+          'One seating per room, then a 100-room cooldown. +15 length, 5 minutes of invulnerability, and a completely full belly. There is no smaller bill.',
+      },
+      {
+        id: 'leave',
+        title: 'Walk away hungry (and rich)',
+        description: 'Keep every last score. The stars will still be there.',
+      },
+    ];
+
+    this.villageShopPopup.show(
+      `${michelin.host.name} at ${michelin.restaurantName} ★★★`,
+      options,
+      (id) => {
+        if (id === 'dine') {
+          const result = this.snakeGame.dineAtMichelinRestaurant();
+          if (result.ok) {
+            this.juice.perkPurchased();
+          }
+          this.showQuestHintPopup(result.message, result.ok ? '#5dd6a2' : '#ff6b6b');
+        }
+        this.closeVillageShop();
+      },
+    );
   }
 
   private openSnakeCanesSpinner(sc: SnakeCanesData): void {
