@@ -208,6 +208,96 @@ export function getRestaurantFoodHunger(itemId: string): number | undefined {
   return getRestaurantFoodDefinition(itemId)?.reward.hunger;
 }
 
+export const MICHELIN_THREE_STAR_ID = 'michelin-three-star' as const;
+
+/** Room ids (current room per seating) that have already been dined at. */
+export const MICHELIN_DINED_ROOMS_FLAG = 'michelin.dinedRooms';
+/** Rooms-visited count recorded when the most recent seating happened. */
+export const MICHELIN_LAST_DINED_FLAG = 'michelin.lastDinedAtRoomCount';
+
+/** Distinct rooms the snake must visit between seatings at different houses. */
+export const MICHELIN_DINE_COOLDOWN_ROOMS = 100;
+
+export interface MichelinDiningReward {
+  lengthGained: number;
+  invulnerabilityTicks: number;
+  hunger: number;
+}
+
+/** The seating at a three-star house: every score the snake carries, for a meal to match. */
+export const MICHELIN_TASTING_MENU_REWARD: MichelinDiningReward = {
+  lengthGained: 15,
+  invulnerabilityTicks: 5 * MINUTE_TICKS,
+  hunger: 999,
+};
+
+export type MichelinDiningResult =
+  | { ok: true; spentScore: number; reward: MichelinDiningReward; message: string }
+  | {
+      ok: false;
+      spentScore: 0;
+      reason: 'same-room' | 'cooldown' | 'no-money';
+      message: string;
+      /** Rooms left to visit before a different house will seat you (cooldown only). */
+      cooldownRemaining?: number;
+    };
+
+/**
+ * Pure dining rules for a three-star restaurant: dining takes all of the
+ * snake's money, one seating per room, and after a seating you must visit
+ * `MICHELIN_DINE_COOLDOWN_ROOMS` more rooms before another house seats you.
+ * SnakeGame applies the charge and the reward; this decides whether it happens.
+ */
+export function createMichelinDiningResult(input: {
+  currentRoomId: string;
+  dinedRoomIds?: readonly string[];
+  lastDinedAtRoomCount?: number;
+  roomsVisited: number;
+  score: number;
+}): MichelinDiningResult {
+  if (input.dinedRoomIds?.includes(input.currentRoomId)) {
+    return {
+      ok: false,
+      spentScore: 0,
+      reason: 'same-room',
+      message:
+        "The maître d' remembers you. One legendary seating in this house is enough — the stars have already been earned.",
+    };
+  }
+  if (input.lastDinedAtRoomCount !== undefined && Number.isFinite(input.lastDinedAtRoomCount)) {
+    const remaining =
+      Math.floor(input.lastDinedAtRoomCount) + MICHELIN_DINE_COOLDOWN_ROOMS - input.roomsVisited;
+    if (remaining > 0) {
+      return {
+        ok: false,
+        spentScore: 0,
+        reason: 'cooldown',
+        cooldownRemaining: remaining,
+        message: `The kitchens rest between seatings. ${remaining} more room${remaining === 1 ? '' : 's'} to go before another house seats you.`,
+      };
+    }
+  }
+  const spentScore = Math.floor(input.score);
+  if (spentScore <= 0) {
+    return {
+      ok: false,
+      spentScore: 0,
+      reason: 'no-money',
+      message:
+        'The maître d\' waves a checkbook at you: "No wallet, no tasting menu." Bring all your money next time.',
+    };
+  }
+  return {
+    ok: true,
+    spentScore,
+    reward: MICHELIN_TASTING_MENU_REWARD,
+    message:
+      `The tasting menu is exquisite. You pay ${spentScore} score — every last bit of it — ` +
+      `for +${MICHELIN_TASTING_MENU_REWARD.lengthGained} length and ` +
+      `${MICHELIN_TASTING_MENU_REWARD.invulnerabilityTicks / MINUTE_TICKS} minutes of invulnerability.`,
+  };
+}
+
 export function createFoodConsumptionResult(
   restaurantId: RestaurantId,
   itemId: string,
