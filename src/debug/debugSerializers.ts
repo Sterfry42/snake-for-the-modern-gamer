@@ -214,6 +214,7 @@ export function describeDebugRoomPurpose(room: RoomSnapshot): string {
   if (room.questGiver) return 'quest:giver';
   if (room.snakeMcDonalds) return 'restaurant:snake-mcdonalds';
   if (room.snakeCanes) return 'restaurant:snake-canes';
+  if (room.michelinRestaurant) return 'restaurant:michelin-three-star';
   if (room.ramenStand) return 'restaurant:ramen-stand';
   if (room.allNiteDiner) return 'restaurant:all-nite-diner';
   if (room.shrine) return 'shrine';
@@ -235,7 +236,13 @@ export function describeDebugRoomRewardTier(room: RoomSnapshot): string {
   if (room.molemanDigSite) return 'minigame-entry';
   if (room.garage) return 'vehicle-shop';
   if (room.bank || room.shrine) return 'service';
-  if (room.snakeMcDonalds || room.snakeCanes || room.ramenStand || room.allNiteDiner) {
+  if (
+    room.snakeMcDonalds ||
+    room.snakeCanes ||
+    room.michelinRestaurant ||
+    room.ramenStand ||
+    room.allNiteDiner
+  ) {
     return 'shop-or-service';
   }
   return 'standard';

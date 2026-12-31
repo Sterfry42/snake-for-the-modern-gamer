@@ -302,6 +302,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       townPerimeter: context.townPerimeter,
       snakeMcDonalds: townRoom ? undefined : context.snakeMcDonalds,
       snakeCanes: townRoom ? undefined : context.snakeCanes,
+      michelinRestaurant: townRoom ? undefined : context.michelinRestaurant,
       shrine: townRoom ? undefined : context.shrine,
       ramenStand: townRoom ? undefined : context.ramenStand,
       koiPond: townRoom ? undefined : context.koiPond,
@@ -608,6 +609,7 @@ export class RoomGenerator implements RoomGenerationOperations {
       context.garage ||
       context.snakeMcDonalds ||
       context.snakeCanes ||
+      context.michelinRestaurant ||
       context.shrine ||
       context.ramenStand ||
       context.koiPond ||
