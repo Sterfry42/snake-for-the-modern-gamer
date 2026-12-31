@@ -19,7 +19,7 @@
     "validate:ap": "node scripts/validate-ap-achievement-manifest.mjs",
     "format": "prettier --write \"src/**/*.{ts,tsx,js,jsx,json,css,scss,md}\"",
     "format:check": "prettier --check \"src/**/*.{ts,tsx,js,jsx,json,css,scss,md}\"",
-    "test": "vitest run",
+    "test": "NODE_OPTIONS=--max-old-space-size=2048 vitest run",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed",
     "lint": "eslint src/ --max-warnings 0",
