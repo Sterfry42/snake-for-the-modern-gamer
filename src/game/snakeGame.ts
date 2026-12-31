@@ -457,6 +457,12 @@ import {
   spellMoonMultiplier,
   rememberBloodMoon,
 } from '../world/moonEvents.js';
+import {
+  MICHAELMAS_QUEST_ID,
+  daysUntilMichaelmas,
+  isMichaelmasDay,
+  michaelmasAnnouncement,
+} from '../world/michaelmas.js';
 import { resolveBiomeAtmosphere } from '../world/atmosphereResolver.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import type {
@@ -22020,6 +22026,18 @@ export class SnakeGame implements QuestRuntime {
     };
   }
 
+  isMichaelmasDay(): boolean {
+    return isMichaelmasDay(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
+  daysUntilMichaelmas(): number {
+    return daysUntilMichaelmas(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
+  getMichaelmasAnnouncement() {
+    return michaelmasAnnouncement(this.getAtmosphereState(), this.atmosphereConfig.daysPerSeason);
+  }
+
   getAtmosphereState(): AtmosphereState {
     // The scene refreshes atmosphere state every frame; the guard view's
     // per-call detach replaces the old per-call structuredClone here.
@@ -26288,6 +26306,7 @@ export class SnakeGame implements QuestRuntime {
       questId === FARM_HELP_ID ||
       questId === FARM_HARVEST_ID ||
       questId === FARM_ORDER_ID ||
+      questId === MICHAELMAS_QUEST_ID ||
       questId === MAPPED_TREASURE_ID ||
       questId === 'starforged-heliopause' ||
       getStoryQuestDefinition(questId) !== undefined
@@ -26328,6 +26347,10 @@ export class SnakeGame implements QuestRuntime {
             crop.seasons.includes(this.atmosphere.getState().season),
         )
       );
+    if (questId === MICHAELMAS_QUEST_ID) {
+      // The feast is only offered on Michaelmas itself, the first day of autumn.
+      return giverRoomId === this.snake.currentRoomId && this.isMichaelmasDay();
+    }
     if (questId === FISHING_DERBY_QUEST_ID) {
       return (
         giverRoomId === this.snake.currentRoomId &&

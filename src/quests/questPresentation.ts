@@ -5,6 +5,7 @@ import { getStoryQuestDefinition } from './storyQuestCatalog.js';
 type Counter = readonly [flag: string, target: number, label: string, historical?: boolean];
 const COUNTERS: Readonly<Record<string, readonly Counter[]>> = {
   'eat-5-apples': [['applesEaten', 5, 'Eat apples']],
+  'michaelmas-feast': [['applesEaten', 5, 'Eat apples for the feast']],
   'hide-collector': [['hideCollected', 5, 'Collect hides']],
   'honey-collector': [['honeyCollected', 3, 'Collect honey']],
   'hunt-rabbit': [['rawMeatCollected', 3, 'Collect raw meat']],
@@ -68,6 +69,7 @@ export function counterQuestSubtasks(id: string, runtime: QuestRuntime): string[
 
 const REWARDS: Readonly<Record<string, string>> = {
   'eat-5-apples': '10 score',
+  'michaelmas-feast': '75 score, 3 compost',
   'hunt-rabbit': '15 score, rope',
   'bear-hunter': '40 score, 3 hides',
   'hide-collector': '25 score, 3 cooked meat',

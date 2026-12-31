@@ -1411,6 +1411,7 @@ export default class SnakeScene extends Phaser.Scene {
   skillTree!: SkillTreeManager;
   private bossHud!: BossHud;
   private announcedMoonSeed?: string;
+  private announcedMichaelmasDay?: number;
   private saveUI!: SaveUI;
   private pauseUI!: PauseUI;
   private autosaveTimer: Phaser.Time.TimerEvent | null = null;
@@ -15142,6 +15143,12 @@ export default class SnakeScene extends Phaser.Scene {
     this.atmosphereAudioManager.updateAudio(atmosphere);
     const moon = atmosphere.state.skyEvent;
     const announcement = moonAnnouncement(atmosphere.state);
+    const michaelmas = this.snakeGame.getMichaelmasAnnouncement();
+    if (michaelmas && this.announcedMichaelmasDay !== atmosphere.state.worldDay) {
+      this.announcedMichaelmasDay = atmosphere.state.worldDay;
+      this.showQuestHintPopup(michaelmas.title, michaelmas.color);
+      this.showQuestHintPopup(michaelmas.subtitle, '#ffe9c4');
+    }
     if (moon && announcement) {
       const key = `${atmosphere.state.worldDay}:${moon.seed}:${moon.current}`;
       if (this.announcedMoonSeed !== key) {

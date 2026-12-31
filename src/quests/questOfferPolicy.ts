@@ -74,6 +74,7 @@ export const CONTEXT_ONLY_QUEST_IDS = new Set([
   'tanukis-shenanigans',
   'deep-lying-bouquet',
   'starforged-heliopause',
+  'michaelmas-feast',
 ]);
 /** Generic-adventure NPCs do not advertise repeatable board work or specialist questlines. */
 export function isGenericQuestOffer(id: string): boolean {
@@ -91,6 +92,7 @@ export function hasAmbientVillageQuest(hash: number, trust: number): boolean {
 }
 
 export function questCategory(id: string): string {
+  if (id === 'michaelmas-feast') return 'Festival';
   if (BOUNTY_QUEST_IDS.has(id)) return 'Bounty';
   if (PROFESSION_QUEST_IDS.has(id)) return 'Profession';
   if (

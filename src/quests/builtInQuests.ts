@@ -45,6 +45,7 @@ export const builtInQuestLoaders = [
   () => import('./definitions/kappasChallenge.js'),
   () => import('./definitions/legendaryHunter.js'),
   () => import('./definitions/lootAndPower.js'),
+  () => import('./definitions/michaelmas.js'),
   () => import('./definitions/powerupFiend.js'),
   () => import('./definitions/ramenRecipeHunt.js'),
   () => import('./definitions/rareCollector.js'),
