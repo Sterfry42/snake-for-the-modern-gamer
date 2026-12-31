@@ -144,6 +144,15 @@ import type { DeathEncounterView, DeathChoice } from '../players/playerLifecycle
 import type { ClientCommand, CommandResult } from '../session/ClientCommand.js';
 import { ServerConnectionMenu } from '../ui/serverConnectionMenu.js';
 import { FeatureManager } from '../systems/features.js';
+import type { Feature } from '../features/feature.js';
+
+/** Structural view of the Starforged feature's non-keyboard entry point. */
+interface StarforgedControlHandler extends Feature {
+  handleControl(
+    actionId: 'starforged.panel' | 'starforged.ability' | 'starforged.super',
+    scene: SnakeScene,
+  ): boolean;
+}
 import type { RadioFeature } from '../features/definitions/radio.js';
 import {
   SimulationScheduler,
@@ -1846,6 +1855,8 @@ export default class SnakeScene extends Phaser.Scene {
   // Fishing state
   private fishingRegistry!: FishingRegistry;
   private fishingActive = false;
+  /** D-pad axes currently held for touch inputs (fishing reel, held driving). */
+  private touchHeldAxes = new Set<string>();
   private fishingGameState: FishingGameState | null = null;
   private fishingMinigame!: FishingMinigame;
   // Baseball state
@@ -4196,6 +4207,20 @@ export default class SnakeScene extends Phaser.Scene {
       this.routePhoneAction(actionId);
       return;
     }
+    // While driving, A exits the car — the touch twin of keyboard E /
+    // controller confirm. The generic interact chain would only try to
+    // re-enter the car the player is already in.
+    if (this.drivingCar && actionId === 'interact.confirm') {
+      this.exitCar();
+      return;
+    }
+    // Menus own A/B: confirm/cancel through the controller path instead of
+    // performing a world interaction or only closing pause.
+    if (this.isDeckUiContext()) {
+      if (actionId === 'interact.confirm') this.handleControllerCommand('confirm');
+      else if (actionId === 'back.cancel') this.handleControllerCommand('cancel');
+      return;
+    }
     if (actionId === 'accessory.activate') {
       this.activateAccessory();
       return;
@@ -4238,8 +4263,30 @@ export default class SnakeScene extends Phaser.Scene {
       }
     }
 
+    // Minigames own the deck: A swings (baseball) and B backs out of either.
+    // Fishing reeling arrives through onDirection / onDirectionRelease.
+    if (this.fishingActive || this.baseballActive) {
+      this.routeMinigameControl(actionId);
+      return;
+    }
+    if (this.arcadeSnakeRenderer?.isOpen()) {
+      if (actionId === 'interact.confirm') this.arcadeSnakeRenderer.handleKeyDown(' ');
+      else if (actionId === 'back.cancel') this.arcadeSnakeRenderer.handleKeyDown('q');
+      return;
+    }
+    if (this.archaeologySession) {
+      this.handleArchaeologyControllerCommand(
+        actionId === 'interact.confirm'
+          ? 'confirm'
+          : actionId === 'back.cancel'
+            ? 'cancel'
+            : 'cancel',
+      );
+      return;
+    }
+
     if (actionId === 'interact.confirm') {
-      this.performInteractAction();
+      if (!this.tryStartContextualMinigame()) this.performInteractAction();
       return;
     }
 
@@ -4266,6 +4313,11 @@ export default class SnakeScene extends Phaser.Scene {
       return;
     }
 
+    if (actionId === 'save.quick' && !this.titleVisible) {
+      this.saveUI?.save();
+      return;
+    }
+
     if (actionId === 'back.cancel') {
       if (this.paused) {
         this.togglePauseMenu(false);
@@ -4287,6 +4339,7 @@ export default class SnakeScene extends Phaser.Scene {
     if (shouldShow && (!this.mobileControls || this.mobileControlsMode !== this.minecraftMode)) {
       // Toggling Minecraft mode rebuilds the deck: the action diamond swaps
       // M (maneuver) for Y (place) so every MC action has a touch binding.
+      if (this.drivingCar) this.resetCarControls();
       this.mobileControls?.destroy();
       this.mobileControls = createMobileControls(
         this.buildMobileControlsCallbacks(),
@@ -4294,6 +4347,9 @@ export default class SnakeScene extends Phaser.Scene {
       );
       this.mobileControlsMode = this.minecraftMode;
     } else if (!shouldShow && this.mobileControls) {
+      // A destroyed deck must not leave a held axis live: the finger that
+      // pressed the button no longer exists.
+      if (this.drivingCar) this.resetCarControls();
       this.mobileControls.destroy();
       this.mobileControls = null;
       this.mobileControlsMode = null;
@@ -4313,6 +4369,35 @@ export default class SnakeScene extends Phaser.Scene {
         if (this.awaitingLevelUpDirection && !this.resumeAfterLevelUpDirection()) {
           return;
         }
+        // Driving claims the D-pad first: the held axis is a car input,
+        // not a snake turn. Without this the touch deck silently steered
+        // nothing (setDir while driving) while keyboard users drove fine.
+        if (this.drivingCar) {
+          this.updateCarInputFromDirection({ x, y });
+          return;
+        }
+        if (this.fishingActive) {
+          this.touchHeldAxes.add(x < 0 ? 'left' : x > 0 ? 'right' : y < 0 ? 'up' : 'down');
+          this.syncTouchFishingPull();
+          return;
+        }
+        if (this.arcadeSnakeRenderer?.isOpen()) {
+          this.arcadeSnakeRenderer.handleKeyDown(
+            y < 0 ? 'arrowup' : y > 0 ? 'arrowdown' : x < 0 ? 'arrowleft' : 'arrowright',
+          );
+          return;
+        }
+        if (this.archaeologySession) {
+          this.handleArchaeologyControllerCommand(
+            y < 0 ? 'up' : y > 0 ? 'down' : x < 0 ? 'left' : 'right',
+          );
+          return;
+        }
+        // Under a menu, the D-pad navigates instead of turning the snake.
+        if (this.isDeckUiContext()) {
+          this.handleControllerCommand(y < 0 ? 'up' : y > 0 ? 'down' : x < 0 ? 'left' : 'right');
+          return;
+        }
         const mappedDirection = this.resolveFirstPersonDirection({ x, y });
         if (this.isFirstPersonPresentationRequested() && !mappedDirection) return;
         const direction = mappedDirection ?? { x, y };
@@ -4330,12 +4415,36 @@ export default class SnakeScene extends Phaser.Scene {
           this.setDir(direction.x, direction.y);
         }
       },
+      onDirectionRelease: (x: number, y: number) => {
+        if (this.titleVisible || !this.runtimeReady) return;
+        this.inputModeManager.markTouchInput();
+        if (this.drivingCar) {
+          this.releaseCarInput(this.directionToCarInputKey({ x, y }));
+        }
+        if (this.fishingActive) {
+          this.touchHeldAxes.delete(x < 0 ? 'left' : x > 0 ? 'right' : y < 0 ? 'up' : 'down');
+          this.syncTouchFishingPull();
+        }
+      },
       onTogglePause: () => {
         if (this.titleVisible || !this.runtimeReady) return;
         this.inputModeManager.markTouchInput();
         this.emitInputActionDebug('menu.pause', 'touch');
         if (this.phone?.isOpen()) {
           this.phone.close();
+          return;
+        }
+        // Minigames treat Start like their cancel/menu key, not a pause.
+        if (this.fishingActive || this.baseballActive) {
+          this.routeMinigameControl('menu.pause');
+          return;
+        }
+        if (this.arcadeSnakeRenderer?.isOpen()) {
+          this.arcadeSnakeRenderer.handleKeyDown(' ');
+          return;
+        }
+        if (this.archaeologySession) {
+          this.handleArchaeologyControllerCommand('menu');
           return;
         }
         if (this.snakeGame.getStructurePlacement()) {
@@ -4352,6 +4461,57 @@ export default class SnakeScene extends Phaser.Scene {
         this.handleMobileControlAction(actionId);
       },
     };
+  }
+
+  private isDeckUiContext(): boolean {
+    return Boolean(
+      this.skillTree?.isOverlayVisible() ||
+      this.getActiveChoicePopup() ||
+      this.questPopup.isVisible() ||
+      this.datingScenePopup?.isVisible() ||
+      this.saveLoadMenu?.isVisible(),
+    );
+  }
+
+  private syncTouchFishingPull(): void {
+    this.fishingMinigame?.setTouchPullHeld(
+      this.touchHeldAxes.has('left'),
+      this.touchHeldAxes.has('right'),
+    );
+  }
+
+  /** Fishing/baseball start has no deck action of its own; when the held
+   * rod/bat is the equipped glove, confirm is the natural start button.
+   * Returns true when the minigame claimed the press. */
+  private tryStartContextualMinigame(): boolean {
+    if (this.fishingActive || this.baseballActive || this.paused || this.titleVisible) {
+      return false;
+    }
+    const equipped = this.snakeGame.getInventory().getEquipped('gloves');
+    const item = equipped ? ((getItem(equipped) as Item | undefined) ?? null) : null;
+    if (!item || item.kind !== 'equipment' || !item.modifiers) return false;
+    const result = item.modifiers.fishingEnabled
+      ? this.startFishing()
+      : item.modifiers.baseballEnabled
+        ? this.startBaseball()
+        : null;
+    if (!result) return false;
+    if (!result.ok) this.showQuestHintPopup(result.message, result.color);
+    return true;
+  }
+
+  private routeMinigameControl(actionId: ControlActionId): void {
+    if (this.fishingActive) {
+      this.fishingMinigame?.handleControllerCommand(
+        actionId === 'back.cancel' || actionId === 'menu.pause' ? 'cancel' : 'confirm',
+      );
+      return;
+    }
+    if (this.baseballActive) {
+      this.baseballMinigame?.handleControllerCommand(
+        actionId === 'interact.confirm' ? 'confirm' : 'cancel',
+      );
+    }
   }
 
   private setTouchControlsPreference(preference: TouchControlsPreference): void {
@@ -13378,7 +13538,7 @@ export default class SnakeScene extends Phaser.Scene {
           this.exitCar();
           return true;
         }
-        this.performInteractAction();
+        if (!this.tryStartContextualMinigame()) this.performInteractAction();
         return true;
       case 'back.cancel':
         if (!this.paused) return false;
@@ -13415,6 +13575,14 @@ export default class SnakeScene extends Phaser.Scene {
       case 'starforged.panel':
       case 'starforged.ability':
       case 'starforged.super':
+        // Defaults are empty on controller; this makes rebinding them
+        // actually act instead of dead-ending in this fall-through.
+        return (
+          this.getFeature<StarforgedControlHandler>('starforgedVanguard')?.handleControl(
+            actionId,
+            this,
+          ) ?? false
+        );
       case 'move.up':
       case 'move.down':
       case 'move.left':

@@ -10,9 +10,19 @@ export interface MobileControls {
 
 export interface MobileControlsOptions {
   onDirection: (x: number, y: number) => void;
+  /**
+   * Fired when a held D-pad finger lifts (and shortly after a swipe settles).
+   * Snake movement is edge-triggered, so only held-input contexts (driving,
+   * fishing) need it; the callback should be a no-op there.
+   */
+  onDirectionRelease?: (x: number, y: number) => void;
   onTogglePause: () => void;
   onAction?: (actionId: ControlActionId) => void;
 }
+
+/** How long a swipe keeps a held-input context (driving) engaged after the
+ * finger lifts, so a swipe is a nudge rather than a zero-frame tap. */
+export const SWIPE_HOLD_MS = 350;
 
 export type SwipeDirection = { x: 0; y: -1 } | { x: 0; y: 1 } | { x: -1; y: 0 } | { x: 1; y: 0 };
 
@@ -64,6 +74,8 @@ function createButton(options: {
   label: string;
   ariaLabel: string;
   onPress: (event: PointerEvent) => void;
+  /** When set, the button is held: release/cancel fires after the press. */
+  onRelease?: (event: PointerEvent) => void;
   cleanupCallbacks: Array<() => void>;
 }): HTMLButtonElement {
   const button = document.createElement('button');
@@ -71,8 +83,48 @@ function createButton(options: {
   button.className = options.className;
   button.textContent = options.label;
   button.setAttribute('aria-label', options.ariaLabel);
-  bindPress(button, options.onPress, options.cleanupCallbacks);
+  if (options.onRelease) {
+    bindHeldPress(button, options.onPress, options.onRelease, options.cleanupCallbacks);
+  } else {
+    bindPress(button, options.onPress, options.cleanupCallbacks);
+  }
   return button;
+}
+
+/**
+ * Press + release binding for held inputs: the D-pad must release its axis
+ * when the finger lifts, the way a keyboard key releases, or driving would
+ * stick at full throttle forever. Capture keeps the release on the button
+ * even if the finger drifts off its quadrant.
+ */
+function bindHeldPress(
+  button: HTMLButtonElement,
+  onPress: (event: PointerEvent) => void,
+  onRelease: (event: PointerEvent) => void,
+  cleanupCallbacks: Array<() => void>,
+): void {
+  const cancelContextMenu = (event: Event) => event.preventDefault();
+  let heldPointerId: number | null = null;
+  const handlePress = (event: PointerEvent) => {
+    heldPointerId = event.pointerId;
+    button.setPointerCapture?.(event.pointerId);
+    onPress(event);
+  };
+  const handleRelease = (event: PointerEvent) => {
+    if (heldPointerId !== null && event.pointerId !== heldPointerId) return;
+    heldPointerId = null;
+    onRelease(event);
+  };
+  button.addEventListener('pointerdown', handlePress);
+  button.addEventListener('pointerup', handleRelease);
+  button.addEventListener('pointercancel', handleRelease);
+  button.addEventListener('contextmenu', cancelContextMenu);
+  cleanupCallbacks.push(() => {
+    button.removeEventListener('pointerdown', handlePress);
+    button.removeEventListener('pointerup', handleRelease);
+    button.removeEventListener('pointercancel', handleRelease);
+    button.removeEventListener('contextmenu', cancelContextMenu);
+  });
 }
 
 /**
@@ -154,6 +206,7 @@ export function createMobileControls(
     swipeStart = { x: event.clientX, y: event.clientY };
     swipeLayer.setPointerCapture?.(event.pointerId);
   };
+  let swipeHoldTimer: ReturnType<typeof setTimeout> | null = null;
   const handleSwipeEnd = (event: PointerEvent) => {
     event.preventDefault();
     if (!swipeStart || swipePointerId !== event.pointerId) return;
@@ -163,6 +216,13 @@ export function createMobileControls(
     if (!direction) return;
     vibrate();
     options.onDirection(direction.x, direction.y);
+    if (options.onDirectionRelease) {
+      if (swipeHoldTimer !== null) clearTimeout(swipeHoldTimer);
+      swipeHoldTimer = setTimeout(() => {
+        swipeHoldTimer = null;
+        options.onDirectionRelease?.(direction.x, direction.y);
+      }, SWIPE_HOLD_MS);
+    }
   };
   const handleSwipeCancel = (event: PointerEvent) => {
     event.preventDefault();
@@ -174,6 +234,7 @@ export function createMobileControls(
   swipeLayer.addEventListener('pointerup', handleSwipeEnd);
   swipeLayer.addEventListener('pointercancel', handleSwipeCancel);
   cleanupCallbacks.push(() => {
+    if (swipeHoldTimer !== null) clearTimeout(swipeHoldTimer);
     swipeLayer.removeEventListener('pointerdown', handleSwipeStart);
     swipeLayer.removeEventListener('pointerup', handleSwipeEnd);
     swipeLayer.removeEventListener('pointercancel', handleSwipeCancel);
@@ -199,6 +260,15 @@ export function createMobileControls(
         label: direction.label,
         ariaLabel: direction.ariaLabel,
         onPress: createPressHandler(() => options.onDirection(direction.x, direction.y)),
+        // Held: lift releases the axis (driving, fishing). Snake turns are
+        // edge-triggered, so this is a no-op for ordinary movement. Release
+        // needs no haptic tick, just the callback.
+        onRelease: options.onDirectionRelease
+          ? (event: PointerEvent) => {
+              event.preventDefault();
+              options.onDirectionRelease?.(direction.x, direction.y);
+            }
+          : undefined,
         cleanupCallbacks,
       }),
     );
@@ -228,6 +298,16 @@ export function createMobileControls(
       label: 'Start',
       ariaLabel: 'Toggle menu',
       onPress: createPressHandler(() => fireAction(options, 'menu.pause')),
+      cleanupCallbacks,
+    }),
+  );
+
+  centerPanel.appendChild(
+    createButton({
+      className: 'mobile-controls__utility-button mobile-controls__utility-button--save',
+      label: 'Save',
+      ariaLabel: 'Quick save',
+      onPress: createPressHandler(() => fireAction(options, 'save.quick')),
       cleanupCallbacks,
     }),
   );

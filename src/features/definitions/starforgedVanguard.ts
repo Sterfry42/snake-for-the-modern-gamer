@@ -188,21 +188,28 @@ class StarforgedVanguardFeature extends Feature {
       if (scene.paused && !isKeyboardEventForAction(event, 'starforged.panel')) {
         return;
       }
-      const state = this.readState(scene);
-      if (!state.active) {
-        return;
-      }
-      if (isKeyboardEventForAction(event, 'starforged.panel')) {
-        this.togglePanel(scene);
-        event.preventDefault();
-      } else if (isKeyboardEventForAction(event, 'starforged.ability')) {
-        this.spendAbility(scene);
-        event.preventDefault();
-      } else if (isKeyboardEventForAction(event, 'starforged.super')) {
-        this.spendSuper(scene);
+      const actionId = (
+        ['starforged.panel', 'starforged.ability', 'starforged.super'] as const
+      ).find((id) => isKeyboardEventForAction(event, id));
+      if (actionId && this.handleControl(actionId, scene)) {
         event.preventDefault();
       }
     });
+  }
+
+  /** Non-keyboard entry point (controller rebinding) with the same gates:
+   * inactive state is inert, and paused only the panel may toggle. */
+  handleControl(
+    actionId: 'starforged.panel' | 'starforged.ability' | 'starforged.super',
+    scene: SnakeScene,
+  ): boolean {
+    if (!this.readState(scene).active || (scene.paused && actionId !== 'starforged.panel')) {
+      return false;
+    }
+    if (actionId === 'starforged.panel') this.togglePanel(scene);
+    else if (actionId === 'starforged.ability') this.spendAbility(scene);
+    else this.spendSuper(scene);
+    return true;
   }
 
   private handleQuestBridgeRequests(scene: SnakeScene, state: StarforgedRuntimeState): void {
