@@ -5137,6 +5137,12 @@ export default class SnakeScene extends Phaser.Scene {
     if (this.paused) {
       return;
     }
+    // The shared environment clock may have compressed a wedged body between
+    // manual steps; repaint so the shed segments do not linger.
+    if (this.snakeGame.getSnakeLength() !== this.manualRoomLastSnakeLength) {
+      this.manualRoomLastSnakeLength = this.snakeGame.getSnakeLength();
+      this.isDirty = true;
+    }
     this.updateHouseAmbience();
     if (this.snakeGame.tickHouseGarden(stepMs)) {
       this.isDirty = true;
@@ -9491,6 +9497,7 @@ export default class SnakeScene extends Phaser.Scene {
       });
   }
   private readonly manualHold = new ManualHold();
+  private manualRoomLastSnakeLength = -1;
   // Phaser starts with hasFocus=false even when the tab already accepts keyboard input.
   private readonly clearManualHold = () => this.manualHold.release();
   /** Pause offline when the tab loses focus. Connected runs keep their clocks. */
