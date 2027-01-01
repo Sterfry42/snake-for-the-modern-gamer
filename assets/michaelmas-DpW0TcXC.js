@@ -1,0 +1,1 @@
+import{m as s,M as t,u as e}from"./index-BxcXUUIK.js";const h=new s(t,"The Michaelmas Feast",`Michaelmas is here — the feast of St Michael. Eat ${e} apples for the harvest table.`,"applesEaten",e,a=>{a.addScore(75),a.addItem("farm-compost",3)});export{h as default};
