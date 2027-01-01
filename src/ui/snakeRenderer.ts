@@ -11,6 +11,7 @@ import { drawRealty } from '../realty/art.js';
 import type { Deed } from '../realty/property.js';
 import { altar } from '../cult/church.js';
 import { fixturePower, roomFixtures } from './worldLights.js';
+import { SurfaceMap, surfaceSamples } from './surfaceMap.js';
 import { RoomLighting, SAMPLES, objectShadows, type LightNeighbor } from './roomLighting.js';
 import {
   roomDecorationAt,
@@ -253,6 +254,7 @@ interface SnakeRenderOptions {
   alchemyStation?: { roomId: string; x: number; y: number } | null;
   computer?: ComputerLocation;
   atmosphere?: ResolvedAtmosphereView;
+  surfaces?: Record<string, string>;
   dynamicLighting?: boolean;
   thermalBody?: {
     current: number;
@@ -317,6 +319,12 @@ interface RoomScenerySprite {
 }
 
 interface StaticRoomLayer {
+  surface?: {
+    field: SurfaceMap;
+    texture: Phaser.Textures.CanvasTexture;
+    image: Phaser.GameObjects.Image;
+    buffer: ImageData;
+  };
   lightField?: RoomLighting;
   lighting?: {
     field: RoomLighting;
@@ -636,6 +644,7 @@ export class SnakeRenderer {
       if (!roomPlacements.has(roomId)) {
         if (layer.floors.visible) layer.floors.setVisible(false);
         if (layer.walls.visible) layer.walls.setVisible(false);
+        layer.surface?.image.setVisible(false);
         layer.lighting?.image.setVisible(false);
         layer.sceneryContainers?.forEach((container) => {
           if (container.visible) container.setVisible(false);
@@ -675,6 +684,7 @@ export class SnakeRenderer {
           ? (this.staticRoomLayers.get(entry.roomId) ??
             this.drawCachedRoom(entry.room, entry.offset))
           : this.drawCachedRoom(entry.room, entry.offset);
+      this.drawSurface(layer, entry.room, opts.surfaces?.[entry.roomId]);
       this.drawRoomLighting(layer, entry.room, lighting, opts.renderTimeMs ?? 0);
       if (
         lighting &&
@@ -916,6 +926,7 @@ export class SnakeRenderer {
     for (const layer of this.staticRoomLayers.values()) {
       layer.floors.setVisible(false);
       layer.walls.setVisible(false);
+      layer.surface?.image.setVisible(false);
       layer.lighting?.image.setVisible(false);
       layer.sceneryContainers?.forEach((container) => container.setVisible(false));
     }
@@ -1006,6 +1017,42 @@ export class SnakeRenderer {
     const width = this.getRenderSurfaceWidthPx();
     const height = this.getRenderSurfaceHeightPx();
     this.baseTintGraphics.fillStyle(view.tint.color, view.tint.alpha).fillRect(0, 0, width, height);
+  }
+
+  private drawSurface(layer: StaticRoomLayer, room: RoomSnapshot, code?: string) {
+    if (!code) {
+      layer.surface?.image.setVisible(false);
+      return;
+    }
+    if (!layer.surface) {
+      const field = new SurfaceMap(room);
+      const manager = this.scene.textures;
+      const key = 'surface-' + Phaser.Utils.String.UUID();
+      const texture = manager.createCanvas(key, field.width, field.height);
+      if (!texture) return;
+      texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const image = this.scene.add.image(0, 0, key).setOrigin(0);
+      image.once('destroy', () => {
+        if (manager.exists(key)) manager.remove(key);
+      });
+      layer.surface = {
+        field,
+        texture,
+        image,
+        buffer: texture.getContext().createImageData(field.width, field.height),
+      };
+    }
+    const { field, texture, image, buffer } = layer.surface;
+    if (field.update(code, buffer.data)) {
+      texture.getContext().putImageData(buffer, 0, 0);
+      texture.refresh();
+    }
+    const scale = (this.grid.cell * this.renderScale) / surfaceSamples;
+    if (image.x !== layer.floors.x || image.y !== layer.floors.y)
+      image.setPosition(layer.floors.x, layer.floors.y);
+    if (image.depth !== layer.floors.depth + 0.002) image.setDepth(layer.floors.depth + 0.002);
+    if (image.scaleX !== scale) image.setScale(scale);
+    if (!image.visible) image.setVisible(true);
   }
 
   private drawRoomLighting(
@@ -1528,6 +1575,7 @@ export class SnakeRenderer {
   }
 
   private destroyStaticRoomLayer(layer: StaticRoomLayer): void {
+    layer.surface?.image.destroy();
     layer.lighting?.image.destroy();
     layer.floors.destroy();
     layer.walls.destroy();

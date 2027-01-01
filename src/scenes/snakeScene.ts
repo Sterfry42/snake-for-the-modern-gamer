@@ -15436,6 +15436,7 @@ export default class SnakeScene extends Phaser.Scene {
       }
       this.snakeRenderer.render(room, renderedSnakeBody, room.id, currentApple, {
         dynamicLighting: this.dynamicLighting,
+        surfaces: this.snakeGame.getSurfaceMaps(),
         townDoorBanner,
         dance: this.booth?.frame,
         arcaneAction: this.getFlag<{
