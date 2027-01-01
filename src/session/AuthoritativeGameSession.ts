@@ -1491,6 +1491,9 @@ export class AuthoritativeGameSession implements LocalAuthoritativeRuntime {
     for (const player of this.simulationPlayers()) {
       this.game.runForPlayer(player.id, () => this.game.tickFishingDerby(now));
     }
+    for (const player of this.simulationPlayers()) {
+      this.game.runForPlayer(player.id, () => this.game.tickFreeMovementCompression(elapsed));
+    }
     if (this.manageBasicFeatures)
       for (const player of this.simulationPlayers())
         this.game.runForPlayer(player.id, () => {

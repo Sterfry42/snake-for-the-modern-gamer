@@ -51,7 +51,7 @@ import {
   type Account,
   type Market,
 } from '../bank/bank.js';
-import { inChurch } from '../world/manualMovementPolicy.js';
+import { inChurch, isManualMovementArea } from '../world/manualMovementPolicy.js';
 import { recordLivingEvent } from '../achievements/livingWorld.js';
 import { clearRuinSite } from '../world/ruins.js';
 import {
@@ -999,6 +999,10 @@ interface ActorConversationRuntime {
 
 const ACTOR_TRAVEL_MOVE_COOLDOWN_TICKS = 4;
 const ACTOR_TRAVEL_MOVE_COOLDOWN_MS = 400;
+
+/** While wedged in a free-movement area, drop one tail segment per second. */
+export const FREE_MOVEMENT_COMPRESSION_INTERVAL_MS = 1000;
+export const FREE_MOVEMENT_COMPRESSION_MIN_LENGTH = 2;
 
 export interface BombInstance {
   enemiesOnly?: boolean;
@@ -35873,6 +35877,89 @@ export class SnakeGame implements QuestRuntime {
     if (!Number.isFinite(deltaMs) || deltaMs <= 0) return false;
     // Compatibility hook: the atmosphere owns all growth, including annex beds.
     return this.migrateHouseGreenhouse();
+  }
+
+  /**
+   * Squeeze a wedged snake out of a free-movement area: when the head has no
+   * safely enterable neighbour, shed one tail segment per interval until an
+   * escape opens. Only runs while stuck, so normal play keeps its length.
+   * Returns true when a segment was shed.
+   */
+  tickFreeMovementCompression(deltaMs: number): boolean {
+    if (!Number.isFinite(deltaMs) || deltaMs <= 0) return false;
+    if (!this.isFreeMovementStuck()) {
+      this.setFlag('freeMovement.compressionMs', undefined);
+      this.setFlag('freeMovement.compressionKey', undefined);
+      return false;
+    }
+    const head = this.snake.bodySegments[0];
+    if (!head) return false;
+    const key = `${this.snake.currentRoomId}:${head.x},${head.y}`;
+    const elapsed =
+      this.getFlag<string>('freeMovement.compressionKey') === key
+        ? Number(this.getFlag<number>('freeMovement.compressionMs') ?? 0) + deltaMs
+        : deltaMs;
+    if (elapsed < FREE_MOVEMENT_COMPRESSION_INTERVAL_MS) {
+      this.setFlag('freeMovement.compressionKey', key);
+      this.setFlag('freeMovement.compressionMs', elapsed);
+      return false;
+    }
+    this.setFlag('freeMovement.compressionKey', key);
+    this.setFlag('freeMovement.compressionMs', elapsed - FREE_MOVEMENT_COMPRESSION_INTERVAL_MS);
+    if (!this.snake.shrinkTail(1)) {
+      this.setFlag('freeMovement.compressionMs', undefined);
+      this.setFlag('freeMovement.compressionKey', undefined);
+      return false;
+    }
+    return true;
+  }
+
+  /** True when the head has no safely enterable neighbour inside a manual-movement area. */
+  isFreeMovementStuck(): boolean {
+    const body = this.snake.bodySegments;
+    const head = body[0];
+    if (!head || body.length <= FREE_MOVEMENT_COMPRESSION_MIN_LENGTH) return false;
+    if (this.getFlag('vehicle.active') || this.isRaccoonMode()) return false;
+    const room = this.getCurrentRoom();
+    if (!isManualMovementArea(room, head, this.config.grid)) return false;
+    return ![
+      { x: 1, y: 0 },
+      { x: -1, y: 0 },
+      { x: 0, y: 1 },
+      { x: 0, y: -1 },
+    ].some((dir) => this.freeEscapeFree(room, head, dir));
+  }
+
+  private freeEscapeFree(room: RoomSnapshot, head: Vector2Like, dir: Vector2Like): boolean {
+    const target = { x: head.x + dir.x, y: head.y + dir.y };
+    const localHead = this.worldToLocal(room.id, head);
+    const targetLocalX = localHead.x + dir.x;
+    const targetLocalY = localHead.y + dir.y;
+    const boundaryMode = room.cave?.boundaryMode ?? room.layer?.boundaryMode;
+    if (
+      targetLocalX < 0 ||
+      targetLocalY < 0 ||
+      targetLocalX >= this.config.grid.cols ||
+      targetLocalY >= this.config.grid.rows
+    ) {
+      if (this.isCoordinateRoomId(room.id)) return true;
+      return boundaryMode === 'wrap';
+    }
+    if (this.isLayerStepBoundary(room, targetLocalX, targetLocalY)) return true;
+    if (this.isEffectivelySolidCell(room, targetLocalX, targetLocalY)) return false;
+    const tile = room.layout[targetLocalY]?.[targetLocalX];
+    if (tile === '~' && !this.waterPassable()) return false;
+    const eatsApple =
+      Boolean(room.apple && room.apple.x === targetLocalX && room.apple.y === targetLocalY) ||
+      Boolean(room.apples?.some((apple) => apple.x === targetLocalX && apple.y === targetLocalY));
+    const blocked = eatsApple ? this.snake.bodySegments : this.snake.bodySegments.slice(0, -1);
+    return !blocked.some((seg) => seg.x === target.x && seg.y === target.y);
+  }
+
+  private waterPassable(): boolean {
+    if (canSwimWithoutBreath(this.snake.flags)) return true;
+    const capacity = Math.max(1, Number(this.getFlag<number>('traversal.buoyancyCapacity') ?? 3));
+    return Math.max(0, Number(this.getFlag<number>('traversal.buoyancyRemaining') ?? capacity)) > 0;
   }
 
   private migrateHouseGreenhouse(): boolean {
