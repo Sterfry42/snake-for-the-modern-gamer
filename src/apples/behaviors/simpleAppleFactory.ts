@@ -95,6 +95,8 @@ export const SIMPLE_APPLE_CONFIGS: readonly SimpleAppleConfig[] = [
   // "An apple a day keeps the maze away" — the wise old snake yodels it, the maze yodels back.
   { id: 'spud', rewards: { growth: 1, bonusScore: 1 } },
   { id: 'yodel', rewards: { growth: 2, bonusScore: 8 } },
+  // After A Woman With No Filter (2018) — the wise old snake says what she thinks, too.
+  { id: 'noFilter', rewards: { growth: 2, bonusScore: 12 } },
 ];
 
 /**

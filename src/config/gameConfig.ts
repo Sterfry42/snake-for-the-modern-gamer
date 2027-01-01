@@ -56,6 +56,12 @@ export interface AppleSpawnWeightConfig {
   base: number;
   scoreThreshold?: number;
   lifetimeScoreThreshold?: number;
+  /**
+   * When true, the apple skips spawn filters: score/lifetime thresholds,
+   * the water-only allowlist, and weather/seasonal weight modifiers.
+   * Its weight is always its raw `base`.
+   */
+  unfiltered?: boolean;
 }
 
 export interface AppleTypeConfig {
@@ -90,6 +96,7 @@ export interface AppleTypeConfig {
     // Buffoonery apples
     | 'spud'
     | 'yodel'
+    | 'noFilter'
     // Evolved/Mutation apples
     | 'spicyEnergy'
     | 'frostMochi'
@@ -418,6 +425,17 @@ export const defaultGameConfig: GameConfig = {
         outlineDarkenFactor: 0.45,
         spawn: { base: 0.01, scoreThreshold: 45 },
         behavior: 'yodel',
+      },
+      // "No Filter" — after the 2018 film A Woman With No Filter (Una mujer
+      // sin filtro): she says it before anyone is ready, so this apple is
+      // `unfiltered` and ignores the score gate below and other spawn filters.
+      {
+        id: 'no-filter',
+        label: 'No Filter Apple',
+        color: 0xff1493,
+        outlineDarkenFactor: 0.45,
+        spawn: { base: 0.01, scoreThreshold: 35, unfiltered: true },
+        behavior: 'noFilter',
       },
       // Dream World Apples
       {

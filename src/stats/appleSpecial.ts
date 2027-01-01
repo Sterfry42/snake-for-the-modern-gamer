@@ -62,7 +62,13 @@ export function getEligibleAppleWeights(
 ): Array<{ type: AppleTypeConfig; weight: number }> {
   if (context.waterOnly) {
     return config.types
-      .filter((type) => type.id === 'pearl' || type.id === 'gold' || type.id === 'normal')
+      .filter(
+        (type) =>
+          type.spawn.unfiltered ||
+          type.id === 'pearl' ||
+          type.id === 'gold' ||
+          type.id === 'normal',
+      )
       .map((type) => ({ type, weight: Math.max(0, type.spawn.base) }));
   }
 
@@ -70,12 +76,17 @@ export function getEligibleAppleWeights(
     .filter(
       (type) =>
         type.id !== 'pearl' &&
-        (type.spawn.scoreThreshold ?? 0) <= context.score &&
-        (type.spawn.lifetimeScoreThreshold ?? 0) <= (context.lifetimeScore ?? 0),
+        (type.spawn.unfiltered ||
+          ((type.spawn.scoreThreshold ?? 0) <= context.score &&
+            (type.spawn.lifetimeScoreThreshold ?? 0) <= (context.lifetimeScore ?? 0))),
     )
     .map((type) => ({
       type,
-      weight: Math.max(0, type.spawn.base * getAppleWeightScalar(type.id, stats)),
+      // Unfiltered apples keep their raw base weight — no luck/perception scalar.
+      weight: Math.max(
+        0,
+        type.spawn.base * (type.spawn.unfiltered ? 1 : getAppleWeightScalar(type.id, stats)),
+      ),
     }))
     .filter((entry) => entry.weight > 0);
 }
