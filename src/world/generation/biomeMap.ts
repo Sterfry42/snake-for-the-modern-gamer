@@ -223,6 +223,10 @@ export function getVerticalLayerBiomeWeights(z: number): VerticalLayerBiomeWeigh
 
 export class SeededBiomeMap implements BiomeMap {
   private readonly cache = new Map<string, BiomeDefinition>();
+  // resolveRegionBiome is a pure function of (regionX, regionY, z) for a
+  // fixed identity, and one region covers REGION_SIZE_ROOMS^2 rooms. Cache
+  // it so the 64th room in a region does not re-score every biome.
+  private readonly regionCache = new Map<string, BiomeDefinition>();
 
   constructor(
     private readonly identity: WorldGenerationIdentity = createWorldGenerationIdentity(),
@@ -254,6 +258,15 @@ export class SeededBiomeMap implements BiomeMap {
   }
 
   private resolveRegionBiome(regionX: number, regionY: number, z: number): BiomeDefinition {
+    const key = `${regionX},${regionY},${z}`;
+    const cached = this.regionCache.get(key);
+    if (cached) return cached;
+    const biome = this.resolveUncachedRegionBiome(regionX, regionY, z);
+    this.regionCache.set(key, biome);
+    return biome;
+  }
+
+  private resolveUncachedRegionBiome(regionX: number, regionY: number, z: number): BiomeDefinition {
     const climate = sampleClimateForRegion({ regionX, regionY, z, identity: this.identity });
     const layerWeights = getVerticalLayerBiomeWeights(z);
     const selectedVerticalClass = pickSeededVerticalClass(

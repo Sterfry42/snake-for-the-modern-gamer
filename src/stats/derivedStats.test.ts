@@ -18,6 +18,20 @@ describe('DerivedStatResolver', () => {
     expect(resolver.getBreakdown('maxHealth').additions[0]?.sourceId).toBe('perk.thick-scales');
   });
 
+  it('reflects source changes after a cached resolve', () => {
+    const resolver = new DerivedStatResolver();
+    expect(resolver.resolve('manaMax')).toBe(0);
+    resolver.setSource({
+      id: 'perk.arcane',
+      category: 'perk',
+      modifiers: [{ stat: 'manaMax', operation: 'add', value: 20 }],
+    });
+    expect(resolver.resolve('manaMax')).toBe(20);
+    expect(resolver.getBreakdown('manaMax').additions[0]?.sourceId).toBe('perk.arcane');
+    resolver.clear();
+    expect(resolver.resolve('manaMax')).toBe(0);
+  });
+
   it('replaces duplicate sources, supports removal, and clamps unsafe values', () => {
     const resolver = new DerivedStatResolver();
     resolver.setSource({
