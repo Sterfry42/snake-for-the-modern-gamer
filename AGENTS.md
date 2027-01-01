@@ -359,9 +359,11 @@ Optimize for reaching a stable repository state where all validation passes simu
 Before declaring success, execute:
 
 ```
-tsc --noEmit && \
-eslint src/ --max-warnings 0 && \
-vitest run
+npm run typecheck && \
+npm run lint && \
+npm run test
 ```
+
+Run the validation through the `npm run` scripts — never invoke `tsc`, `eslint`, or `vitest` directly — so the `NODE_OPTIONS` heap caps and worker/concurrency limits in `package.json` (and `vitest.config.ts`) apply and the suite does not OOM.
 
 Only report completion if the entire sequence succeeds without modifications to the validation rules, lint configuration, TypeScript configuration, test configuration, CI configuration, or package scripts.

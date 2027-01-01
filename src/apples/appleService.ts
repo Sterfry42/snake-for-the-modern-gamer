@@ -368,6 +368,11 @@ export class AppleService {
     // Apply weather modifiers to apple weights
     const weatherModifiers = this.calculateWeatherModifiers(weatherContext);
     const modifiedEligible = eligible.map((entry) => {
+      // Unfiltered apples (e.g. No Filter) ignore weather suppression,
+      // bonus, and seasonal/seasonal-weather weight modifiers entirely.
+      if (entry.type.spawn.unfiltered) {
+        return { ...entry, weight: Math.max(0.01, entry.weight) };
+      }
       let weight = entry.weight;
       if (weatherModifiers.suppressedApples.has(entry.type.id)) {
         weight *= 0.1;
