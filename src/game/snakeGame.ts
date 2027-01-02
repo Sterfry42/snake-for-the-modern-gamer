@@ -36448,7 +36448,7 @@ export class SnakeGame implements QuestRuntime {
     const lastTickMs = Number(this.getFlag<number>('player.temperatureLastTickMs') ?? 0);
     const deltaMs = Math.max(0, lastTickMs > 0 ? timeMs - lastTickMs : 0);
     this.setFlag('player.temperatureLastTickMs', timeMs);
-    const [roomX, roomY] = this.snake.currentRoomId.split(',').map(Number);
+    const [roomX = 0, roomY = 0, roomZ = 0] = this.snake.currentRoomId.split(',').map(Number);
     const localX = head.x - roomX * this.config.grid.cols;
     const localY = head.y - roomY * this.config.grid.rows;
     const tile = room.layout[localY]?.[localX] ?? '.';
@@ -36486,10 +36486,12 @@ export class SnakeGame implements QuestRuntime {
         : biome.temperatureHazard === 'cold'
           ? coldResistance
           : 0;
-    const [, , roomZ = 0] = this.snake.currentRoomId.split(',').map(Number);
     const peakColdRate = biome.peakColdRate ?? 0;
     const peakZThreshold = biome.peakZThreshold ?? Infinity;
     const isAtPeakCold = roomZ <= peakZThreshold && peakColdRate > 0;
+    // Resolve once per tick: atmosphere inputs (room, biome, config) do not
+    // change between the heat/cold reads and the mosaic exposure check below.
+    const atmosphere = this.getAtmosphereForRoom(room);
     const exposureRate =
       (this.getFlag('build.climate') ? 0.7 : 1) *
       (resistance >= 1
@@ -36498,10 +36500,9 @@ export class SnakeGame implements QuestRuntime {
             0.05,
             ((biome.temperatureRate ?? 1) + (isAtPeakCold ? peakColdRate : 0)) *
               (biome.temperatureHazard === 'hot'
-                ? this.getAtmosphereForRoom(room).gameplay.heatRateScalar *
-                  heatScalar(hydration(this))
+                ? atmosphere.gameplay.heatRateScalar * heatScalar(hydration(this))
                 : biome.temperatureHazard === 'cold'
-                  ? this.getAtmosphereForRoom(room).gameplay.coldRateScalar
+                  ? atmosphere.gameplay.coldRateScalar
                   : 1) *
               Math.max(0, 1 - resistance) *
               specialGameplay.hazardDamageScalar,
@@ -36581,10 +36582,7 @@ export class SnakeGame implements QuestRuntime {
       } else if (mosaicExposure === 'interior') {
         hotExposureMs = Math.max(0, hotExposureMs - deltaMs * 1.25);
         hotDamageProgressMs = Math.max(0, hotDamageProgressMs - deltaMs);
-      } else if (
-        mosaicExposure === 'direct-sun' &&
-        this.getAtmosphereForRoom(room).state.dayPhase !== 'night'
-      ) {
+      } else if (mosaicExposure === 'direct-sun' && atmosphere.state.dayPhase !== 'night') {
         hotExposureMs = Math.min(thresholdMs, hotExposureMs + deltaMs * exposureRate);
         coldExposureMs = Math.max(0, coldExposureMs - deltaMs * 1.8);
         coldDamageProgressMs = Math.max(0, coldDamageProgressMs - deltaMs * 2);
