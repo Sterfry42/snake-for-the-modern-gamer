@@ -37,6 +37,7 @@ import { positiveMod } from '../world/generation/worldHash.js';
 import type { GridConfig } from '../config/gameConfig.js';
 import type { Vector2Like } from '../core/math.js';
 import type { RoomSnapshot } from '../world/types.js';
+import { isCoordinateRoomId, parseCoordinateRoomId } from '../world/roomAddress.js';
 import { isChasmTile } from '../world/chasms.js';
 import { blendSurveyGroundColor } from './surveyGroundColor.js';
 import type { AppleSnapshot } from '../apples/types.js';
@@ -5679,11 +5680,8 @@ export class SnakeRenderer {
   }
 
   private parseRoomCoordinates(roomId: string): [number, number, number] {
-    if (!this.isCoordinateRoomId(roomId)) {
-      return [0, 0, 0];
-    }
-    const [x = 0, y = 0, z = 0] = roomId.split(',').map(Number);
-    return [x, y, z];
+    const parsed = parseCoordinateRoomId(roomId);
+    return parsed ? [parsed.x, parsed.y, parsed.z] : [0, 0, 0];
   }
 
   private getRenderTilePosition(
@@ -5773,7 +5771,7 @@ export class SnakeRenderer {
   }
 
   private isCoordinateRoomId(roomId: string): boolean {
-    return /^-?\d+,-?\d+,-?\d+$/.test(roomId);
+    return isCoordinateRoomId(roomId);
   }
 
   private getPresentationTilePosition(spriteId: string): Vector2Like | null {

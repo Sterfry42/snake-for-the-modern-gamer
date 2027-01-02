@@ -31,16 +31,32 @@ export function formatRoomId(coord: RoomCoordinate): string {
   return `${coord.x},${coord.y},${coord.z}`;
 }
 
+const coordinateRoomCache = new Map<string, [number, number, number] | null>();
+
 /** Strict parser: returns null unless every part is a finite integer. */
 export function parseCoordinateRoomId(roomId: string): CoordinateRoomAddress | null {
-  if (!COORDINATE_ROOM_PATTERN.test(roomId)) {
+  const cached = coordinateRoomCache.get(roomId);
+  if (cached) {
+    const [x, y, z] = cached;
+    return { kind: 'coordinate', roomId, x, y, z };
+  }
+  if (cached === null) {
     return null;
   }
-  const [x, y, z] = roomId.split(',').map(Number);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-    return null;
+  let parsed: [number, number, number] | null = null;
+  if (COORDINATE_ROOM_PATTERN.test(roomId)) {
+    const [x, y, z] = roomId.split(',').map(Number);
+    if (Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z)) {
+      parsed = [x!, y!, z!];
+    }
   }
-  return { kind: 'coordinate', roomId, x: x!, y: y!, z: z! };
+  coordinateRoomCache.set(roomId, parsed);
+  return parsed ? { kind: 'coordinate', roomId, x: parsed[0], y: parsed[1], z: parsed[2] } : null;
+}
+
+/** Whether a room id is a strict `x,y,z` coordinate id. Shares the parse cache. */
+export function isCoordinateRoomId(roomId: string): boolean {
+  return parseCoordinateRoomId(roomId) !== null;
 }
 
 export function assertValidRoomId(roomId: string): void {
