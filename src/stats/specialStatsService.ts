@@ -93,6 +93,14 @@ export class SpecialStatsService {
   private committed: SpecialStatsState = createDefaultSpecialState();
   private previewStats: SpecialStats = cloneSpecialStats(this.committed.stats);
   private previewUnspentPoints = this.committed.unspentPoints;
+  // Gameplay modifiers are a pure function of committed.stats, and every
+  // committed-stats mutation replaces the stats object (clone/spread, never
+  // in-place). Cache by object identity so per-step signature/snapshot
+  // readers do not rebuild 22 atoms and re-resolve every target each time.
+  private gameplayModifiersCache: {
+    stats: SpecialStats;
+    modifiers: SpecialGameplayModifiers;
+  } | null = null;
 
   getCommittedState(): SpecialStatsState {
     return {
@@ -222,7 +230,12 @@ export class SpecialStatsService {
   }
 
   getGameplayModifiers(): SpecialGameplayModifiers {
-    return getSpecialGameplayModifiers(this.committed.stats);
+    if (this.gameplayModifiersCache?.stats === this.committed.stats) {
+      return this.gameplayModifiersCache.modifiers;
+    }
+    const modifiers = getSpecialGameplayModifiers(this.committed.stats);
+    this.gameplayModifiersCache = { stats: this.committed.stats, modifiers };
+    return modifiers;
   }
 
   private buildChanceSections(

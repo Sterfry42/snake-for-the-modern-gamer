@@ -1845,6 +1845,7 @@ export default class SnakeScene extends Phaser.Scene {
   private comboSpinner: ComboSpinner | null = null;
   private arcadeSnakeSaveData: ArcadeSnakeSaveData = createDefaultArcadeSnakeSaveData();
   private performanceHudVisible = false;
+  private performanceMs = 0;
   private performanceSampleMs = 0;
   private performanceSampleFrames = 0;
   private displayedFps = 0;
@@ -13004,6 +13005,9 @@ export default class SnakeScene extends Phaser.Scene {
       this.performanceSampleMs = 0;
       this.performanceSampleFrames = 0;
     }
+    this.performanceMs += Math.max(0, deltaMs);
+    if (this.performanceMs < 500) return;
+    this.performanceMs = 0;
     const stepMs = this.getActionStepIntervalMs();
     const tilesPerSecond = stepMs > 0 ? 1000 / stepMs : 0;
     const room = this.snakeGame?.peekCachedRoom(this.currentRoomId);

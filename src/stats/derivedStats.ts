@@ -65,6 +65,12 @@ const CLAMPS: Record<DerivedStatId, readonly [number, number]> = {
 
 export class DerivedStatResolver {
   private readonly sources = new Map<string, DerivedStatSource>();
+  // Sorted-source order and resolved values only change when a source is
+  // mutated, so cache both and invalidate together. Callers resolve the same
+  // stats repeatedly (per action step and per frame), and re-sorting plus
+  // rebuilding breakdown arrays on every resolve dominated that cost.
+  private sortedSources: DerivedStatSource[] | null = null;
+  private readonly resolvedCache = new Map<DerivedStatId, number>();
 
   constructor(private readonly bases: Readonly<Partial<Record<DerivedStatId, number>>> = {}) {}
 
@@ -73,18 +79,37 @@ export class DerivedStatResolver {
       ...source,
       modifiers: source.modifiers.map((modifier) => ({ ...modifier })),
     });
+    this.invalidate();
   }
 
   removeSource(sourceId: string): boolean {
-    return this.sources.delete(sourceId);
+    const removed = this.sources.delete(sourceId);
+    if (removed) this.invalidate();
+    return removed;
   }
 
   clear(): void {
     this.sources.clear();
+    this.invalidate();
+  }
+
+  private invalidate(): void {
+    this.sortedSources = null;
+    this.resolvedCache.clear();
+  }
+
+  private getSortedSources(): DerivedStatSource[] {
+    return (this.sortedSources ??= [...this.sources.values()].sort((a, b) =>
+      a.id.localeCompare(b.id),
+    ));
   }
 
   resolve(stat: DerivedStatId): number {
-    return this.getBreakdown(stat).value;
+    const cached = this.resolvedCache.get(stat);
+    if (cached !== undefined) return cached;
+    const value = this.getBreakdown(stat).value;
+    this.resolvedCache.set(stat, value);
+    return value;
   }
 
   getBreakdown(stat: DerivedStatId): DerivedStatBreakdown {
@@ -92,7 +117,7 @@ export class DerivedStatResolver {
     const additions: Array<{ sourceId: string; value: number }> = [];
     const multipliers: Array<{ sourceId: string; value: number }> = [];
     const atoms: ModifierAtom<DerivedStatId>[] = [];
-    for (const source of [...this.sources.values()].sort((a, b) => a.id.localeCompare(b.id))) {
+    for (const source of this.getSortedSources()) {
       for (const modifier of source.modifiers) {
         if (modifier.stat !== stat || !Number.isFinite(modifier.value)) continue;
         (modifier.operation === 'add' ? additions : multipliers).push({

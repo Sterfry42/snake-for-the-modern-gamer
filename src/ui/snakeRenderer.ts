@@ -325,6 +325,11 @@ interface StaticRoomLayer {
     buffer: ImageData;
   };
   signature: string;
+  // Replica rooms are replaced, never mutated in place, so the computed
+  // signature can be reused while the same room object (and survey
+  // neighbors) is drawn again. markStaticRoomDirty clears this.
+  sourceRoom?: RoomSnapshot;
+  sourceNeighborKey?: string;
   floors: Phaser.GameObjects.RenderTexture;
   walls: Phaser.GameObjects.RenderTexture;
   scenery: readonly RoomScenerySprite[];
@@ -950,7 +955,10 @@ export class SnakeRenderer {
 
   markStaticRoomDirty(roomId: string): void {
     const layer = this.staticRoomLayers.get(roomId);
-    if (layer) layer.signature = '';
+    if (layer) {
+      layer.signature = '';
+      layer.sourceRoom = undefined;
+    }
   }
 
   setDlss5EmissiveBloom(active: boolean): void {
@@ -1536,8 +1544,14 @@ export class SnakeRenderer {
 
   private drawCachedRoom(room: RoomSnapshot, offset: Vector2Like): StaticRoomLayer {
     const neighbors = this.surveyNeighborColors(room);
-    const signature = this.staticRoomSignature(room, neighbors);
     let layer = this.staticRoomLayers.get(room.id);
+    // Skip the full signature serialization on cache hits: replica rooms are
+    // replaced, never mutated in place, so an unchanged room object with the
+    // same survey neighbors yields the same baked layers.
+    const signature =
+      layer?.sourceRoom === room && layer.sourceNeighborKey === neighbors.join(',')
+        ? layer.signature
+        : this.staticRoomSignature(room, neighbors);
     if (!layer || layer.signature !== signature) {
       if (layer) this.destroyStaticRoomLayer(layer);
       const width = (room.layout[0]?.length ?? this.grid.cols) * this.grid.cell;
@@ -1624,7 +1638,14 @@ export class SnakeRenderer {
         floorCommands.destroy();
         wallCommands.destroy();
       }
-      layer = { signature, floors, walls, scenery: this.describeRoomScenery(room) };
+      layer = {
+        signature,
+        sourceRoom: room,
+        sourceNeighborKey: neighbors.join(','),
+        floors,
+        walls,
+        scenery: this.describeRoomScenery(room),
+      };
       this.renderDiagnostics.staticCacheStatus = 'rebuilt';
       this.staticCacheRebuilds++;
     } else {

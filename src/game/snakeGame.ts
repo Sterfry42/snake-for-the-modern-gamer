@@ -1780,6 +1780,11 @@ export class SnakeGame implements QuestRuntime {
 
   private predationConfig: PredationComputedConfig = createDefaultPredationConfig();
   private predationState: PredationRuntimeState = createDefaultPredationState();
+  // hydrate*Config() scans every snake flag and rebuilds the computed config
+  // from scratch; they run every action step. The configs only change when a
+  // `*.config.*` flag is written, so cache until a write marks them dirty.
+  private momentumConfigDirty = true;
+  private predationConfigDirty = true;
 
   private momentumConfig: MomentumComputedConfig = createDefaultMomentumConfig();
   private momentumState: MomentumRuntimeState = createDefaultMomentumState();
@@ -2440,6 +2445,8 @@ export class SnakeGame implements QuestRuntime {
     this.runForPlayer(saved.id, () => {
       for (const key of Object.keys(this.snake.flags)) delete this.snake.flags[key];
       Object.assign(this.snake.flags, saved.flags);
+      this.momentumConfigDirty = true;
+      this.predationConfigDirty = true;
       this.snake.restoreFromSave(
         saved.body,
         saved.directionQueue.direction,
@@ -2575,6 +2582,8 @@ export class SnakeGame implements QuestRuntime {
       );
       Object.assign(this.snake.flags, flags);
       this.snake.score = score;
+      this.momentumConfigDirty = true;
+      this.predationConfigDirty = true;
       for (const key of [
         'layers.active',
         'caves.active',
@@ -2850,6 +2859,8 @@ export class SnakeGame implements QuestRuntime {
     this.snake.score = player.score;
     for (const key of Object.keys(this.snake.flags)) delete this.snake.flags[key];
     Object.assign(this.snake.flags, structuredClone(state.flags));
+    this.momentumConfigDirty = true;
+    this.predationConfigDirty = true;
     if (changed('inventory', [state.inventory, state.equipment])) {
       this.inventory.clear();
       for (const [id, count] of Object.entries(state.inventory)) this.inventory.addItem(id, count);
@@ -22895,13 +22906,19 @@ export class SnakeGame implements QuestRuntime {
   drainGameplayFeedback(): import('../session/GameplayOutcome.js').GameplayFeedback[] {
     const effects = this.gameplayFeedback.get(this.localPlayerId) ?? [];
     this.gameplayFeedback.delete(this.localPlayerId);
-    for (const effect of effects) delete this.snake.flags[effect.key];
+    for (const effect of effects) {
+      delete this.snake.flags[effect.key];
+      if (effect.key.startsWith('momentum.config.')) this.momentumConfigDirty = true;
+      if (effect.key.startsWith('predation.config.')) this.predationConfigDirty = true;
+    }
     return effects;
   }
 
   setFlag(key: string, value: unknown): void {
     if (this.runtimeMode === 'client-replica')
       throw new Error(`Client replica cannot set flag ${key}`);
+    if (key.startsWith('momentum.config.')) this.momentumConfigDirty = true;
+    if (key.startsWith('predation.config.')) this.predationConfigDirty = true;
     if (value === undefined) {
       delete this.snake.flags[key];
     } else {
@@ -39244,6 +39261,8 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private hydrateMomentumConfig(): void {
+    if (!this.momentumConfigDirty) return;
+    this.momentumConfigDirty = false;
     const contributions = Object.entries(this.snake.flags)
       .filter(([key]) => key.startsWith('momentum.config.'))
       .map(([, value]) => value)
@@ -39897,6 +39916,12 @@ export class SnakeGame implements QuestRuntime {
   }
 
   private hydratePredationConfig(): void {
+    if (!this.predationConfigDirty) {
+      // Config unchanged; syncPredationFlags still mirrors current state.
+      this.syncPredationFlags();
+      return;
+    }
+    this.predationConfigDirty = false;
     const contributions = Object.entries(this.snake.flags)
       .filter(([key]) => key.startsWith('predation.config.'))
       .map(([, value]) => value)
