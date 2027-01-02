@@ -74,6 +74,15 @@ function transitionKind(args: { roomId: string; side: EdgeSide; biomeMap: BiomeM
   return { kind: 'open', passable: true };
 }
 
+// resolve() is a pure function of (biomeMap, identity, grid dims, roomId,
+// side). Several resolvers exist per world (RoomGenerator, landscape,
+// cross-room features), so share one cache keyed by the first two and grid
+// dims; WeakMaps let discarded worlds release their contracts.
+const contractCache = new WeakMap<
+  BiomeMap,
+  WeakMap<WorldGenerationIdentity, Map<string, Map<string, TransitionContract>>>
+>();
+
 export class TransitionContractResolver {
   constructor(
     private readonly identity: WorldGenerationIdentity,
@@ -86,6 +95,29 @@ export class TransitionContractResolver {
   }
 
   resolve(roomId: string, side: EdgeSide): TransitionContract {
+    const cache = this.contractCacheFor();
+    const cached = cache.get(`${roomId}:${side}`);
+    if (cached) return cached;
+    const contract = this.resolveUncached(roomId, side);
+    cache.set(`${roomId}:${side}`, contract);
+    return contract;
+  }
+
+  private contractCacheFor(): Map<string, TransitionContract> {
+    const byIdentity =
+      contractCache.get(this.biomeMap) ??
+      new WeakMap<WorldGenerationIdentity, Map<string, Map<string, TransitionContract>>>();
+    contractCache.set(this.biomeMap, byIdentity);
+    const byGrid =
+      byIdentity.get(this.identity) ?? new Map<string, Map<string, TransitionContract>>();
+    byIdentity.set(this.identity, byGrid);
+    const gridKey = `${this.grid.cols},${this.grid.rows}`;
+    const cache = byGrid.get(gridKey) ?? new Map<string, TransitionContract>();
+    byGrid.set(gridKey, cache);
+    return cache;
+  }
+
+  private resolveUncached(roomId: string, side: EdgeSide): TransitionContract {
     const room = parseRoomId(roomId);
     const edge = canonicalEdge(room, side);
     const hash = hashWorldCoordinate({

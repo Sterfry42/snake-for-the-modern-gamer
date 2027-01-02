@@ -44,6 +44,16 @@ describe('transition contracts', () => {
     expect(resolver.resolve('0,-11,0', 'north').kind).toBe('shoreline');
   });
 
+  it('shares cached contracts across resolvers with the same biome map and identity', () => {
+    const identity = createWorldGenerationIdentity('transition-cache');
+    const biomeMap = new SeededBiomeMap(identity);
+    const first = new TransitionContractResolver(identity, biomeMap, defaultGameConfig.grid);
+    const second = new TransitionContractResolver(identity, biomeMap, defaultGameConfig.grid);
+
+    expect(second.resolve('10,10,0', 'east')).toBe(first.resolve('10,10,0', 'east'));
+    expect(first.resolveForRoom('10,10,0')).toEqual(second.resolveForRoom('10,10,0'));
+  });
+
   it('converts passable contracts into edge access reservations', () => {
     const identity = createWorldGenerationIdentity('transition-reservations');
     const biomeMap = new SeededBiomeMap(identity);
