@@ -463,6 +463,7 @@ import {
   isMichaelmasDay,
   michaelmasAnnouncement,
 } from '../world/michaelmas.js';
+import { SurfaceWater } from '../world/surface.js';
 import { resolveBiomeAtmosphere } from '../world/atmosphereResolver.js';
 import { DAY_PHASE_DURATIONS_MS } from '../world/atmosphereTypes.js';
 import type {
@@ -1683,6 +1684,7 @@ const LIGHT_WISP_MANA_REGEN = 0.5;
 const WIZARD_LESSON_MAX = 3;
 
 export class SnakeGame implements QuestRuntime {
+  private readonly surfaces: SurfaceWater;
   readonly config: GameConfig;
 
   private _rng: RandomGenerator;
@@ -1820,6 +1822,7 @@ export class SnakeGame implements QuestRuntime {
   ) {
     validateManeuverCatalog();
     this.config = config;
+    this.surfaces = new SurfaceWater(config.grid);
     this.characterMode = normalizeCharacterMode(config.character?.mode);
     const runSeed = config.rng.seed ?? createRunSeed();
     this.worldGenerationIdentity = createWorldGenerationIdentity(runSeed);
@@ -1900,6 +1903,7 @@ export class SnakeGame implements QuestRuntime {
   }
 
   reset(options: { preserveRunSeed?: boolean } = {}): void {
+    this.surfaces.restore();
     this.gameplayFeedback.clear();
     this.pendingCombatResults.clear();
     this.roadVehicleMotion.clear();
@@ -2991,6 +2995,7 @@ export class SnakeGame implements QuestRuntime {
       ),
       profiles: this.getPresentRelationshipProfilesForRoom(),
       atmosphere: this.getAtmosphereState(),
+      surfaces: this.surfaces.projection(roomIds ?? [this.snake.currentRoomId]),
       atmosphereView: this.getAtmosphereForRoom(),
       construction: measure('construction', () => ({
         placement: this.getStructurePlacement(),
@@ -3561,6 +3566,13 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('build.walk', count % 100);
       const { current, max } = this.getPlayerHealth();
       if (count >= 100 && current > 0 && current < max) this.setFlag('player.health', current + 1);
+    }
+    if (lastTail?.roomId && !this.getFlag('vehicle.active')) {
+      const ground = this.world.peekCachedRoom(lastTail.roomId);
+      if (ground) {
+        const local = this.worldToLocal(ground.id, lastTail);
+        this.surfaces.contact(ground, local.x, local.y, this.localPlayerId);
+      }
     }
     if (lastTail && this.getFlag<boolean>('equipment.masonryEnabled')) {
       this.applyMasonry(lastTail, updatedSnake, roomsChanged);
@@ -20916,6 +20928,37 @@ export class SnakeGame implements QuestRuntime {
       this.setFlag('status.sips', Number(this.getFlag('status.sips') ?? 0) + 1);
     }
   }
+  // Visual weather depends on biome, phase, season, weather and shelter. Reuse
+  // its classification without rebuilding tint, light sources or HUD summaries.
+  private readonly surfaceClimate = new WeakMap<
+    RoomSnapshot,
+    { key: string; localVisual: ResolvedAtmosphereView['localVisual'] }
+  >();
+  private surfaceWeather(room: RoomSnapshot, state: AtmosphereState) {
+    const shelter = this.getShelterModeForRoom(room);
+    const key = [
+      room.biomeId,
+      state.dayPhase,
+      state.season,
+      state.globalWeather,
+      shelter,
+      this.atmosphereConfig.enabled,
+    ].join('/');
+    let entry = this.surfaceClimate.get(room);
+    if (entry?.key !== key) {
+      entry = { key, localVisual: this.getAtmosphereForRoom(room).localVisual };
+      this.surfaceClimate.set(room, entry);
+    }
+    return { localVisual: entry.localVisual, state, sheltered: shelter !== 'exposed' };
+  }
+
+  getSurfaceMaps() {
+    return (
+      this.replicaSnapshot?.clientState?.surfaces ??
+      this.surfaces.projection([this.snake.currentRoomId])
+    );
+  }
+
   updateAtmosphere(deltaMs: number): AtmosphereState {
     const before = this.atmosphere.getState();
     const after = this.atmosphere.update(deltaMs, (duration, climate) => {
@@ -20929,6 +20972,13 @@ export class SnakeGame implements QuestRuntime {
             cell.substrate === 'artificial') ||
           farmShelter(this.construction, roomId, cell).greenhouse,
       }));
+    });
+    this.surfaces.advance(deltaMs, (emit) => {
+      for (const player of this.getPlayers()) {
+        if (!isPlayerInWorld(player)) continue;
+        const room = this.world.peekCachedRoom(player.snake.currentRoomId);
+        if (room) emit(room, this.surfaceWeather(room, after));
+      }
     });
     if (activeMoon(before) === 'bloodMoon' && activeMoon(after) !== 'bloodMoon') {
       for (const actor of this.actors.registry.getAll()) {
@@ -33985,6 +34035,7 @@ export class SnakeGame implements QuestRuntime {
       settlements: structuredClone(this.world.settlements),
       churches: structuredClone(this.world.churches),
       arcaneShrines: this.world.getArcaneShrineSaveData(),
+      surfaces: this.surfaces.save(),
       atmosphere: this.atmosphere.getState(),
       special: this.specialStats.exportState(),
       levelProgression: this.levelProgression,
@@ -34297,6 +34348,7 @@ export class SnakeGame implements QuestRuntime {
       this.world.restoreRoadTraffic(data.roadTraffic);
       this.construction.load(data.construction);
       this.farming.load(data.farming, this.config.grid);
+      this.surfaces.restore(data.surfaces);
       this.atmosphere.hydrate(data.atmosphere);
       if (data.snakeBody?.length && data.snakeDirection && data.snakeRoomId) {
         this.snake.restoreFromSave(

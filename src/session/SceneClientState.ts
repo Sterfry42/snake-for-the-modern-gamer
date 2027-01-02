@@ -34,6 +34,7 @@ export interface SceneClientState {
   relationshipStates: Record<string, RelationshipState>;
   relationshipActions: Record<string, Array<RelationshipChoice | 'gift'>>;
   profiles: ReturnType<SnakeGame['getPresentRelationshipProfilesForRoom']>;
+  surfaces?: Record<string, string>;
   atmosphere: ReturnType<SnakeGame['getAtmosphereState']>;
   atmosphereView: ReturnType<SnakeGame['getAtmosphereForRoom']>;
   construction: {

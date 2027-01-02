@@ -77,6 +77,7 @@ export interface GameSaveData {
   achievements?: AchievementState;
   arcadeSnake?: ArcadeSnakeSaveData;
   atmosphere?: AtmosphereState;
+  surfaces?: import('../world/surface.js').SurfaceSave;
   activeVehicle?: DrivingCarState;
   roadTraffic?: import('../world/townRoads.js').RoadTrafficSaveData;
   settlements?: import('../world/settlement.js').Settlement[];
