@@ -227,6 +227,9 @@ export class SeededBiomeMap implements BiomeMap {
   // fixed identity, and one region covers REGION_SIZE_ROOMS^2 rooms. Cache
   // it so the 64th room in a region does not re-score every biome.
   private readonly regionCache = new Map<string, BiomeDefinition>();
+  // createPalette is a pure function of (identity, roomId) for this instance;
+  // callers only read its fields, so a cached palette is behavior-identical.
+  private readonly paletteCache = new Map<string, RoomGenerationPalette>();
 
   constructor(
     private readonly identity: WorldGenerationIdentity = createWorldGenerationIdentity(),
@@ -243,11 +246,14 @@ export class SeededBiomeMap implements BiomeMap {
   }
 
   createPalette(roomId: string): RoomGenerationPalette {
+    const cached = this.paletteCache.get(roomId);
+    if (cached) return cached;
+    // Reuse the authored biome already resolved here instead of letting
+    // createBiomePalette(roomId) fetch it a second time.
     const authored = getAuthoredStarterBiomeForRoom(roomId);
-    if (authored) {
-      return createBiomePalette(roomId);
-    }
-    return createBiomePaletteFromBiome(this.getBiomeForRoomId(roomId), roomId);
+    const palette = createBiomePaletteFromBiome(authored ?? this.getBiomeForRoomId(roomId), roomId);
+    this.paletteCache.set(roomId, palette);
+    return palette;
   }
 
   private resolveProceduralBiome(roomId: string): BiomeDefinition {
@@ -396,12 +402,18 @@ export class SeededBiomeMap implements BiomeMap {
 }
 
 export class CoordinateBiomeMap implements BiomeMap {
+  private readonly paletteCache = new Map<string, RoomGenerationPalette>();
+
   getBiomeForRoomId(roomId: string): BiomeDefinition {
     return getBiomeForRoom(roomId);
   }
 
   createPalette(roomId: string): RoomGenerationPalette {
-    return createBiomePalette(roomId);
+    const cached = this.paletteCache.get(roomId);
+    if (cached) return cached;
+    const palette = createBiomePalette(roomId);
+    this.paletteCache.set(roomId, palette);
+    return palette;
   }
 }
 
