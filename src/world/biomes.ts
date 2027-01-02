@@ -1388,8 +1388,15 @@ export function getBiomeDefinition(id: BiomeId): BiomeDefinition {
   return BIOMES[id];
 }
 
+// BIOMES is a static table; snapshot its values once and classify each
+// definition once (WeakMaps keep synthetic definitions distinct by identity).
+const ALL_BIOMES: readonly BiomeDefinition[] = Object.values(BIOMES);
+const verticalClassByBiome = new WeakMap<BiomeDefinition, BiomeVerticalClass>();
+const thermalClassByBiome = new WeakMap<BiomeDefinition, BiomeThermalClass>();
+const climateClassById = new Map<BiomeId, ClimateClass>();
+
 export function getAllBiomeDefinitions(): BiomeDefinition[] {
-  return Object.values(BIOMES);
+  return [...ALL_BIOMES];
 }
 
 export function biomeHasTag(id: BiomeId, tag: BiomeTag): boolean {
@@ -1414,40 +1421,56 @@ export function getBiomesWithTag(tag: BiomeTag): BiomeDefinition[] {
 }
 
 export function getBiomeClimateClass(id: BiomeId): ClimateClass {
+  const cached = climateClassById.get(id);
+  if (cached) return cached;
   const biome = BIOMES[id];
-  if (biome.tags.includes('frigid')) return 'frigid';
-  if (biome.tags.includes('hot')) return 'hot';
-  if (biome.tags.includes('cold')) return 'cold';
-  if (biome.tags.includes('warm')) return 'warm';
-  if (biome.tags.includes('wet') || biome.tags.includes('oceanic')) return 'wet';
-  if (biome.tags.includes('special')) return 'special';
-  return 'temperate';
+  const climateClass: ClimateClass = biome.tags.includes('frigid')
+    ? 'frigid'
+    : biome.tags.includes('hot')
+      ? 'hot'
+      : biome.tags.includes('cold')
+        ? 'cold'
+        : biome.tags.includes('warm')
+          ? 'warm'
+          : biome.tags.includes('wet') || biome.tags.includes('oceanic')
+            ? 'wet'
+            : biome.tags.includes('special')
+              ? 'special'
+              : 'temperate';
+  climateClassById.set(id, climateClass);
+  return climateClass;
 }
 
 export function getBiomeVerticalClass(biome: BiomeDefinition): BiomeVerticalClass {
-  if (biome.id === 'home-hearth' || biome.tags.includes('special')) return 'special';
-  if (
-    biome.tags.includes('underground') ||
-    biome.tags.includes('cave') ||
-    biome.family === 'cave'
-  ) {
-    return 'subterranean';
-  }
-  if (biome.tags.includes('high-altitude') || biome.family === 'mountain') return 'sky';
-  return 'regular';
+  const cached = verticalClassByBiome.get(biome);
+  if (cached) return cached;
+  const verticalClass: BiomeVerticalClass =
+    biome.id === 'home-hearth' || biome.tags.includes('special')
+      ? 'special'
+      : biome.tags.includes('underground') || biome.tags.includes('cave') || biome.family === 'cave'
+        ? 'subterranean'
+        : biome.tags.includes('high-altitude') || biome.family === 'mountain'
+          ? 'sky'
+          : 'regular';
+  verticalClassByBiome.set(biome, verticalClass);
+  return verticalClass;
 }
 
 export function getBiomeThermalClass(biome: BiomeDefinition): BiomeThermalClass {
-  if (biome.temperatureHazard === 'hot' || biome.tags.includes('hot')) return 'hot';
-  if (
-    biome.temperatureHazard === 'cold' ||
-    biome.tags.includes('cold') ||
-    biome.tags.includes('frigid')
-  ) {
-    return 'cold';
-  }
-  if (biome.tags.includes('temperate') || biome.tags.includes('warm')) return 'temperate';
-  return 'neutral';
+  const cached = thermalClassByBiome.get(biome);
+  if (cached) return cached;
+  const thermalClass: BiomeThermalClass =
+    biome.temperatureHazard === 'hot' || biome.tags.includes('hot')
+      ? 'hot'
+      : biome.temperatureHazard === 'cold' ||
+          biome.tags.includes('cold') ||
+          biome.tags.includes('frigid')
+        ? 'cold'
+        : biome.tags.includes('temperate') || biome.tags.includes('warm')
+          ? 'temperate'
+          : 'neutral';
+  thermalClassByBiome.set(biome, thermalClass);
+  return thermalClass;
 }
 
 export function getBiomeEnemySpawnChance(biome: BiomeDefinition): number {
