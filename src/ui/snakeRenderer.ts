@@ -403,8 +403,11 @@ export class SnakeRenderer {
   private tube?: Phaser.GameObjects.Graphics;
   private readonly spinning = new Set<Phaser.GameObjects.Image>();
   spinApples(now: number): void {
+    // The frame only advances every 60 ms; resolve it once per call and
+    // skip setTexture when the sprite is already on that frame.
+    const frame = appleFrame(this.scene, now);
     for (const sprite of this.spinning) {
-      if (sprite.visible) sprite.setTexture(appleFrame(this.scene, now));
+      if (sprite.visible && sprite.texture.key !== frame) sprite.setTexture(frame);
     }
   }
 
