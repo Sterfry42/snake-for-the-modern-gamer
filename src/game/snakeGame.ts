@@ -35517,6 +35517,7 @@ export class SnakeGame implements QuestRuntime {
       return;
     }
     const layout = room.layout.map((row) => row.split(''));
+    let changed = false;
     for (const actor of actors) {
       const radius =
         actor.kind === 'forest-teleporter' ||
@@ -35530,23 +35531,36 @@ export class SnakeGame implements QuestRuntime {
         for (let dx = -radius; dx <= radius; dx += 1) {
           const x = actor.x + dx;
           const y = actor.y + dy;
-          if (!layout[y]?.[x]) {
+          if (!layout[y]?.[x] || layout[y][x] === '.') {
             continue;
           }
           layout[y][x] = '.';
+          changed = true;
         }
       }
       if (actor.kind === 'deep-merchant') {
-        this.stampDeepMerchantHouse(layout, actor);
+        changed = this.stampDeepMerchantHouse(layout, actor) || changed;
       }
       if (room.apple?.x === actor.x && room.apple.y === actor.y) delete room.apple;
       if (room.treasure?.x === actor.x && room.treasure.y === actor.y) delete room.treasure;
       if (room.powerup?.x === actor.x && room.powerup.y === actor.y) delete room.powerup;
     }
-    room.layout = layout.map((row) => row.join(''));
+    // A repeat stamp over an already-cleared room is a no-op: skip the
+    // join and reassignment so the layout identity (and proxy revision)
+    // stays put when nothing changed.
+    if (changed) {
+      room.layout = layout.map((row) => row.join(''));
+    }
   }
 
-  private stampDeepMerchantHouse(layout: string[][], actor: QuestRoomActor): void {
+  private stampDeepMerchantHouse(layout: string[][], actor: QuestRoomActor): boolean {
+    let changed = false;
+    const write = (y: number, x: number, value: string): void => {
+      if (layout[y][x] !== value) {
+        layout[y][x] = value;
+        changed = true;
+      }
+    };
     const left = Math.max(1, actor.x - 5);
     const right = Math.min(this.config.grid.cols - 2, actor.x + 5);
     const top = Math.max(1, actor.y - 4);
@@ -35555,20 +35569,21 @@ export class SnakeGame implements QuestRuntime {
     for (let y = top; y <= bottom; y += 1) {
       for (let x = left; x <= right; x += 1) {
         const isWall = y === top || y === bottom || x === left || x === right;
-        layout[y][x] = isWall ? '#' : '.';
+        write(y, x, isWall ? '#' : '.');
       }
     }
-    layout[bottom][doorX] = '.';
+    write(bottom, doorX, '.');
     for (let y = bottom; y < Math.min(this.config.grid.rows, bottom + 5); y += 1) {
       for (
         let x = Math.max(0, doorX - 1);
         x <= Math.min(this.config.grid.cols - 1, doorX + 1);
         x += 1
       ) {
-        layout[y][x] = '.';
+        write(y, x, '.');
       }
     }
-    layout[actor.y][actor.x] = '.';
+    write(actor.y, actor.x, '.');
+    return changed;
   }
 
   private reconcileStagedQuestBosses(): void {
