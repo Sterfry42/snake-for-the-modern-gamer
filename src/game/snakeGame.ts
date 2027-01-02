@@ -6142,9 +6142,11 @@ export class SnakeGame implements QuestRuntime {
     this.tickFrontierRemains(this.getCurrentRoom().id);
     this.tickFrontierParties(this.getCurrentRoom());
     const factionHandledEnemyIds = this.tickFactionEnemyShells(this.getCurrentRoom());
+    // One closure object for both steps; its methods read live state.
+    const farm = this.farmInteractions();
     const enemyStepResult = this.enemies.stepEnemies({
       factionHandledEnemyIds,
-      farm: this.farmInteractions(),
+      farm,
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       snake: this.getPhysicalSnakeBody(),
       currentRoomId: this.snake.currentRoomId,
@@ -6155,7 +6157,7 @@ export class SnakeGame implements QuestRuntime {
       hitStyle: enemyStepResult.hitStyle,
     };
     const animalStep = this.animals.step({
-      farm: this.farmInteractions(),
+      farm,
       getRoom: (roomId: string) => this.world.getRoom(roomId),
       snake: this.getPhysicalSnakeBody(),
       currentRoomId: this.snake.currentRoomId,
